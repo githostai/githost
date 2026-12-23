@@ -50,7 +50,10 @@ function githost(
   const opened: Record<string, unknown>[] = [];
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
-  const choice = { on };
+  const choice = { on, older: false };
+  /** The yeses that wait, by their questions, and each step that came for one. */
+  const yeses: string[] = [];
+  const used: Record<string, unknown>[] = [];
   const down = { open: 0, take: 0, refuse: false };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
@@ -60,12 +63,21 @@ function githost(
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
+      if (args["held"] === false && !choice.older) {
+        opened.push(args);
+        return { id: "n1", held: false, allowed: yeses.length > 0 };
+      }
       const same = kept.get(args["step"]);
       if (same !== undefined) return { moved: false, id: same };
       opened.push(args);
       const id = `q${String(opened.length)}`;
       kept.set(args["step"], id);
       return { moved: false, id };
+    },
+    use: async (args) => {
+      used.push(args);
+      const yes = yeses.shift();
+      return { yes: yes === undefined ? null : { id: yes } };
     },
     take: async (q) => {
       if (down.take-- > 0) throw new Error("unreachable");
@@ -106,7 +118,10 @@ function githost(
     answers.set(q, { digest: String(opened[n]?.digest), ...a });
     questions.answered();
   };
-  return { questions, opened, kept, over, down, choice, step, answer };
+  return {
+    ...{ questions, opened, kept, over, down, choice, step, answer },
+    ...{ yeses, used },
+  };
 }
 
 /** Whether a wait is still going. */
@@ -595,4 +610,87 @@ void test("several choices are joined as Claude Code joins them, and words alone
     ]),
     { ...input, answers: { "Where?": "East, West", "Where else?": "Nowhere" } },
   );
+});
+
+/** A step a rule asks about where nobody can be asked (githost/githost#918). */
+const unheld = (
+  g: ReturnType<typeof githost>,
+  id: string,
+  command: string,
+): Promise<"yes" | "asked" | undefined> => {
+  const input = { command };
+  g.questions.began(id, "Bash", undefined, input);
+  g.questions.checked(id, false, input);
+  return g.questions.unheld(id, input, "Bash(make:*)", "/w");
+};
+
+void test("nobody here to ask: the person is asked on githost, and nothing waits", async () => {
+  const g = githost();
+  assert.equal(await unheld(g, "t1", "make deploy"), "asked");
+  assert.equal(g.questions.isPut("t1"), true);
+  const input = JSON.stringify({ command: "make deploy" });
+  assert.deepEqual(g.opened, [
+    {
+      ...{ step: "t1", tool: "Bash", input, digest: sha(input) },
+      ...{ folder: "/w", held: false, rule: "Bash(make:*)" },
+    },
+  ]);
+  g.questions.ended("t1", { deny: "no" });
+  await settled();
+  assert.deepEqual([g.used, g.over], [[], []]);
+});
+
+void test("a yes that waited lets one step through, however often it's checked, and githost hears that it ran", async () => {
+  const g = githost();
+  g.yeses.push("n1");
+  assert.equal(await unheld(g, "t1", "make deploy"), "yes");
+  const input = { command: "make deploy" };
+  assert.equal(
+    await g.questions.unheld("t1", input, "Bash(make:*)", "/w"),
+    "yes",
+  );
+  assert.equal(g.used.length, 1);
+  // The same step with other words in it is another matter.
+  assert.equal(
+    await g.questions.unheld("t1", { command: "make rm" }, "r", "/w"),
+    undefined,
+  );
+  assert.deepEqual(g.over, []);
+  g.questions.ran("t1");
+  g.questions.ended("t1", {});
+  await settled();
+  assert.deepEqual(g.over, [["n1", "allowed"]]);
+  assert.equal(await unheld(g, "t2", "make deploy"), "asked");
+});
+
+void test("a yes that waited for a step that never started says so", async () => {
+  const g = githost();
+  g.yeses.push("n1");
+  assert.equal(await unheld(g, "t1", "make deploy"), "yes");
+  g.questions.ended("t1", { deny: "another plugin's" });
+  await settled();
+  assert.deepEqual(g.over, [["n1", "not_run"]]);
+});
+
+void test("where the person can't be asked on githost, the step is refused as it was", async () => {
+  const masked = githost(undefined, (t) => t.replace("s3cret", "[REDACTED]"));
+  assert.equal(await unheld(masked, "t1", "make KEY=s3cret"), undefined);
+  const ruled = githost({ rule: "held", shared: true });
+  assert.equal(await unheld(ruled, "t1", "make"), undefined);
+  const off = githost(undefined, undefined, false);
+  assert.equal(await unheld(off, "t1", "make"), undefined);
+  for (const g of [masked, ruled, off])
+    assert.deepEqual([g.opened, g.used], [[], []]);
+  const refused = githost();
+  refused.down.refuse = true;
+  assert.equal(await unheld(refused, "t1", "make"), undefined);
+  const away = githost();
+  away.down.open = 2;
+  assert.equal(await unheld(away, "t1", "make"), undefined);
+  // A githost from before this kept it as one that something waits on.
+  const older = githost();
+  older.choice.older = true;
+  assert.equal(await unheld(older, "t1", "make"), undefined);
+  await settled();
+  assert.deepEqual(older.over, [["q1", "only_there"]]);
 });

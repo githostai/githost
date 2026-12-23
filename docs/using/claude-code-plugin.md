@@ -184,8 +184,9 @@ This is what githost's does:
 - **It adds a hint to three kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
   write it so Claude Code can run it. When Claude Code refuses an agent its own question tool, as it does on githost's
   machines, it says to ask you on githost instead. When your repository's settings have an `ask` rule and nobody can be
-  asked there, it names the rule and says to tell you what it would run and why. Those two are only where
-  githost-runner started the agent. What was refused stays refused.
+  asked there, it says that you've been asked on githost ([below](#answer-from-your-phone)). Where githost can't ask you, it
+  names the rule and says to tell you what it would run and why. Those two are only where githost-runner started the
+  agent. What was refused stays refused, until you allow it.
 - **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
@@ -217,7 +218,11 @@ so many days.
 | ------------------------------------------------------------- | ------------------------------------------------------- |
 | Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
 | In a window you opened yourself                               | Off, until you turn it on there                         |
-| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
+| On githost's own machines                                     | On, where your repository's settings have an `ask` rule |
+
+**On githost's own machines, nothing waits for you.** Claude Code refuses what an `ask` rule covers, githost asks you, and
+the agent goes on with other work. Your answer reaches it as a message. A yes there is for exactly that command in that
+folder, once, and lasts a day. You can take it back until the command has run.
 
 On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.

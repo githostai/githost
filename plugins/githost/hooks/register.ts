@@ -4529,6 +4529,8 @@ export interface QuestionDock {
   isOn(): Promise<boolean>;
   /** `carry_question`'s `open`: the question's id, or undefined where githost won't have it. Rejects where githost can't be reached. */
   open(args: Obj): Promise<unknown>;
+  /** `carry_question`'s `use`: a yes that waits for this very step, once. */
+  use(args: Obj): Promise<unknown>;
   take(question: string): Promise<unknown>;
   over(question: string, how: QuestionEnd): Promise<unknown>;
   redact(text: string): Promise<string>;
@@ -4539,6 +4541,9 @@ export interface QuestionDock {
 export type Decision =
   | { behavior: "allow"; updatedInput?: Obj }
   | { behavior: "deny"; message: string };
+
+/** Of a step nobody here can be asked about: a yes that waited for it, that its person has been asked now, or neither. */
+type Unheld = "yes" | "asked" | undefined;
 
 /** A step Claude Code has begun, until it ends. */
 interface AskedStep {
@@ -4564,6 +4569,12 @@ interface AskedStep {
   readonly settled: Promise<PersonsAnswer | undefined>;
   /** What the hook gave Claude Code for a question of the agent's own: the answers (answersIn), or why it's closed. */
   gave: string | undefined;
+  /** Where a rule asks and nobody can be asked: what githost said (Questions.unheld), and of which input. */
+  unheld:
+    | { readonly input: string; readonly said: Promise<Unheld> }
+    | undefined;
+  /** Its person has been asked on githost, and it's refused meanwhile. */
+  put: boolean;
   /** How it ended, once it has. */
   over: QuestionEnd | undefined;
 }
@@ -4665,6 +4676,16 @@ function ownEnd(step: AskedStep, done: unknown): QuestionEnd {
     : "refused_there";
 }
 
+/** One more try where githost couldn't be reached; its no is final. */
+async function twice(call: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return await call();
+  } catch (e) {
+    if (e instanceof Refused) throw e;
+    return await call();
+  }
+}
+
 /** The questions open in this session, each held by its hook until it's answered here or on githost. */
 export class Questions {
   private readonly steps = new Map<string, AskedStep>();
@@ -4700,6 +4721,8 @@ export class Questions {
       settle,
       settled,
       gave: undefined,
+      unheld: undefined,
+      put: false,
       over: undefined,
     });
   }
@@ -4741,6 +4764,91 @@ export class Questions {
             ? "not_run"
             : "refused",
     );
+  }
+
+  /**
+   * A rule asks a person before this step, and Claude Code can ask nobody here, as on githost's machines (githost#918):
+   * "yes" where its person has allowed the very same step on githost and nothing has used that since, else "asked"
+   * once githost has the question. Undefined where it can't be asked there: the step is refused as it was. Claude
+   * Code may check a step twice, and a yes is used once, so the second check hears what the first did.
+   */
+  async unheld(
+    id: string,
+    input: unknown,
+    rule: string,
+    folder: string,
+  ): Promise<Unheld> {
+    const step = this.steps.get(id);
+    if (step === undefined) return undefined;
+    const now = sameWhatever(input);
+    step.unheld ??= {
+      input: now,
+      said: this.standing(step, { id, input, rule, folder }).catch(
+        () => undefined,
+      ),
+    };
+    if (step.unheld.input !== now) return undefined;
+    const said = await step.unheld.said;
+    step.put = said === "asked";
+    return said;
+  }
+
+  /** Whether its person has been asked about this step on githost, while it's refused here. */
+  isPut(id: string): boolean {
+    return this.steps.get(id)?.put === true;
+  }
+
+  private async standing(
+    step: AskedStep,
+    asked: { id: string; input: unknown; rule: string; folder: string },
+  ): Promise<Unheld> {
+    const { rule, shared } = await this.dock.goes();
+    if (rule === "held" || rule === "unknown" || shared !== true)
+      return undefined;
+    if (!(await this.dock.isOn())) return undefined;
+    const { text, hidden } = await this.shown(step.tool, asked.input);
+    // Nobody could allow it there without having read it whole, and `use` would send the key that was masked.
+    if (hidden !== undefined) return undefined;
+    const what = {
+      step: asked.id,
+      tool: step.tool,
+      input: text,
+      folder: asked.folder,
+    };
+    const digest = await digestOf(text);
+    // Twice at most: the yes may have ended just before it was used, and it's then asked about as new.
+    for (let n = 0; n < 2; n++) {
+      const r = await twice(() =>
+        this.dock.open({
+          ...what,
+          digest,
+          held: false,
+          rule: asked.rule,
+          ...(step.helper === undefined ? {} : { helper: step.helper }),
+        }),
+      );
+      const question = isObj(r) ? str(r, "id") : undefined;
+      if (!isObj(r) || question === undefined) return undefined;
+      // A githost from before this keeps it as one that something waits on here.
+      if (r.held !== false) {
+        void this.close(question, "only_there");
+        return undefined;
+      }
+      if (r.allowed !== true) return "asked";
+      const used = await twice(() => this.dock.use(what));
+      const yes =
+        isObj(used) && isObj(used.yes) ? str(used.yes, "id") : undefined;
+      if (yes === undefined) continue;
+      if (step.over !== undefined) {
+        void this.close(yes, "not_run");
+        return undefined;
+      }
+      // From here it's told as any step allowed from githost: that it ran, or never did.
+      step.question = yes;
+      step.answer = { says: "yes", digest };
+      return "yes";
+    }
+    return undefined;
   }
 
   /** Whether Claude Code put this step to its person. */
@@ -5071,6 +5179,8 @@ const questionDock = ($: Host, kept: KeptHere): QuestionDock => ({
       ...askedFrom(),
     });
   },
+  use: async (args) =>
+    await callWithin($, ANSWER_MS, CARRY_QUESTION, { use: args }),
   take: async (question) =>
     await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       take: question,
@@ -5130,6 +5240,8 @@ export interface Host {
         content?: unknown;
       }[]
     >;
+    /** The folder the session is in now; within a hook, a helper's own. */
+    cwd(): Promise<string>;
     /** Claude Code's session id (its transcript file's name). */
     id(): Promise<string>;
     info(): Promise<{
@@ -9519,19 +9631,28 @@ export const ASK_ON_GITHOST_HINT =
 export const askRuleHint = (rule: string): string =>
   `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
 
+/** Said in its place where the person has been asked on githost (githost#918). */
+export const askedHint = (rule: string): string =>
+  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, so your person has been asked on githost. Don't look for another way to do it. Go on with what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here as a message.`;
+
 /** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
 const askRules = new Map<string, string>();
 const ASK_RULES_KEPT = 50;
 
-/** `tool.check`'s verdict on a step, kept where it's such a rule's. */
-function keepAskRule(id: string, approver: unknown, verdict: unknown): void {
-  if (approver === "person" || !isObj(verdict) || verdict.decision !== "ask")
-    return;
+/** `tool.check`'s verdict on a step, kept where it's such a rule's: that rule. */
+function keepAskRule(
+  id: string,
+  approver: unknown,
+  verdict: unknown,
+): string | undefined {
+  if (approver !== undefined || !isObj(verdict) || verdict.decision !== "ask")
+    return undefined;
   const rule = str(verdict, "rule");
-  if (rule === undefined) return;
+  if (rule === undefined) return undefined;
   askRules.set(id, rule);
   for (const old of askRules.keys())
     if (askRules.size > ASK_RULES_KEPT) askRules.delete(old);
+  return rule;
 }
 
 /** The rule that had this step refused, where one did. */
@@ -10352,7 +10473,9 @@ export function register(on: On): void {
       const refused = rule === undefined ? undefined : refusalOf(done);
       return rule === undefined || refused === undefined
         ? done
-        : { deny: `${refused}\n${askRuleHint(rule)}` };
+        : {
+            deny: `${refused}\n${questions?.isPut(id) === true ? askedHint(rule) : askRuleHint(rule)}`,
+          };
     } finally {
       questions?.ended(id, done);
     }
@@ -10360,11 +10483,19 @@ export function register(on: On): void {
   on(
     "tool.check",
     { tool: [...ASKED_TOOLS, OWN_QUESTION] },
-    async (_$, e, next) => {
+    async ($, e, next) => {
       const verdict = await next(e);
       const id = isObj(e) ? str(e, "tool_use_id") : undefined;
       if (isObj(e) && id !== undefined) {
-        keepAskRule(id, e.approver, verdict);
+        const rule = keepAskRule(id, e.approver, verdict);
+        if (rule !== undefined && runs === true && questions !== undefined) {
+          const folder = await $.session.cwd();
+          if ((await questions.unheld(id, e.input, rule, folder)) === "yes")
+            return {
+              decision: "allow",
+              reason: "Your person allowed this once, on githost.",
+            };
+        }
         questions?.checked(
           id,
           e.approver === "person" &&

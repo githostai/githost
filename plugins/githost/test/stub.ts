@@ -124,6 +124,23 @@ export const noTimers = {
   call: () => Promise.resolve({ result: { jobs: [] } }),
 };
 
+/** Whether two steps do the same, as githost compares them (asked-tool.ts, sameStep): a command's description aside. */
+function sameAsked(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): boolean {
+  const [x, y] = [a, b].map(({ tool, folder, input }) => {
+    const given = JSON.parse(String(input)) as Record<string, unknown>;
+    delete given["description"];
+    return JSON.stringify([
+      tool,
+      folder,
+      Object.entries(given).toSorted(([m], [n]) => (m < n ? -1 : 1)),
+    ]);
+  });
+  return x === y;
+}
+
 export async function startStub(
   opts: {
     port?: number;
@@ -131,6 +148,8 @@ export async function startStub(
     shared?: boolean;
     runner?: boolean;
     computer?: boolean;
+    /** As a githost from before githost#918: every question is one that something waits on. */
+    older?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
@@ -538,7 +557,12 @@ export async function startStub(
                 content: [{ type: "text", text: JSON.stringify(no) }],
               };
             }
-            const had = questions.find((q) => q.args.step === o.step);
+            const held = o.held !== false || opts.older === true;
+            const had = questions.find((q) =>
+              held
+                ? q.args.step === o.step
+                : q.over === undefined && sameAsked(q.args, o),
+            );
             const q = had ?? {
               id: "q" + String(questions.length + 1),
               args: o,
@@ -546,7 +570,24 @@ export async function startStub(
               live: a.live,
             };
             if (had === undefined) questions.push(q);
-            return text({ moved: false, id: q.id });
+            return text({
+              moved: false,
+              id: q.id,
+              held,
+              ...(held ? {} : { allowed: q.answer?.answer === "yes" }),
+            });
+          }
+          if (a.use !== undefined) {
+            const step = a.use as Record<string, unknown>;
+            const q = questions.find(
+              (x) =>
+                x.over === undefined &&
+                x.answer?.answer === "yes" &&
+                x.taken === 0 &&
+                sameAsked(x.args, step),
+            );
+            if (q !== undefined) q.taken++;
+            return text({ yes: q === undefined ? null : { id: q.id } });
           }
           const q = questions.find(
             (x) => x.id === (a.take ?? a.over) && x.live === a.live,
@@ -764,6 +805,7 @@ export const NO_TRANSCRIPT = {
   id: async (): Promise<never> => {
     throw new Error("no session id here");
   },
+  cwd: async () => "/w",
   info: async () => ({}),
   redact: async (text: string) => text,
   waitUntil: () => undefined,
