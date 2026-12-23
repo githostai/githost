@@ -319,11 +319,15 @@ async function getStartOf(
           }).toString()),
     null,
   );
-  const start = await response.json<Session.StartOf>();
   // For a few minutes after a deploy an object still on the version before this answers without it. Its goal's says
   // the same while it has one.
-  const { worksFor }: { readonly worksFor?: string | null | undefined } = start;
-  return { ...start, worksFor: worksFor === undefined ? start.repo : worksFor };
+  const start = await response.json<
+    Omit<Session.StartOf, "worksFor"> & {
+      readonly worksFor?: string | null | undefined;
+    }
+  >();
+  const { worksFor = start.repo } = start;
+  return { ...start, worksFor };
 }
 
 /** `POST /session/moved`: a runner moved the session (auth `runner-queue/moved`). */
