@@ -238,6 +238,19 @@ function selectThreadByKey(
     .toArray()[0];
 }
 
+/** An unread thread by key, and when it last changed; undefined where it's read, done or gone. */
+function selectStanding(
+  sql: SqlStorage,
+  key: string,
+): { readonly threadId: number; readonly updatedAt: number } | undefined {
+  return sql
+    .exec<{ threadId: number; updatedAt: number }>(
+      "SELECT thread_id AS threadId, updated_at AS updatedAt FROM threads WHERE key = ? AND unread = 1 AND done = 0",
+      key,
+    )
+    .toArray()[0];
+}
+
 /** Whether a thread was read, and when it last was: for a message, what its sender may ask. */
 function selectReadByKey(
   sql: SqlStorage,
@@ -869,7 +882,8 @@ function visit(sql: SqlStorage, now: number): number | null {
 
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
- * `at` 0 only reads. Where it stood before.
+ * `at` 0 only reads. Where it stood before. One row for each thing somebody has read (`read:<repoId>/<number>`, a
+ * conversation), and none is ever removed: a name and a time.
  */
 function moveMark(sql: SqlStorage, thing: string, at: number): number | null {
   const before =
@@ -941,6 +955,7 @@ export {
   ringThread as ring,
   seenAdd,
   seenHas,
+  selectStanding,
   selectReadByKey as selectRead,
   selectThreadById as selectById,
   selectShownFrom as shownFrom,

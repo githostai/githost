@@ -58,6 +58,10 @@ interface Props {
   /** The ⋯ menu's links (the page with `editing` or `deleting` set), for someone who may change it.
       An issue's opening body has Edit only: it goes with its issue, never on its own. */
   actions?: { edit: string; remove?: string | undefined; history?: string | undefined } | undefined;
+  /** It's pinned to the top of the conversation: a label says so. */
+  pinned?: boolean | undefined;
+  /** Pin or Unpin in the ⋯ menu, posted to `action`, for who may (repo's `can.pin`). */
+  pinning?: { action: string; entry: string } | undefined;
   /** Where the viewer blocks who wrote it (lib/account/block-links.ts, blockFrom); undefined where they can't. */
   block?: string | undefined;
   /** Edit in place: a form posting `markdown` with `action=edit-comment` and `entry` to `action`, and the
@@ -75,7 +79,7 @@ interface Props {
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, pinned = false, pinning, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
 // The images it shows from this repository, for its menu (lib/comment-images.ts).
 const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
@@ -101,11 +105,13 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
+      {pinned && <Label size="sm">Pinned</Label>}
       {note !== undefined && <Label size="sm">{note}</Label>}
-      {(actions !== undefined || shown.length > 0 || block !== undefined) && editing === undefined && (
+      {(actions !== undefined || pinning !== undefined || shown.length > 0 || block !== undefined) && editing === undefined && (
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
           <ul class="menu-list">
             {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
+            {pinning !== undefined && <li><form method="post" action={pinning.action}><input type="hidden" name="entry" value={pinning.entry} /><button type="submit" class="menu-item" name="action" value={pinned ? "unpin-comment" : "pin-comment"}>{pinned ? "Unpin" : "Pin to the top"}</button></form></li>}
             {actions?.history !== undefined && <li><a href={actions.history}>History</a></li>}
             {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
             {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}
@@ -148,12 +154,37 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
           <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> read it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
         ))}
         {notYet.map((m) => (
-          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> {m.waits?.words ?? "hasn't read it yet"}</li>
+          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> {m.waits !== undefined ? m.waits.words : <span data-unread={m.agent}>hasn't read it yet</span>}</li>
         ))}
       </ul>
     )}
   </article>
 </div>
+<script>
+  import { localizeAll } from "../../lib/local-times";
+  import { MAX_ROWS, reachUrl, unreadPieces, type OutsideRead, type ReachRead } from "../../lib/reach";
+  import { draw } from "../../lib/reach-draw";
+  // Why the comments not read yet aren't: asked once for each agent, as the box below asks for a draft's
+  // (Reach.astro), whose repository and reader this takes. The newest comments' agents first, and a few at most.
+  const box = document.querySelector<HTMLElement>("[data-reach]");
+  const waiting = new Map<string, HTMLElement[]>();
+  for (const at of [...document.querySelectorAll<HTMLElement>("[data-unread]")].reverse()) {
+    const login = at.dataset["unread"] ?? "";
+    waiting.set(login, [...(waiting.get(login) ?? []), at]);
+  }
+  if (box !== null)
+    for (const [login, places] of [...waiting].slice(0, MAX_ROWS))
+      void fetch(reachUrl(login, box.dataset["repo"] ?? ""), { headers: { accept: "application/json" } })
+        .then((res) => (res.ok ? (res.json() as Promise<ReachRead | OutsideRead>) : null), () => null)
+        .then((r) => {
+          const why = r === null ? null : unreadPieces(login, r, box.dataset["viewer"] ?? "");
+          if (why === null) return;
+          for (const at of places) {
+            at.append(...why.map(draw));
+            localizeAll(at);
+          }
+        });
+</script>
 <style>
   /* A comment is a sheet with its author's mark beside it, in the conversation's gutter. The sheet
      owns its padding (--pad-sheet); its head and body stack inside it. A bare verdict is a row. */
@@ -185,8 +216,9 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   .comment-heard :global(a.heard-who) { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
-  .comment-heard .heard-not { color: var(--fg-default); }
-  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
+  /* A sentence, not a run of facts: with its reason after it, it wraps as text does. */
+  .comment-heard .heard-not { display: block; color: var(--fg-default); line-height: 24px; }
+  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; display: inline-block; margin-inline-end: var(--space-pair); }
   .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }

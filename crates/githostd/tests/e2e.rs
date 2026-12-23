@@ -2841,6 +2841,82 @@ fn an_agent_with_no_claude_secret_sleeps_and_says_so() {
     assert!(!told.contains("Carry on"), "{told}");
 }
 
+/// Claude refuses a turn for good. githost waking the agent by itself gives it nothing to say, or it would meet the
+/// same refusal over and over. Somebody pressing Wake has it carry on, knowing why (githost#844).
+#[test]
+fn an_agent_whose_turn_was_refused_carries_on_once_somebody_wakes_it() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    let does = |script: serde_json::Value| {
+        std::fs::write(
+            r.home.join("agents/finn/.fake-claude.json"),
+            script.to_string(),
+        )
+        .unwrap();
+    };
+    let refused = "API Error: 400 messages.3: that picture is too large";
+    does(
+        json!({ "idleMs": 500, "answer": { "isApiErrorMessage": true, "apiErrorStatus": 400,
+        "message": { "model": "<synthetic>", "content": [{ "type": "text", "text": refused }] } } }),
+    );
+    let slept = |cause: serde_json::Value, times: usize| {
+        let at = "/api/runner/sessions/s-finn-1/state";
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while fake
+            .calls(at)
+            .iter()
+            .filter(|c| c.1 == at && c.2["state"] == "asleep" && c.2["cause"] == cause)
+            .count()
+            < times
+        {
+            assert!(std::time::Instant::now() < deadline, "{:?}", fake.calls(at));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    let wake = |id: &str, pressed: bool| {
+        let mut job =
+            json!({ "id": id, "kind": "wake", "agent": agent, "session": "s-finn-1", "by": "ada" });
+        if pressed {
+            job["pressed"] = json!(true);
+        }
+        fake.push_job(job);
+        assert_eq!(ack_of(&fake, id, 60)["ok"], true);
+        roster_of(&r)[0]["next"].to_string()
+    };
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f1", 60)["ok"], true);
+    slept(json!("turn-refused"), 1);
+
+    // Claude refuses the next try too: that's one more turn for one press, and then it sleeps again.
+    let told = wake("f2", true);
+    assert!(
+        told.contains("that picture is too large")
+            && told.contains("Somebody pressed Wake")
+            && told.contains("carry on from where you stopped"),
+        "{told}"
+    );
+    slept(json!("turn-refused"), 2);
+
+    // The stand-in answers a wake that says nothing, where Claude Code would wait.
+    does(json!({ "idleMs": 500 }));
+    let told = wake("f3", false);
+    assert!(!told.contains("too large"), "{told}");
+    slept(serde_json::Value::Null, 1);
+
+    // Nothing wrong since: still a turn, for whoever pressed, and none for githost's own.
+    let told = wake("f4", true);
+    assert!(
+        told.contains("Somebody pressed Wake") && !told.contains("too large"),
+        "{told}"
+    );
+    slept(serde_json::Value::Null, 2);
+    let told = wake("f5", false);
+    assert!(!told.contains("Somebody pressed Wake"), "{told}");
+}
+
 /// A usage limit that's still there once it was to reset: told to carry on, it fails again, and goes back to
 /// sleep saying the same, with the next time to try. Only githost wakes it, then.
 #[test]
@@ -3148,6 +3224,62 @@ fn a_session_without_a_sign_of_its_plugin_is_stopped_and_refused_only_after_the_
     );
 }
 
+/// Woken with nothing to be told, as for a message its plugin fetches, on a machine where its process takes
+/// longer than a moment to be listed: it isn't taken for gone, or its container would end under it, with
+/// the message unread.
+#[test]
+fn a_woken_session_slow_to_be_listed_isnt_taken_for_asleep() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/wren")).unwrap();
+    std::fs::create_dir_all(r.home.join("claude/fake")).unwrap();
+    let script = |idle: u64| {
+        std::fs::write(
+            r.home.join("agents/wren/.fake-claude.json"),
+            json!({ "idleMs": idle }).to_string(),
+        )
+        .unwrap();
+    };
+    let asleep = || {
+        let calls = fake.calls("/api/runner/sessions/s-wren-1/state");
+        calls.iter().filter(|c| c.2["state"] == "asleep").count()
+    };
+    let wait_asleep = |n: usize| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        while asleep() < n {
+            assert!(std::time::Instant::now() < deadline, "never asleep {n}");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    };
+    let agent = json!({ "login": "wren" });
+    script(500);
+    fake.push_job(json!({ "id": "w1", "kind": "start", "agent": agent,
+        "session": "s-wren-1", "message": "Count the nests", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "w1", 60)["ok"], true);
+    wait_asleep(1);
+    std::fs::write(
+        r.home.join("claude/fake/knobs.json"),
+        json!({ "resumeQuiet": true, "listedAfterMs": 12_000 }).to_string(),
+    )
+    .unwrap();
+    script(25_000);
+    fake.push_job(json!({ "id": "w2", "kind": "wake", "agent": agent, "session": "s-wren-1" }));
+    assert_eq!(ack_of(&fake, "w2", 60)["ok"], true);
+    let woke = std::time::Instant::now();
+    while woke.elapsed() < std::time::Duration::from_secs(18) {
+        assert_eq!(asleep(), 1, "asleep {:?} after its wake", woke.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    // Seen up, its end is noticed as it comes, not a minute after the wake.
+    wait_asleep(2);
+    assert!(
+        woke.elapsed() < std::time::Duration::from_secs(50),
+        "{:?}",
+        woke.elapsed()
+    );
+}
+
 /// Silent for longer than a session has to ask for its token, it isn't taken for one without the plugin,
 /// which an agent with a budget would be stopped for and never woken: it has spent nothing.
 #[test]
@@ -3339,6 +3471,130 @@ fn a_slow_clone_holds_up_no_other_agents_stop_or_credential() {
     assert!(gus.join("slow/README.md").exists());
     assert!(!gus.join("slow.clone-failed").exists());
     assert!(!making.exists());
+}
+
+/// What the fake Claude Code was started with, every session's, as it keeps them.
+fn roster(r: &Runner) -> String {
+    std::fs::read_to_string(r.home.join("claude/fake/roster.json")).unwrap()
+}
+
+/// githost/program#477: the wiki comes beside the code without holding the start up, the agent hears of it in its
+/// first words, and a page it never pushed is kept in the wiki's own repository, published nowhere.
+#[test]
+fn a_repositorys_wiki_is_cloned_beside_its_code_once_the_session_runs() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let code = fake.repo("work");
+    let wiki = fake.repo("work.wiki");
+    let r = start_runner(&fake, json!({}), json!({}));
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("work.wiki");
+        }
+    }
+    fake.hold("work.wiki");
+    let _release = Release(&fake);
+    fake.push_job(
+        json!({ "id": "w1", "kind": "start", "agent": { "login": "wren" }, "session": "s-wren-1",
+        "repos": [{ "url": code }], "wiki": { "url": wiki, "bytes": 1200 } }),
+    );
+    let a = ack_of(&fake, "w1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    fake.wait_held(60);
+    let wren = r.home.join("agents/wren");
+    let beside = wren.join("work.wiki");
+    assert!(!beside.exists(), "the start waited for the wiki");
+    let told = roster(&r);
+    assert!(
+        told.contains("This repository's wiki") && told.contains("is being cloned into"),
+        "{told}"
+    );
+    assert!(told.contains(&format!("{}", beside.display())), "{told}");
+
+    fake.release("work.wiki");
+    for f in ["work.wiki/README.md", "work/README.md"] {
+        let until = Instant::now() + Duration::from_secs(60);
+        while !wren.join(f).exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(wren.join(f).exists(), "{f} never came");
+    }
+
+    // A page it wrote and never pushed.
+    std::fs::write(beside.join("Tides.md"), "High at noon.\n").unwrap();
+    let before = git(&fake.bare("work.wiki"), &["rev-parse", "main"]);
+    fake.push_job(json!({ "id": "w2", "kind": "stop", "agent": { "login": "wren" }, "session": "s-wren-1", "by": "owner" }));
+    let a = ack_of(&fake, "w2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let kept = a["kept"].as_array().unwrap();
+    let kept = kept.iter().find(|k| k["repo"] == "work.wiki").unwrap();
+    assert_eq!(kept["result"], "kept", "{a}");
+    assert_eq!(kept["url"], wiki, "{a}");
+    let branch = kept["ref"].as_str().unwrap();
+    assert!(branch.starts_with("ended/wren/"), "{a}");
+    let page = format!("refs/heads/{branch}:Tides.md");
+    assert_eq!(
+        git(&fake.bare("work.wiki"), &["show", &page]),
+        "High at noon."
+    );
+    assert_eq!(
+        git(&fake.bare("work.wiki"), &["rev-parse", "main"]),
+        before,
+        "an unpushed page was published"
+    );
+}
+
+/// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it
+/// is; and with none there's no folder and not a word.
+#[test]
+fn a_wiki_too_large_or_there_already_is_said_and_none_isnt() {
+    let fake = Fake::start();
+    for a in ["ada", "bo", "cass"] {
+        fake.agent(a, "x");
+    }
+    let wiki = fake.repo("work.wiki");
+    let r = start_runner(&fake, json!({ "capacity": 3 }), json!({}));
+    let start = |login: &str, extra: serde_json::Value| {
+        let mut job = json!({ "id": format!("{login}1"), "kind": "start", "agent": { "login": login },
+            "session": format!("s-{login}-1") });
+        for (k, v) in extra.as_object().unwrap() {
+            job[k] = v.clone();
+        }
+        let before = std::fs::read_to_string(r.home.join("claude/fake/roster.json"))
+            .unwrap_or_default()
+            .matches("This repository's wiki")
+            .count();
+        fake.push_job(job);
+        let a = ack_of(&fake, &format!("{login}1"), 60);
+        assert_eq!(a["ok"], true, "{a}");
+        (roster(&r), before)
+    };
+    let (told, _) = start(
+        "ada",
+        json!({ "wiki": { "url": wiki, "bytes": 73_400_000 } }),
+    );
+    let to = r.home.join("agents/ada/work.wiki");
+    assert!(
+        told.contains("is 74 MB, so it isn't cloned for you")
+            && told.contains(&format!("git clone {wiki}")),
+        "{told}"
+    );
+    let left = r.home.join("agents/bo/work.wiki");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("Mine.md"), "mine\n").unwrap();
+    let (told, _) = start("bo", json!({ "wiki": { "url": wiki, "bytes": 1200 } }));
+    assert!(
+        told.contains("as an earlier session of yours left it"),
+        "{told}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(left.join("Mine.md")).unwrap(),
+        "mine\n"
+    );
+    let (told, before) = start("cass", json!({}));
+    assert_eq!(told.matches("This repository's wiki").count(), before);
+    assert!(!to.exists() && !r.home.join("agents/cass/work.wiki").exists());
 }
 
 /// On a person's computer nothing else clears the disk.

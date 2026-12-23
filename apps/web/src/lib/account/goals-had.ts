@@ -1,0 +1,93 @@
+// The goals an agent has had, newest first (pages/agents/[...name]/goals.astro): each with who set it, whether the
+// agent said it was done, and what was answered. Its account keeps every act on them, and whoever may read its
+// sessions reads them (auth's GET /goal/history).
+import * as GoalClient from "@githost/auth/goal-client";
+import type * as Goal from "@githost/auth/goal";
+import type { DirectoryAgent } from "@githost/directory/read";
+import { alreadyFound } from "../already-found";
+import { peopleStanding } from "../repo/collab";
+import { namedOf } from "../reviews/read";
+import type { Services } from "../services/request";
+import { readStatusLinks } from "../status-links";
+import type { RefsNow } from "../status-refs";
+import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import type { HeaderFacts } from "./agent-header";
+import { goalsOf, type GoalHad } from "./goals-of";
+import { agentNamed, onAccount } from "./sessions";
+
+/** How many acts a page reads: a goal is one, and as many more as it was called done and answered. */
+const ACTS = 50;
+
+export interface GoalsHad {
+  readonly about: HeaderFacts;
+  readonly goals: readonly GoalHad[];
+  readonly nameOf: (id: number) => string;
+  /** What the goals name: an issue the viewer can't read isn't in it. */
+  readonly links: RefsNow;
+  /** The next page's `before`; null at the first goal it had. */
+  readonly older: number | null;
+}
+
+/**
+ * The goals the agent `login` had, before the act `before` (null: the newest). 404 for an agent the viewer can't see
+ * or whose sessions they may not read.
+ *
+ * Bounds, in subrequests: the directory 1, the agent itself 3 (readAbout), its goals 2, the names 1, and the issues
+ * they name 1: 8 at most.
+ */
+export async function goalsHad(
+  s: Services,
+  login: string,
+  before: number | null,
+  signedIn: boolean,
+): Promise<GoalsHad> {
+  const agent = await agentNamed(s, login, "retired-too");
+  return alreadyFound(signedIn, "The goals this agent had", () =>
+    goalsWith(s, agent, before),
+  );
+}
+
+async function goalsWith(
+  s: Services,
+  agent: DirectoryAgent,
+  before: number | null,
+): Promise<GoalsHad> {
+  const [read, history] = await Promise.all([
+    readAbout(s, agent),
+    onAccount(s, "auth goal history", (a): Promise<Goal.History> =>
+      GoalClient.goalHistory(
+        a,
+        { accountId: agent.id },
+        { before, limit: ACTS },
+      ),
+    ),
+  ]);
+  const { goals, older } = goalsOf(history.acts, history.next, before === null);
+  const [{ who, personRevoked }, links] = await Promise.all([
+    peopleStanding(s, [
+      ...aboutIds(read),
+      ...goals.flatMap((g) => [g.setBy, ...g.answers.map((a) => a.by)]),
+    ]),
+    readStatusLinks(
+      s,
+      goals.flatMap(({ issue }) =>
+        issue === null
+          ? []
+          : [
+              {
+                text: "",
+                issue: { repo: issue.repository, number: issue.number },
+              },
+            ],
+      ),
+    ),
+  ]);
+  const nameOf = (id: number): string => namedOf(who(id)).name;
+  return {
+    about: aboutOf(read, nameOf, personRevoked),
+    goals,
+    nameOf,
+    links,
+    older,
+  };
+}

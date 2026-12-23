@@ -957,10 +957,16 @@ async function assignablePage(
   const [assignees, reviewers] = await DirectoryRead.assignableLists(
     directory,
     [
-      { ids, prefix: q.q },
+      { ids, prefix: q.q, first: q.first },
       ...(q.reviewersQ === undefined
         ? []
-        : [{ ids: [...ids, ...readers], prefix: q.reviewersQ }]),
+        : [
+            {
+              ids: [...ids, ...readers],
+              prefix: q.reviewersQ,
+              first: q.first,
+            },
+          ]),
     ],
     q.limit,
   );
@@ -1120,7 +1126,7 @@ async function named(
   directory: DirectoryRead.Reads,
   ports: ReadsPorts,
   reader: Reader | null,
-  { refs }: Reads.NamedBody,
+  { refs, landedSince }: Reads.NamedBody,
 ): Promise<Reads.NamedAnswer> {
   const keyOf = (r: { readonly owner: string; readonly name: string }) =>
     (r.owner + "/" + r.name).toLowerCase();
@@ -1167,6 +1173,7 @@ async function named(
               { RepoDomain: env.RepoDomain, token },
               repoId,
               ask.refs.flatMap(issueOf),
+              landedSince,
             )
           ).map((x) => [x.issue.number, x]),
         );
@@ -1183,6 +1190,7 @@ async function named(
                       title: x.title,
                       isPull: x.isPull,
                       state: x.state,
+                      ...(x.landed === undefined ? {} : { landed: x.landed }),
                     },
                   ];
             }),
@@ -1215,7 +1223,9 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
     typeof v === "object" && v !== null ? Reflect.get(v, "refs") : undefined;
   if (!Array.isArray(refs) || refs.length < 1 || refs.length > MAX_NAMED)
     return contract("refs must be a list of 1 to " + String(MAX_NAMED));
+  const landedSince = idOf(Reflect.get(Object(v), "landedSince"));
   return {
+    ...(landedSince === undefined ? {} : { landedSince }),
     refs: refs.map((r: unknown): Reads.NamedRef => {
       const get = (k: string): unknown =>
         typeof r === "object" && r !== null ? Reflect.get(r, k) : undefined;
@@ -2116,6 +2126,11 @@ async function routeReadsService(
           name,
           q: url.searchParams.get("q") ?? "",
           reviewersQ: url.searchParams.get("reviewers") ?? undefined,
+          first: (url.searchParams.get("first") ?? "")
+            .split(",")
+            .filter((x) => /^[1-9]\d{0,15}$/.test(x))
+            .slice(0, 100)
+            .map(Number),
           limit: limitOf(url),
         }),
       );

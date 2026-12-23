@@ -7,6 +7,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
+import { ordinal } from "./format";
 import { RESTORE_WINDOW_DAYS } from "./restore";
 import { sendIdOf } from "./sent";
 import type { LockReason, ReactionContent } from "./collab";
@@ -57,6 +58,8 @@ export interface IssueWrites {
     markdown: string | null,
     was?: string,
   ): Promise<void>;
+  /** Pin a conversation comment to the top, or take it down. */
+  pinComment(entry: string, pin: boolean): Promise<void>;
   /** The viewer's reaction, given (`on`) or taken back. Either is done when it was so already. */
   react(
     target: ReactTarget,
@@ -317,6 +320,16 @@ export async function issueAction(
       return action === "edit-comment"
         ? { done: "Comment updated.", anchor: `issuecomment-${entry}` }
         : { done: "Comment deleted." };
+    }
+    // The same menu's Pin and Unpin.
+    case "pin-comment":
+    case "unpin-comment": {
+      const entry = formText(form, "entry");
+      const pin = action === "pin-comment";
+      await w.pinComment(entry, pin);
+      return pin
+        ? { done: "Pinned to the top.", anchor: `pinned-${entry}` }
+        : { done: "Unpinned." };
     }
     case "promote": {
       const item = formText(form, "item").trim();
@@ -992,7 +1005,3 @@ export function after(
   const sep = here.includes("?") ? "&" : "?";
   return `${here}${sep}${q}${to !== "" ? `#${to}` : ""}`;
 }
-
-/** 1st, 2nd, 3rd, 4th… */
-export const ordinal = (k: number) =>
-  `${k}${k % 100 >= 11 && k % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][k % 10] ?? "th")}`;

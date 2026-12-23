@@ -82,6 +82,7 @@ function liveRow(context: Repo.Context): Repo.Val {
 interface ConstructContext {
   readonly storage: Repo.Context["storage"];
   readonly sql: Repo.Context["sql"];
+  readonly env: Pick<Repo.Context["env"], "PUBLIC_ORIGIN">;
 }
 
 /** A fork's part of construction: what its parent lent, and who forked it. */
@@ -182,7 +183,7 @@ function constructRepo(
     ReplicationOps.recordMakers(context, made, makers, now);
     // A fork's network, borrowed packs and first refs, in the same transaction (forks-ops.ts).
     if (fork !== null) {
-      ForksOps.initFork(context.sql, fork.init, fork.act, now);
+      ForksOps.initFork(context.sql, made.parentId, fork.init, fork.act, now);
       CiDefaultOps.forked(context.sql, now);
     }
     if (template !== null)

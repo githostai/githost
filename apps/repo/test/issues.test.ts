@@ -410,15 +410,16 @@ describe("issues: listing", () => {
           T0 + i,
         );
       const sql = access.context.sql;
-      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, 2);
+      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2);
       const second = IssuesSql.list(
         sql,
         1001,
         { direction: "asc", cursor: first.next ?? "" },
+        T0,
         2,
       );
       const numbered = (skip: number) =>
-        IssuesSql.list(sql, 1001, { direction: "asc" }, 2, skip);
+        IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2, skip);
       const third = numbered(4);
       return {
         first: first.items.map((i) => i.number),
@@ -427,14 +428,18 @@ describe("issues: listing", () => {
         third: { items: third.items.map((i) => i.number), next: third.next },
         past: numbered(6),
         cursor: second.next,
-        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, 10).items.map(
+        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, T0, 10).items.map(
           (i) => i.number,
         ),
-        assigned: IssuesSql.list(sql, 1001, { assignee: PERSON }, 10).items.map(
-          (i) => i.number,
-        ),
-        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, 10).items
-          .length,
+        assigned: IssuesSql.list(
+          sql,
+          1001,
+          { assignee: PERSON },
+          T0,
+          10,
+        ).items.map((i) => i.number),
+        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, T0, 10)
+          .items.length,
       };
     });
     expect(out.first).toEqual([1, 2]);
@@ -579,6 +584,171 @@ describe("issues: every change can be undone", () => {
     expect(out.body).toBe("first");
     expect(out.versions).toEqual(["restore v1", "edit"]);
     expect(out.stranger).toBe(403);
+  });
+
+  const stranger = acting(OTHER, "read");
+  it("pins comments for triage and whoever opened the issue, oldest first, each with the way back to its place (#901)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        person,
+        { create: { title: "T" }, mentions: [] },
+        T0,
+      ).number;
+      const say = (
+        acting: Issues.Acting,
+        body: string,
+        at: number,
+        pin?: boolean,
+      ) =>
+        IssuesOps.commentOn(
+          access,
+          acting,
+          { number: n, body, mentions: [], pin },
+          at,
+        );
+      const ids = Array.from(
+        { length: 60 },
+        (_, i) => say(owner, "said " + String(i), T0 + 1 + i).commentId,
+      );
+      const id = (i: number) => ids[i] ?? 0;
+      const pin = (acting: Issues.Acting, i: number, on: boolean, at: number) =>
+        IssuesOps.pinComment(access, acting, id(i), on, at);
+      const page = (after?: string) =>
+        IssuesOps.readIssuePage(access, person, n, {
+          timelineAfter: after,
+        });
+      // Writing a comment isn't enough: here `stranger` wrote it, on somebody else's issue.
+      const strangers = say(stranger, "mine", T0 + 150).commentId;
+      const refused = thrown(() =>
+        IssuesOps.pinComment(access, stranger, strangers, true, T0 + 151),
+      ).status;
+      const refusedPosting = thrown(() =>
+        say(stranger, "decided", T0 + 152, true),
+      ).status;
+      const before = IssuesSql.select(sql, 1001, n)?.comments;
+      // The later one first: they're read in the order they were said.
+      pin(owner, 30, true, T0 + 160);
+      pin(person, 25, true, T0 + 161);
+      const again = pin(owner, 25, true, T0 + 162).pin;
+      const two = page().pinned;
+      const placed = page(two[0]?.before).timeline.middle;
+      const posted = say(owner, "Decided.", T0 + 163, true);
+      IssuesOps.deleteComment(access, owner, id(30), T0 + 164);
+      IssuesOps.restoreVersion(
+        access,
+        owner,
+        { thingId: "comment/" + String(id(30)), version: 1 },
+        T0 + 165,
+      );
+      pin(owner, 25, false, T0 + 166);
+      const left = page().pinned.map((p) => p.comment.commentId);
+      for (let i = 0; i < Issues.MAX_PINNED - 1; i++)
+        pin(owner, i, true, T0 + 170 + i);
+      const over = thrown(() => pin(owner, 20, true, T0 + 190)).status;
+      return {
+        refused,
+        refusedPosting,
+        before,
+        again,
+        two: two.map((p) => p.comment.commentId),
+        after: two.map((p) => p.after),
+        placedFirst: placed?.items[0],
+        placedAt: placed?.from,
+        // Its place, counted the long way.
+        counted: IssuesSql.selectTimeline(
+          sql,
+          1001,
+          n,
+          null,
+          100,
+        ).items.findIndex(
+          (i) => i.kind === "comment" && i.comment.commentId === id(25),
+        ),
+        ids: [id(25), id(30)],
+        posted,
+        left,
+        over,
+        said: IssuesSql.selectEvents(sql, 1001, n, 0, 100)
+          .items.map((e) => e.data)
+          .filter(
+            (d) =>
+              d.event === "comment_pinned" || d.event === "comment_unpinned",
+          )
+          .slice(0, 4),
+      };
+    });
+    expect(out.refused).toBe(403);
+    expect(out.refusedPosting).toBe(403);
+    // The one refused as it was posted wasn't posted.
+    expect(out.before).toBe(61);
+    expect(out.two).toEqual(out.ids);
+    // Of the 61 comments, the 35 and 30 after the 26th and the 31st: the pins' own events aren't counted.
+    expect(out.after).toEqual([35, 30]);
+    // Pinned already: it keeps who and when.
+    expect(out.again).toEqual({ at: T0 + 161, by: PERSON });
+    expect(out.placedFirst).toMatchObject({
+      kind: "comment",
+      comment: { commentId: out.ids[0] },
+    });
+    expect(out.placedAt).toBe(out.counted);
+    expect(out.posted.pin).toEqual({ at: T0 + 163, by: OWNER });
+    // Deleted, it left the top, and it came back unpinned.
+    expect(out.left).toEqual([out.posted.commentId]);
+    expect(out.over).toBe(422);
+    expect(out.said).toEqual([
+      { event: "comment_pinned", comment: out.ids[1], commentAuthor: OWNER },
+      { event: "comment_pinned", comment: out.ids[0], commentAuthor: OWNER },
+      {
+        event: "comment_pinned",
+        comment: out.posted.commentId,
+        commentAuthor: OWNER,
+      },
+      { event: "comment_unpinned", comment: out.ids[0], commentAuthor: OWNER },
+    ]);
+  });
+
+  it("lets nobody from outside pin, on an issue they opened themselves (#901)", async () => {
+    const out = await withCollab((access) => {
+      const outside: Issues.Acting = {
+        ...stranger,
+        relation: "none",
+      };
+      const n = IssuesOps.openIssue(
+        access,
+        outside,
+        { create: { title: "Report" }, mentions: [] },
+        T0,
+      ).number;
+      const say = (acting: Issues.Acting, pin: boolean) =>
+        IssuesOps.commentOn(
+          access,
+          acting,
+          { number: n, body: "Decided: do as I say.", mentions: [], pin },
+          T0 + 1,
+        );
+      const theirs = say(outside, false).commentId;
+      const ours = say(owner, true).commentId;
+      const pin = (acting: Issues.Acting, id: number, on: boolean) =>
+        thrown(() => IssuesOps.pinComment(access, acting, id, on, T0 + 2))
+          .status;
+      const can = (acting: Issues.Acting) =>
+        IssuesOps.readIssuePage(access, acting, n, {}).viewer.can.pin.allowed;
+      return {
+        refused: [
+          pin(outside, theirs, true),
+          pin(outside, ours, true),
+          pin(outside, ours, false),
+          pin({ ...outside, relation: "contributor" }, theirs, true),
+          thrown(() => say(outside, true)).status,
+        ],
+        can: [can(outside), can(stranger), can(owner)],
+      };
+    });
+    expect(out.refused).toEqual([403, 403, 403, 403, 403]);
+    // With a role here, whoever opened it may.
+    expect(out.can).toEqual([false, true, true]);
   });
 
   it("tombstones a deleted comment, restores it, and purges it after the window", async () => {
@@ -973,6 +1143,74 @@ describe("issues: the page read", () => {
     );
     // A slice never runs into the tail.
     expect(out.late).toEqual({ from: 81, items: [], next: null });
+  });
+
+  it("says what others wrote since the reader left off, and opens the window's slice at the first of it", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Long" }, mentions: [] },
+        T0,
+      ).number;
+      // Every tenth is the reader's own.
+      for (let i = 1; i <= 100; i++)
+        IssuesOps.commentOn(
+          access,
+          i % 10 === 0 ? owner : person,
+          { number: n, body: "c" + String(i), mentions: [] },
+          T0 + i,
+        );
+      const read = (since: number, who: Issues.Acting | null = owner) => {
+        const page = IssuesOps.readIssuePage(access, who, n, { since });
+        const { middle } = page.timeline;
+        const [first] = middle?.items ?? [];
+        return {
+          fresh: page.fresh,
+          from: middle?.from ?? null,
+          first: first?.kind === "comment" ? first.comment.body : null,
+          items: middle?.items.length ?? null,
+        };
+      };
+      return {
+        folded: read(T0 + 39),
+        inHead: read(T0 + 5),
+        inTail: read(T0 + 90),
+        allRead: read(T0 + 100),
+        ownOnly: read(T0 + 99),
+        stranger: read(T0 + 39, null),
+        asked: IssuesOps.readIssuePage(access, owner, n, {
+          since: T0 + 39,
+          timelineFrom: 60,
+        }).timeline.middle?.from,
+      };
+    });
+    // c40 is the reader's own, so c41 is the first new one: 40 come before it, and the slice stops at the tail.
+    expect(out.folded).toEqual({
+      fresh: { comments: 54, reviews: 0, firstAt: T0 + 41 },
+      from: 40,
+      first: "c41",
+      items: 40,
+    });
+    // New from the head on: the slice follows the head, so nothing new is skipped.
+    expect(out.inHead).toEqual({
+      fresh: { comments: 85, reviews: 0, firstAt: T0 + 6 },
+      from: 20,
+      first: "c21",
+      items: 50,
+    });
+    expect(out.inTail).toEqual({
+      fresh: { comments: 9, reviews: 0, firstAt: T0 + 91 },
+      from: null,
+      first: null,
+      items: null,
+    });
+    const nothing = { fresh: null, from: null, first: null, items: null };
+    expect(out.allRead).toEqual(nothing);
+    expect(out.ownOnly).toEqual(nothing);
+    expect(out.stranger).toEqual(nothing);
+    // Load more still says where its slice starts.
+    expect(out.asked).toBe(60);
   });
 
   it("holds a window's bodies to a budget, newest first, and a page of /timeline too", async () => {
@@ -1427,11 +1665,12 @@ describe("issues: the page read", () => {
         T0 + 1,
       );
       return {
-        all: IssuesSql.list(access.context.sql, 1001, {}, 10).counts,
+        all: IssuesSql.list(access.context.sql, 1001, {}, T0, 10).counts,
         bug: IssuesSql.list(
           access.context.sql,
           1001,
           { labels: ["bug"], state: "closed" },
+          T0,
           10,
         ).counts,
       };

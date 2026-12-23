@@ -545,6 +545,36 @@ export async function markSeen(
   return answer.previous;
 }
 
+/** The read marker of an issue's or a pull request's conversation: by ids, so a rename keeps everybody's place. */
+const placeIn = (repoId: number, number: number): string =>
+  `read:${String(repoId)}/${String(number)}`;
+
+/**
+ * How far the viewer got in a conversation the last time (ms), or undefined: never there, signed out, or it
+ * couldn't be read, since a conversation is worth showing without it. One call; none for a stranger.
+ */
+export async function leftOff(
+  s: Services,
+  repoId: number,
+  number: number,
+): Promise<number | undefined> {
+  if (s.viewerId === null) return undefined;
+  return (
+    (await markSeen(s, placeIn(repoId, number), 0).catch(() => null)) ??
+    undefined
+  );
+}
+
+/** The viewer got as far as `at` in a conversation: where they left off, unless they've been further. One call. */
+export async function reached(
+  s: Services,
+  repoId: number,
+  number: number,
+  at: number,
+): Promise<void> {
+  await markSeen(s, placeIn(repoId, number), at);
+}
+
 /** How long a push about what the viewer has open is held (docs/api/push.md). */
 const HELD_MS = 5 * 60_000;
 

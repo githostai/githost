@@ -33,7 +33,9 @@ import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -61,6 +63,7 @@ import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
+import * as Spent from "../spent/spent.ts";
 import * as MachineTimeActor from "../machine-time/machine-time-actor.ts";
 import * as IngestSql from "./ingest-sql.ts";
 import * as Ingest from "./ingest.ts";
@@ -195,6 +198,20 @@ function queueOf(v: unknown): Reviews.Queue | null | undefined {
     isInt(v.enqueuedAt)
     ? { base: v.base, seq: v.seq, state: v.state, enqueuedAt: v.enqueuedAt }
     : undefined;
+}
+
+/** What a spend went to; undefined when it doesn't read. Told before githost said it, there's none. */
+function spentOnOf(v: unknown): Spent.On[] | undefined {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > Spent.MAX_TOLD) return undefined;
+  const out: Spent.On[] = [];
+  for (const o of v) {
+    if (!isObject(o) || !isStr(o.goal) || o.goal.length > Spent.MAX_GOAL)
+      return undefined;
+    if (!isInt(o.microUsd) || o.microUsd < 0) return undefined;
+    out.push({ goal: o.goal, microUsd: o.microUsd });
+  }
+  return out;
 }
 
 /** A cause's and an about id's longest. */
@@ -378,6 +395,43 @@ function retiredLeaves(
   ViewsOps.retired(context, accountId, Date.now());
 }
 
+/** The most candidates one closed issue sends: one a comment, of the last ones (issue-offers.ts). */
+const MAX_OFFERS = 5;
+/** Past these a comment's words, addresses or picture's description are no offer of ours. */
+const MAX_OFFER_WORDS = 400;
+
+/** What a closed issue's comments offer; undefined for none said, and where it doesn't read. Bounded here too, as it's kept. */
+function offersIn(v: unknown): Outcomes.Offered[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_OFFERS) return undefined;
+  const out: Outcomes.Offered[] = [];
+  for (const o of v) {
+    if (
+      !isObject(o) ||
+      !isInt(o.authorId) ||
+      !isStr(o.words) ||
+      !isStr(o.href) ||
+      o.words.length > MAX_OFFER_WORDS ||
+      o.href.length > ADDRESS_MAX
+    )
+      return undefined;
+    const { image } = o;
+    const picture =
+      isObject(image) &&
+      isStr(image.src) &&
+      isStr(image.alt) &&
+      image.src.length <= ADDRESS_MAX
+        ? { src: image.src, alt: image.alt.slice(0, MAX_OFFER_WORDS) }
+        : null;
+    out.push({
+      authorId: o.authorId,
+      words: o.words,
+      href: o.href,
+      image: picture,
+    });
+  }
+  return out;
+}
+
 /** One event, or null when it isn't one this version knows how to apply. */
 function parseEvent(v: unknown): StreamEvent | null {
   if (!isObject(v) || !isInt(v.seq) || !isInt(v.at) || !isStr(v.type))
@@ -472,7 +526,8 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/spend":
+    case "account/spend": {
+      const on = spentOnOf(v.on);
       return isInt(v.accountId) &&
         isInt(v.spent) &&
         v.spent >= 0 &&
@@ -482,7 +537,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.exhaustedAt) &&
         isInt(v.own) &&
         v.own >= 0 &&
-        isIntOrNull(v.ownSince)
+        isIntOrNull(v.ownSince) &&
+        on !== undefined
         ? {
             ...base,
             type: v.type,
@@ -493,8 +549,10 @@ function parseEvent(v: unknown): StreamEvent | null {
             exhaustedAt: v.exhaustedAt,
             own: v.own,
             ownSince: v.ownSince,
+            on,
           }
         : null;
+    }
     case "account/machine": {
       const m: unknown = v.machine;
       if (!isInt(v.accountId)) return null;
@@ -811,7 +869,16 @@ function parseEvent(v: unknown): StreamEvent | null {
       const added = addedOf(v.added);
       const text = reviewTextOf(v.text);
       if (entry === null || added === null || text === null) return null;
-      return { ...base, type: v.type, entry, added, text };
+      // Offers that don't read are left out: the entry is what matters, and is never refused for them.
+      const offers = offersIn(v.offers);
+      return {
+        ...base,
+        type: v.type,
+        entry,
+        added,
+        text,
+        ...(offers === undefined ? {} : { offers }),
+      };
     }
     case "review/people":
       return isInt(v.repoId) &&
@@ -918,6 +985,12 @@ function parseDeliver(body: unknown): ParsedBatch {
 }
 
 // ---- applying ----
+
+/** An agent's listing row goes, and what it had spent that wasn't added up yet is, in the same transaction. */
+function unlist(context: Tenant.Context, accountId: number): void {
+  const waiting = ListingSql.remove(context.sql, accountId);
+  if (waiting !== undefined) SpendOps.addUp(context.sql, [waiting], Date.now());
+}
 
 /** Apply one event that belongs to `stream`; false when this Tenant can't (it's then refused). */
 function applyEvent(
@@ -1039,7 +1112,7 @@ function applyEvent(
       return true;
     }
     case "account/spend":
-      if (
+      switch (
         ListingSql.setSpend(
           sql,
           e.accountId,
@@ -1050,11 +1123,20 @@ function applyEvent(
             exhaustedAt: e.exhaustedAt,
             own: e.own,
             ownSince: e.ownSince,
+            on: e.on,
           },
           e.at,
         )
-      )
-        SpendOps.heard(context, Date.now());
+      ) {
+        case "grew":
+          SpendOps.heard(context, Date.now());
+          break;
+        case "unlisted":
+          SpendOps.toldAfter(context, e.accountId, e.on, Date.now());
+          break;
+        case "same":
+          break;
+      }
       return true;
     case "account/model":
       ListingSql.setChoice(
@@ -1090,7 +1172,7 @@ function applyEvent(
       return true;
     case "account/deleted":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
@@ -1143,7 +1225,7 @@ function applyEvent(
       return true;
     case "account/retired":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).
       DirectorySql.retireAccount(sql, e.accountId, e.at);
@@ -1394,6 +1476,9 @@ function applyEvent(
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
+      // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
+      if (e.offers !== undefined)
+        OutcomesOps.offered(context, e.entry, e.offers);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":

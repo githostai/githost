@@ -138,7 +138,13 @@ export type WEBHOOK_EVENTS = {
     "blocking_added",
     "blocking_removed",
   ];
-  readonly issue_comment: readonly ["created", "edited", "deleted"];
+  readonly issue_comment: readonly [
+    "created",
+    "edited",
+    "deleted",
+    "pinned",
+    "unpinned",
+  ];
   readonly pull_request: readonly [
     "opened",
     "edited",
@@ -673,6 +679,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach?: never;
@@ -715,6 +722,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach?: never;
@@ -763,6 +771,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach?: never;
@@ -811,6 +820,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach: { agent: string; act: "now" }[];
@@ -853,6 +863,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach: { agent: string; act: "now" }[];
@@ -895,6 +906,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach: { agent: string; act: "now" }[];
@@ -943,6 +955,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     }
   | {
       reach: { agent: string; act: "now" }[];
@@ -991,6 +1004,7 @@ export type Comment =
         rocket: number;
         eyes: number;
       };
+      pin: { pinned_at: string | null; pinned_by: Person } | null;
     };
 /** Why an agent isn't reading what's addressed to it, as `send` says it: a cause, and what follows its name. */
 export interface AgentWaits {

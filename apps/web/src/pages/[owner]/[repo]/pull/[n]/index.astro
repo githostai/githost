@@ -1,5 +1,11 @@
 ---
 import Opened from "../../../../../components/collab/Opened.astro";
+import LeftOff from "../../../../../components/collab/LeftOff.astro";
+import LeftOffLine from "../../../../../components/collab/LeftOffLine.astro";
+import Pinned from "../../../../../components/collab/Pinned.astro";
+import { pinnedRows } from "../../../../../lib/pinned";
+import { leftOff } from "../../../../../lib/inbox/read";
+import { lineBefore } from "../../../../../lib/left-off";
 import { blockFrom } from "../../../../../lib/account/block-links";
 import { deletableIn } from "../../../../../lib/repo/deletable-images";
 import { deletedSaid } from "../../../../../lib/comment-images";
@@ -53,13 +59,13 @@ import * as OverlapsClient from "@githost/repo/overlaps-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
-import { bodies, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { bodies, commentOf, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
-import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, ordinal, pullAction } from "../../../../../lib/collab-forms";
-import { agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
+import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -118,6 +124,8 @@ if (Astro.request.method === "POST") {
 
 const menuQ = menuQuery(Astro.url);
 const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER));
+// How far the viewer got the last time (1), before the conversation: it opens at the first entry after that.
+const since = await leftOff(s, found.repoId, num);
 // The repository (2); the pull's page read: its conversation, reviews, threads, pending review and
 // the first 100 labels and milestones (1); then, in parallel, its merge box (1), each menu
 // narrowed by what was typed (1 each, only then), GET pull for its newest sessions and queue
@@ -127,9 +135,9 @@ const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER))
 // pushed to, when a push merged it (3, #536); then the people
 // all of it names (1), its bodies as HTML (at most 3: link facts, account kinds and the render),
 // and which other repositories its cross-references come from the viewer reads (1, only when
-// there are any). At most 19 here, the shell's 2 included; 21 with both menus narrowed.
+// there are any). And where the viewer left off, first (1). At most 20 here, the shell's 2 included; 22 with both menus narrowed.
 const data = await load(Astro, async () => {
-  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })).catch(async (e: unknown) => {
+  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
     if (!(e instanceof HttpError && e.status === 404)) throw e;
     const issue = await onRepo(s, "repo issue", (a) => IssuesClient.get(a, found.repoId, num)).catch((x: unknown) => {
@@ -165,10 +173,14 @@ const data = await load(Astro, async () => {
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
     const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    // A pinned comment the timeline has folded away is drawn too, at the top.
+    const inTimeline = new Set(comments.map((c) => c.commentId));
+    comments.push(...page.pinned.map((p) => p.comment).filter((c) => !inTimeline.has(c.commentId)));
     const [who, html, readable, sources, owners, deletable, teams] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
         ...timelineIds(page.timeline),
+        ...page.pinned.map((p) => p.comment.author.accountId),
         ...reviewerIds(page.reviews, page.threads.items, page.pending),
         ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
         ...(checksRead?.people ?? []),
@@ -257,6 +269,14 @@ const overlaps = data.overlaps.groups.map((g) => overlapOf(g, who, name));
 // between as a count and a link. What the page derives comes from the entries it holds.
 const heldEntries = windowEntries(win);
 const comments = heldEntries.filter(isCommented);
+// What's pinned to the top (Pinned), each linking to its place: on this page, or on the page that draws it.
+const pins = pinnedRows(
+  page.pinned,
+  (c) => commentOf(c, who, data.html.comments.get(c.commentId), []),
+  new Set(comments.map((c) => c.id)),
+  (cursor) => withParam(Astro.url, TIMELINE_AFTER, cursor),
+);
+const pinnedIds = new Set(pins.map((p) => p.c.id));
 const eventOf = (e: (typeof heldEntries)[number]): e is IssueEvent => !isCommented(e) && !isReviewed(e);
 const can = abilities(me, repo, pull);
 // Review requests (GitHub's requested_reviewers): the author, or whoever may triage, asks, withdraws
@@ -287,7 +307,7 @@ const askedNow = inBox && askedRebase !== null && note?.kind === "ok" && note.te
 const head = pull.head.sha ?? "";
 // Provenance (GET pull's sessions): whom each agent that pushed acts for, and the sessions of the
 // pushes to this branch, which say why.
-const owners = ownersOf(pull.provenance, [pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user), ...reviewComments.items.map((c) => c.user)]);
+const owners = ownersOf(pull.provenance, [pull.user, ...comments.map((c) => c.user), ...pins.map((p) => p.c.user), ...reviews.items.map((r) => r.user), ...reviewComments.items.map((c) => c.user)]);
 // Only sessions with a link to show: one without (no URL, or one that isn't a URL) draws nothing,
 // and a heading over nothing reads as a fault.
 const sessions = (pull.provenance?.sessions ?? []).filter((x) => URL.canParse(x.url));
@@ -366,6 +386,13 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
     merged: pull.merged,
   });
 });
+// What's new since the viewer left off, and the entry its line goes above, as on an issue. A comment on a line that's
+// in no review is new in its thread, wherever that is: it's marked there, and the first one shown is linked.
+const { fresh, freshLines } = page;
+const lineAt = fresh === null ? undefined : lineBefore(timeline, fresh.firstAt);
+const news = fresh === null && freshLines === 0 ? undefined : { comments: fresh?.comments ?? 0, reviews: fresh?.reviews ?? 0, lines: freshLines };
+const newLines = new Set(since === undefined ? [] : reviewComments.items.filter((c) => c.pull_request_review_id === null && c.user.login !== me?.name && ms(c.created_at) > since).map((c) => c.id));
+const [firstNewLine] = [...newLines].sort((a, b) => a - b);
 const verb = (r: PullReview) =>
   r.state === "APPROVED" ? "approved these changes" : r.state === "CHANGES_REQUESTED" ? "requested changes" : r.state === "DISMISSED" ? "reviewed (dismissed)" : "reviewed";
 // The merge station's tone, for its icon on the rail: what the merge box's first line says.
@@ -374,7 +401,8 @@ const qe = pull.merge_queue_entry;
 const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable !== false && !(pull.merge_blockers ?? []).some((b) => b.scope === "pull" && b.rule !== "strict");
 // Merging now would skip some of the base's rule: the viewer may, but nothing here calls it ready.
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
-// Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`).
+// Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`). A check still running, or failed,
+// that no rule requires holds nothing either, but the box doesn't call it ready, so its icon isn't green.
 const clear = met || (repo.archived !== true && !pull.draft && pull.mergeable === true && pull.merge_blockers?.length === 0);
 // The roll-up is there only where there are more checks than one page of them.
 const running = checksRollup?.state === "pending" || (checks?.check_runs ?? []).some((r) => r.status !== "completed") || (status?.statuses ?? []).some((x) => x.state === "pending");
@@ -393,7 +421,7 @@ const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe 
 // "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
 const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted|This was already merged) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
 const boxNote = past ? null : note;
-const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
+const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.
@@ -442,32 +470,35 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
+          <LeftOff repoId={found.repoId} number={num} at={readAt} news={news} href={lineAt === undefined ? `${here}#left-off` : undefined} linesHref={firstNewLine === undefined ? `${here}/files` : `#discussion_r${firstNewLine}`} pinned={pins.length} />
           <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} verb="opened this" body={pull.body} html={pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
+          <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
-            {timeline.map((x) => "more" in x ? (
+            {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) =>
               it.k === "comment" ? (
-                <li {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+                <li data-at={it.at} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                   images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
+                  pinned={it.c.pinned} pinning={page.viewer.can.pin.allowed ? { action: here, entry: String(it.c.id) } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                   editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                   deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined}
                   reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={it.c.user.login === pull.user.login} /></li>
               ) : it.k === "review" ? (
-                <li {...chunkAttrs(chunk)}>
+                <li data-at={it.at} {...chunkAttrs(chunk)}>
                   <Comment id={`pullrequestreview-${it.r.id}`} user={it.r.user} block={blockFrom(me, repo, it.r.user.login)} forWhom={owners.get(it.r.user.login)} via={it.r.via ?? undefined} session={it.r.session} at={it.r.submitted_at} verb={`${verb(it.r)}${it.r.commit_id ? ` at ${short(it.r.commit_id)}` : ""}`} reach={it.r.reach} body={it.r.body} html={it.r.body_html} empty="" variant={it.r.state === "APPROVED" ? "success" : it.r.state === "CHANGES_REQUESTED" ? "danger" : "default"} actions={mayReview(it.r) ? { edit: `${here}?edit-review=${it.r.id}#pullrequestreview-${it.r.id}`, history: historyPath(name, `review/${it.r.id}`, here) } : undefined} editing={mayReview(it.r) && editReview === String(it.r.id) ? { action: here, entry: String(it.r.id), cancel: `${here}#pullrequestreview-${it.r.id}`, value: "edit-review" } : undefined}>
-                    {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} moreHref={moreOf(t)}  here={{ kind: "pull", repo: name, number: pull.number }} />)}
+                    {(byReview.get(it.r.id) ?? []).map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} change={lineChange} fresh={newLines} moreHref={moreOf(t)}  here={{ kind: "pull", repo: name, number: pull.number }} />)}
                   </Comment>
                 </li>
               ) : it.k === "thread" ? (
-                <li {...chunkAttrs(chunk)}>
+                <li data-at={it.at} {...chunkAttrs(chunk)}>
                   <Comment id={`line-thread-${it.t.root.id}`} user={it.t.root.user} forWhom={owners.get(it.t.root.user.login)} via={it.t.root.via ?? undefined} session={it.t.root.session} at={it.t.root.created_at} edited={ms(it.t.root.updated_at) > ms(it.t.root.created_at) ? it.t.root.updated_at : null} verb={it.t.file ? "commented on a file" : "commented on a line"} reach={it.t.root.reach} body={null} empty="" isAuthor={it.t.root.user.login === pull.user.login}>
-                    <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
+                    <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} fresh={newLines} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} into={into} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
-            )(x.it, x.chunk))}
+              ) : <EventRow repo={name} pinned={pinnedIds} e={it.e} into={into} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${pull.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{(it.e.event === "review_requested" ? unread.review : unread.assigned).filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown} at={x.event?.at} repo={name} number={pull.number} pull review={it.e.event === "review_requested"} />)}</EventRow>
+            )(x.it, x.chunk)}</>)}
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}

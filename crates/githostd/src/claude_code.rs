@@ -64,6 +64,40 @@ pub fn claude_ready(claude: &str, env: &[(String, String)]) -> Result<(), String
     new_enough(&String::from_utf8_lossy(&version.stdout))
 }
 
+/// How `wont_start` begins.
+pub const WONT_START: &str = "Claude Code won't start on this computer";
+
+/// Whether this Claude Code would refuse to start an agent, by its own settings: where they say its sandbox must
+/// work (`sandbox.failIfUnavailable`) and it can't here, it ends at once. `claude --bg` has answered by then that it
+/// started, and keeps no reason, so nobody would hear why (githost#930). Asked for an answer to nothing, it
+/// looks at the same thing first and asks no model. Only that refusal counts: any other error is a Claude
+/// Code that would have started.
+pub fn wont_start(claude: &str, env: &[(String, String)]) -> Option<String> {
+    // Without the person's own hooks and MCP servers, which would run each time it's asked.
+    let args = [
+        "-p",
+        "",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ]
+    .map(str::to_string);
+    let wait = std::time::Duration::from_secs(20);
+    let home = crate::util::person_home();
+    let (_, _, said) = crate::harness::run_as(claude, &args, Some(&home), env, wait).ok()?;
+    refusal(&said)
+}
+
+fn refusal(said: &str) -> Option<String> {
+    // It may say something else first, such as which files its sandbox hides.
+    let why = &said[said.find("sandbox required but unavailable")?..];
+    let why = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    let why: String = why.chars().take(600).collect();
+    Some(format!(
+        "{WONT_START}, so no agent can. Claude Code says: {why}"
+    ))
+}
+
 /// The version `claude --version` says, in the environment a session would have, if it says one.
 pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> {
     let out = std::process::Command::new(claude)
@@ -183,6 +217,29 @@ pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_claude_code_that_refuses_to_start_is_told_from_one_asked_nothing() {
+        // Both as 2.1.354 says them.
+        let refused = "\n⚠ Sandboxed commands can’t read your SSH credentials by default.\n\nError: sandbox required but unavailable: sandbox is enabled but cannot start here: Ubuntu's \
+            AppArmor restriction stops bubblewrap here\n  Refusing to start without a working sandbox (see \
+            sandbox.failIfUnavailable).\n\n";
+        assert_eq!(
+            refusal(refused).as_deref(),
+            Some(
+                "Claude Code won't start on this computer, so no agent can. Claude Code says: sandbox required but \
+                 unavailable: sandbox is enabled but cannot start here: Ubuntu's AppArmor restriction stops \
+                 bubblewrap here Refusing to start without a working sandbox (see sandbox.failIfUnavailable)."
+            )
+        );
+        for starts in [
+            "Error: Input must be provided either through stdin or as a prompt argument when using --print\n",
+            "error: unknown option '-p'\n",
+            "",
+        ] {
+            assert_eq!(refusal(starts), None, "{starts}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_installers_folder_is_looked_in_last_and_once() {

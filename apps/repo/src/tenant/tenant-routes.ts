@@ -29,6 +29,8 @@ import {
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
+/** And how many people's and organizations' keys its first page asks: the agent's owner, and whoever it has answered to. */
+const KEY_ACCOUNTS = 4;
 
 /** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
 const MAX_DELIVER_EVENTS = 100;
@@ -125,10 +127,14 @@ const TENANT_ROUTES: readonly Route[] = [
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
-    // each agent from the owner's down to it, so 10 and 1 for one three down.
+    // each agent from the owner's down to it, so 10 and 1 for one three down. And what it had spent that
+    // waited for the next step is added up then (SpendOps.addUp): to it and up to 7 agents above it, the
+    // team, and up to 6 goals of its and of the team's, 74 and 116 at most. One telling what it spent after it
+    // retired is the same: 59 and 76 measured, and 102 and 83 for its retirement (spent.test.ts). It
+    // tells only while its session ends, so one is in the floor and none in each event's.
     rows: {
-      read: 97,
-      written: 45,
+      read: 171,
+      written: 161,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -158,7 +164,7 @@ const TENANT_ROUTES: readonly Route[] = [
       "{stream: {kind, id}, seq}: a refused event applied again, as delivered now (an authority event that throws denies its agent, as on delivery). {applied: true} forgets it; {applied: false, why} keeps it. 404 not-refused. A site administrator's, through api.",
     // One event applied as /replication/deliver applies it (its floor and one event's), with the
     // refusal read and forgotten: 22 read and 6 written for a rename.
-    rows: { read: 100, written: 60 },
+    rows: { read: 174, written: 176 },
   },
   // directory
   {
@@ -420,9 +426,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/agent-keys/:accountId/uses",
     accepts: [principal],
-    subrequests: KEY_REPOS + 1,
+    subrequests: KEY_REPOS + KEY_ACCOUNTS + 1,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), each key with when the agent last used it; the repositories and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
@@ -1111,7 +1117,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // 16,279 with ROLE_WINDOW agents.
     rows: { read: 20_000, written: 0 },
     summary:
-      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
+      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&find=&everywhere=1&after=&limit=): highest role first, people before agents, each by login, `find` only logins it's in, `everywhere` only agents with a role on every repository of the owner's, whose number is said; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },
   {
     aspect: "reach",
@@ -1690,6 +1696,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/take",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take several uses away at once: {uses: [{number, user}]}, `user` an agent's id, or everyone, alone: every agent and repository that has the key. One that's gone already is no refusal. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],
@@ -1804,9 +1820,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/codespaces/use",
     accepts: [service(["auth"], "codespace-use")],
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -2032,10 +2048,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
-    rows: { read: 69, written: 0 },
+    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100.
+    rows: { read: 169, written: 0 },
     summary:
-      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2073,6 +2090,17 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 0 },
     summary:
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "spent",
+    method: "GET",
+    path: "/agents/spent",
+    accepts: [principal],
+    subrequests: 1,
+    // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
+    rows: { read: 745, written: 0 },
+    summary:
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on and what those below it spent, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2476,4 +2504,10 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };
+export {
+  KEY_ACCOUNTS,
+  KEY_REPOS,
+  MAX_DELIVER_EVENTS,
+  MAX_RECEIVE_ITEMS,
+  TENANT_ROUTES,
+};

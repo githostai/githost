@@ -553,6 +553,14 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "key-asked",
 ]);
 
+/** How else a line is said. */
+interface How {
+  /** What the line said is over: it's marked done, and none is made where there was none. */
+  readonly settled?: boolean | undefined;
+  /** To a person's phone too, under this heading (the Inbox's Delivery). */
+  readonly push?: string | undefined;
+}
+
 /** One delivery to `to` about the agent (1), its event `kind` at `now`; throws when it fails. */
 async function deliverAbout(
   access: SessionOps.RunnerAccess,
@@ -564,8 +572,7 @@ async function deliverAbout(
   fold?: Fold,
   /** What tells this event from another of its kind: when it's said again, the same one. */
   key: number | string = now,
-  /** What its line said is over: the line is marked done, and none is made where there was none. */
-  settled: boolean = false,
+  { settled = false, push }: How = {},
 ): Promise<void> {
   const { context } = access;
   const toAgent = isAgentId(to);
@@ -643,6 +650,7 @@ async function deliverAbout(
           : null,
         look: false,
         settled,
+        ...(push === undefined ? {} : { push }),
         // Nothing for a person to do, so it's there for whoever looks back and asks for no look (githost#821).
         ...(INFORMATION.has(kind) && !toAgent ? { quiet: true } : {}),
         admin: false,
@@ -975,7 +983,7 @@ async function tellLine(
   });
 }
 
-export type { Fold, Line, Stopped };
+export type { Fold, How, Line, Stopped };
 
 export {
   assignLine,

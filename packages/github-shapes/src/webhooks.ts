@@ -261,7 +261,7 @@ export const WEBHOOK_EVENTS = {
     "blocking_added",
     "blocking_removed",
   ],
-  issue_comment: COMMENT_ACTIONS,
+  issue_comment: [...COMMENT_ACTIONS, "pinned", "unpinned"],
   pull_request: [
     ...CONVERSATION,
     "ready_for_review",

@@ -13,6 +13,7 @@ import {
   type DirectoryAgent,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { wokeUnread } from "./woke-unread";
 import type { ClonePushed } from "./not-pushed";
 import type { GitEvent } from "../api";
 import {
@@ -338,6 +339,7 @@ export function sessionFrom(
             place: d.place,
             cause: d.stopCause,
           }),
+    wokeUnread: wokeUnread(d, Date.now()),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
     wokenFrom: null,
@@ -362,6 +364,7 @@ export function sessionFrom(
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     remoteControlLink: d.remoteControlLink,
     asking: d.asking,
+    setup: d.setup,
     resumed: d.resumed,
     freshWhy: d.freshWhy,
     kept: keptListOf(d.kept),
@@ -374,7 +377,7 @@ export function sessionFrom(
  */
 export function budgetFrom(
   b: Budget.State,
-  view?: Pick<Budget.View, "lowAt" | "pace">,
+  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow">,
 ): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
@@ -389,6 +392,7 @@ export function budgetFrom(
       view === undefined || view.lowAt === null
         ? null
         : { perHour: usd(view.pace.perHour) },
+    spentBelow: usd(view?.spentBelow ?? 0),
   };
 }
 
