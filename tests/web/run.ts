@@ -2477,8 +2477,8 @@ jobs:
       const next = back.html.indexOf('id="issuecomment-', line);
       expect(
         line !== -1 &&
-          back.html.slice(next, next + 4000).includes("Finding 1.") &&
-          back.html.slice(0, line).includes("Finding 20."),
+          back.html.slice(0, line).includes("Finding 19.") &&
+          /Finding \d+\./.exec(back.html.slice(next))?.[0] === "Finding 1.",
         "the line isn't above the first new comment",
       );
       const v = await audit(path, back.html);
