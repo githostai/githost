@@ -76,6 +76,17 @@ interface Version {
   readonly at: (node: ts.Node) => string;
 }
 
+/**
+ * Differences left as they are on purpose, each with why: what whoever meets one sees in those minutes, and that nothing
+ * is lost or let through. Said when nothing needs an entry any more, and it goes then.
+ */
+const ON_PURPOSE: readonly {
+  readonly field: string;
+  /** The file it's declared in. */
+  readonly declared: string;
+  readonly why: string;
+}[] = [];
+
 const GROUPS = ["apps", "packages"];
 const LEFT_OUT = new Set(["node_modules", "test", "dist"]);
 const OPTIONS: ts.CompilerOptions = {
@@ -329,25 +340,26 @@ function lacking(
     const answers = partsOf(a).filter(isObject);
     const out = new Map<string, Lack>();
     for (const one of by === "newer" ? answers : kinds) {
-      // What it's read as, of a union: the pair that shares the most names, then that lacks the fewest.
+      // What it's read as, of a union: a member that takes it whole, which may be the last release's shape kept beside
+      // the new one; else the pair that shares the most names, then that lacks the fewest.
       let best: readonly Lack[] = [];
-      let most = -1;
+      let rank: readonly number[] = [];
       for (const other of by === "newer" ? kinds : answers) {
         const [as, sent] = by === "newer" ? [other, one] : [one, other];
         const lacks = both(as, sent, path, seen);
         if (lacks === undefined) continue;
         const has = new Set(names(sentBy, sent));
         const shared = names(readBy, as).filter((n) => has.has(n)).length;
-        if (
-          shared > most ||
-          (shared === most && missing(lacks) < missing(best))
-        ) {
+        const lacked = missing(lacks);
+        const its = [shared > 0 && lacked === 0 ? 1 : 0, shared, -lacked];
+        const [at] = its.flatMap((n, k) => (n === rank[k] ? [] : [k]));
+        if (at !== undefined && (its[at] ?? 0) > (rank[at] ?? -Infinity)) {
           best = lacks;
-          most = shared;
+          rank = its;
         }
       }
       // A kind that's no longer answered isn't missed.
-      if (by === "older" && most === 0 && kinds.length > 1) continue;
+      if (by === "older" && rank[1] === 0 && kinds.length > 1) continue;
       for (const lack of best) out.set(lack.path, lack);
     }
     return [...out.values()];
@@ -545,6 +557,10 @@ function main(): number {
       if (lines.length > 0) console.log(`${what}\n  ${lines.join("\n  ")}`);
     };
     const MOST = 5;
+    const purposeOf = (f: Field) =>
+      ON_PURPOSE.find(
+        (p) => p.field === f.name && f.declared.startsWith(`${p.declared}:`),
+      );
     const fields = (all: readonly Field[]): string[] =>
       all
         .filter((f) => counts(f.declared) || f.reads.some(counts))
@@ -556,8 +572,10 @@ function main(): number {
             ...(more > 0 ? [`and ${String(more)} more`] : []),
           ].join("\n      ");
         });
-    const added = fields(found.added);
-    const removed = fields(found.removed);
+    const added = fields(found.added.filter((f) => purposeOf(f) === undefined));
+    const removed = fields(
+      found.removed.filter((f) => purposeOf(f) === undefined),
+    );
     say(
       `New since ${release}, and read as if always there. For a few minutes after a deploy an object still answers without it: read the answer as Older<T, "field"> (packages/lib/src/older.ts), and say what it is without it.`,
       added,
@@ -566,6 +584,10 @@ function main(): number {
       `Not sent any more, and ${release}'s own code still reads it. Go on sending it for one more release.`,
       removed,
     );
+    if (added.length + removed.length > 0)
+      console.log(
+        "Meant to be so? Say why in ON_PURPOSE, in apps/astro-check/answers.ts.",
+      );
     say(
       `LOOK: new reads. If the route is new too, an object on ${release} answers 404: what does whoever asked see then?`,
       found.reads.filter(counts),
@@ -573,6 +595,13 @@ function main(): number {
     say(
       `LOOK: ${release} sends these, so once nothing older runs, the Older that lets each be missing may go, with what fills it in.`,
       fields(found.mayGo),
+    );
+    const met = new Set([...found.added, ...found.removed].map(purposeOf));
+    say(
+      `LOOK: nothing differs from ${release} here any more, so these may leave ON_PURPOSE in apps/astro-check/answers.ts.`,
+      ON_PURPOSE.filter((p) => !met.has(p)).map(
+        (p) => `${p.field}, declared in ${p.declared}`,
+      ),
     );
     const failed = added.length + removed.length;
     console.log(
