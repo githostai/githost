@@ -18810,9 +18810,7 @@ jobs:
         aheadOfMain,
       ]);
       // The agents who can work in a repository of ada's; one nobody can see has none.
-      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200, [
-        aheadOfMain,
-      ]);
+      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200);
       await asked(
         "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
         200,

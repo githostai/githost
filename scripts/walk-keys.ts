@@ -9,6 +9,12 @@ import type { Walk } from "./look.ts";
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(30_000);
+  /** Until the box holds `value`; a page's own policy refuses a script given as words, so it's asked again. */
+  const holds = async (box: string, value: string): Promise<void> => {
+    for (let i = 0; i < 100 && (await page.inputValue(box)) !== value; i++)
+      await page.waitForTimeout(100);
+    check(`${box} holds ${value}`, (await page.inputValue(box)) === value);
+  };
   const main = async () =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
   const four = async (name: string) => {
@@ -116,9 +122,7 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^Give it to an agent$/);
   await page.fill("#key-agent", "scout");
   await page.press("#key-agent", "Tab");
-  await page.waitForFunction(
-    'document.querySelector("#key-agent").value === "mara/scout"',
-  );
+  await holds("#key-agent", "mara/scout");
   await press(/^See who could use/);
   await says("who can have it use the key", /mara/);
   await four("me-give");

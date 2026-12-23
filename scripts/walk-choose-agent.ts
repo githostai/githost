@@ -8,6 +8,12 @@ import type { Walk } from "./look.ts";
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check } = w;
   page.setDefaultTimeout(30_000);
+  /** Until the box holds `value`; a page's own policy refuses a script given as words, so it's asked again. */
+  const holds = async (box: string, value: string): Promise<void> => {
+    for (let i = 0; i < 100 && (await page.inputValue(box)) !== value; i++)
+      await page.waitForTimeout(100);
+    check(`${box} holds ${value}`, (await page.inputValue(box)) === value);
+  };
   const mods = `${base}/harbor/host/mods`;
   const box = page.locator("#mod-agent");
   const rows = page.locator("#mod-agent-list [role=option]");
@@ -110,9 +116,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await box.fill("lead");
   await box.press("Tab");
-  await page.waitForFunction(
-    'document.querySelector("#mod-agent").value === "harbor/lead"',
-  );
+  await holds("#mod-agent", "harbor/lead");
   await page.getByRole("button", { name: "Write the issue" }).click();
   await page.waitForURL((u) => u.pathname.endsWith("/issues/new"));
   check(
@@ -174,9 +178,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(give);
   await to.fill("team-pages");
   await to.press("Tab");
-  await page.waitForFunction(
-    'document.querySelector("#key-agent").value === "harbor/team-pages"',
-  );
+  await holds("#key-agent", "harbor/team-pages");
   await page.getByRole("button", { name: "Give the key" }).click();
   await page
     .getByText(/^Done\./)
