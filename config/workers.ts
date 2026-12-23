@@ -140,6 +140,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     www: true,
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
+    // An open page compares the version that answers with the one that drew it (apps/web/src/lib/newer.ts).
+    version: true,
     binds: [
       // LimitDomain: each address's, credential's or account's limits (@githost/lib/limits).
       edge("auth", ["AccountDomain", "LimitDomain"]),

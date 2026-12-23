@@ -10,6 +10,7 @@ import {
   paceMs,
   REFUSED_MS,
   refusedMs,
+  signedOutSince,
   SLOWEST_MS,
   standing,
   update,
@@ -252,4 +253,14 @@ void test("a box the reader opened holds its part as it is, though nothing is ty
   one(d, "[data-live-hold]").remove();
   update(d, read);
   assert.equal(one(d, ".says").textContent, "Working");
+});
+
+void test("signed out since the page was read is told from a page they may not read anymore", () => {
+  const mine = doc("<body><p>Mine</p></body>");
+  const stranger = doc("<body data-stranger><p>Sign in</p></body>");
+  const none = doc("<body><p>404</p></body>");
+  assert.equal(signedOutSince(mine, stranger), true);
+  assert.equal(signedOutSince(mine, none), false);
+  assert.equal(signedOutSince(stranger, stranger), false);
+  assert.equal(signedOutSince(stranger, mine), false);
 });
