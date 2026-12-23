@@ -99,7 +99,12 @@ function askedList(which: string): Question.List {
     through: null,
     answeredAt: null,
     takenAt: null,
+    session: "5c8d15a04e8d25ff3c7a",
     missedAt: null,
+    held: true,
+    rule: null,
+    goodUntil: null,
+    saidNo: null,
     ended: null,
     endedAt: null,
     state: "open",
@@ -377,7 +382,7 @@ function ownCodespaces(
               }
             : {
                 savedAs:
-                  "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
+                  "refs/heads/ended/ada/ledger-5555555555555555/20261219T090000Z",
                 save: {
                   failed: null,
                   unkept: ["grace/scratch-notes"],

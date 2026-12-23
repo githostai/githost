@@ -15,6 +15,7 @@ import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
 import Oid from "../../../../../components/Oid.astro";
+import OwnLinks from "../../../../../components/OwnLinks.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Ref from "../../../../../components/Ref.astro";
 import StateLabel from "../../../../../components/StateLabel.astro";
@@ -252,7 +253,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
                           const at = js === "failure" || js === "timed_out" || js === "cancelled" ? settledSteps(j).find((x) => x.conclusion === "failure" || x.conclusion === "timed_out" || x.conclusion === "cancelled") : null;
                           return at ? <span class="small failed-at">{js === "cancelled" ? "stopped" : "failed"} at {at.name}</span>
                             // None of it ran: why, in place of the step.
-                            : js === "failure" && j.ended !== null ? <span class="small failed-at">{j.ended.why}</span> : null;
+                            : js === "failure" && j.ended !== null ? <span class="small failed-at"><OwnLinks text={j.ended.why} /></span> : null;
                         })()}
                         {j.summary_bytes !== null && j.summary_bytes > 0 && <a class="small job-sum" href={`${jobPath(name, j.id)}#summary-h`}>Summary<span class="sr-only"> of {j.name}</span></a>}
                         {/* The arrow into the card shows what it waits on; words for assistive tech. */}

@@ -493,6 +493,7 @@ function deliverIn(
     d.subject.type === "Message" ||
     d.subject.type === "TranscriptAsk" ||
     d.subject.type === "KeyAsk" ||
+    d.subject.type === "PermissionAsk" ||
     d.subject.type === "OrganizationInvitation"
   ) {
     // Muted: nothing waits, nothing is told, but for what they asked for by name.
