@@ -3,7 +3,6 @@
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
-import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -28,6 +27,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
 import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
+import * as CodespaceLastOps from "./codespace-last-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
@@ -69,11 +69,13 @@ function each(
  * (runner-ops `offer`). In the caller's transaction.
  */
 function askUp(
-  sql: SqlStorage,
+  context: Account.Context,
   c: Codespace.Val,
   of: { readonly standing?: boolean; readonly letGo?: boolean },
   now: number,
 ): void {
+  const { sql } = context;
+  CodespaceLastOps.used(context, c.id, now);
   if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
   CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
 }
@@ -127,7 +129,7 @@ async function start(
         CodespaceActor.ask(context.sql, c.id, standing, now);
       else {
         askUp(
-          context.sql,
+          context,
           c,
           { letGo: how.letGo || before?.stood === true, ...standing },
           now,
@@ -331,6 +333,8 @@ function removeOne(
   now: number,
   why: DeletedWhy,
 ): void {
+  // Deleted for its age, what was saved of it stays for its person to download.
+  if (why !== "unused") CodespaceLastOps.removed(context, c.id);
   CodespaceSql.remove(context.sql, c.id);
   RunnerOps.revokeRow(
     context,
@@ -407,8 +411,18 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
+    // Up only so that its files are saved, what its machine says of itself isn't how the codespace is.
+    const its = CodespaceLastOps.hears(
+      context,
+      said.runner,
+      said.state,
+      Date.now(),
+    );
     // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
-    if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
+    if (
+      its &&
+      CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })
+    ) {
       if (said.signedIn !== null)
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
       if (said.setup !== null)
@@ -429,7 +443,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
     if (said.state === "Shutdown" || said.state === "Failed")
       CodespaceSql.setUnsaved(sql, said.runner, null, said.at);
     // Said once, so it's kept though a newer word of its state came first.
-    if (said.crash !== undefined)
+    if (its && said.crash !== undefined)
       CodespaceSql.addCrash(sql, said.runner, said.crash);
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,
@@ -622,6 +636,15 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
   const asked = CodespaceSql.selectAsk(sql, id);
   const c = CodespaceSql.selectById(sql, id);
   if (asked === undefined || c === undefined) return true;
+  // Its machine is up for its files alone: it goes down first, and says so (codespace-last-ops.ts hears).
+  const waits =
+    asked.up === true
+      ? CodespaceLastOps.waits(context, id, Date.now())
+      : undefined;
+  if (waits !== undefined) {
+    CodespaceActor.queueAsk(sql, id, waits);
+    return true;
+  }
   try {
     // A stop too: whether it's shut to its person reaches the queue only so. It never waits for that, though.
     let unheard: { readonly error: unknown } | undefined;
@@ -769,6 +792,10 @@ function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
  * it's kept is deleted, if one is: its person's setting, and nobody's act.
  */
 async function expire(context: Account.Context, now: number): Promise<void> {
+  context.storage.transactionSync(() => {
+    CodespaceLastOps.begin(context, now);
+    CodespaceLastOps.over(context, now);
+  });
   const [next] = CodespaceSql.listExpired(context.sql, now, 1);
   if (next !== undefined && next.accessEndedAt !== null) {
     const goes = await CodespaceToldOps.goesStill(context, next);
@@ -792,6 +819,7 @@ async function expire(context: Account.Context, now: number): Promise<void> {
       },
       () => {
         unkept(context, c, now);
+        CodespaceLastOps.unsaved(context, c, now);
         removeOne(
           context,
           c,
@@ -805,7 +833,11 @@ async function expire(context: Account.Context, now: number): Promise<void> {
     );
   context.storage.transactionSync(() => {
     const soon = CodespaceSql.takeWarned(context.sql, now);
-    if (soon !== undefined && soon.expiresAt !== null) {
+    if (
+      soon !== undefined &&
+      soon.expiresAt !== null &&
+      !CodespaceLastOps.told(context, soon)
+    ) {
       const days = Math.max(1, Math.round((soon.expiresAt - now) / DAY_MS));
       const inDays =
         " will be deleted in about " +
@@ -825,7 +857,9 @@ async function expire(context: Account.Context, now: number): Promise<void> {
               soon.displayName +
               inDays +
               "." +
-              unpushed(soon) +
+              (CodespaceLastOps.lookedThrough(context, soon)
+                ? ""
+                : unpushed(soon)) +
               " Open it to keep it, if your account has cloud machine time left this month."
           : "Your access to the repository of your codespace " +
               soon.displayName +

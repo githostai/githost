@@ -1543,19 +1543,27 @@ async function kept(
 ): Promise<Response> {
   const body = await bodyOf(call.request);
   const clones = body["clones"];
+  const downloads = body["downloads"];
   const failed = body["failed"];
   if (
-    !Array.isArray(clones) ||
+    (!Array.isArray(clones) && !Array.isArray(downloads)) ||
     (failed !== undefined && typeof failed !== "string")
   )
-    throw refuse(422, "the answer is {clones, failed?}");
+    throw refuse(
+      422,
+      "the answer is {clones, failed?} or {downloads, failed?}",
+    );
   await CodespaceClient.kept(
     { AccountDomain: call.env.AccountDomain, token: who.seal },
     { accountId: who.ownerId },
     id,
-    // auth reads each clone, and refuses what isn't one (422), which is answered as it came.
+    // auth reads each clone or download, and refuses what isn't one (422), which is answered as it came.
     {
-      clones: clones.filter(isCloneShaped),
+      ...(Array.isArray(downloads)
+        ? { downloads }
+        : {
+            clones: Array.isArray(clones) ? clones.filter(isCloneShaped) : [],
+          }),
       ...(failed === undefined ? {} : { failed }),
     },
   );

@@ -1,4 +1,5 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
+import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type {
   RunnerCodespaceHeldMessage,
   RunnerCodespaceUnsavedMessage,
@@ -368,7 +369,7 @@ async function codespaceKept(
   access: Client.AccountAccess,
   person: Account.Ref,
   id: string,
-  answer: Codespace.KeepAnswer,
+  answer: Codespace.KeepAnswer | Codespace.LastAnswer,
 ): Promise<void> {
   await Client.callAccount(
     access,
@@ -376,6 +377,49 @@ async function codespaceKept(
     "POST",
     "/codespaces/keep/" + encodeURIComponent(id),
     { json: answer },
+  );
+}
+
+/** `GET /codespaces/downloads`: what this person's deleted codespaces had that was never pushed. */
+async function listDownloads(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<readonly Codespace.Download[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/downloads",
+    null,
+  );
+  return response.json<readonly Codespace.Download[]>();
+}
+
+/** `GET /codespaces/downloads/:id`: its bytes, as they come. */
+async function openDownload(
+  access: Client.AccountStreamAccess,
+  person: Account.Ref,
+  id: number,
+): Promise<WorkersResponse> {
+  return await Client.callAccountStream(
+    access,
+    person,
+    "/codespaces/downloads/" + String(id),
+  );
+}
+
+/** `DELETE /codespaces/downloads/:id`: gone for good. */
+async function removeDownload(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: number,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "DELETE",
+    "/codespaces/downloads/" + String(id),
+    null,
   );
 }
 
@@ -536,6 +580,9 @@ export {
   changeCodespace as change,
   codespaceCredential as credential,
   codespaceKept as kept,
+  listDownloads,
+  openDownload,
+  removeDownload,
   getCodespace as get,
   getWithTunnel,
   heldIn,

@@ -558,7 +558,7 @@ interface StopSessionsAnswer {
  * half an hour; then answers POST /api/runner/keep/:id. It needs no sign-in and starts no agent. `token` is
  * kept in githostd's memory alone, never logged or handed to a terminal or an agent.
  */
-interface KeepJob {
+interface KeepPushed {
   readonly id: string;
   readonly kind: "keep";
   readonly ref: string;
@@ -566,8 +566,21 @@ interface KeepJob {
   readonly author: { readonly name: string; readonly email: string };
 }
 
+/**
+ * The same of a codespace that nobody has used for so long that it's deleted soon (githost#925): nothing is pushed, and
+ * all that only it has goes to downloads for its person, which name it as they do (`downloads`).
+ */
+interface KeepDownloads {
+  readonly id: string;
+  readonly kind: "keep";
+  readonly downloads: string;
+  readonly author: { readonly name: string; readonly email: string };
+}
+
+type KeepJob = KeepPushed | KeepDownloads;
+
 /** `PUT /codespace/keep`: auth's, for the codespace's person. */
-type KeepBody = Omit<KeepJob, "kind">;
+type KeepBody = Omit<KeepPushed, "kind"> | Omit<KeepDownloads, "kind">;
 
 interface TakeAnswer {
   readonly job: Job | KeepJob | null;
