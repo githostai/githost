@@ -7,6 +7,8 @@
 // it's one person's, on a computer that may not be: signing out removes it in every open tab, and a
 // page another account opens removes what the last one left.
 
+import { letGo } from "./let-go.ts";
+
 const PREFIX = "githost:box:";
 
 export interface BoxDraft {
@@ -123,8 +125,10 @@ export function clear(store: Store): void {
 export function sweep(store: Store, login: string, done: boolean): void {
   for (const k of keys(store)) {
     const d = parse(store.getItem(k));
-    if (d === undefined || d.login !== login || (done && d.sent))
+    if (d === undefined || d.login !== login) store.removeItem(k);
+    else if (done && d.sent) {
       store.removeItem(k);
-    else if (d.sent) store.setItem(k, JSON.stringify({ ...d, sent: false }));
+      letGo(store, k.slice(PREFIX.length), login, d.text);
+    } else if (d.sent) store.setItem(k, JSON.stringify({ ...d, sent: false }));
   }
 }
