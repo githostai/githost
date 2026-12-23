@@ -3,6 +3,9 @@
 // Container, up (a socket only passed through doesn't), and its end is seen.
 //
 // Unasked calls: none. A shell passes messages between two sockets.
+//
+// Access ends: not here. auth's relay (session/shell-relay.ts) is the only way in from outside, and closing its
+// end closes both of these.
 import type {
   CloseEvent,
   MessageEvent,

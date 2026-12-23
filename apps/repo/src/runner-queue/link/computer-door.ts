@@ -15,6 +15,9 @@
 // memory, and end with it, as the page's own call does.
 //
 // Unasked calls: none. Its timers end a wait or close a socket.
+//
+// Access ends: at once when the computer is removed (`closeAll`). When the person at the other end loses their access,
+// auth's relay (session/shell-relay.ts) closes its end, and this one with it.
 import type {
   MessageEvent,
   ReadableStreamReadResult,

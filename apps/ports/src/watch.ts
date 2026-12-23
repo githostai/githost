@@ -5,6 +5,8 @@
 //
 // Unasked calls: the grant again each minute while the answer goes on, at most MAX_CHECKS times, which the route
 // declares.
+//
+// Access ends: at the next minute's asking.
 import { CHECK_MS, MAX_CHECKS } from "./routes.ts";
 import type { Standing } from "./serve.ts";
 
