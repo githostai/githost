@@ -127,7 +127,8 @@ export default async function walk(w: Walk): Promise<void> {
     ] as const) {
       await page.goto(`${base}${project}/settings/access`);
       const form = page.locator("form", { has: page.locator(box) });
-      await page.locator(box).fill(name);
+      if (box === "#pja-team") await page.locator(box).selectOption(name);
+      else await page.locator(box).fill(name);
       await form.locator("button[type=submit]").click();
       await page.waitForLoadState("load");
     }

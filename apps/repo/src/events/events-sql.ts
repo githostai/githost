@@ -200,6 +200,30 @@ function selectNewest(sql: SqlStorage, limit: number): Events.Val[] {
 }
 
 /**
+ * The events of the `limit` rows before row `before` (undefined: the newest), newest first, without the
+ * stream's own puts; and the row it stopped at, to go on before. Null: the log has no more.
+ */
+function selectBefore(
+  sql: SqlStorage,
+  before: number | undefined,
+  limit: number,
+): { readonly events: Events.Val[]; readonly last: number | null } {
+  const rows = sql
+    .exec<EventRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM repo_events WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+      before ?? Number.MAX_SAFE_INTEGER,
+      limit,
+    )
+    .toArray();
+  return {
+    events: rows.filter((r) => r.type !== "stream.put").map(fromEventRow),
+    last: rows.length < limit ? null : (rows.at(-1)?.seq ?? null),
+  };
+}
+
+/**
  * The payer the newest row was written under: the one before a transfer. Undefined when the row
  * doesn't say (tenant 0, as appendEvent writes one with no payer).
  */
@@ -331,6 +355,7 @@ function selectLastAt(sql: SqlStorage, type: string): number | undefined {
 }
 
 export {
+  selectBefore,
   standingOf,
   eventsMigrations as migrations,
   appendEvent as append,
