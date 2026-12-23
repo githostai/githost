@@ -3,7 +3,7 @@ title: "Read what landed each Monday"
 does: "Every Monday, opens one issue listing the pull requests merged and the issues finished in the week before."
 writes: "One issue a week, and none after a week when nothing landed. It closes the one from the week before."
 skip: "When changes are pushed straight to the default branch: it lists pull requests and issues, not commits."
-example_what: "Opens the issue “What landed in the week of 2026-03-02”"
+example_what: "Opens the issue “What landed in the week of March 2”"
 example: "Merged\n#41 Faster search in long lists\n#38 Fix the sign-in loop on phones\n\nFinished\n#36 Say which file is too large"
 order: 2
 ---
@@ -58,9 +58,10 @@ export function register(on) {
       ...list("Finished", finished),
       ...(closed.length === 100 ? ["More changed that week than this could read, so some may be missing."] : []),
     ].join("\n");
+    const week = new Date(since).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
     const res = await $.fetch(`${e.repository.url}/issues`, {
       method: "POST",
-      body: JSON.stringify({ title: TITLE + since.slice(0, 10), body }),
+      body: JSON.stringify({ title: TITLE + week, body }),
     });
     if (!res.ok) throw new Error(`githost answered ${res.status}`);
     if (last !== undefined)

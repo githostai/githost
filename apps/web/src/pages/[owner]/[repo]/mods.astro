@@ -81,6 +81,8 @@ const q = Astro.url.searchParams;
 const did = q.get("did");
 const which = q.get("secret") ?? "";
 const file = q.get("file") ?? "";
+// What it's called, or was: one taken out is only in the offered mods now, if it was one.
+const called = mods.find((m) => m.file === file)?.title ?? OFFERED.find((o) => o.file === file)?.title ?? file;
 const asking = mayWrite && q.get("confirm") === "take-out" ? file : null;
 const confirming = q.get("confirm") === "take-back" ? q.get("name") : null;
 const ready = mayWrite ? OFFERED.filter((o) => !mods.some((m) => m.file === o.file)) : [];
@@ -89,8 +91,8 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
 ---
 <ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {error !== null && <Flash variant="danger" title="It wasn't taken out." focus>{error}</Flash>}
-  {mayWrite && did === "added" && <Flash variant="success" title={`${file} added.`} focus>githost runs it from now on.</Flash>}
-  {mayWrite && did === "taken-out" && <Flash variant="success" title={`${file} taken out.`} focus>githost doesn't run it anymore.</Flash>}
+  {mayWrite && did === "added" && <Flash variant="success" title={`${called} added.`} focus>githost runs it from now on.</Flash>}
+  {mayWrite && did === "taken-out" && <Flash variant="success" title={`${called} taken out.`} focus>githost doesn't run it anymore.</Flash>}
   {mayTakeBack && did === "taken-back" && <Flash variant="success" title={`${which} taken back.`} focus>From their next run, mods here can't send it.</Flash>}
   {mayTakeBack && did === "gone" && <Flash variant="default" title="Already taken back." focus>Mods here couldn't send {which}.</Flash>}
   {mods.length === 0 ? (
