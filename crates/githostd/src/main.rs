@@ -516,7 +516,8 @@ fn sign_in(r: &std::sync::Arc<runner::Runner>, cfg: &config::Config) {
     let cfg = cfg.clone();
     r.signs_in(move |r| {
         let over = || r.ending() || STOP.load(Ordering::Relaxed);
-        if let Err(e) = githostd::sign_in::open(&cfg.claude, over) {
+        let elsewhere = githostd::sign_in::elsewhere(|| r.signed_in());
+        if let Err(e) = githostd::sign_in::open(&cfg.claude, || over() || elsewhere()) {
             warn!("githost-runner: running {}: {e}", cfg.claude);
         }
         if !over() && signed_out(&cfg) {
