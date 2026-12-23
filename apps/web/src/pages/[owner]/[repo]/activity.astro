@@ -1,7 +1,8 @@
 ---
 /**
  * Code → Activity: every update to a branch or tag, newest first, attributed to the identity that
- * made it; `?refs=all` adds every other ref (queue places, locks, pull requests' refs), the whole
+ * made it, under the day it happened. The views above the list are every branch and tag, only the
+ * default branch (what reached `main`), and `?refs=all`, which adds every other ref (queue places, locks, pull requests' refs), the whole
  * audit trail. With
  * `?ref=refs/heads/x` it is that branch's history of tips: each update with who made it and when,
  * and, where a force push or deletion kept the tip it replaced, until when that tip is kept and
@@ -22,6 +23,7 @@ import Blankslate from "../../../components/Blankslate.astro";
 import Confirm from "../../../components/Confirm.astro";
 import Flash from "../../../components/Flash.astro";
 import Pagination from "../../../components/Pagination.astro";
+import SubNav from "../../../components/SubNav.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import LogTable from "../../../components/LogTable.astro";
 import RestoreConfirm from "../../../components/RestoreConfirm.astro";
@@ -101,18 +103,29 @@ const deletion = confirming?.new !== undefined && confirming.new !== null && /^0
 // Unread, the question is asked as usual: a restore leaves a name in use alone whatever the page said.
 const inUse = deletion && confirming !== undefined && (await nameInUse(s, found.repoId, confirming.ref).catch(() => false));
 const b = ref ? refName(ref) : null;
+// What reached the default branch answers "did anything else go in?", so it's one press from here. Another branch's
+// or a tag's own updates, opened from a row, stand after it.
+const main = repo.defaultBranch === null ? undefined : `refs/heads/${refName(repo.defaultBranch)}`;
+const views = [
+  { label: "Every branch and tag", href: repoActivityPath(name, null), current: ref === null && !all },
+  ...(main === undefined ? [] : [{ label: `Only ${refName(main)}`, href: repoActivityPath(name, main), current: ref === main }]),
+  ...(b === null || ref === main ? [] : [{ label: `Only ${b}`, href: repoActivityPath(name, ref), current: true }]),
+  { label: "Every ref", href: repoActivityPath(name, null, { all: true }), current: all },
+];
 ---
 <Layout title={b ? `Activity · ${b} · ${name}` : `Activity · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
   <PageHeader title="Activity" named>
     <Fragment slot="description">
       {b
-        ? <>Every update to <span class="ref"><span class="ref-t">{b}</span></span>, newest first. A tip that a force push or deletion replaced is kept for {RESTORE_WINDOW_DAYS} days{canWrite ? ", and can be restored" : ""}. <span class="ink-links"><a href={repoActivityPath(name, null)}>Show every branch and tag</a></span>.</>
+        ? <>Every update to <span class="ref"><span class="ref-t">{b}</span></span>, newest first. A tip that a force push or deletion replaced is kept for {RESTORE_WINDOW_DAYS} days{canWrite ? ", and can be restored" : ""}.</>
         : <>{all ? "Every ref update, the merge queue's and locks' too," : "Every update to a branch or tag,"} attributed to the identity that made it, whatever its commits claim. Tips that force pushes and deletions replaced are kept for {RESTORE_WINDOW_DAYS} days.</>}
+      {/* Pushes only: somebody asking what happened needs the rest too. */}
+      <span class="ink-links"> Issues, comments and reviews are in <a href="/activity">everybody's activity</a>.</span>
       {canRemove && <> <span class="ink-links">A commit that held a secret can be <a href={removalsPath(name)}>removed for good</a>.</span></>}
-      {!b && <> <span class="ink-links">{all ? <a href={repoActivityPath(name, null)}>Show branches and tags only</a> : <a href={repoActivityPath(name, null, { all: true })}>Show all refs</a>}</span></>}
     </Fragment>
   </PageHeader>
   <div class="stack">
+    <SubNav label="Which updates" items={views} />
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
     {refusal && !refusal.field && <Flash variant="danger" title="Not restored." focus={refusal.offer === undefined}>{refusal.text}</Flash>}
     {removing && removing.archived && (

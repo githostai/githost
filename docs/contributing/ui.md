@@ -223,6 +223,12 @@ comes from a cookie the browser sets, or from a guess on someone's first page, a
 its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself. A page left open keeps its times true too:
 "just now" becomes "3 minutes ago", and a time in a live region changes without being read aloud.
 
+- **A list of what happened has a heading for each day, and the time of day on each row,** so somebody asked about two in
+  the morning finds it by looking, on a phone too: Activity and the audit log. On a phone the
+  time stays at the end of the row's first line, so the times are a column to run an eye down. `dayHeading` words the days, a
+  heading row carries `data-day`, and the browser moves the headings to its own days when the server's guess was wrong.
+- **A list of how things stand says how long ago:** issues, branches, repositories. Agents has the days too, with how long ago on each row,
+  since it's read to see how fresh something is.
 - **A page cached for strangers is drawn with no zone,** so it can't hand one person's to another.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
