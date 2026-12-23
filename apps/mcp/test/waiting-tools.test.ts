@@ -300,7 +300,11 @@ describe("waiting_for_me", () => {
                 read: false,
                 asks: false,
                 mentions: [
-                  { by: PERSON.id, passages: ["@mona 1950 or 1900?"] },
+                  {
+                    by: PERSON.id,
+                    passages: ["@mona 1950 or 1900?"],
+                    wrote: { what: "comment", id: 12 },
+                  },
                 ],
               },
             ],

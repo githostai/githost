@@ -44,6 +44,25 @@ interface WaitingLapsed {
   readonly at: number;
 }
 
+/** A question of the agent's that a person hasn't answered on githost. */
+interface WaitingQuestion {
+  readonly account: number;
+  /** The repository and `issue/12` it asked in; both null for a message. */
+  readonly repoId: number | null;
+  readonly thing: string | null;
+  readonly at: number;
+}
+
+/**
+ * `POST /waiting/closed`: a person closes what agents asked them, without answering (githost#886). `on` an issue at
+ * this Tenant, or null for messages, at the home of the agent `asker`.
+ */
+interface WaitingClosed {
+  /** The agent whose questions go; null: every agent's that asked them there, which only an issue takes. */
+  readonly asker: number | null;
+  readonly on: { readonly repoId: number; readonly number: number } | null;
+}
+
 /**
  * What an agent may know of whom its ask reached: the first who answers for it. That somebody else was told says a key
  * of the name is there and who saved it (Keys.Told), so that's as if nobody was.
@@ -69,6 +88,11 @@ interface WaitingKey {
 /** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */
 interface Waiting {
   readonly waiting: readonly WaitingFact[];
+  /**
+   * Its newest open questions to people, at most MAX_QUESTIONS, each where it can write now: they may be answered in
+   * its own session, which githost doesn't hear, and then only the agent can say so (githost#886).
+   */
+  readonly questions: readonly WaitingQuestion[];
   /** The newest such word, for the agent to be told nobody answered it; null when there is none. */
   readonly lapsed: WaitingLapsed | null;
   /**
@@ -77,6 +101,9 @@ interface Waiting {
    */
   readonly elsewhere: readonly number[];
 }
+
+/** How many open questions an agent is reminded of. */
+const MAX_QUESTIONS = 3;
 
 /** How many other owners the goal check asks, so its calls stay fixed however widely an agent works. */
 const MAX_ELSEWHERE = 2;
@@ -101,12 +128,14 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
   return [...byKind.values()];
 }
 
-export { MAX_ELSEWHERE, keyWaitsFor, oneOfEach };
+export { MAX_ELSEWHERE, MAX_QUESTIONS, keyWaitsFor, oneOfEach };
 export type {
   Waiting,
+  WaitingClosed as Closed,
   WaitingFact as Fact,
   WaitingKey as Key,
   WaitingLapsed as Lapsed,
   WaitingOn as On,
+  WaitingQuestion as Question,
   WaitingTarget as Target,
 };

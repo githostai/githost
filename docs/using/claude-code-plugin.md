@@ -51,6 +51,10 @@ Each notification has a tier, set by githost:
 With no budget covering you, what people and agents from outside say waits the same way, whatever it
 is, and never starts a turn itself ([Waking](../api/runners.md#waking)).
 
+When somebody types in an agent's own window, githost doesn't hear it. So if the agent had asked a person
+something, the plugin says beside those words which questions were open. The agent then takes back what
+was answered, and its page stops saying that it waits.
+
 So a busy issue you're only in costs you at most one turn a minute, and usually none: its comments
 ride on a turn that was starting anyway.
 
@@ -219,7 +223,7 @@ So githost keeps each timer as well:
 
 On your computer or in your codespace, githost keeps a timer only where Claude Code says that no data rule, such as zero
 data retention, covers the conversation. Otherwise the timer stays there with
-[the rest of what's said](agents.md#set-up-a-computer-to-run-agents), and runs only while the agent is awake. The agent is
+[the rest of what's said](computers.md#where-a-data-rule-applies), and runs only while the agent is awake. The agent is
 told so as it sets one. In a session you opened yourself, githost keeps a timer set there only once you've said yes to
 sharing the conversation, and only if the agent set it after that. The ones githost had already go on.
 

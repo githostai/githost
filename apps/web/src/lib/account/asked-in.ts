@@ -8,19 +8,46 @@
 import { readableRepos } from "../home/read";
 import type { Services } from "../services/request";
 import { asksYou, type Spoke } from "./spoke-words";
-import { askWords, onOf } from "./ask-words.ts";
+import {
+  askWords,
+  onOf,
+  overOn,
+  type AskedThere,
+  type AskWords,
+} from "./ask-words.ts";
 import { askedThere } from "./asked-there.ts";
 
-export { askShown } from "./ask-words.ts";
+export { askShown, atWrote } from "./ask-words.ts";
 
 /** Where the rows asked the viewer: repositories by id, named as they read them, and each agent's question by login. */
 export interface AskedIn {
   readonly names: ReadonlyMap<number, string>;
-  /** By the agent's login, lowercased: what it asked, in its words. */
-  readonly words: ReadonlyMap<string, string>;
+  /** By the agent's login, lowercased: what it asked, in its words, and the comment it asked in. */
+  readonly words: ReadonlyMap<string, AskWords>;
+  /** By the agent's login, lowercased: what the reader has answered or put away, which the agent hasn't heard yet. */
+  readonly over: ReadonlyMap<string, NonNullable<AskedThere["over"]>>;
 }
 
-export const NONE_ASKED: AskedIn = { names: new Map(), words: new Map() };
+export const NONE_ASKED: AskedIn = {
+  names: new Map(),
+  words: new Map(),
+  over: new Map(),
+};
+
+/**
+ * A row as the reader left it: a question they've answered or put away isn't theirs any more, whether or not the
+ * agent has read that (githost#388).
+ */
+export function asLeft(r: Spoke, asked: AskedIn, self: number | null): Spoke {
+  const over = asked.over.get(r.login.toLowerCase());
+  return over === undefined || self === null
+    ? r
+    : {
+        ...r,
+        asks: null,
+        wroteBack: { id: self, at: over.at, answered: over.answered },
+      };
+}
 
 /** Where `rows` asked the viewer, `reader` by login, in a comment, and what. */
 export async function askedIn(
@@ -48,14 +75,17 @@ export async function askedIn(
     ),
   ]);
   const names = repos?.names ?? new Map<number, string>();
-  const words = new Map<string, string>();
+  const words = new Map<string, AskWords>();
+  const over = new Map<string, NonNullable<AskedThere["over"]>>();
   for (const { agent, on } of asking) {
+    const ended = overOn(there, on, agent.asks?.since ?? 0);
+    if (ended !== null) over.set(agent.login.toLowerCase(), ended);
     const w = names.has(on.repoId)
       ? askWords(there, agent.id, on, reader)
       : null;
     if (w !== null) words.set(agent.login.toLowerCase(), w);
   }
-  return { names, words };
+  return { names, words, over };
 }
 
 /** Where a comment it asked in is: an issue's or a pull request's page, or null for anything else. */

@@ -1,0 +1,28 @@
+---
+/**
+ * Close without answering, for one question an agent asked the reader (githost/githost#886): it stands after the way
+ * to answer, and quieter than it.
+ *
+ * @example <CloseQuestion login="mara/tide-lead" shown="tide-lead" on="/mara/tides/issues/1" />
+ */
+import { agentPath } from "../../lib/format";
+import Button from "../Button.astro";
+
+interface Props {
+  login: string;
+  /** Its name as the page says it. */
+  shown: string;
+  /** The issue or pull request it asked on, as this site links it; null for a message. */
+  on: string | null;
+  size?: "sm" | "md";
+}
+const { login, shown, on, size = "sm" } = Astro.props;
+---
+<form method="post" action={`${agentPath(login)}/close`} data-live-key="close">
+  <input type="hidden" name="on" value={on ?? ""} />
+  <input type="hidden" name="back" value={Astro.url.pathname + Astro.url.search} />
+  <Button type="submit" size={size} variant="invisible">Close without answering<span class="sr-only"> {shown}</span></Button>
+</form>
+<style>
+  form { margin: 0; }
+</style>

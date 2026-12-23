@@ -101,8 +101,8 @@ const REASONS: readonly Reason[] = [
     what: "started on the organization's laptop, which is off",
     page: { at: ".ah", says: REEF },
     row: REEF,
+    // On Home it's among those that may go on by themselves, which come last and may only be named.
     never: /\b(working|starting)\b|Waiting for you/,
-    home: REEF,
   },
 ];
 
@@ -120,7 +120,7 @@ const plain = (t: string): string =>
   t.replace(/\s+/g, " ").replaceAll("’", "'").trim();
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, seed, shot, check } = w;
   const open = async (path: string): Promise<void> => {
     await page.goto(base + path);
     await page.waitForTimeout(600);
@@ -169,11 +169,66 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/");
   await shot("home", true);
   const home = await page
-    .locator(".hl-agent")
+    .locator(".hl-agent, .wt-row")
     .all()
     .then((all) =>
       Promise.all(all.map(async (r) => plain(await r.innerText()))),
     );
+
+  // Both of the organization's agents that failed to start are on one computer: Home leads there, and its page names it.
+  const there = page.getByRole("link", { name: "See the computer" }).first();
+  const offered = (await there.count()) > 0;
+  check(
+    "Home leads to the computer that isn't signed in to Claude",
+    offered,
+    (await seen("section.tr li")).join(" | "),
+  );
+  if (offered) {
+    // As githost-runner reports it where Claude has no sign-in, which is why those agents stopped.
+    const told = await fetch(`${base}/api/runner/report`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.runner?.token ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sessions: seed.live ?? [],
+        folders: [],
+        disk_free: 182_400_000_000,
+        budgets: true,
+        claude_signed_in: false,
+      }),
+    });
+    check("the computer says it isn't signed in", told.ok, told.status);
+    await there.click();
+    await page.waitForLoadState();
+    const status = plain(await page.locator(".rv-sum").innerText());
+    check(
+      "its page says the same as Home",
+      status.includes("No Claude sign-in found"),
+      status,
+    );
+    check(
+      "and how to sign in there",
+      (await page.getByText("claude auth login").count()) > 0,
+    );
+    const name = plain(await page.locator("h1").first().innerText());
+    check(
+      "and its page names that computer, and the agents there",
+      name !== "" && !/not found/i.test(name),
+      { name, at: page.url() },
+    );
+    await shot("computer", true);
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await open("/");
+        await shot(`home-${String(width)}-${colorScheme}`, false);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
 
   for (const r of REASONS) {
     const short = r.login.slice(r.login.indexOf("/") + 1);
