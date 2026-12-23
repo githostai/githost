@@ -56,7 +56,9 @@ const lines = code.trimEnd().split("\n").length;
     <section class="offer-sec" aria-labelledby="would">
       <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
       <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
-      <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+      <div class="panel panel-pad">
+        <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+      </div>
     </section>
     <form method="post" action={here} class="offer-add">
       <Button variant="primary" type="submit">Add this mod</Button>

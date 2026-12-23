@@ -113,7 +113,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
         </Fragment>
       </PageHeader>
       <div class="stack-lg mods">
-        {mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} here={here} takeOut={mayWrite ? { asking: asking === m.file, pull: target.kind === "branch" } : undefined} />)}
+        <ul class="sheet" aria-label="Mods here">{mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} here={here} takeOut={mayWrite ? { asking: asking === m.file, pull: target.kind === "branch" } : undefined} />)}</ul>
         {ready.length > 0 && <ModCards mods={ready} here={here} />}
         {mayWrite && <ModAsk here={here} accessHref={accessHref} agents={agents} />}
         {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}

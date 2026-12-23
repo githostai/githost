@@ -45,22 +45,20 @@ const got: Answer = me === null || mod === undefined ? null : await onRepo(servi
   : "refused" in got ? <p class="trial-none">githost couldn't try it here. {got.refused}</p>
   : got.did.length === 0 ? <p class="trial-none">Nothing. It ran and found nothing here to act on, so it would have written nothing.</p>
   : (
-    <>
-      <ul class="sheet">
-        {got.did.map((d) => (
-          <li class="trial">
-            <p class="trial-what">{d.what}</p>
-            {d.text !== null && <p class="trial-text">{d.text}</p>}
-          </li>
-        ))}
-      </ul>
+    <div class="trials">
+      {got.did.map((d) => (
+        <div class="trial">
+          <p class="trial-what">{d.what}</p>
+          {d.text !== null && <p class="trial-text">{d.text}</p>}
+        </div>
+      ))}
       {got.more && <p class="trial-none">A trial stops at the first thing a mod writes, so it may go on to do more.</p>}
-    </>
+    </div>
   )}
 <style>
-  .trial { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--gap-rows) var(--pad-inline); }
-  .trial + .trial { border-top: 1px solid var(--border-muted); }
+  .trials { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .trial { display: flex; flex-direction: column; gap: var(--space-line); }
   .trial-what { margin: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-  .trial-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 24em; overflow-y: auto; }
-  .trial-none { margin: 0; padding-inline: var(--head-inset); color: var(--fg-muted); }
+  .trial-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .trial-none { margin: 0; color: var(--fg-muted); }
 </style>

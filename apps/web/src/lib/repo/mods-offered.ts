@@ -79,6 +79,15 @@ function written(body: string | null): {
   return { title: of("title"), body: of("body") };
 }
 
+/** Why a hook that failed did: what it threw, and what githost had said of its last call. */
+function failedAs(h: Trial["hooks"][number]): string {
+  const last = h.calls.at(-1);
+  const said = (h.message ?? "").replace(/^threw: /, "").replace(/\.$/, "");
+  return last === undefined || last.message === null
+    ? `${said}.`
+    : `${said}, to ${last.method} ${last.url}: ${last.message}`;
+}
+
 /**
  * What a trial says its mod would have done now, for `viewer`; empty: nothing. A trial stops at a mod's first call
  * that isn't a read, so what it would have written after that isn't known (`more`).
@@ -119,7 +128,7 @@ export function wouldHave(
             ]
           : [{ what: `Call ${stop.method} ${stop.url}`, text: said.body }]),
       ...(h.message !== null && stop === undefined
-        ? [{ what: "Fail", text: h.message }]
+        ? [{ what: "Fail", text: failedAs(h) }]
         : []),
     ];
   });

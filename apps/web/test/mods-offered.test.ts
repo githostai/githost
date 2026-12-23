@@ -114,11 +114,29 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     did: [{ what: "Open the issue “What landed”", text: "- #1" }],
     more: true,
   });
+  const failed = tried({
+    outcome: "threw",
+    message: "threw: githost answered 422",
+    calls: [
+      {
+        method: "GET",
+        url: "https://githost.ai/x",
+        to: "githost",
+        body: null,
+        status: 422,
+        message: "since must be an ISO 8601 time",
+        stopped: false,
+      },
+    ],
+  });
+  assert.deepEqual(wouldHave(failed, "mona").did, [
+    {
+      what: "Fail",
+      text: "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
+    },
+  ]);
   assert.deepEqual(
-    wouldHave(
-      tried({ outcome: "threw", message: "threw: githost answered 500" }),
-      "mona",
-    ).did,
-    [{ what: "Fail", text: "threw: githost answered 500" }],
+    wouldHave(tried({ outcome: "timeout", message: "timed out." }), "mona").did,
+    [{ what: "Fail", text: "timed out." }],
   );
 });
