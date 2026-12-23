@@ -159,19 +159,35 @@ describe("answer_question", () => {
       const r = await callTool(w, w.accounts[who].token, "answer_question", no);
       expect(at(r.body, "error", "code"), who).toBe(-32602);
     }
-    const r = await rpc(w, {
-      token: w.accounts.connector.token,
-      method: "tools/call",
-      modern: true,
-      params: {
-        name: "answer_question",
-        arguments: no,
-        _meta: {
-          "io.modelcontextprotocol/clientInfo": { name: "claude-code" },
+    const inClaudeCode = async (name: string, args: object) => {
+      const r = await rpc(w, {
+        token: w.accounts.connector.token,
+        method: "tools/call",
+        modern: true,
+        params: {
+          name,
+          arguments: args,
+          _meta: {
+            "io.modelcontextprotocol/clientInfo": { name: "claude-code" },
+          },
         },
-      },
-    });
-    expect(at(r.body, "error", "code")).toBe(-32602);
+      });
+      return r.body;
+    };
+    expect(at(await inClaudeCode("answer_question", no), "error", "code")).toBe(
+      -32602,
+    );
+    // There they read what's asked, and hear where to answer it.
+    const read = await inClaudeCode("questions", { agent: "scout" });
+    const text = String(at(read, "result", "content", 0, "text"));
+    expect(text).toContain("rm -r build");
+    expect(text).toMatch(
+      /They answer it on scout's page: \S+\/agents\/mona\/scout/,
+    );
+    expect(text).not.toContain("They can allow it once");
+    expect(at(read, "result", "structuredContent", "question", "can")).toEqual(
+      [],
+    );
     expect(answers()).toEqual([]);
   });
 });

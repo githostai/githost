@@ -2343,7 +2343,11 @@ describe("the tool table", () => {
     // In Claude Code, where one of their agents may be what reads it, not answering what an agent asks to do
     // (githost#841), and the plugin's few too, at the end: it refuses a plugin's call to a tool that isn't
     // listed (githost#287). By the name it gives on each request, or, before 2026, at initialize.
-    const withPlugin = [...CONNECTOR_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name);
+    const withPlugin = [
+      ...CONNECTOR_TOOLS.map((t) => t.name),
+      "questions",
+      ...PLUGIN_TOOLS.map((t) => t.name),
+    ];
     const named = async (name: string, modern: boolean) => {
       const { token } = w.accounts.connector;
       const clientInfo = { name, version: "2.1.354" };
