@@ -1,21 +1,21 @@
 // The lfs aspect's handlers: every route of LFS_ROUTES. A refusal of the caller is an answer
 // (git.ts refusalOf), as git's own routes give, so git-lfs is told what git would be.
 import { HttpError } from "@githost/lib/http-error";
-import { requireService } from "@githost/lib/claims";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
-import {
-  anonymous,
-  GIT_FETCH,
-  GIT_PUSH,
-  opened,
-  refusalOf,
-} from "../git/git.ts";
+import { anonymous, opened, refusalOf } from "../git/git.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import { requireCaller } from "./lfs-caller.ts";
+import * as LfsBorrow from "./lfs-borrow.ts";
 import * as LfsOps from "./lfs-ops.ts";
-import { parseBatch, parseThrough, parseVerify } from "./lfs-parse.ts";
+import {
+  parseBatch,
+  parseLoan,
+  parseThrough,
+  parseVerify,
+} from "./lfs-parse.ts";
 import { LFS_ROUTES } from "./lfs-routes.ts";
 
 async function routeLfs(
@@ -26,6 +26,8 @@ async function routeLfs(
   const { route } = matchRoute(LFS_ROUTES, request.method, url.pathname);
   requireAccepted(route, openedOf(access));
   const body = await readBody(request);
+  if (route.path === "/lfs/lent")
+    return json({ files: LfsBorrow.lend(access.context, parseLoan(body)) });
   const now = Date.now();
   const claims = opened(access);
   /** `ask`, for a caller git itself would serve; else git's refusal of them. */
@@ -34,7 +36,7 @@ async function routeLfs(
     ask: () => Promise<T>,
   ): Promise<Response> => {
     try {
-      requireService(claims, push ? GIT_PUSH : GIT_FETCH);
+      requireCaller(claims, push);
       return json(await ask());
     } catch (error) {
       // A file that isn't here is the file's 404, not the repository's.
