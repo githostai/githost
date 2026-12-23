@@ -1,6 +1,6 @@
 // What an agent said back to the messages written to it (githost#874), under each of them on its pages. An
 // agent answers where it reads, in its session, and auth keeps where in the conversation it did (GET /answers).
-import type * as Session from "@githost/auth/session";
+import * as Session from "@githost/auth/session";
 
 type Answer = Session.Answers["answers"][number];
 type Words = NonNullable<Answer["first"]>;
@@ -35,7 +35,7 @@ export type Under =
   | { readonly kind: "silent"; readonly session: string };
 
 /** Most messages asked about at once, the newest (auth's own limit). */
-export const ANSWERS_ASKED = 10;
+export const ANSWERS_ASKED = Session.MAX_ANSWERS;
 
 /** How long after a turn its last lines may still be on their way: its answer is asked for once more within it. */
 export const SETTLES_MS = 30_000;

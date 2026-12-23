@@ -80,7 +80,7 @@ to what the page drew listens for `githost:page-written` and adds to it again.
 ## An answer goes under the message it answers
 
 An agent answers in its session, where it read the message, so the page asks auth what it said there (`GET /answers`, one call for
-the ten newest messages a person wrote; `read-answers.ts`). Auth keeps where the words are and never the words, and answers
+the newest messages a person wrote, at most `Session.MAX_ANSWERS`; `read-answers.ts`). Auth keeps where the words are and never the words, and answers
 only for a session the reader may open, saying nothing of any other, so the page then says only that the message was read.
 `answers.ts` decides what goes under which message, with no request of its own: the first words after it, then the turn's
 last; words that several of somebody's messages share go under the newest, and the others lead to it; two people have them each. While a turn
