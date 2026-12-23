@@ -46,6 +46,8 @@ import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as RepoStandsClient from "../../src/repo-stands/repo-stands-client.ts";
 import * as SessionAppsClient from "../../src/session-apps/session-apps-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
+import type * as Question from "../../src/question/question.ts";
+import * as QuestionClient from "../../src/question/question-client.ts";
 import * as TimerClient from "../../src/timer/timer-client.ts";
 import type * as Timer from "../../src/timer/timer.ts";
 import type * as Removal from "../../src/removal/removal.ts";
@@ -978,6 +980,29 @@ const CALLS = {
     f: Fixture<Goal.AnsweredBody, unknown>,
     sent: Sent[],
   ) => GoalClient.answeredOnGoal(account(f, sent), refOf(f), f.body),
+  "GET /questions": (f: AnyFixture, sent: Sent[]) =>
+    QuestionClient.listQuestions(account(f, sent), refOf(f)),
+  "POST /questions": (f: Fixture<Question.OpenBody, unknown>, sent: Sent[]) =>
+    QuestionClient.openQuestion(account(f, sent), refOf(f), f.body),
+  "POST /questions/:id/answer": (
+    f: Fixture<Question.AnswerBody, unknown>,
+    sent: Sent[],
+  ) =>
+    QuestionClient.answerQuestion(
+      account(f, sent),
+      refOf(f),
+      arg(f, 0),
+      f.body,
+    ),
+  "POST /questions/:id/take": (
+    f: Fixture<Question.From, unknown>,
+    sent: Sent[],
+  ) => QuestionClient.takeAnswer(account(f, sent), refOf(f), arg(f, 0), f.body),
+  "POST /questions/:id/over": (
+    f: Fixture<Question.OverBody, unknown>,
+    sent: Sent[],
+  ) =>
+    QuestionClient.endQuestion(account(f, sent), refOf(f), arg(f, 0), f.body),
   "PUT /timers": (f: Fixture<Timer.SyncBody, unknown>, sent: Sent[]) =>
     TimerClient.syncTimers(account(f, sent), refOf(f), f.body),
   "POST /goal/calls": (f: Fixture<Goal.CallBody, unknown>, sent: Sent[]) =>

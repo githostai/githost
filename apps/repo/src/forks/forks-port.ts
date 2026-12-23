@@ -4,6 +4,7 @@
 import type * as Acts from "../acts/acts.ts";
 import type { Principal } from "@githost/lib/claims";
 import type * as Repo from "../repo/repo.ts";
+import type * as Lfs from "../lfs/lfs.ts";
 import type * as Forks from "./forks.ts";
 
 interface ForksPort {
@@ -90,6 +91,14 @@ interface ForksPort {
     readers: readonly Repo.Actor[],
     branch: string,
   ): Promise<Forks.ReadersAnswer | "gone">;
+  /**
+   * Files in Git LFS that repository `lenderId` has, for the borrower (its `lfs/lent`); "gone" once it's
+   * purged, isn't in the network, or is less widely read than the borrower.
+   */
+  files(
+    lenderId: number,
+    loan: Lfs.Loan,
+  ): Promise<readonly Lfs.Lent[] | "gone">;
   /** `holder` borrows `keys` (≤ MAX_LEDGER_KEYS) in network `networkId`. */
   borrow(
     networkId: number,

@@ -14,6 +14,7 @@ import type { Given } from "@githost/lib/agent-roles";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
+import type * as Spent from "../spent/spent.ts";
 import type * as Usage from "../usage/usage.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
@@ -237,6 +238,11 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /**
+   * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
+   * words in double quotes, "" for no goal, or Spent.UNNAMED.
+   */
+  readonly on: readonly Spent.On[];
 }
 
 /**
@@ -483,11 +489,6 @@ interface FeedRewordedEvent extends StreamEventBase {
   readonly excerpt: Excerpt;
 }
 
-/** What a closed issue offers to try, as its last comments stand; none takes away what it did (outcomes-ops.ts). */
-interface IssueOffersEvent extends StreamEventBase, Outcomes.Offering {
-  readonly type: "issue/offers";
-}
-
 interface ReviewUpsertEvent extends StreamEventBase {
   readonly type: "review/upsert";
   readonly entry: Reviews.Entry;
@@ -498,6 +499,11 @@ interface ReviewUpsertEvent extends StreamEventBase {
    * SEARCH_TEXT characters together.
    */
   readonly text: Reviews.Text;
+  /**
+   * What a closed issue's last comments offer to try, newest first and one an author; empty takes away
+   * what it offered, and absent says nothing of it (outcomes-ops.ts offered).
+   */
+  readonly offers?: readonly Outcomes.Offered[] | undefined;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
@@ -567,7 +573,6 @@ type RepoEvent =
   | RepoTagsReplacedEvent
   | FeedEvent
   | FeedRewordedEvent
-  | IssueOffersEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
   | ReviewBlocksEvent
@@ -654,7 +659,6 @@ export type {
   RepoTagsReplacedEvent,
   FeedEvent,
   FeedRewordedEvent,
-  IssueOffersEvent,
   FeedSubject as Subject,
   ReviewUpsertEvent,
   ReviewPeopleEvent,

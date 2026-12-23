@@ -448,6 +448,113 @@ describe("a start's pick", () => {
     });
   });
 
+  /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */
+  async function startBesideWiki(
+    stored: Readonly<Record<string, unknown>> | null,
+    repos?: string[],
+  ): Promise<{ sent: unknown; ms: number }> {
+    await world();
+    const named: [number, string][] = [[902, "site"]];
+    if (stored !== null) named.push([903, "site.wiki"]);
+    for (const [id, name] of named)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+            "VALUES (?, ?, ?, ?, 0, 'ready', 0)",
+        )
+        .bind(id, ACCOUNTS.person, name, name)
+        .run();
+    if (stored === null)
+      await env.directory.prepare("DELETE FROM repos WHERE id = 903").run();
+    // What an earlier test stored there is still there.
+    await runInDurableObject(
+      env.RepoDomain.getByName("r903"),
+      async (_instance, state) => {
+        await state.storage.deleteAll();
+        await state.storage.put({ ...stored });
+      },
+    );
+    await keeps(ACCOUNTS.person);
+    const started = await call(
+      "agent",
+      await seal("person"),
+      "POST",
+      "/session",
+      {
+        goal: { repo: "mona/site", number: 1 },
+        message: null,
+        runner: null,
+        fresh: false,
+        resume: false,
+        ...(repos === undefined ? {} : { repos }),
+      },
+    );
+    expect(started.status).toBe(202);
+    const began = Date.now();
+    await runDurableObjectAlarm(stubOf("agent"));
+    const runnerId = String(field(started.body, "runner"));
+    return {
+      sent: (await sentTo(env.RunnerQueueDomain, "r" + runnerId)).at(-1),
+      ms: Date.now() - began,
+    };
+  }
+
+  const wikiOf = (sent: unknown): unknown =>
+    (sent as { body: { spec: { wiki?: unknown } } }).body.spec.wiki;
+
+  it("tells a start of its repository's wiki, read as the agent may, and its size", async () => {
+    const { sent } = await startBesideWiki({ wiki: { bytes: 4200 } });
+    expect(sent).toMatchObject({
+      body: {
+        spec: {
+          wiki: {
+            url: expect.stringMatching(/\/mona\/site\.wiki\.git$/) as string,
+            bytes: 4200,
+          },
+        },
+      },
+    });
+    // The code's own list is as it was: one repository.
+    expect(sent).toMatchObject({ body: { spec: { repos: [{}] } } });
+    await runInDurableObject(
+      env.RepoDomain.getByName("r903"),
+      async (_instance, state) =>
+        expect(await state.storage.get("wikiFor")).toEqual({
+          owner: String(ACCOUNTS.person),
+          chain: expect.any(String) as string,
+        }),
+    );
+  });
+
+  it.each([
+    ["there's no wiki", null],
+    ["it has no pages", {}],
+    ["the agent can't read it", { hidden: true, wiki: { bytes: 1 } }],
+    ["it can't be read now", { wikiDown: true, wiki: { bytes: 1 } }],
+  ])("starts and says nothing of a wiki where %s", async (_, stored) => {
+    const { sent } = await startBesideWiki(stored);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+  });
+
+  it("says nothing of a wiki whose code the start doesn't clone", async () => {
+    const { sent } = await startBesideWiki({ wiki: { bytes: 1 } }, [
+      "mona/other",
+    ]);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+  });
+
+  it("goes on without a wiki that doesn't answer", async () => {
+    const { sent, ms } = await startBesideWiki({
+      wikiSilent: true,
+      wiki: { bytes: 1 },
+    });
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+    expect(ms).toBeLessThan(15_000);
+  });
+
   it("reads none when a start clones several and its goal names none", async () => {
     const { sent } = await startCloning(["mona/site", "mona/other"]);
     expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });

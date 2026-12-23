@@ -1,9 +1,10 @@
 // A Markdown file as it's meant to be read (program#489), with the pictures that are files beside it on the machine.
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode, type RefObject } from "react";
 import {
   machineUrl,
   readChecked,
   SHOW_BYTES,
+  splitPath,
   type Whose,
 } from "../../lib/machine-view";
 import { pictureAt } from "../../lib/workspace/picture-at";
@@ -16,13 +17,15 @@ export function Drawn({
   whose,
   path,
   text,
+  drawn,
 }: {
   whose: Whose;
   path: string;
   text: string;
+  /** The text on the page, for whoever puts the keyboard in it. */
+  drawn: RefObject<HTMLElement | null>;
 }): ReactNode {
   const html = useMemo(() => safeMarkdown(text, "beside"), [text]);
-  const drawn = useRef<HTMLElement>(null);
   useEffect(() => {
     const run: { gone: boolean; urls: string[] } = { gone: false, urls: [] };
     const given = (): boolean => run.gone;
@@ -55,11 +58,14 @@ export function Drawn({
       run.gone = true;
       for (const u of run.urls) URL.revokeObjectURL(u);
     };
-  }, [whose, path, html]);
+  }, [whose, path, html, drawn]);
   return (
     <article
       ref={drawn}
       className="markdown ws-md"
+      // It scrolls, so the arrow keys have to reach it.
+      tabIndex={0}
+      aria-label={splitPath(path).name}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

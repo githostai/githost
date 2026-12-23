@@ -1,0 +1,111 @@
+---
+/**
+ * Coming back to a conversation: how much is new since the reader left off, above the description, with a link to
+ * the first of it (the line "New since you left off", LeftOffLine.astro). It says nothing on a first visit, or
+ * when nothing is new. Their own comments aren't news to them.
+ *
+ * Its script keeps their place. **Where they left off is how far they got,** not when they opened the page: the
+ * latest entry they scrolled down to, or all of it at the end of the conversation. So what they never got to
+ * is still new the next time. While there's something new, the place moves only once they've been at the line:
+ * somebody sent to the last comment by a notification hasn't read the thirty above it. It's sent when the page
+ * goes out of view, and it's kept in their Inbox, so a phone and a laptop agree (pages/-/read/reached.ts).
+ *
+ * Rows say when they happened (`data-at`, ms).
+ *
+ * @example <LeftOff repoId={1} number={7} at={readAt} news={news} linesHref="#discussion_r9" />
+ */
+import { linesWords, newsWords, type News } from "../../lib/left-off";
+interface Props {
+  repoId: number;
+  number: number;
+  /** When the page began reading what it shows, ms. */
+  at: number;
+  /** What's new; undefined when nothing is. */
+  news: News | undefined;
+  /** Where "New since you left off" is: on this page, or on the page that draws it. */
+  href?: string | undefined;
+  /** How many comments are pinned (Pinned), under the description. */
+  pinned?: number | undefined;
+  /** The first new comment on a line. */
+  linesHref?: string | undefined;
+}
+const { repoId, number, at, news, href = "#left-off", pinned = 0, linesHref } = Astro.props;
+const words = news === undefined ? undefined : newsWords(news);
+const lines = news === undefined ? undefined : linesWords(news);
+---
+{Astro.locals.me !== null && <template data-left-off={JSON.stringify({ repoId, number, at, holds: words !== undefined })}></template>}
+{(words !== undefined || lines !== undefined) && (
+  <p class="left-off-says">
+    {words !== undefined && <a href={href}>{words}</a>}{words !== undefined && lines !== undefined && ", and "}{lines !== undefined && (linesHref === undefined ? lines : <a href={linesHref}>{lines}</a>)} since you left off
+  </p>
+)}
+{pinned > 0 && <p class="left-off-says"><a href="#pinned">{pinned === 1 ? "1 pinned comment" : `${String(pinned)} pinned comments`}</a></p>}
+<script>
+  const told = document.querySelector<HTMLTemplateElement>("template[data-left-off]")?.dataset["leftOff"];
+  const list = document.querySelector<HTMLElement>('[data-more-list="timeline"]');
+  if (told !== undefined && list !== null) {
+    const { repoId, number, at, holds } = JSON.parse(told) as { readonly repoId: number; readonly number: number; readonly at: number; readonly holds: boolean };
+    const line = document.getElementById("left-off");
+    const rows = (): HTMLElement[] => [...list.querySelectorAll<HTMLElement>(":scope > [data-at]")];
+    const end = rows().at(-1);
+    /** They've been where the new part starts, or there's none. */
+    let begun = !holds;
+    let far = 0;
+    let sent = 0;
+    /** The rows down to the bottom of the window. */
+    const down = new Set<HTMLElement>();
+    const reach = (row: HTMLElement): void => {
+      far = Math.max(far, row === end ? at : Number(row.dataset["at"]));
+    };
+    const reachAll = (): void => {
+      if (begun) for (const row of down) reach(row);
+    };
+    const looks = new IntersectionObserver(
+      (changes) => {
+        for (const c of changes) {
+          const row = c.target as HTMLElement;
+          if (c.isIntersecting) down.add(row);
+          else down.delete(row);
+        }
+        reachAll();
+      },
+      // Above the window counts: a jump to the end passes what it skips. What only peeks in at the bottom doesn't.
+      { rootMargin: "10000000px 0px -10% 0px" },
+    );
+    const watch = (): void => {
+      for (const row of rows()) looks.observe(row);
+    };
+    // The line itself has to be seen: a jump past it, to the last comment, hasn't been at it.
+    if (line !== null)
+      new IntersectionObserver((changes, seen) => {
+        if (!changes.some((c) => c.isIntersecting)) return;
+        begun = true;
+        reachAll();
+        seen.disconnect();
+      }).observe(line);
+    watch();
+    list.addEventListener("more:loaded", watch);
+    // The link focuses the line. Its ring is for the keyboard, and Safari draws it after a press too.
+    document.querySelector(".left-off-says a[href='#left-off']")?.addEventListener("click", (e) => {
+      line?.toggleAttribute("data-pressed", e instanceof MouseEvent && e.detail > 0);
+    });
+    // Nothing said yet: seeing the page is seeing all of it.
+    if (end === undefined) far = at;
+    const send = (): void => {
+      if (document.visibilityState !== "hidden" || far <= sent) return;
+      sent = far;
+      void fetch("/-/read/reached", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ repoId, number, at: far }),
+        keepalive: true,
+      }).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", send);
+  }
+</script>
+<style>
+  /* It's before the conversation, so the rail starts under it. */
+  .left-off-says { position: relative; margin: 0; background: var(--bg-page); color: var(--fg-muted); }
+  .left-off-says a { font-weight: var(--fw-medium); }
+</style>

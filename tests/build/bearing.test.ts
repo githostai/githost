@@ -72,6 +72,21 @@ void test("a test that names a file runs for it and for all it imports, however 
   ]);
 });
 
+void test("a test that names a script runs for what the script names in turn, and the types in it", () => {
+  const made = tree({
+    "apps/a/package.json": `{"name":"@x/a"}`,
+    "packages/lib/package.json": `{"name":"@x/lib"}`,
+    "scripts/make.ts": `const ENTRY = "apps/a/src/entry.ts";`,
+    "apps/a/src/entry.ts": `import type { Shape } from "./shape.ts";`,
+    "apps/a/src/shape.ts": "",
+    "apps/a/src/other.ts": "",
+    "apps/a/test/made.test.ts": `execFileSync("node", ["scripts/make.ts", "--check"]);`,
+  });
+  const runs = (file: string): string[] => bearing(made, [file]).run;
+  assert.deepEqual(runs("apps/a/src/shape.ts"), ["apps/a/test/made.test.ts"]);
+  assert.deepEqual(runs("apps/a/src/other.ts"), []);
+});
+
 void test("a test that names a folder runs for every file in it, and for none beside it", () => {
   const read = tree({
     "packages/lib/package.json": `{"name":"@x/lib"}`,
@@ -143,6 +158,14 @@ void test("the files that import a changed one, directly or through others, are 
   assert.deepEqual(importersOf(lost, ["apps/a/src/gone.ts"]), [
     "apps/a/src/b.ts",
   ]);
+});
+
+void test("here: a webhook event runs the check of the types githost serves for mods", () => {
+  assert.ok(
+    bearing(join(import.meta.dirname, "../.."), [
+      "packages/github-shapes/src/webhooks.ts",
+    ]).run.includes("apps/hooks/test/mods.test.ts"),
+  );
 });
 
 void test("here: an aspect's query file runs that aspect's tests, not its Worker's whole suite", () => {

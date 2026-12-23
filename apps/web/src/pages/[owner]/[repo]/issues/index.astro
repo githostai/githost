@@ -31,6 +31,8 @@ import { cursorAt, cursorLinks, withCursor } from "../../../../lib/cursor-trail"
 import type { User } from "../../../../lib/collab";
 import { assignable } from "../../../../lib/repo/assignable";
 import { accountIds, labelOf, milestoneOf, onRepo, people as named, issueIds, issueRowOf } from "../../../../lib/repo/collab";
+import { QUIET } from "../../../../lib/repo/away";
+import { QUIET_DAYS } from "@githost/repo/acted";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { issueQuery, leftOut, searchIssues } from "../../../../lib/search/read";
@@ -95,7 +97,7 @@ const menuQ = menuQuery(Astro.url);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
 const repo = found.detail;
-const someone = (x: string | undefined) => (x !== undefined && x !== "none" && x !== "*" ? [x] : []);
+const someone = (x: string | undefined) => (x !== undefined && x !== "none" && !x.startsWith("*") ? [x] : []);
 const menuReads = () =>
   [
     onRepo(s, "repo labels", (a) =>
@@ -116,12 +118,12 @@ const search =
         const numbers = r.page.items.map((i) => i.number);
         const page =
           numbers.length === 0
-            ? { items: [], next: null }
+            ? { items: [], next: null, quiet: [] }
             : await onRepo(s, "repo issues by number", (a) => IssuesClient.list(a, found.repoId, { numbers, state: "all", limit: numbers.length }));
         const byNumber = new Map(page.items.map((i) => [i.number, i]));
         const items = numbers.flatMap((n) => byNumber.get(n) ?? []);
         const who = await named(s, items.flatMap(issueIds));
-        return { r, list: { items, next: r.next, counts: undefined }, labels, milestones, who };
+        return { r, list: { items, next: r.next, counts: undefined, quiet: page.quiet }, labels, milestones, who };
       });
 if (search instanceof Response) return search;
 const listed = search !== undefined ? undefined : await loadFound(Astro, "This repository's issues", async () => {
@@ -129,12 +131,12 @@ const listed = search !== undefined ? undefined : await loadFound(Astro, "This r
   const idOf = (login: string) => ids.get(login.toLowerCase());
   // A filter naming no one matches nothing: no list call.
   const author = f.author === undefined ? undefined : idOf(f.author);
-  const assignee = f.assignee === undefined ? undefined : f.assignee === "none" ? ("none" as const) : f.assignee === "*" ? ("any" as const) : idOf(f.assignee);
+  const assignee = f.assignee === undefined ? undefined : f.assignee === "none" ? ("none" as const) : f.assignee === "*" ? ("any" as const) : f.assignee === QUIET ? ("quiet" as const) : idOf(f.assignee);
   const nobody = (f.author !== undefined && author === undefined) || (f.assignee !== undefined && assignee === undefined);
   const milestone = f.milestone === undefined ? undefined : f.milestone === "none" ? ("none" as const) : Number(f.milestone);
   const [list, labels, milestones] = await Promise.all([
     nobody || (milestone !== undefined && !Number.isInteger(milestone))
-      ? { items: [], next: null, counts: { open: 0, closed: 0 } }
+      ? { items: [], next: null, counts: { open: 0, closed: 0 }, quiet: [] }
       : onRepo(s, "repo issues", (a) =>
           IssuesClient.list(a, found.repoId, { state, labels: f.label === undefined ? undefined : [f.label], assignee, author, milestone, sort: sortBy, direction, cursor, limit: PER }),
         ),
@@ -146,7 +148,7 @@ const listed = search !== undefined ? undefined : await loadFound(Astro, "This r
 if (listed instanceof Response) return listed;
 const data = listed ?? search;
 if (data === undefined) throw new Error("issues: neither a list nor a search");
-const list = { rows: data.list.items.map((i) => issueRowOf(i, data.who)), next: data.list.next, counts: data.list.counts };
+const list = { rows: data.list.items.map((i) => issueRowOf(i, data.who, data.list.quiet)), next: data.list.next, counts: data.list.counts };
 // How many a query found, on its first page; the qualifiers githost can't filter by here, and the
 // people it names whom no one is.
 const foundCount = search !== undefined && cursor === undefined ? search.r.page.total_count : undefined;
@@ -197,7 +199,7 @@ const milestoneTitle = (n?: string) => (n === "none" ? "No milestone" : q !== un
 const asQuery = [
   f.state !== "all" && `is:${f.state ?? "open"}`,
   f.label !== undefined && qualifier("label", f.label),
-  f.assignee === "none" ? "no:assignee" : f.assignee !== undefined && f.assignee !== "*" && qualifier("assignee", f.assignee),
+  f.assignee === "none" ? "no:assignee" : f.assignee !== undefined && !f.assignee.startsWith("*") && qualifier("assignee", f.assignee),
   f.milestone === "none" ? "no:milestone" : f.milestone !== undefined && qualifier("milestone", milestoneTitle(f.milestone) ?? ""),
   f.author !== undefined && qualifier("author", f.author),
   f.sort !== undefined && `sort:${f.sort}`,
@@ -211,11 +213,11 @@ const milestoneAt = (m: { number: number; title: string } | "none" | undefined) 
 const sortAt = (key: string) => at({ sort: key === ORDERS[0].key ? undefined : key }, { owns: OWNS.sort, set: key === ORDERS[0].key ? undefined : `sort:${key}` });
 const milestoneOn = (m: { number: number; title: string }) => (q === undefined ? f.milestone === String(m.number) : f.milestone?.toLowerCase() === m.title.toLowerCase());
 const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
-const assigneeTitle = (a?: string) => (a === "none" ? "No one" : a === "*" ? "Anyone" : a);
+const assigneeTitle = (a?: string) => (a === "none" ? "No one" : a === "*" ? "Anyone" : a === QUIET ? `Agent quiet for ${QUIET_DAYS} days or more` : a);
 const desc = [
   parsed !== undefined && parsed.words !== null && `matching “${parsed.words}”`,
   f.label && `labeled ${f.label}`,
-  f.assignee && (f.assignee === "none" ? "assigned to no one" : f.assignee === "*" ? "assigned to anyone" : `assigned to ${f.assignee}`),
+  f.assignee && (f.assignee === "none" ? "assigned to no one" : f.assignee === "*" ? "assigned to anyone" : f.assignee === QUIET ? `assigned to an agent that's done nothing here for ${QUIET_DAYS} days or more` : `assigned to ${f.assignee}`),
   f.milestone && `in ${milestoneTitle(f.milestone)}`,
   f.author && `opened by ${f.author}`,
 ].filter(Boolean).join(", ");
@@ -269,12 +271,14 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
               {labels.items.map((l) => <li><a href={labelAt(l.name)} aria-current={same(f.label, l.name) ? "true" : undefined}><IssueLabel label={l} /></a></li>)}
             </ul>
           </Menu>
-          <Menu label={f.assignee ? `Assignee: ${assigneeTitle(f.assignee)}` : "Assignee"} caret align="end" summaryClass="btn btn-sm" open={sa !== null && sa.q !== ""}>
+          <Menu label={f.assignee ? `Assignee: ${f.assignee === QUIET ? "Quiet agent" : assigneeTitle(f.assignee)}` : "Assignee"} caret align="end" summaryClass="btn btn-sm" open={sa !== null && sa.q !== ""}>
             <p class="menu-head" id="filter-assignees">Filter by assignee</p>
             {sa && <MenuFilter name="assignees_q" value={sa.q} label="Find someone" shown={people.items.length} total={sa.total} noun={["person", "people"]} hash="filter-assignees" focus={sa.q !== ""} />}
             <ul class="menu-list">
               {f.assignee && <li><a href={assigneeAt(undefined)}><Icon name="x" />Anyone or no one</a></li>}
               <li><a href={assigneeAt("none")} aria-current={f.assignee === "none" ? "true" : undefined}>Assigned to no one</a></li>
+              {/* A list's own: search can't tell, so a query gives way to it. */}
+              <li><a href={repoIssuesPath(name, q === undefined ? { ...f, assignee: QUIET } : { state, assignee: QUIET })} aria-current={f.assignee === QUIET ? "true" : undefined}>{assigneeTitle(QUIET)}</a></li>
               {people.items.map((u) => <li><a href={assigneeAt(u.login)} aria-current={same(f.assignee, u.login) ? "true" : undefined}><IdentityMark name={u.login} kind={kindOf(u)} size={16} />{u.login}<span class="kind">{u.type === "Bot" ? "agent" : "user"}</span></a></li>)}
             </ul>
           </Menu>
@@ -306,6 +310,7 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
               {/* One phrase, so on a phone it wraps between words and the number never sits on a line alone. */}
               <span>#{i.number}{i.blocked && <> · <Blocked /></>} · opened{i.created !== null && <> <Time at={ms(i.created)} /></>} by {i.author.login !== null ? <Who name={i.author.login} kind={i.author.kind} size={16} /> : i.author.name}</span>
             </Fragment>
+            {i.away.length > 0 && <Fragment slot="why"><span class="away">{i.away.map((a, k) => <>{k > 0 && ", "}<Who name={a.user.login} kind={kindOf(a.user)} mark={false} /> {a.words}</>)}</span></Fragment>}
             {i.assignees.length > 0 || i.comments > 0 ? (
               <Fragment slot="side">
                 {i.assignees.length > 0 && <span class="people" title={`Assigned to ${i.assignees.join(", ")}`}><span class="sr-only">Assigned to {i.assignees.join(", ")}</span>{i.assignees.slice(0, 3).map((a) => <IdentityMark name={a} kind={kindFor(a)} size={20} />)}</span>}
@@ -327,6 +332,7 @@ const startsHere = canOpen && list.rows.length === 0 && further === null && !fil
   .menu-check { display: inline-block; inline-size: 16px; flex: none; }
   .issue-sorts { display: flex; gap: var(--space-inline); }
   .filter-menus { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+  .away { color: var(--fg-muted); }
   .people { display: inline-flex; gap: 2px; } /* spacing: parts of one drawn control */
   .comments { display: inline-flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); min-height: 24px; font-size: var(--text-sm); text-decoration: none; }
   .comments:hover { color: var(--fg-default); }

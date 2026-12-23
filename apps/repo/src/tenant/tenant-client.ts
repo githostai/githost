@@ -20,6 +20,7 @@ import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
+import type * as Spent from "./spent/spent.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
@@ -514,6 +515,14 @@ const accountKeys = {
         body,
       )
     ).json<AccountKeys.View>(),
+  /** Several uses at once, or everyone's of one key; those gone already stay gone. */
+  takeUses: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    uses: readonly Keys.TakeRef[],
+  ): Promise<void> => {
+    await callTenant(access, ref, "POST", "/account-keys/take", { uses });
+  },
   takeRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -1369,6 +1378,8 @@ async function tenantPeopleByRole(
         query({
           repoId: q.repoId,
           role: q.role === undefined ? null : (q.role ?? "none"),
+          find: q.find ?? null,
+          everywhere: q.everywhere === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),
@@ -2166,6 +2177,17 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+async function tenantSpent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  bounds: readonly number[],
+): Promise<Spent.Val> {
+  return (
+    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+  ).json<Spent.Val>();
+}
+
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
@@ -2173,14 +2195,16 @@ async function tenantHome(
   bounds: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  return (
+  const home = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Listing.Home>();
+  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -3000,6 +3024,7 @@ export {
   tenantIncidents as incidents,
   tenantListing as listing,
   tenantSpend as spend,
+  tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,

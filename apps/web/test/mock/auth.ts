@@ -572,6 +572,7 @@ export class AccountDomain {
               setAt: Date.UTC(2026, 11, 1),
               version: 2,
               claim: null,
+              heard: { at: null },
             },
             // ada said not yet to its claim on this goal: the page says who, when and why.
             lastCall: {
@@ -751,6 +752,7 @@ export class AccountDomain {
                 setAt: Date.UTC(2026, 11, 1),
                 version: 1,
                 claim: null,
+                heard: { at: Date.now() - 120_000 },
               },
               lastCall: null,
               met: null,
@@ -779,6 +781,80 @@ export class AccountDomain {
               }),
             )
           : new Response("not in the mock", { status: 404 });
+    // builder-1's goals so far, newest first.
+    if (request.method === "GET" && path === "/goal/history") {
+      if (this.name !== `a${2 ** 40 + 1}`)
+        return new Response("not in the mock", { status: 404 });
+      const on = (day: number): number => Date.UTC(2026, 10, day, 17);
+      const set = (seq: number, day: number, sentence: string, body = "") => ({
+        kind: "set",
+        seq,
+        at: on(day),
+        by: 101,
+        version: seq,
+        goal: { sentence, body, issue: null },
+      });
+      return json(
+        JSON.stringify({
+          acts: [
+            {
+              ...set(8, 31, "Atlas's index loads in under a second"),
+              goal: {
+                sentence: "Atlas's index loads in under a second",
+                body: "Measure first.\nThen fix the slowest query.",
+                issue: { repository: "ada/atlas", number: 3 },
+              },
+            },
+            set(7, 27, "Atlas's search answers while you type"),
+            {
+              kind: "call",
+              seq: 6,
+              at: on(26),
+              by: 101,
+              version: 1,
+              verdict: "done",
+              reason: "Every page prints on one sheet now.",
+              evidence: [],
+              overrules: null,
+            },
+            {
+              kind: "claim",
+              seq: 5,
+              at: on(25),
+              by: 2 ** 40 + 1,
+              version: 1,
+              evidence: [],
+            },
+            {
+              kind: "call",
+              seq: 4,
+              at: on(24),
+              by: 101,
+              version: 1,
+              verdict: "not_yet",
+              reason: "The last page still spills over.",
+              evidence: [],
+              overrules: null,
+            },
+            {
+              kind: "claim",
+              seq: 3,
+              at: on(24),
+              by: 2 ** 40 + 1,
+              version: 1,
+              evidence: [],
+            },
+            set(
+              2,
+              20,
+              "Atlas prints one region to a page",
+              "Letter and A4 both.",
+            ),
+          ],
+          next: null,
+        }),
+      );
+    }
     // GET /page: each part as its own route answers it here, a refusal (403, 404) kept as that part's.
     if (request.method === "GET" && path === "/page") {
       const q = new URL(request.url).searchParams;
@@ -2280,6 +2356,8 @@ async function sessionRoutes(
         halted: false,
         held: null,
         limitedUntil: null,
+        unheardAt: null,
+        asks: false,
         exhausted: false,
         manage: true,
         sees: true,

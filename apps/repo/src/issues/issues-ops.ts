@@ -11,6 +11,7 @@
 // rules (an author edits their own; labels need triage) from it, inside the transaction. Mentions
 // arrive resolved to account ids, for the same reason: logins resolve through the directory.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
@@ -1308,6 +1309,8 @@ interface CommentPost {
    * what it asked them here. Absent, it says neither, and a question it asked them stands (githost/githost#886).
    */
   readonly asks?: boolean | undefined;
+  /** Pinned as it's posted, by its author, where they may pin here. */
+  readonly pin?: boolean | undefined;
 }
 
 /** Whom an act asks to look now, as its row keeps it and as its event's payload says it. */
@@ -1375,6 +1378,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
+    if (post.pin === true) mayPin(acting, row);
     // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
     const { reach, payload } =
       post.now !== undefined
@@ -1436,7 +1440,19 @@ function commentOn(
       post.mentions,
       post.teamMentions,
     );
-    return comment;
+    if (post.pin !== true) return comment;
+    setPinned(
+      access,
+      acting,
+      {
+        commentId: comment.commentId,
+        number: post.number,
+        authorId: comment.author.accountId,
+      },
+      true,
+      now,
+    );
+    return { ...comment, pin: { at: now, by: acting.actor.accountId } };
   });
 }
 
@@ -1590,6 +1606,95 @@ function deleteComment(
       { kind: "issue-comment", id: String(commentId) },
       { issue: row.number },
       now,
+    );
+  });
+}
+
+/** Where a caller stands inside the repository: its owner, or somebody given access to it. */
+const INSIDE: ReadonlySet<Issues.AuthorRelation> = new Set([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
+/**
+ * Who may pin a comment: triage, or whoever opened the issue where they have a role here. What's pinned is what
+ * everybody reads first, and an agent reads it as what was decided. Anybody with an account may open an issue on a
+ * public repository, so having opened it isn't enough: a stranger's words would come to agents as a decision. The
+ * relation is the caller's own as of now, never one kept on a row.
+ */
+const canPin = (
+  acting: Issues.Acting,
+  row: Pick<IssuesSql.IssueRow, "authorId">,
+): boolean =>
+  atLeast(acting, "triage") ||
+  (isAuthor(acting, row.authorId) && INSIDE.has(acting.relation));
+
+const PIN_REFUSED =
+  "Pinning needs triage access, or a role in the repository on an issue you opened.";
+
+function mayPin(acting: Issues.Acting, row: IssuesSql.IssueRow): void {
+  if (!canPin(acting, row)) forbidden(PIN_REFUSED);
+}
+
+/** Pin or unpin `comment` in the caller's transaction: its row, the timeline's line and the event. */
+function setPinned(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  comment: Pick<IssuesSql.CommentRow, "commentId" | "number" | "authorId">,
+  pin: boolean,
+  now: number,
+): void {
+  const { sql } = access.context;
+  if (pin && IssuesSql.countPinned(sql, comment.number) >= Issues.MAX_PINNED)
+    invalid(
+      String(Issues.MAX_PINNED) +
+        " comments are pinned here already: unpin one that no longer holds first",
+    );
+  IssuesSql.setPin(
+    sql,
+    comment.commentId,
+    pin ? { at: now, by: acting.actor.accountId } : null,
+  );
+  IssuesSql.insertEvent(
+    sql,
+    comment.number,
+    acting.actor,
+    {
+      event: pin ? "comment_pinned" : "comment_unpinned",
+      comment: comment.commentId,
+      commentAuthor: comment.authorId,
+    },
+    now,
+  );
+  IssuesSql.update(sql, { number: comment.number, updatedAt: now });
+  emit(
+    access,
+    acting,
+    pin ? "issues.comment_pinned" : "issues.comment_unpinned",
+    { kind: "issue-comment", id: String(comment.commentId) },
+    { issue: comment.number },
+    now,
+  );
+}
+
+/** PUT and DELETE /issues/comments/:id/pin. One that's already so stays as it was, and nothing is told. */
+function pinComment(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  commentId: number,
+  pin: boolean,
+  now: number,
+): Issues.CommentVal {
+  const { context } = access;
+  return context.storage.transactionSync(() => {
+    const comment = mustCommentRow(access, commentId);
+    mayPin(acting, mustIssueRow(access, comment.number));
+    if ((comment.pinnedAt !== null) !== pin)
+      setPinned(access, acting, comment, pin, now);
+    return (
+      IssuesSql.selectComment(context.sql, context.entity.repoId, commentId) ??
+      notFound("comment " + String(commentId) + " not found")
     );
   });
 }
@@ -2457,6 +2562,7 @@ function viewerOf(
         close: signIn,
         triage: signIn,
         lock: signIn,
+        pin: signIn,
         react: signIn,
       },
       reactions: [],
@@ -2494,6 +2600,7 @@ function viewerOf(
       close: ownOrTriage,
       triage: triage ? ALLOWED : needsTriage,
       lock: triage ? ALLOWED : needsTriage,
+      pin: canPin(acting, row) ? ALLOWED : refused(PIN_REFUSED, null),
       react: locked,
     },
     reactions: IssuesSql.selectOwnReactions(
@@ -2613,11 +2720,22 @@ function readIssuePage(
   const repoId = context.entity.repoId;
   const row = mustIssueRow(access, number);
   const issue = mustIssue(access, number);
+  // A stranger has left off nowhere.
+  const fresh =
+    params.since === undefined || acting === null
+      ? null
+      : IssuesSql.selectFresh(
+          sql,
+          number,
+          params.since,
+          acting.actor.accountId,
+          issue.isPull,
+        );
   const timeline = IssuesSql.selectTimelineWindow(
     sql,
     repoId,
     number,
-    sliceOf(params),
+    sliceOf(params) ?? (fresh === null ? undefined : { new: fresh.first }),
   );
   const comments = [
     ...timeline.head,
@@ -2639,6 +2757,15 @@ function readIssuePage(
             ),
     },
     timeline,
+    fresh:
+      fresh === null
+        ? null
+        : {
+            comments: fresh.comments,
+            reviews: fresh.reviews,
+            firstAt: fresh.first.at,
+          },
+    pinned: IssuesSql.selectPinned(sql, repoId, number, timeline.total),
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2649,6 +2776,7 @@ function readIssuePage(
     ),
     types: IssuesSql.selectHeldTypes(sql),
     dependencies: IssuesSql.selectDependencies(sql, repoId, number),
+    quiet: ActedSql.selectQuiet(sql, issue.assignees, Date.now()),
   };
 }
 
@@ -2713,6 +2841,7 @@ export {
   commentOn,
   editComment,
   deleteComment,
+  pinComment,
   react,
   unreact,
   saveLabel,

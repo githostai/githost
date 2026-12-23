@@ -646,11 +646,19 @@ interface PullPageRead {
   readonly pull: PullStored & Partial<PullApprovedChecks>;
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
+  readonly fresh: Issues.Fresh | null;
+  /** The conversation's pinned comments, oldest first. */
+  readonly pinned: readonly Issues.Pinned[];
   readonly reviews: readonly ReviewVal[];
   /** The sidebar's reviewers: each one's standing review, whatever the timeline window holds. */
   readonly verdicts: PullVerdicts;
   /** The newest PAGE_THREADS, oldest first; `next` is set when older ones are left out. */
   readonly threads: Repo.Page<ReviewThreadVal>;
+  /**
+   * How many comments others have left on lines since `since`, at most Issues.FRESH_MOST: replies, and those in no
+   * review. A review's own are in it, and `fresh` counts that. 0 when it wasn't asked.
+   */
+  readonly freshLines: number;
   /** Every unresolved thread, shown or not, so a reader learns of those left out. */
   readonly unresolved: number;
   /** The caller's own pending review, if they have one. */

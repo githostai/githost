@@ -150,6 +150,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
+- **Whether the agent has read its goal** is on a line under it while it hasn't, in the words a message waits with
+  (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
+  page of their own (`goals.astro`, `lib/account/goals-of.ts`), since reading them is a call the agent's page has no room for.
 - **What it needs from you is the header's second line.** A goal that says it's done, to whoever set it or
   whom the agent answers to directly (`spoke-words.ts` `goalWaitsOn`; one an agent above it set is that agent's to
   answer first, and anyone above may still answer it at the goal), puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
@@ -203,6 +206,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   - Whoever manages it (auth's `may.manages`) adds a repository there, which gives it write, and takes one away after a
     confirmation in place. Another role, or a limit to some branches or folders, is chosen on the repository's
     Collaborators page.
+  - Its saved keys are listed here and nowhere else on the page, those a person or an organization gave it by name first
+    (`agent-keys.ts`, one call that asks each keys object). Taking one away is asked on the key's own page. A key given to
+    a repository isn't its own, so the section says in words that it has those too.
   - Its switch is offered to whoever may turn it (`may.startSwitch`), who isn't always the same person.
   - Taking a repository away takes it from the agents below too, so the confirmation says so when there are any.
     Adding it again gives it back to this agent alone.

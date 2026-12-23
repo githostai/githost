@@ -16,6 +16,7 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -396,6 +397,12 @@ interface JobTakenOver {
   readonly at: string;
 }
 
+/** A repository's wiki, as a start is told of it. */
+interface JobWiki {
+  readonly url: string;
+  readonly bytes: number;
+}
+
 /** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
 interface JobKey {
   readonly id: string;
@@ -447,6 +454,11 @@ interface Job {
    * agent's folder for the wakes after.
    */
   readonly devcontainer?: JobDevcontainer | undefined;
+  /**
+   * A start's, renew's or resume's whose repository has a wiki with pages: where it's cloned from, and what its
+   * packs come to. githostd clones it beside the code once the session runs, and tells the agent (githost/program#477).
+   */
+  readonly wiki?: JobWiki | undefined;
   /**
    * A start's, renew's, resume's or wake's: the machine's idle timeout as githost sets it, in minutes
    * (jobs/idle-timeout.ts), set as the job is taken and never stored: 0, never shut down for idleness;
@@ -688,6 +700,8 @@ interface Report {
     readonly ran?: RanOn | undefined;
     /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
     readonly asking?: SessionAsking | undefined;
+    /** How its machine's setup went, where there's something to say. */
+    readonly setup?: SessionSetup | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */
@@ -925,6 +939,7 @@ export type {
   Goal,
   JobAgent,
   JobKey,
+  JobWiki,
   JobKit,
   KeptWork,
   Job,

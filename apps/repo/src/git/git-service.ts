@@ -1268,6 +1268,8 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 export {
+  gitClaim,
+  missing,
   wholeError,
   watched,
   STALLED,

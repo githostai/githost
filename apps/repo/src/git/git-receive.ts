@@ -36,6 +36,7 @@ import type {
   LfsTold,
   TokensFound,
 } from "@githost/engine/contract";
+import { countItems } from "@githost/lib/row-meter-part";
 import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
@@ -106,6 +107,7 @@ import {
   type Report,
   refusalOf,
 } from "./git.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
@@ -1431,7 +1433,12 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
-    const lfs = lfsLines(o.lfs, applied.length + proposed.heads.length > 0);
+    const took = applied.length + proposed.heads.length > 0;
+    if (o.lfs !== null && took) {
+      countItems(o.lfs.named.length);
+      LfsBorrow.noteOwn(sql, o.lfs.named);
+    }
+    const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);

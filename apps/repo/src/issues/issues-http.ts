@@ -313,6 +313,7 @@ function pageParams(url: URL): Issues.PageParams {
         ? undefined
         : (url.searchParams.get("timeline_after") ?? undefined),
     timelineFrom: Parse.queryInt(url, "timeline_from"),
+    since: Parse.queryInt(url, "since"),
   };
 }
 
@@ -375,6 +376,7 @@ async function routeIssues(
           sql,
           repoId,
           query,
+          now,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
         ),
@@ -1051,6 +1053,7 @@ async function routeIssues(
       const posting = await readBody(request);
       const { body, mentions, teams } = Parse.parseText(posting);
       const asks = Parse.optBool(Parse.record(posting)["asks"], "asks");
+      const pin = Parse.optBool(Parse.record(posting)["pin"], "pin");
       const sending = await SendsOps.sending(access, posting, body);
       const acting = await writerOrJob(
         access,
@@ -1086,6 +1089,7 @@ async function routeIssues(
                 mentions,
                 teamMentions,
                 ...(asks === undefined ? {} : { asks }),
+                ...(pin === undefined ? {} : { pin }),
                 // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
                 ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
               },
@@ -1241,6 +1245,19 @@ async function routeIssues(
       const acting = await writerOrJob(access, "issues:write");
       IssuesOps.deleteComment(access, acting, commentId(), now);
       return noContent();
+    }
+    case "PUT /issues/comments/:commentId(\\d+)/pin":
+    case "DELETE /issues/comments/:commentId(\\d+)/pin": {
+      const acting = await writerOrJob(access, "issues:write");
+      const pin = request.method === "PUT";
+      const comment = IssuesOps.pinComment(
+        access,
+        acting,
+        commentId(),
+        pin,
+        now,
+      );
+      return pin ? json(comment) : noContent();
     }
     case "GET /issues/:number(\\d+)/reactions":
     case "GET /issues/comments/:commentId(\\d+)/reactions": {

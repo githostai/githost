@@ -256,6 +256,23 @@ const INBOX_FIXTURES = {
     answer: null,
     match: [],
   } satisfies Fixture<Inbox.AsleepBody, null>,
+  aPersonAnswersTheAgentsQuestion: {
+    name: "auth says a question the agent asked is answered",
+    method: "POST",
+    route: "/question-answered",
+    path: "/question-answered",
+    object: inbox("agent"),
+    caller: {
+      kind: "service",
+      iss: "auth",
+      purpose: "question-answered",
+      for: null,
+    },
+    body: { sessionId: "s-1", live: 7, until: 1_700_000_030_000 },
+    status: 200,
+    answer: { hears: "nobody" },
+    match: ["hears"],
+  } satisfies Fixture<Inbox.QuestionAnsweredBody, Inbox.QuestionAnsweredAnswer>,
   aBudgetCoversTheAgent: {
     name: "the wake consumer lets in what people outside asked for",
     method: "POST",
