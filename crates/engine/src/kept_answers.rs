@@ -177,7 +177,7 @@ fn answers() -> BTreeMap<String, Value> {
         o.as_object_mut().unwrap().extend([("repo".to_owned(), json!("r")), ("packs".to_owned(), json!(keys))]);
         let body = serde_json::to_vec(&o).unwrap();
         // Late colors are the machine's, not the engine's answer: what was colored is kept, so asking again ends.
-        let answer = loop {
+        let mut answer = loop {
             let v = match code::handle(&cfg, action, &body, None) {
                 Out::Json(200, v) => v,
                 Out::JsonBytes(b) => serde_json::from_slice(&b).unwrap(),
@@ -187,6 +187,10 @@ fn answers() -> BTreeMap<String, Value> {
                 break v;
             }
         };
+        // How long a blame took is the machine's too.
+        if let Some(stats) = answer.get_mut("stats").and_then(Value::as_object_mut) {
+            stats.remove("ms");
+        }
         assert!(out.insert(name.clone(), answer).is_none(), "two reads named {name}");
     }
     std::fs::remove_dir_all(&root).ok();
