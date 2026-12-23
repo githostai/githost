@@ -258,7 +258,13 @@ void describe("git on serve:system", () => {
   });
 
   void it("takes a new branch from a clone that's behind without the history it has (#920)", async () => {
-    const url = as(writer, repo);
+    // A repository of its own: the tests after this one push to the shared one's main.
+    const own = field(
+      await admin("repos", { name: "behind", writers: [writer.name] }),
+      "url",
+    );
+    ok(typeof own === "string");
+    const url = as(writer, own);
     const seed = join(tmp, "behind-seed");
     await git(tmp, "clone", url, seed);
     // Something a push of the whole history can't hide: 2 MB that don't compress.

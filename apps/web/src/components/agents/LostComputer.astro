@@ -2,7 +2,8 @@
 /**
  * Why an agent waits whose computer went offline under it (githost#237), in one sentence for its header: which
  * computer, since when, and when it goes on. Once something woke it, it goes somewhere else after it has waited, where
- * there's somewhere: what that means is folded, since nobody has to do anything (githost#944).
+ * there's somewhere: what that means is folded, since nobody has to do anything (githost#944). The wait over and the
+ * agent still here, there wasn't anywhere, whatever the page could tell.
  *
  * @example <LostComputer short="scout" computer="studio" since={at} movesAt={at + 900000} />
  */
@@ -18,11 +19,13 @@ interface Props {
 }
 const { short, computer, since, movesAt } = Astro.props;
 const now = Date.now();
+/** The move is asked for right at `movesAt`, and takes seconds. */
+const moves = movesAt !== null && now <= movesAt + 60_000 ? movesAt : null;
 // The time of day while it's recent; the day too once that could be another one.
 const format = now - since < 12 * 3600_000 ? "time" : "day-time";
 ---
-<p class="ah-need">{computer} has been offline since <Time at={since} format={format} />. {short} goes on when it's back{movesAt !== null && (movesAt <= now ? <>, or somewhere else any moment now</> : <>, or somewhere else <Time at={movesAt} /></>)}.</p>
-{movesAt !== null && <details class="lc"><summary>What moving means</summary><p>{goesAlong(computer, "Somewhere else")}</p></details>}
+<p class="ah-need">{computer} has been offline since <Time at={since} format={format} />. {short} goes on when it's back{moves !== null && (moves <= now ? <>, or somewhere else any moment now</> : <>, or somewhere else <Time at={moves} /></>)}.</p>
+{moves !== null && <details class="lc"><summary>What moving means</summary><p>{goesAlong(computer, "Somewhere else")}</p></details>}
 <style>
   .lc { font-size: var(--text-sm); }
   .lc summary { width: fit-content; cursor: pointer; color: var(--fg-muted); }

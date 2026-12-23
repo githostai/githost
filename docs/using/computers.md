@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/rele
 ```
 
 That checks the newest release's download against its sums and puts `githost-runner` in `~/.local/bin`, with no
-administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it. For Claude Code's sandbox on Linux,
+administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it; until you do, write `~/.local/bin/githost-runner` for `githost-runner`. For Claude Code's sandbox on Linux,
 install `bubblewrap` and `socat` yourself.
 
 On a Mac or on Linux, with Homebrew:
@@ -190,7 +190,10 @@ yourself, its agents wait for that computer however long it takes, unless you pr
 **An agent that moves** starts as whoever started it before, never as whoever wrote to it. It begins a new conversation
 with its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its
 old session stops on the first computer once that's back within a day, and what it hadn't pushed from its repositories is
-pushed then. With nowhere else to go, it waits for its computer, and a start says so.
+pushed then, to a branch beginning `ended/` that nothing merges by itself. The agent is told which branch, so it can take
+that work up, and so are you: in your notifications, on the agent's page, and where `githost-runner` runs on that
+computer. The new conversation has the repositories the old one was started with. With nowhere else to go, the agent
+waits for its computer, and a start says so.
 
 **You're told when a computer goes offline and cuts an agent off,** without its `githost-runner` being stopped. Stopping
 it yourself tells nobody. Once it has been gone for five minutes, whoever made those agents gets one line in their
@@ -249,7 +252,7 @@ as removed by itself. The agents' folders stay, and it says where, so you can de
 kept what you want.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
-kept beside its clone, and files over 50 MiB. It also names work githost didn't take when an agent's session ended,
+kept beside its clone, and files over 90 MB. It also names work githost didn't take when an agent's session ended,
 and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest

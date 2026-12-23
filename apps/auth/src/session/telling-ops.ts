@@ -273,17 +273,15 @@ function lostFold(
 }
 
 /**
- * Whose a computer is, where that's a person: undefined for an organization's, which only the organization's own
- * agents run on. An agent on its owner's computer is on a person's where that owner is the person it answers to.
+ * Whose computer the agent runs on, where that's a person: undefined for an organization's. A computer runs only its
+ * own owner's agents, so it's the agent's owner, a person where that's who the agent answers to.
  */
 function computersPerson(
   context: Account.Context,
   agent: Account.BotDef,
-  runnerOwnerId: number,
 ): number | undefined {
-  return runnerOwnerId !== agent.ownerId ||
-    SessionOps.personOf(context, agent) === agent.ownerId
-    ? runnerOwnerId
+  return SessionOps.personOf(context, agent) === agent.ownerId
+    ? agent.ownerId
     : undefined;
 }
 
@@ -295,14 +293,14 @@ function computersPerson(
 function oweLost(
   context: Account.Context,
   agent: Account.BotDef,
-  session: Pick<Session.Val, "id" | "runner" | "runnerOwnerId">,
+  session: Pick<Session.Val, "id" | "runner">,
   lost: { readonly computer: string; readonly fold: Fold },
   now: number,
 ): void {
   const title =
     lost.computer + " went offline. " + agent.login + " goes on when it's back";
   oweMaker(context, agent, session.id, title, "lost", now, lost.fold);
-  const person = computersPerson(context, agent, session.runnerOwnerId);
+  const person = computersPerson(context, agent);
   if (
     person === undefined ||
     person === AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId
@@ -729,21 +727,95 @@ async function tellSaved(
     { context, rid: crypto.randomUUID() },
     agent,
     agent.accountId,
-    savedLine(session.place === "codespace", work, kept),
+    savedLine(
+      session.place === "codespace",
+      movedOffComputer(session),
+      work,
+      kept,
+    ),
     "left-work",
     Date.now(),
   );
 }
 
-/** What tellSaved says: where its work is now, and that nobody merged it. */
+/** The computer `session` was left on when its agent went on somewhere else (leaveLost), by name; undefined for any other. */
+function movedOffComputer(session: Session.Val): string | undefined {
+  return session.stopsBy === null || session.place === "codespace"
+    ? undefined
+    : (SessionOps.goneComputer(session) ?? "your old computer");
+}
+
+/** The one line a person has about `session`'s agent going on somewhere else: where it went, then where its work is. */
+const movedFold = (session: Session.Val): Fold => ({
+  incident: "moved-off:" + session.id,
+});
+
+/**
+ * The computer an agent was moved off is back, and `session` ended there: its person's line about the move says
+ * where what it hadn't pushed is, and opens the session that keeps the branch's name (1). With nothing to save, the
+ * line has nothing left to say, and is done.
+ */
+async function tellMovedSaved(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: Session.Val,
+  computer: string,
+  kept: readonly Inbound.KeptWork[] | null,
+): Promise<void> {
+  const branches = branchesOf(kept);
+  try {
+    await deliverAbout(
+      { context, rid: crypto.randomUUID() },
+      agent,
+      EndingOps.personOf(context, agent),
+      {
+        title:
+          computer +
+          " is back, and " +
+          (branches === undefined
+            ? agent.login + " had left nothing to save there"
+            : "what " +
+              agent.login +
+              " hadn't pushed there is saved, and not merged anywhere: " +
+              branches),
+        url: agentPage(agent.login) + "/sessions/" + session.id,
+      },
+      "moved-saved",
+      Date.now(),
+      movedFold(session),
+      session.id,
+      { settled: branches === undefined },
+    );
+  } catch (error) {
+    console.error("session: telling where a moved agent's work is", error);
+  }
+}
+
+/** The branches an end saved work on, each with its repository; undefined for none. */
+function branchesOf(
+  kept: readonly Inbound.KeptWork[] | null,
+): string | undefined {
+  const saved = (kept ?? []).filter((k) => k.result === null && k.ref !== null);
+  if (saved.length === 0) return undefined;
+  const more = saved.length - LEFT_NAMED;
+  return (
+    saved
+      .slice(0, LEFT_NAMED)
+      .map((k) => (k.ref ?? "") + " in " + (k.repository ?? k.repo))
+      .join(", ") + (more > 0 ? " and " + String(more) + " more" : "")
+  );
+}
+
+/** What tellSaved says: where its work is now, and that nobody merged it. `computer`: it was left on that one. */
 function savedLine(
   codespace: boolean,
+  computer: string | undefined,
   work: Inbound.RetiredWork,
   kept: readonly Inbound.KeptWork[] | null,
 ): string {
   const there = codespace
     ? "the codespace you worked in before"
-    : "githost's machine, where you worked before,";
+    : (computer ?? "githost's machine") + ", where you worked before,";
   if (work === "gone")
     return (
       there.slice(0, 1).toUpperCase() +
@@ -752,16 +824,10 @@ function savedLine(
     );
   if (work === "none")
     return "Your folder in " + there + " is gone, so nothing was saved from it";
-  const saved = (kept ?? []).filter((k) => k.result === null && k.ref !== null);
-  const named = saved
-    .slice(0, LEFT_NAMED)
-    .map((k) => (k.ref ?? "") + " in " + (k.repository ?? k.repo));
-  const more = saved.length - named.length;
-  const branches =
-    named.join(", ") + (more > 0 ? " and " + String(more) + " more" : "");
+  const branches = branchesOf(kept);
   const on = codespace ? "in " + there : "on " + there;
   if (work === "saved")
-    return saved.length === 0
+    return branches === undefined
       ? "There was nothing left to save " + on.replace(/,$/, "")
       : "What you hadn't pushed " +
           on +
@@ -771,7 +837,7 @@ function savedLine(
     "Some of what you hadn't pushed " +
     on +
     " couldn't be saved, and is still in your folder there" +
-    (saved.length === 0 ? "" : ". The rest is saved: " + branches)
+    (branches === undefined ? "" : ". The rest is saved: " + branches)
   );
 }
 
@@ -1062,6 +1128,9 @@ export {
   tellAboutAgain,
   deliverAbout,
   tellSaved,
+  tellMovedSaved,
+  movedFold,
+  movedOffComputer,
   movedWords,
   LINK_DOWN,
   linkDownLine,

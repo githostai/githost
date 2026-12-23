@@ -352,7 +352,7 @@ async function getRunner(
 
 /**
  * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
- * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
+ * An organization's gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
  * turn it on again (githost#229). A failure to tell them throws, so the queue it came by sends it again, and the
  * same word again tells them: one line however often, by its event (githost#858).
  */
@@ -395,14 +395,19 @@ async function tellComputersPerson(
 ): Promise<void> {
   const { context } = access;
   const { entity } = context;
-  if (entity.type !== "Organization") return;
-  const person = runner.createdBy;
+  if (entity.type === "Bot") return;
+  // A person's own computer back: this settles a line deploy 59 sent them. It goes in 61 (githost#931).
+  if (entity.type === "User" && !online) return;
+  const person = entity.type === "User" ? entity.accountId : runner.createdBy;
   if (isAgentId(person)) return;
-  const which = await standing(access, person);
-  if (!which.members.includes(person)) return;
+  if (entity.type === "Organization") {
+    const which = await standing(access, person);
+    if (!which.members.includes(person)) return;
+  }
   const page =
-    "/orgs/" +
-    encodeURIComponent(entity.login) +
+    (entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login)
+      : "") +
     "/settings/runners/" +
     encodeURIComponent(runner.id);
   const title = online
