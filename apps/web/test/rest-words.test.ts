@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  askedMessage,
   restAsLeft,
   restIds,
   restPlaces,
@@ -311,4 +312,50 @@ void test("what the reader answered or put away isn't waited on, before the agen
   // Asked again since: it's open.
   const again = left({ at: 5, answered: true });
   assert.ok(again?.kind === "waiting" && again.asking === "harbor/hooks-lead");
+});
+
+void test("a question asked in a message is answered as its reader's Inbox says, whether or not the agent has read it", () => {
+  const waits = rest({
+    on: ["message"],
+    what: [
+      {
+        on: "message",
+        account: 7,
+        repoId: null,
+        thing: null,
+        asks: true,
+        at: 10_000,
+      },
+    ],
+  });
+  const sent = [
+    { id: "before", at: 2_000 },
+    { id: "question", at: 9_990 },
+    { id: "another since", at: 60_000 },
+  ];
+  assert.equal(askedMessage(waits, sent, 7), "question");
+  // Its time may be its turn's end, long after it asked: still the newest question by then.
+  const late = rest({
+    at: 50_000,
+    on: ["message"],
+    what: [
+      { on: "message", account: 7, repoId: null, thing: null, asks: true },
+    ],
+  });
+  assert.equal(askedMessage(late, sent, 7), "question");
+  // Not this reader's, or none that it could be.
+  assert.equal(askedMessage(waits, sent, 8), undefined);
+  assert.equal(askedMessage(waits, sent.slice(2), 7), undefined);
+  const left = (answeredAt: number | null, reader = 7) =>
+    restWords(restAsLeft(waits, [], reader, answeredAt) ?? waits, who, repo);
+  const open = left(null);
+  assert.ok(open?.kind === "waiting" && open.asking === "harbor/hooks-lead");
+  const answered = left(20_000);
+  assert.ok(answered?.kind === "waiting" && answered.asking === null);
+  assert.deepEqual(answered.wroteBack, {
+    login: "harbor/hooks-lead",
+    at: 20_000,
+  });
+  const other = left(20_000, 8);
+  assert.ok(other?.kind === "waiting" && other.asking === "harbor/hooks-lead");
 });

@@ -1785,23 +1785,6 @@ describe("starting", () => {
       { id: first, state: "starting" },
       { id: refused, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
-    const second = text((await start({ fresh: true, goal: null })).body, "id");
-    expect(
-      (
-        await call(
-          AGENT,
-          await serviceSeal("auth", "session", { for: AGENT }),
-          "POST",
-          "/session/undo",
-          { session: second, why: "the queue didn't answer" },
-        )
-      ).status,
-    ).toBe(204);
-    expect(await sessions()).toMatchObject([
-      { id: first, state: "starting" },
-      { id: second, state: "ended" },
-      { id: refused, state: "ended" },
-    ]);
   });
 
   it("resumes the last conversation past starts since that never ran", async () => {
@@ -2239,6 +2222,40 @@ describe("starting", () => {
     });
     expect(await newest()).toMatchObject({ runner: "r3" });
     expect(await said()).toBeNull();
+  });
+
+  it("one still open says that its computer is offline, before it's put to sleep for that (githost#926)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    const said = async (
+      online: boolean,
+      gone: { name: string; at: number } | null,
+    ): Promise<unknown> => {
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName("rr1"),
+        (_i, state) =>
+          state.storage.put("placement", {
+            online,
+            room: 2,
+            cannotStart: null,
+            gone,
+          }),
+      );
+      const { body } = await call(
+        AGENT,
+        await seal("person"),
+        "GET",
+        "/session/list",
+        null,
+      );
+      return Reflect.get(Object(body), "offline");
+    };
+    expect(await said(true, null)).toBeNull();
+    expect(await said(false, { name: "laptop", at: 1_000 })).toEqual({
+      computer: "laptop",
+      since: 1_000,
+    });
   });
 
   it("its home is told it waits for its computer, not that it stopped, and that it rests once the computer is back (githost#944)", async () => {
@@ -2911,23 +2928,12 @@ describe("starting", () => {
     });
   });
 
-  it("an undo of a renew's start puts the renewed session back, asleep; twice changes nothing", async () => {
+  it("a renew its runner refuses puts the renewed session back, asleep", async () => {
     await world();
     const first = await started();
     await move(moveOf(first, 1, "running"));
+    await nextEnqueue({ refuse: "busy" });
     const second = text((await start({ fresh: true })).body, "id");
-    const undo = async (): Promise<number> =>
-      (
-        await call(
-          AGENT,
-          await serviceSeal("auth", "session", { for: AGENT }),
-          "POST",
-          "/session/undo",
-          { session: second, why: "the queue didn't answer" },
-        )
-      ).status;
-    expect(await undo()).toBe(204);
-    expect(await undo()).toBe(204);
     const list = await call(
       AGENT,
       await seal("person"),
@@ -2937,7 +2943,7 @@ describe("starting", () => {
     );
     expect(field(list.body, "sessions")).toMatchObject([
       { id: first, state: "asleep" },
-      { id: second, state: "ended", endedWhy: "the queue didn't answer" },
+      { id: second, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
   });
 
@@ -8362,15 +8368,8 @@ describe("a session's run, for its supervisors", () => {
     await move(moveOf(id, 3, "running"));
     expect(await now()).toEqual(["running", null]);
     await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
-    const second = await started();
-    const undone = await call(
-      AGENT,
-      await serviceSeal("auth", "session", { for: AGENT }),
-      "POST",
-      "/session/undo",
-      { session: second, why: "failed: The queue is down" },
-    );
-    expect(undone.status, JSON.stringify(undone.body)).toBe(204);
+    await nextEnqueue({ refuse: "busy" });
+    await start();
     expect(await now()).toEqual(["none", "start-failed"]);
   });
 
@@ -13219,12 +13218,6 @@ describe("each route's calls, within its row", () => {
         "GET /session/token",
         await runnerSeal("r1", "person"),
         (a) => SessionOps.sessionToken(a, id, Date.now()),
-      ],
-      [
-        "POST /session/undo",
-        await service("session"),
-        (a) =>
-          SessionOps.undoStart(a, { session: "none", why: "" }, Date.now()),
       ],
     ];
     for (const [key, bearer, run] of runs) {

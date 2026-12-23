@@ -47,6 +47,35 @@ const openOn = (w: RestWhat, reader: number | null): On | null =>
     ? onOf(w.repoId, w.thing)
     : null;
 
+/** It asked `reader` in a message, and still waits on that. */
+const openInMessage = (w: RestWhat, reader: number | null): boolean =>
+  w.on === "message" &&
+  w.asks === true &&
+  w.account !== null &&
+  w.account === reader &&
+  w.answeredAt === undefined;
+
+/** The agent's account says when it asked, and its home when it was sent: two clocks. */
+const CLOCKS_MS = 5_000;
+
+/**
+ * Which of the questions it sent `reader` in messages it still waits on: the newest by the time it asked, which may be as
+ * late as its turn's end. Undefined where it asked in none, or that one isn't among them.
+ */
+export function askedMessage(
+  rest: RestRead | null,
+  questions: readonly { readonly id: string; readonly at: number }[],
+  reader: number | null,
+): string | undefined {
+  const ask = rest?.what?.find((w) => openInMessage(w, reader));
+  if (rest === null || ask === undefined) return undefined;
+  const by = (ask.at ?? rest.at) + CLOCKS_MS;
+  return questions
+    .filter((m) => m.at <= by)
+    .toSorted((a, b) => b.at - a.at)
+    .at(0)?.id;
+}
+
 /** Where the reader's Inbox says whether they've answered it: none where it asked them nothing in a comment. */
 export const restPlaces = (
   rest: RestRead | null,
@@ -58,19 +87,30 @@ export const restPlaces = (
   });
 
 /**
- * A rest as its reader left it: what they've answered in a comment is answered, and what they put away isn't asked,
+ * A rest as its reader left it: what they've answered, in a comment or a message, is answered, and what they put away isn't asked,
  * whether or not the agent has read that yet (githost#388).
  */
 export function restAsLeft(
   rest: RestRead | null,
   there: readonly AskedThere[],
   reader: number | null,
+  /** When they answered what it last asked them in a message; null where they haven't, or it isn't known. */
+  inMessage: number | null = null,
 ): RestRead | null {
-  if (rest === null || rest.what === undefined || there.length === 0)
+  if (
+    rest === null ||
+    rest.what === undefined ||
+    (there.length === 0 && inMessage === null)
+  )
     return rest;
   const what = rest.what.flatMap((w): RestWhat[] => {
     const on = openOn(w, reader);
-    const over = on === null ? null : overOn(there, on, w.at ?? rest.at);
+    const over =
+      on !== null
+        ? overOn(there, on, w.at ?? rest.at)
+        : inMessage !== null && openInMessage(w, reader)
+          ? { at: inMessage, answered: true }
+          : null;
     if (over === null) return [w];
     return over.answered ? [{ ...w, answeredAt: over.at }] : [];
   });

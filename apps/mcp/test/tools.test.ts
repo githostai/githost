@@ -5848,6 +5848,7 @@ describe("the supervisor tools", () => {
           session: null,
           via: null,
           steering: true,
+          question: null,
           heard: null,
         },
         { id: "s4", at: SAID.at, agentId: SCOUT, kind: "status", status: SAID },
