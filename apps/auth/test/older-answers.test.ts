@@ -1,0 +1,73 @@
+// What each client answers when the object it asked is still on the version before this one, as some are for
+// a few minutes after a deploy: a field that version didn't send is filled in where the answer is read, so no
+// page or tool meets it missing.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { AccountAccess } from "../src/client.ts";
+import * as CodespaceClient from "../src/codespace/codespace-client.ts";
+import * as GoalClient from "../src/goal/goal-client.ts";
+import * as PageClient from "../src/page/page-client.ts";
+
+/** An Account that answers every call with `answer`. */
+const answering = (answer: unknown): AccountAccess => ({
+  AccountDomain: {
+    getByName: () => ({
+      fetch: () => Promise.resolve(Response.json(answer)),
+    }),
+  },
+  token: undefined,
+});
+const ref = { accountId: 1 };
+/** A goal and a codespace as deploy 57 sent them, cut to what's asked about here. */
+const goal = { goal: { sentence: "Build it", started: true }, met: null };
+const codespace = { name: "wren", signedIn: true };
+
+void describe("an Account on the version before", () => {
+  void it("has its goal's reading not known", async () => {
+    const read = await GoalClient.getGoal(answering(goal), ref);
+    assert.deepEqual(read.goal, { ...goal.goal, heard: null });
+    const page = await PageClient.getPage(
+      answering({ goal: { value: goal } }),
+      ref,
+      {
+        sessions: 1,
+        ledger: 1,
+        tokens: false,
+      },
+    );
+    assert.deepEqual(page.goal, {
+      value: { ...goal, goal: { ...goal.goal, heard: null } },
+    });
+  });
+
+  void it("keeps what this version sends, no goal and a refusal included", async () => {
+    const heard = { ...goal, goal: { ...goal.goal, heard: { at: 5 } } };
+    assert.deepEqual(await GoalClient.getGoal(answering(heard), ref), heard);
+    const none = { goal: null, met: null };
+    assert.deepEqual(await GoalClient.getGoal(answering(none), ref), none);
+    const refused = { goal: { refused: 403 } };
+    assert.deepEqual(
+      await PageClient.getPage(answering(refused), ref, {
+        sessions: 1,
+        ledger: 1,
+        tokens: false,
+      }),
+      refused,
+    );
+  });
+
+  void it("has nothing unsaved to say of its codespaces", async () => {
+    const whole = { ...codespace, unsaved: null };
+    assert.deepEqual(
+      await CodespaceClient.get(answering(codespace), ref, "wren"),
+      whole,
+    );
+    const page = await CodespaceClient.list(
+      answering({ codespaces: [codespace], next: null }),
+      ref,
+      { limit: 10, repoId: null, waiting: false, after: null },
+    );
+    assert.deepEqual(page.codespaces, [whole]);
+  });
+});
