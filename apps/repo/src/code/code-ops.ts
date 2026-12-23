@@ -642,7 +642,7 @@ async function engine<T>(
   const answer =
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
-    // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
+    // hot read reaches the engine once a day, or after a rewrite lets objects go (code-cache.ts).
     (await cachedRead<T>(
       context.env.reads,
       {
