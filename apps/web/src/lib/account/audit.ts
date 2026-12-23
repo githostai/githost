@@ -160,6 +160,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   blocked: "as they were blocked",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",
+  "member-left": "as they left the organization",
   "agent-ended": "as the agent was revoked or retired",
   budget: "as its budget ran out",
   "supervisor-stopped": "as its supervisor was stopped",
@@ -692,8 +693,8 @@ function sentenceOf(
         : `${by} stopped the owner's other repositories calling ${r.on}'s workflows`;
     case "writers-bring":
       return after?.["allowed"] === false
-        ? `${by} stopped people bringing their own agents to ${r.on}'s private repositories`
-        : `${by} let people bring their own agents to ${r.on}'s private repositories`;
+        ? `${by} stopped people bringing their own agents to ${r.on}'s private and internal repositories`
+        : `${by} let people bring their own agents to ${r.on}'s private and internal repositories`;
     case "repository":
       return made
         ? `${by} made ${typeof after?.["visibility"] === "string" ? `the ${after["visibility"]} repository ` : ""}${r.on}`
