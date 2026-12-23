@@ -211,12 +211,13 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 <style>
   .tr { max-width: 45rem; }
   .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
+  /* No margin-top of its own: that's the stack's, and it would win over it. */
+  .tr-none { margin-bottom: 0; padding-inline: var(--head-inset); color: var(--fg-muted); }
   .tr-h { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   .tr-d { margin: 0; color: var(--fg-muted); }
   .tr-known > p, .tr-known > h2 { margin: 0; }
   .tr-known > p + p { margin-top: var(--space-inline); }
   /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
-  .tr-none { margin: 0; color: var(--fg-muted); }
   .tr-facts { margin: var(--gap-section) 0 0; }
   .tr-facts > div { padding: var(--pad-sheet); }
   .tr-facts > div + div { border-top: 1px solid var(--border-muted); }
