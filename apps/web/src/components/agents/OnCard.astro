@@ -184,7 +184,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {remote !== undefined && (remote !== null ? <a class="btn btn-sm" href={remote} target="_blank" rel="noopener noreferrer">Talk live</a> : <span class="on-remote">Remote Control is on, in its person's Claude app.</span>)}
     </p>
   )}
-  {down !== null && canAct && <p class="on-remote">{down.why}, since <Time at={down.since} />. {down.signIn ? <>Write to {short} here until it is.</> : <>Write to {short} here, or <a href={renew}>restart it</a>.</>}</p>}
+  {down !== null && canAct && <p class="on-remote">{down.why}, since <Time at={down.since} />. {down.signIn ? <>Write to {short} here until it is.</> : <>Write to {short} here, or <a href={renew}>renew it</a>.</>}</p>}
   {rcDown && <p class="on-remote">Write to {short} here: its Claude app link comes back when it does.</p>}
   {box !== "" && <div class="on-box" data-live-keep="write" set:html={box} />}
 </section>}
