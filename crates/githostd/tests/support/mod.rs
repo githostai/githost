@@ -156,6 +156,10 @@ pub struct State {
     pub lfs_most: Option<u64>,
     /// Files pass through githost, as where it can't sign an address in its storage.
     pub lfs_through: bool,
+    /// Files an administrator removed, by SHA-256: a batch says so of each it wants again.
+    pub lfs_removed: std::collections::BTreeSet<String>,
+    /// A file over this many bytes is never answered: what sends it waits until its time is up.
+    pub lfs_slow_over: Option<usize>,
 }
 
 pub struct Fake {
@@ -626,7 +630,12 @@ fn lfs(rq: tiny_http::Request, g: &mut State, repo: &str, what: &str, body: Vec<
         .and_then(|h| h.value.as_str().rsplit(':').next().map(str::to_string))
         .unwrap();
     let mut objects = Vec::new();
+    // Each once, as githost answers one that's named twice.
+    let mut named = std::collections::BTreeSet::new();
     for o in asked["objects"].as_array().unwrap() {
+        if !named.insert(key(o)) {
+            continue;
+        }
         let (oid, size) = (&o["oid"], o["size"].as_u64().unwrap());
         if g.lfs.get(&key(o)).is_some_and(|(_, said)| *said) {
             objects.push(j!({ "oid": oid, "size": size }));
@@ -643,10 +652,14 @@ fn lfs(rq: tiny_http::Request, g: &mut State, repo: &str, what: &str, body: Vec<
             } else {
                 format!("http://localhost:{port}/storage/{repo}/{oid}")
             };
-            objects.push(j!({ "oid": oid, "size": size, "actions": {
+            let mut told = j!({ "oid": oid, "size": size, "actions": {
                 "upload": { "href": to, "header": { "x-signed": "yes" } },
                 "verify": { "href": format!("{at}/verify") },
-            } }));
+            } });
+            if g.lfs_removed.contains(oid) {
+                told["removed"] = true.into();
+            }
+            objects.push(told);
         }
     }
     json(rq, 200, j!({ "transfer": "basic", "objects": objects }));
@@ -1098,6 +1111,11 @@ fn handle(
             403
         } else {
             let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if g.lfs_slow_over.is_some_and(|most| body.len() > most) {
+                drop(g);
+                std::thread::sleep(Duration::from_secs(25));
+                return;
+            }
             lfs_put(&mut g, repo, oid, body)
         };
         return respond(rq, status, "text/plain", vec![]);

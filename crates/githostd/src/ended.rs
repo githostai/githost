@@ -35,7 +35,7 @@ use githost_commit::encode_tree;
 use gix::ObjectId;
 use gix::objs::Kind;
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -51,8 +51,13 @@ pub struct Limits {
     pub file_bytes: u64,
     pub total_bytes: u64,
     pub files: usize,
+    /// Ignored files and folders a [`Beside`] names.
+    pub ignored: usize,
     /// How much goes in one push.
     pub sizes: Sizes,
+    /// Go on past a file that can't be read, and say so in [`Kept::unread`]. Otherwise nothing is saved, and the folder
+    /// is there to try again.
+    pub past_unread: bool,
 }
 
 impl Default for Limits {
@@ -62,10 +67,12 @@ impl Default for Limits {
             file_bytes: 90_000_000,
             total_bytes: 512 << 20,
             files: 200_000,
+            ignored: 40,
             sizes: Sizes {
                 push: 80_000_000,
                 object: 91_000_000,
             },
+            past_unread: false,
         }
     }
 }
@@ -94,6 +101,8 @@ pub struct Ctx<'a> {
     /// Whether a refused push is kept as a bundle in the folder. Not for a codespace's keep, whose
     /// disk githost keeps instead.
     pub bundle: bool,
+    /// Takes what would be bundled as it's written, in place of a file in the folder, so a full disk loses none of it.
+    pub into: Option<&'a Takes<'a>>,
     /// Whether this disk is the agent's own machine, which goes with it: then a clone with no remote on githost, or
     /// that has fetched nothing, is read as well, and its work bundled. Elsewhere its person has the folder.
     pub agents_own: bool,
@@ -103,6 +112,20 @@ pub struct Ctx<'a> {
     /// Where the folder stays and is looked at again (agent_folders.rs): when to stop noting what its clones hold.
     /// One time for all of them, since what it takes comes out of the time to push.
     pub digests_until: Option<Instant>,
+    /// Files and folders no save reads, wherever a clone has them: a codespace's sign-ins, where its person's whole
+    /// home is a clone. One they've committed is in the commit all the same.
+    pub apart: &'a [PathBuf],
+}
+
+/// Takes a clone's work: what's known of the clone, its files, and its commits. No commits: all it has is files left
+/// out, or that couldn't be read. An error is why the work isn't taken.
+pub type Takes<'a> = dyn Fn(&Kept, &Beside, Option<Bundle>) -> Res<()> + 'a;
+
+/// A bundle to be written wherever it's wanted.
+pub struct Bundle<'a> {
+    /// The ref in it.
+    pub refname: &'a str,
+    pub write: &'a mut dyn FnMut(&mut dyn Write) -> Res<()>,
 }
 
 fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
@@ -145,9 +168,15 @@ pub struct Kept {
     /// notes name the first few.
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
+    /// The files and folders in it that couldn't be read, by where each is in the clone as [`name_of`] writes it.
+    #[serde(skip)]
+    pub unread: Vec<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
+    /// Commits githost doesn't have, stashes with them.
+    #[serde(skip)]
+    pub commits: usize,
     /// What the clone held as this save began (clone_state.rs), where its answer is looked at again. Never sent.
     #[serde(skip)]
     pub holds: Option<String>,
@@ -194,7 +223,9 @@ impl Kept {
             elsewhere: false,
             because: None,
             left_out: Vec::new(),
+            unread: Vec::new(),
             remote: None,
+            commits: 0,
             holds: None,
         }
     }
@@ -210,16 +241,13 @@ pub struct Beside {
     /// The files, by where they are in the clone (as [`name_of`] writes it), whose contents githost doesn't have.
     pub changed: Vec<String>,
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
-    /// in `/`. The first [`IGNORED_NAMED`].
+    /// in `/`. The first [`Limits::ignored`].
     pub ignored: Vec<String>,
     /// git-lfs's own copies, by where they are in the agent's folder, of the files that the commits have only pointers
     /// to.
     #[serde(default)]
     pub large: Vec<String>,
 }
-
-/// Ignored files and folders a [`Beside`] names.
-const IGNORED_NAMED: usize = 40;
 
 /// Ignored names that a build, an install or a program's run makes again: not said to be left out.
 const MADE_AGAIN: &[&str] = &[
@@ -288,11 +316,6 @@ fn write_bundle(
     (plan, last): (&Plan, Option<&[u8]>),
     left: &Beside,
 ) -> Res<(String, u64)> {
-    let mut head = String::from("# v2 git bundle\n");
-    for p in prereqs {
-        head += &format!("-{p}\n");
-    }
-    head += &format!("{target} {refname}\n\n");
     let dir = workdir.join(KEPT_DIR);
     let mut free = crate::disk::free(workdir);
     let mut looked = 0;
@@ -318,17 +341,15 @@ fn write_bundle(
     let file = dir.join(format!("{name}.bundle"));
     let part = dir.join(format!("{name}.bundle.part"));
     let wrote = (|| -> Res<u64> {
-        use std::io::Write;
         let said = |x: std::io::Error| format!("its bundle couldn't be written: {x}");
         // First, so a bundle that's there has it.
         std::fs::write(beside(&file), serde_json::to_vec(left).map_err(e)?).map_err(said)?;
-        let mut f = std::io::BufWriter::new(std::fs::File::create(&part).map_err(said)?);
-        f.write_all(head.as_bytes()).map_err(said)?;
-        let (mut f, bytes) = plan.write(f, last, room)?;
+        let f = std::io::BufWriter::new(std::fs::File::create(&part).map_err(said)?);
+        let (mut f, bytes) = bundle_to(f, prereqs, (target, refname), (plan, last), room)?;
         f.flush().map_err(said)?;
         f.get_ref().sync_all().map_err(said)?;
         std::fs::rename(&part, &file).map_err(said)?;
-        Ok(bytes + head.len() as u64)
+        Ok(bytes)
     })();
     match wrote {
         Ok(bytes) => Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes)),
@@ -338,6 +359,25 @@ fn write_bundle(
             Err(why)
         }
     }
+}
+
+/// A bundle written to `out`: that, and its size. `room` is asked as it grows.
+fn bundle_to<W: Write>(
+    mut out: W,
+    prereqs: &[ObjectId],
+    (target, refname): (ObjectId, &str),
+    (plan, last): (&Plan, Option<&[u8]>),
+    room: impl FnMut(u64) -> Res<()>,
+) -> Res<(W, u64)> {
+    let mut head = String::from("# v2 git bundle\n");
+    for p in prereqs {
+        head += &format!("-{p}\n");
+    }
+    head += &format!("{target} {refname}\n\n");
+    out.write_all(head.as_bytes())
+        .map_err(|x| format!("its bundle couldn't be written: {x}"))?;
+    let (out, bytes) = plan.write(out, last, room)?;
+    Ok((out, bytes + head.len() as u64))
 }
 
 /// How much of a bundle is written between looks at the room there is.
@@ -591,7 +631,17 @@ pub fn loose(workdir: &Path, until: Instant) -> Loose {
 /// whether every folder was looked in, as one that can't be read may hold some. What's never the agent's work is passed
 /// over: githost-runner's own folder, and the Finder's `.DS_Store`. So are the bundles an end kept, which [`not_taken`]
 /// names.
-pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) -> bool {
+pub fn each_loose(workdir: &Path, until: Instant, found: impl FnMut(&Path)) -> bool {
+    each_loose_but(workdir, until, |_| false, found)
+}
+
+/// [`each_loose`], passing over the files and folders `but` says, each by its whole path.
+pub fn each_loose_but(
+    workdir: &Path,
+    until: Instant,
+    but: impl Fn(&Path) -> bool,
+    mut found: impl FnMut(&Path),
+) -> bool {
     let mut whole = true;
     let kept = workdir.join(KEPT_DIR);
     let mut opened = 0;
@@ -625,6 +675,9 @@ pub fn each_loose(workdir: &Path, until: Instant, mut found: impl FnMut(&Path)) 
                 continue;
             }
             let at = x.path();
+            if but(&at) {
+                continue;
+            }
             if x.file_type().is_ok_and(|t| t.is_dir()) {
                 next.push_back(at);
                 continue;
@@ -698,7 +751,9 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         elsewhere: false,
         because: None,
         left_out: Vec::new(),
+        unread: Vec::new(),
         remote: None,
+        commits: 0,
         // Before anything is read to save: what changes meanwhile then differs from it.
         holds: ctx
             .digests_until
@@ -1014,6 +1069,7 @@ fn keep_inner(
         &hidden,
         k,
     );
+    k.commits = new_commits.len();
     for c in &new_commits {
         for p in parents(&repo, c) {
             if hidden.contains(&p)
@@ -1039,14 +1095,17 @@ fn keep_inner(
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, ctx.apart);
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
+    // Why something that's only on this disk couldn't be sent, where another try may do it.
+    let mut unsent: Option<Unsent> = None;
+    let own = OwnCopies::of(&repo, workdir);
     let mut noted = Vec::new();
     let mut snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         ctx.limits,
         Reads::All(&was, &BTreeMap::new()),
         &mut noted,
@@ -1054,15 +1113,19 @@ fn keep_inner(
     // What git-lfs would have put in Git LFS is, where that can be: in a commit it's there for good, in every clone.
     if refused.is_none() && untold.is_none() && !snap.large.is_empty() {
         let large = std::mem::take(&mut snap.large);
-        let (sent, whole) = to_lfs(repo_dir, &large, ctx, &url, http);
-        if !sent.is_empty() {
+        let sent = to_lfs(repo_dir, &large, &snap.left_out, ctx, &url, http);
+        let (whole, late) = (sent.whole, sent.late);
+        unsent = late;
+        if !sent.there.is_empty() {
             noted.clear();
+            // Before the next is made: each may hold half a gigabyte.
+            snap.data.clear();
             snap = snapshot(
                 &repo,
                 repo_dir,
-                runners.as_deref(),
+                &apart,
                 ctx.limits,
-                Reads::All(&was, &sent),
+                Reads::All(&was, &sent.there),
                 &mut noted,
             )?;
         }
@@ -1082,13 +1145,18 @@ fn keep_inner(
     k.notes.append(&mut noted);
     let left_out = std::mem::take(&mut snap.left_out);
     k.left_out = left_out.iter().map(|n| said_path(n)).collect();
+    k.unread = std::mem::take(&mut snap.unread);
     let mut left = Beside {
         large: Vec::new(),
         changed: snap
             .files
             .iter()
             .filter(|(path, (mode, id))| {
-                mode & 0o170000 == 0o100000 && !known.contains(id) && !left_out.contains(path)
+                mode & 0o170000 == 0o100000
+                    && !known.contains(id)
+                    && !left_out.contains(path)
+                    && !k.unread.contains(path)
+                    && !is_apart(&apart, path)
             })
             .map(|(path, _)| path.clone())
             .chain(left_out.iter().cloned())
@@ -1116,25 +1184,35 @@ fn keep_inner(
     // The contents of the files the commits have only pointers to, before the commits: once those are on githost,
     // nothing would say that these aren't, and the disk may go. A push that skipped git-lfs left them out too.
     let mut large = match &whole {
-        Some(whole) => whole.plan.large_files()?,
+        Some(whole) => (whole.plan.large_files()?.into_iter())
+            .map(|(is, path)| Large {
+                is,
+                path,
+                pushed: false,
+            })
+            .collect(),
         None => Vec::new(),
     };
-    let (mut never, mut unsent) = (false, None);
+    let mut never = false;
     if refused.is_none() && untold.is_none() {
-        for (p, path) in large_at(&repo, tips.iter().map(|(_, t)| *t)) {
-            if !large.iter().any(|(l, _)| l.oid == p.oid) {
-                large.push((p, path));
+        for (is, path) in large_at(&repo, &own, tips.iter().map(|(_, t)| *t)) {
+            if !large.iter().any(|l| l.is.oid == is.oid) {
+                large.push(Large {
+                    is,
+                    path,
+                    pushed: true,
+                });
             }
         }
-        match send_large(&repo, repo_dir, &large, ctx, &url, http, k) {
+        match send_large(&own, repo_dir, &large, ctx, &url, http, k) {
             Ok(all) => never = !all,
-            Err(why) => unsent = Some(why),
+            Err(more) => unsent = Some(more.with(unsent)),
         }
     }
     let Some(whole) = whole else {
-        if let Some(why) = unsent {
-            k.because = because(&why);
-            return Err(format!("{why}. What's there is in {} on the disk", k.repo));
+        if let Some(Unsent { why, said }) = unsent {
+            k.because = because_of(why);
+            return Err(format!("{said}. What's there is in {} on the disk", k.repo));
         }
         k.result = "nothing";
         k.notes.push(if refused.is_some() || untold.is_some() {
@@ -1142,9 +1220,16 @@ fn keep_inner(
         } else {
             "everything was pushed and the worktree was clean".into()
         });
+        if let Some(into) = ctx.into
+            && !(k.left_out.is_empty() && k.unread.is_empty())
+        {
+            into(k, &left, None)?;
+        }
         return Ok(());
     };
-    let refused = refused.or(unsent);
+    // Known by what stopped it, and never by its words, which name files.
+    let unsent_for = unsent.as_ref().map(|u| because_of(u.why));
+    let refused = refused.or(unsent.map(|u| u.said));
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
     // another clone of the same repository: each gets one of its own, named for its folder.
@@ -1238,7 +1323,7 @@ fn keep_inner(
         ),
     };
     if let Err(why) = &pushed {
-        k.because = because(why);
+        k.because = unsent_for.unwrap_or_else(|| because(why));
     }
     if let Err(why) = &pushed
         && !ctx.bundle
@@ -1268,11 +1353,27 @@ fn keep_inner(
         left.large = large
             .iter()
             // One that's only at its path in the clone is among the changed files already.
-            .filter_map(|(p, _)| {
-                let copy = repo.common_dir().join(p.copy());
-                within(workdir, &copy).filter(|_| crate::lfs_send::is_at(p, &copy))
+            .filter_map(|l| {
+                let copy = own.copy(&l.is);
+                // One that couldn't be read is named all the same: it may be the only one there is.
+                within(workdir, &copy)
+                    .filter(|_| crate::lfs_send::is_at(&l.is, &copy).unwrap_or(true))
             })
             .collect();
+        if let Some(into) = ctx.into {
+            k.ref_name = Some(branch);
+            k.sha = Some(target.to_string());
+            let mut write = |out: &mut dyn Write| {
+                let made = (&whole.plan, last.as_deref());
+                bundle_to(out, &prereqs, (target, &refname), made, |_| Ok(())).map(|_| ())
+            };
+            let bundle = Bundle {
+                refname: &refname,
+                write: &mut write,
+            };
+            into(k, &left, Some(bundle))?;
+            return pushed.map(|_| ());
+        }
         let wrote = write_bundle(
             workdir,
             &name,
@@ -1329,17 +1430,102 @@ fn keep_inner(
     Ok(())
 }
 
+/// A file that a commit has only a pointer to, and where it is in the clone.
+struct Large {
+    is: crate::lfs::Pointer,
+    path: PathBuf,
+    /// Only commits that are on githost already have it.
+    pushed: bool,
+}
+
+/// Why files kept in Git LFS that are only on this disk aren't on githost yet, and how it's said.
+struct Unsent {
+    why: crate::lfs_send::Why,
+    said: String,
+}
+
+impl Unsent {
+    /// `names` couldn't be sent, for `why`.
+    fn of(names: &[String], (why, said): (crate::lfs_send::Why, String)) -> Unsent {
+        Unsent {
+            why,
+            said: format!(
+                "{} file(s) kept in Git LFS couldn't be sent to githost ({said}): {}",
+                names.len(),
+                named(names)
+            ),
+        }
+    }
+
+    /// The one of the two that somebody has most to do about.
+    fn with(self, other: Option<Unsent>) -> Unsent {
+        match other {
+            Some(other) if other.why > self.why => other,
+            _ => self,
+        }
+    }
+}
+
+/// What a [`crate::lfs_send::Why`] comes to, as [`because`] says it.
+fn because_of(why: crate::lfs_send::Why) -> Option<&'static str> {
+    use crate::lfs_send::Why;
+    match why {
+        Why::Storage => Some("storage"),
+        Why::Slow => Some("slow"),
+        Why::Turn => Some("parts"),
+        Why::Other => None,
+    }
+}
+
+/// Where git-lfs keeps its own copies for a clone.
+struct OwnCopies {
+    at: PathBuf,
+    /// Where the clone's settings have it keep them, if that's outside the agent's folder: nothing there is read.
+    elsewhere: Option<String>,
+}
+
+impl OwnCopies {
+    fn of(repo: &gix::Repository, workdir: &Path) -> OwnCopies {
+        let usual = repo.common_dir().join("lfs");
+        let set = repo
+            .config_snapshot()
+            .string("lfs.storage")
+            .and_then(|s| gix::path::from_bstring(s).ok());
+        let Some(set) = set.filter(|s| !s.as_os_str().is_empty()) else {
+            return OwnCopies {
+                at: usual,
+                elsewhere: None,
+            };
+        };
+        // git-lfs reads one that isn't absolute from the git folder.
+        let at = repo.common_dir().join(&set);
+        if within(workdir, &at).is_some() {
+            OwnCopies {
+                at,
+                elsewhere: None,
+            }
+        } else {
+            OwnCopies {
+                at: usual,
+                elsewhere: Some(set.display().to_string()),
+            }
+        }
+    }
+
+    fn copy(&self, p: &crate::lfs::Pointer) -> PathBuf {
+        self.at.join(p.copy())
+    }
+}
+
 /// Where the file `p` names may be on this disk: git-lfs's own copy, or at `path` in the clone. By size alone, as it
-/// may be large: whoever reads one looks whether it's the file.
-fn places(
-    repo: &gix::Repository,
-    repo_dir: &Path,
-    p: &crate::lfs::Pointer,
-    path: &Path,
-) -> Vec<PathBuf> {
-    [repo.common_dir().join(p.copy()), repo_dir.join(path)]
+/// may be large: whoever reads one looks whether it's the file. One that can't be looked at is among them.
+fn places(own: &OwnCopies, repo_dir: &Path, p: &crate::lfs::Pointer, path: &Path) -> Vec<PathBuf> {
+    [own.copy(p), repo_dir.join(path)]
         .into_iter()
-        .filter(|at| std::fs::symlink_metadata(at).is_ok_and(|m| m.is_file() && m.len() == p.bytes))
+        .filter(|at| match std::fs::symlink_metadata(at) {
+            Ok(m) => m.is_file() && m.len() == p.bytes,
+            Err(e) => !crate::lfs_send::is_gone(&e),
+        })
         .collect()
 }
 
@@ -1348,12 +1534,14 @@ fn places(
 /// tips have, aren't looked for.
 fn large_at(
     repo: &gix::Repository,
+    own: &OwnCopies,
     tips: impl Iterator<Item = ObjectId>,
 ) -> Vec<(crate::lfs::Pointer, PathBuf)> {
     // Most clones have none, and then nothing more is read.
-    if !std::fs::read_dir(repo.common_dir().join("lfs/objects"))
-        .is_ok_and(|mut d| d.next().is_some())
-    {
+    if match std::fs::read_dir(own.at.join("objects")) {
+        Ok(mut some) => some.next().is_none(),
+        Err(e) => crate::lfs_send::is_gone(&e),
+    } {
         return Vec::new();
     }
     let mut seen = HashSet::new();
@@ -1380,7 +1568,8 @@ fn large_at(
                     .is_ok_and(|h| h.size() < crate::lfs::MAX_POINTER as u64)
                 && let Ok(held) = repo.find_object(id)
                 && let Some(p) = crate::lfs::pointer(&held.data)
-                && std::fs::symlink_metadata(repo.common_dir().join(p.copy())).is_ok()
+                && !std::fs::symlink_metadata(own.copy(&p))
+                    .is_err_and(|e| crate::lfs_send::is_gone(&e))
             {
                 out.push((p, path));
             }
@@ -1393,49 +1582,75 @@ fn large_at(
 /// nobody can mend: those neither has, and those githost never takes, which are said in `k`. Why not, where another try
 /// may do it.
 fn send_large(
-    repo: &gix::Repository,
+    own: &OwnCopies,
     repo_dir: &Path,
-    files: &[(crate::lfs::Pointer, PathBuf)],
+    files: &[Large],
     ctx: &Ctx,
     url: &str,
     http: &ureq::Agent,
     k: &mut Kept,
-) -> Res<bool> {
-    use crate::lfs_send::{File, Not, send};
+) -> Result<bool, Unsent> {
+    use crate::lfs_send::{File, Not, Time, send};
     if files.is_empty() {
         return Ok(true);
     }
     let sending: Vec<File> = files
         .iter()
-        .map(|(p, path)| File {
-            is: p.clone(),
-            at: places(repo, repo_dir, p, path),
+        .map(|l| File {
+            is: l.is.clone(),
+            at: places(own, repo_dir, &l.is, &l.path),
+            pushed: l.pushed,
         })
         .collect();
+    let time = Time {
+        until: ctx.until,
+        first_by_size: true,
+    };
     let refname = format!("refs/heads/{}", ctx.branch);
-    let not = send(http, url, ctx, &refname, &sending, ctx.until);
-    let (mut gone, mut ever, mut yet) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut why_ever, mut why_yet) = (String::new(), String::new());
-    for (p, path) in files {
-        let name = path.display().to_string();
-        match not.get(&p.oid) {
+    let not = send(http, url, ctx, &refname, &sending, time);
+    let (mut gone, mut unsaid, mut removed) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ever, mut why_ever) = (Vec::new(), String::new());
+    let (mut yet, mut why_yet) = (Vec::new(), None);
+    for l in files {
+        let name = l.path.display().to_string();
+        match not.get(&l.is.oid) {
             None => {}
             Some(Not::Anywhere) => gone.push(name),
+            Some(Not::Said) => unsaid.push(name),
+            Some(Not::Removed) => removed.push(name),
             Some(Not::Ever(why)) => {
                 why_ever.clone_from(why);
                 ever.push(name);
             }
-            Some(Not::Yet(why)) => {
-                why_yet.clone_from(why);
+            Some(Not::Yet(why, said)) => {
+                more(&mut why_yet, *why, said);
                 yet.push(name);
             }
         }
     }
+    let nor_here = match &own.elsewhere {
+        None => "in this clone".to_string(),
+        Some(at) => format!("in this clone (its lfs.storage is {at}, which wasn't looked in)"),
+    };
     if !gone.is_empty() {
         k.notes.push(format!(
-            "{} file(s) kept in Git LFS are neither on githost nor in this clone, so only their pointers are saved: {}",
+            "{} file(s) kept in Git LFS are neither on githost nor {nor_here}, so only their pointers are saved: {}",
             gone.len(),
             named(&gone)
+        ));
+    }
+    if !unsaid.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS aren't {nor_here}, and githost couldn't say whether it has them: {}",
+            unsaid.len(),
+            named(&unsaid)
+        ));
+    }
+    if !removed.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS were removed from githost by an administrator, so they weren't sent again: {}",
+            removed.len(),
+            named(&removed)
         ));
     }
     let all = ever.is_empty();
@@ -1447,14 +1662,20 @@ fn send_large(
         ));
         k.left_out.extend(ever);
     }
-    if yet.is_empty() {
-        Ok(all)
-    } else {
-        Err(format!(
-            "{} file(s) kept in Git LFS couldn't be sent to githost ({why_yet}): {}",
-            yet.len(),
-            named(&yet)
-        ))
+    match why_yet {
+        None => Ok(all),
+        Some(why) => Err(Unsent::of(&yet, why)),
+    }
+}
+
+/// `why`, if it's more than what `so_far` has.
+fn more(
+    so_far: &mut Option<(crate::lfs_send::Why, String)>,
+    why: crate::lfs_send::Why,
+    said: &str,
+) {
+    if so_far.as_ref().is_none_or(|(w, _)| why > *w) {
+        *so_far = Some((why, said.to_string()));
     }
 }
 
@@ -1464,44 +1685,79 @@ fn within(workdir: &Path, at: &Path) -> Option<String> {
     name_of(at.strip_prefix(workdir.real().ok()?).ok()?)
 }
 
-/// The files `large` of a clone, sent to Git LFS: the pointer each has there now, and those that aren't there. They're
-/// given a third of the time there is, since each can go whole with the rest.
+/// What became of a clone's uncommitted files that belong in Git LFS.
+struct ToLfs {
+    /// The pointer each has there now.
+    there: BTreeMap<String, crate::lfs::Pointer>,
+    /// Those that aren't there.
+    whole: Vec<String>,
+    /// Why one that can't go whole with the rest isn't there yet.
+    late: Option<Unsent>,
+}
+
+/// The files `large` of a clone, sent to Git LFS. Those that can go whole with the rest have a third of the time there
+/// is. One of `left_out`, which can't, has all of it.
 fn to_lfs(
     repo_dir: &Path,
     large: &[String],
+    left_out: &[String],
     ctx: &Ctx,
     url: &str,
     http: &ureq::Agent,
-) -> (BTreeMap<String, crate::lfs::Pointer>, Vec<String>) {
-    let files: Vec<(&String, crate::lfs_send::File)> = large
-        .iter()
-        .filter_map(|name| {
-            let at = repo_dir.join(path_of(name));
-            let is = crate::lfs::Pointer::of(open_itself(&at).ok()?).ok()?;
-            Some((name, crate::lfs_send::File { is, at: vec![at] }))
-        })
-        .collect();
-    let sending: Vec<crate::lfs_send::File> = files.iter().map(|(_, f)| f.clone()).collect();
+) -> ToLfs {
+    use crate::lfs_send::{File, Not, Time, send};
+    let refname = format!("refs/heads/{}", ctx.branch);
     let left = ctx.until.saturating_duration_since(Instant::now());
-    let not = crate::lfs_send::send(
-        http,
-        url,
-        ctx,
-        &format!("refs/heads/{}", ctx.branch),
-        &sending,
-        Instant::now() + left / 3,
-    );
-    let sent: BTreeMap<String, crate::lfs::Pointer> = files
-        .into_iter()
-        .filter(|(_, f)| !not.contains_key(&f.is.oid))
-        .map(|(name, f)| (name.clone(), f.is))
-        .collect();
-    let whole = large
-        .iter()
-        .filter(|n| !sent.contains_key(*n))
-        .cloned()
-        .collect();
-    (sent, whole)
+    let mut out = ToLfs {
+        there: BTreeMap::new(),
+        whole: Vec::new(),
+        late: None,
+    };
+    let (mut late, mut why_late) = (Vec::new(), None);
+    let (only, others): (Vec<&String>, Vec<&String>) =
+        large.iter().partition(|n| left_out.contains(n));
+    let third = Time {
+        until: Instant::now() + left / 3,
+        first_by_size: false,
+    };
+    let all = Time {
+        until: ctx.until,
+        first_by_size: true,
+    };
+    for (names, time) in [(others, third), (only, all)] {
+        let files: Vec<(&String, File)> = names
+            .into_iter()
+            .filter_map(|name| {
+                let at = repo_dir.join(path_of(name));
+                let is = crate::lfs::Pointer::of(open_itself(&at).ok()?).ok()?;
+                let at = vec![at];
+                Some((
+                    name,
+                    File {
+                        is,
+                        at,
+                        pushed: false,
+                    },
+                ))
+            })
+            .collect();
+        let sending: Vec<File> = files.iter().map(|(_, f)| f.clone()).collect();
+        let not = send(http, url, ctx, &refname, &sending, time);
+        for (name, f) in files {
+            match not.get(&f.is.oid) {
+                None => {
+                    out.there.insert(name.clone(), f.is);
+                }
+                Some(Not::Yet(why, said)) if left_out.contains(name) => {
+                    more(&mut why_late, *why, said);
+                    late.push(said_path(name));
+                }
+                Some(_) => out.whole.push(name.clone()),
+            }
+        }
+    }
+    out.late = why_late.map(|why| Unsent::of(&late, why));
+    out
 }
 
 /// What was saved, where; or that nothing was, as all that's unpushed is in files left out.
@@ -1780,9 +2036,7 @@ const TOO_LARGE_AT_ONCE: &str = "it's too large to save all at once";
 /// What `why` comes to, where somebody can do something about it: githost's own words for each (apps/repo
 /// git-receive.ts STORAGE_LIMIT and PUSH_DECLINED).
 fn because(why: &str) -> Option<&'static str> {
-    // Git LFS's own refusal has the plan's words (apps/repo usage-ops.ts overLimit).
-    let lfs = why.contains("Git LFS couldn't be sent") && why.contains("storage");
-    if lfs || why.contains("storage limit") {
+    if why.contains("storage limit") {
         Some("storage")
     } else if why.contains("push declined due to repository rule violations") {
         Some("secrets")
@@ -1898,6 +2152,43 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
+/// Where a person is signed in, in their `home`: what no save of a codespace reads (`Ctx::apart`).
+pub fn sign_ins(home: &Path) -> Vec<PathBuf> {
+    [
+        ".aws/credentials",
+        ".aws/sso",
+        ".claude",
+        // Where `.claude` is a clone itself.
+        ".claude/.credentials.json",
+        ".claude.json",
+        ".config/gcloud",
+        ".config/gh",
+        ".docker/config.json",
+        ".git-credentials",
+        ".netrc",
+        ".npmrc",
+        ".ssh",
+    ]
+    .map(|at| home.join(at))
+    .into()
+}
+
+/// Whether `rel` is one of `apart`, or in one that's a folder.
+fn is_apart(apart: &[String], rel: &str) -> bool {
+    apart.iter().any(|a| {
+        rel.strip_prefix(a.as_str())
+            .is_some_and(|rest| rest.is_empty() || (!a.is_empty() && rest.starts_with('/')))
+    })
+}
+
+/// What isn't read in the clone at `repo_dir`, by where it is in it: the runner's own folder in the agent's, and `apart`.
+fn apart_in(repo_dir: &Path, workdir: &Path, apart: &[PathBuf]) -> Vec<String> {
+    std::iter::once(&workdir.join(RUNNERS_OWN))
+        .chain(apart)
+        .filter_map(|p| p.strip_prefix(repo_dir).ok().and_then(name_of))
+        .collect()
+}
+
 /// Those it last fetched from `host`: what another remote has, githost may not.
 fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
     let host = host.trim_end_matches('/');
@@ -1917,18 +2208,12 @@ fn fetched_from(repo: &gix::Repository, host: &str) -> Vec<(String, ObjectId)> {
     all
 }
 
-/// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
-fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
-    let own = workdir.join(RUNNERS_OWN);
-    own.strip_prefix(repo_dir).ok().and_then(name_of)
-}
-
 /// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
 /// each is in it: so they're only on this disk.
 pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
-    let runners = runners_in(workdir, repo_dir);
+    let apart = apart_in(repo_dir, workdir, &[]);
     let head = repo
         .head_id()
         .ok()
@@ -1937,7 +2222,7 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
     let snap = snapshot(
         &repo,
         repo_dir,
-        runners.as_deref(),
+        &apart,
         limits,
         Reads::Names(&was),
         &mut Vec::new(),
@@ -2088,6 +2373,11 @@ pub(crate) fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Ref
         .and_then(|v| v.to_str().ok()?.trim().parse().ok())
         .map(Duration::from_secs);
     let body = r.body_mut().read_to_string().unwrap_or_default();
+    // As Git LFS's are: `{"message": "…"}`.
+    let body = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| Some(v.get("message")?.as_str()?.to_string()))
+        .unwrap_or(body);
     let why: String = body
         .lines()
         .map(str::trim)
@@ -2276,6 +2566,8 @@ struct Snap {
     left_out: Vec<String>,
     /// New and changed files that its `.gitattributes` keep in Git LFS, and that aren't pointers.
     large: Vec<String>,
+    /// As in [`Kept::unread`].
+    unread: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2362,7 +2654,7 @@ fn is_pointer(path: &Path, len: u64) -> bool {
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
-    runners: Option<&str>,
+    apart: &[String],
     lim: Limits,
     reads: Reads,
     notes: &mut Vec<String>,
@@ -2396,6 +2688,7 @@ fn snapshot(
         ignored: Vec::new(),
         left_out: Vec::new(),
         large: Vec::new(),
+        unread: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2419,12 +2712,15 @@ fn snapshot(
     let mut skipped_big = Vec::new();
     let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
-    let unread = std::cell::Cell::new(0usize);
-    let missed = |e: &std::io::Error| {
+    let unread = std::cell::RefCell::new(Vec::new());
+    // Whether it's there.
+    let missed = |rel: &str, e: &std::io::Error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
-        if !matches!(e.kind(), NotFound | NotADirectory) {
-            unread.set(unread.get() + 1);
+        let there = !matches!(e.kind(), NotFound | NotADirectory);
+        if there {
+            unread.borrow_mut().push(rel.to_string());
         }
+        there
     };
     let mut nested = Vec::new();
     let mut ignored: Vec<String> = Vec::new();
@@ -2434,7 +2730,11 @@ fn snapshot(
         let md = match std::fs::symlink_metadata(&path) {
             Ok(md) => md,
             Err(e) => {
-                missed(&e);
+                if missed(rel, &e)
+                    && let Some(as_it_was) = was.get(rel)
+                {
+                    snap.files.insert(rel.to_string(), *as_it_was);
+                }
                 return Ok(());
             }
         };
@@ -2491,9 +2791,19 @@ fn snapshot(
                 snap.files.insert(rel.to_string(), (mode, unknown));
                 return Ok(());
             }
-            let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
-            f.read_to_end(&mut data).map_err(e)?;
+            match open_itself(&path).and_then(|mut f| f.read_to_end(&mut data)) {
+                Ok(_) => {}
+                Err(x) if lim.past_unread => {
+                    if missed(rel, &x)
+                        && let Some(as_it_was) = was.get(rel)
+                    {
+                        snap.files.insert(rel.to_string(), *as_it_was);
+                    }
+                    return Ok(());
+                }
+                Err(x) => return Err(e(x)),
+            }
             (mode, data)
         } else {
             return Ok(());
@@ -2515,6 +2825,13 @@ fn snapshot(
             }
             continue;
         }
+        // One that's apart stays as it was committed: what's in it now isn't read.
+        if is_apart(apart, rel) {
+            if let Some(as_it_was) = was.get(rel) {
+                snap.files.insert(rel.clone(), *as_it_was);
+            }
+            continue;
+        }
         read_file(rel, &mut snap, &mut total)?;
     }
 
@@ -2527,16 +2844,17 @@ fn snapshot(
             root.join(path_of(&dir))
         };
         let mut names = Vec::new();
+        let here = if dir.is_empty() { "." } else { &dir };
         match std::fs::read_dir(&abs) {
             Ok(rd) => {
                 for x in rd {
                     match x {
                         Ok(x) => names.push(x),
-                        Err(e) => missed(&e),
+                        Err(e) => _ = missed(here, &e),
                     }
                 }
             }
-            Err(e) => missed(&e),
+            Err(e) => _ = missed(here, &e),
         }
         names.sort_by_key(|x| x.file_name());
         for ent in names {
@@ -2551,16 +2869,19 @@ fn snapshot(
             } else {
                 format!("{dir}/{name}")
             };
+            if apart.contains(&rel) {
+                continue;
+            }
             let ft = match ent.file_type() {
                 Ok(ft) => ft,
                 Err(e) => {
-                    missed(&e);
+                    missed(&rel, &e);
                     continue;
                 }
             };
             let named = gix::path::into_bstr(path_of(&rel)).map_err(e)?.into_owned();
             if ft.is_dir() {
-                if gitlinks.contains_key(&rel) || runners == Some(rel.as_str()) {
+                if gitlinks.contains_key(&rel) {
                     continue;
                 }
                 let excluded = excludes
@@ -2568,7 +2889,7 @@ fn snapshot(
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if excluded {
-                    if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                    if !made_again(&name) && ignored.len() < lim.ignored {
                         ignored.push(format!("{rel}/"));
                     }
                     continue;
@@ -2585,7 +2906,7 @@ fn snapshot(
                     .unwrap_or(false);
                 if !excluded {
                     read_file(&rel, &mut snap, &mut total)?;
-                } else if !made_again(&name) && ignored.len() < IGNORED_NAMED {
+                } else if !made_again(&name) && ignored.len() < lim.ignored {
                     ignored.push(rel);
                 }
             }
@@ -2617,10 +2938,11 @@ fn snapshot(
             names(&skipped_cap)
         ));
     }
-    if unread.get() > 0 {
+    snap.unread = unread.into_inner();
+    if !snap.unread.is_empty() {
         notes.push(format!(
             "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
-            unread.get()
+            snap.unread.len()
         ));
     }
     if !nested.is_empty() {

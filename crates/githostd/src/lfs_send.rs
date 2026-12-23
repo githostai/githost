@@ -23,104 +23,168 @@ const BATCH: usize = 100;
 const AT_ONCE: usize = 8;
 /// What one file is given however little time is left, so that every try gets further.
 const LEAST: Duration = Duration::from_secs(20);
-
-const LATE: &str = "there wasn't time to send it";
+/// The most a try's first file is given, whatever its size: with the rest of a save, what an agent's end waits for.
+const MOST: Duration = Duration::from_secs(9 * 60);
+/// A slow connection's bytes in a second, which a try's first file is given time for.
+const SLOW: u64 = 1 << 20;
 
 /// A file to be sent: what it is, and where it may be on this disk.
 #[derive(Debug, Clone)]
 pub struct File {
     pub is: Pointer,
     pub at: Vec<PathBuf>,
+    /// Only commits that are on githost already name it. Then it stays gone if an administrator removed it there.
+    pub pushed: bool,
+}
+
+/// What stopped a file that another try may send. The last of these in this order is what's said of several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    /// Its turn didn't come, and the next try goes on with it.
+    Turn,
+    /// It had all the time a file its size is given, and that was too little.
+    Slow,
+    Other,
+    /// The storage of the repository's owner is used up.
+    Storage,
 }
 
 /// What became of one that isn't on githost now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Not {
     /// It's here, and didn't get there this time.
-    Yet(String),
-    /// It's here, and no other try would get it there: it's too large for githost, or nobody lets it be read.
+    Yet(Why, String),
+    /// It's here, and no other try would get it there, such as one that's too large for githost.
     Ever(String),
+    /// An administrator removed it from githost, and nothing that isn't there yet names it.
+    Removed,
     /// Neither has it.
     Anywhere,
     /// It isn't here, and githost didn't say whether it has it.
     Said,
 }
 
-/// `files` to the repository at `url`, those githost hasn't got. → by SHA-256, those that still aren't there.
-/// `refname`: the branch they're for, which a credential that may write one branch is asked about by.
+/// The time a try has.
+#[derive(Debug, Clone, Copy)]
+pub struct Time {
+    pub until: Instant,
+    /// Whether its first file has as long as its size takes, though that's past `until`.
+    pub first_by_size: bool,
+}
+
+/// `files` to the repository at `url`, those githost hasn't got, the smallest first. → by SHA-256, those that still
+/// aren't there. `refname`: the branch they're for, which a credential that may write one branch is asked about by.
 pub(crate) fn send(
     http: &ureq::Agent,
     url: &str,
     ctx: &Ctx,
     refname: &str,
     files: &[File],
-    until: Instant,
+    time: Time,
 ) -> BTreeMap<String, Not> {
+    // Each once, as githost answers: two paths may hold the same file.
+    let mut each: BTreeMap<&str, File> = BTreeMap::new();
+    for f in files {
+        each.entry(&f.is.oid)
+            .and_modify(|one| {
+                one.at.extend(f.at.iter().cloned());
+                one.pushed &= f.pushed;
+            })
+            .or_insert_with(|| f.clone());
+    }
+    let auth = match basic(ctx) {
+        Ok(auth) => auth,
+        Err(r) => {
+            return each
+                .into_keys()
+                .map(|oid| (oid.to_string(), Not::Yet(Why::Other, r.why.clone())))
+                .collect();
+        }
+    };
     let to = To {
         http,
         url,
-        ctx,
+        host: ctx.host.trim_end_matches('/'),
+        auth,
         refname,
-        until,
+        time,
+        sent: AtomicBool::new(false),
     };
-    let (here, gone): (Vec<&File>, Vec<&File>) = files.iter().partition(|f| !f.at.is_empty());
+    let (mut here, gone): (Vec<File>, Vec<File>) =
+        each.into_values().partition(|f| !f.at.is_empty());
+    // One that takes a try of its own comes last, so that it holds up no other.
+    here.sort_by_key(|f| f.is.bytes);
     let mut not = BTreeMap::new();
-    let sent = AtomicBool::new(false);
     for some in here.chunks(BATCH) {
-        if sent.load(Ordering::Relaxed) && Instant::now() > until {
-            let late = Not::Yet(LATE.into());
-            not.extend(some.iter().map(|f| (f.is.oid.clone(), late.clone())));
-            continue;
+        if to.late() {
+            not.extend(some.iter().map(|f| (f.is.oid.clone(), no_time())));
+        } else {
+            to.some(some, &mut not);
         }
-        to.some(some, &sent, &mut not);
     }
     // Asked apart: githost makes room for each it doesn't have, and may have none to make.
     for some in gone.chunks(BATCH) {
-        let told = if Instant::now() > until {
-            Err(LATE.into())
-        } else {
-            to.batch(some)
-        };
-        match told {
-            Ok(told) => {
-                for (f, told) in some.iter().zip(told) {
-                    if !matches!(told, Told::There) {
-                        not.insert(f.is.oid.clone(), Not::Anywhere);
-                    }
+        let told = if to.late() { None } else { to.batch(some).ok() };
+        for (n, f) in some.iter().enumerate() {
+            match told.as_ref().map(|told| &told[n]) {
+                Some(Told::There) => {}
+                Some(Told::Wanted { removed: true, .. }) if f.pushed => {
+                    not.insert(f.is.oid.clone(), Not::Removed);
+                }
+                Some(_) => {
+                    not.insert(f.is.oid.clone(), Not::Anywhere);
+                }
+                None => {
+                    not.insert(f.is.oid.clone(), Not::Said);
                 }
             }
-            Err(_) => not.extend(some.iter().map(|f| (f.is.oid.clone(), Not::Said))),
         }
     }
     not
 }
 
+fn no_time() -> Not {
+    Not::Yet(Why::Turn, "there wasn't time to send it".into())
+}
+
 struct To<'a> {
     http: &'a ureq::Agent,
     url: &'a str,
-    ctx: &'a Ctx<'a>,
+    host: &'a str,
+    auth: String,
     refname: &'a str,
-    until: Instant,
+    time: Time,
+    /// Whether this try has sent a file, or begun to.
+    sent: AtomicBool,
 }
 
 /// What githost says of one file.
 enum Told {
     There,
-    /// Where to send it, and where to say it was sent.
-    Wanted(Value),
-    Never(String),
+    /// Where to send it, and where to say it was sent. `removed`: an administrator removed it.
+    Wanted {
+        actions: Value,
+        removed: bool,
+    },
+    Not(Not),
 }
 
 impl To<'_> {
-    /// One batch of files that are on this disk. `sent`: whether one has been, as past its time only the first is.
-    fn some(&self, files: &[&File], sent: &AtomicBool, not: &mut BTreeMap<String, Not>) {
+    /// Whether there's no time for another file: one is sent in every try.
+    fn late(&self) -> bool {
+        Instant::now() > self.time.until && self.sent.load(Ordering::Relaxed)
+    }
+
+    /// One batch of files that are on this disk.
+    fn some(&self, files: &[File], not: &mut BTreeMap<String, Not>) {
         let told = match self.batch(files) {
             Ok(told) => told,
-            Err(why) => {
+            Err(r) => {
+                let why = why_of(&r);
                 not.extend(
                     files
                         .iter()
-                        .map(|f| (f.is.oid.clone(), Not::Yet(why.clone()))),
+                        .map(|f| (f.is.oid.clone(), Not::Yet(why, r.why.clone()))),
                 );
                 return;
             }
@@ -136,32 +200,28 @@ impl To<'_> {
             for _ in 0..AT_ONCE.min(files.len()) {
                 scope.spawn(|| {
                     while let Some((f, told)) = next() {
-                        let late = Instant::now() > self.until;
-                        let why = match told {
-                            Told::There => continue,
-                            Told::Never(why) => Not::Ever(why),
-                            Told::Wanted(_) if sent.swap(true, Ordering::Relaxed) && late => {
-                                Not::Yet(LATE.into())
-                            }
+                        let done = match told {
+                            Told::There => Ok(()),
+                            Told::Not(not) => Err(not),
+                            Told::Wanted { removed: true, .. } if f.pushed => Err(Not::Removed),
                             // Read whole first: the agent could write over git-lfs's copy.
-                            Told::Wanted(to) => match find(f) {
-                                Ok(at) => match self.one(&f.is, at, &to) {
-                                    Ok(()) => continue,
-                                    Err(why) => Not::Yet(why),
-                                },
-                                Err(not) => not,
-                            },
+                            Told::Wanted { actions, .. } => {
+                                find(f).and_then(|at| self.one(&f.is, at, &actions))
+                            }
                         };
-                        said.lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .insert(f.is.oid.clone(), why);
+                        if let Err(not) = done {
+                            said.lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .insert(f.is.oid.clone(), not);
+                        }
                     }
                 });
             }
         });
     }
 
-    fn batch(&self, files: &[&File]) -> Result<Vec<Told>, String> {
+    /// What githost says of each of `files`, in their order.
+    fn batch(&self, files: &[File]) -> Result<Vec<Told>, Refused> {
         let objects: Vec<Value> = files.iter().map(|f| named(&f.is)).collect();
         let asked = json!({
             "operation": "upload",
@@ -171,7 +231,7 @@ impl To<'_> {
             "objects": objects,
         });
         let said = self.post(&format!("{}/info/lfs/objects/batch", self.url), &asked)?;
-        let mut each: BTreeMap<&str, &Value> = said["objects"]
+        let each: BTreeMap<&str, &Value> = said["objects"]
             .as_array()
             .into_iter()
             .flatten()
@@ -180,13 +240,22 @@ impl To<'_> {
         files
             .iter()
             .map(|f| {
-                let o = each
-                    .remove(f.is.oid.as_str())
-                    .ok_or("githost didn't answer for every file kept in Git LFS")?;
-                Ok(if let Some(why) = o["error"]["message"].as_str() {
-                    Told::Never(why.into())
+                let o = each.get(f.is.oid.as_str()).ok_or_else(|| {
+                    Refused::said("githost didn't answer for every file kept in Git LFS".into())
+                })?;
+                let error = &o["error"];
+                Ok(if !error.is_null() {
+                    let why = error["message"].as_str().unwrap_or("githost refused it");
+                    // As a request's own status: one of githost's troubles may pass.
+                    Told::Not(match error["code"].as_u64() {
+                        Some(400..=428 | 430..=499) => Not::Ever(why.into()),
+                        _ => Not::Yet(Why::Other, why.into()),
+                    })
                 } else if o["actions"]["upload"].is_object() {
-                    Told::Wanted(o["actions"].clone())
+                    Told::Wanted {
+                        actions: o["actions"].clone(),
+                        removed: o["removed"] == true,
+                    }
                 } else {
                     Told::There
                 })
@@ -195,24 +264,47 @@ impl To<'_> {
     }
 
     /// One file sent, and said to have been.
-    fn one(&self, is: &Pointer, at: &Path, actions: &Value) -> Result<(), String> {
+    fn one(&self, is: &Pointer, at: &Path, actions: &Value) -> Result<(), Not> {
+        let first = !self.sent.swap(true, Ordering::Relaxed);
+        let left = self.time.until.saturating_duration_since(Instant::now());
+        if left.is_zero() && !first {
+            return Err(no_time());
+        }
+        let by_size = LEAST.max(Duration::from_secs(is.bytes / SLOW)).min(MOST);
+        let time = if first && self.time.first_by_size {
+            left.max(by_size)
+        } else {
+            left.max(LEAST)
+        };
+        let until = Instant::now() + time;
         let mut tried = 0;
         loop {
             tried += 1;
-            match patiently(self.until, || self.put(is, at, &actions["upload"])) {
+            match patiently(until, || self.put(is, at, &actions["upload"], until)) {
                 Ok(()) => break,
+                Err(r) if Instant::now() >= until => {
+                    let why = if time >= by_size {
+                        Why::Slow
+                    } else {
+                        Why::Turn
+                    };
+                    return Err(Not::Yet(why, r.why));
+                }
                 // A connection that broke, once more.
                 Err(r) if tried < 2 && r.status.is_none_or(|s| s >= 500) => {}
-                Err(r) => return Err(r.why),
+                Err(r) => return Err(Not::Yet(why_of(&r), r.why)),
             }
         }
         match actions["verify"]["href"].as_str() {
-            Some(href) => self.post(href, &named(is)).map(|_| ()),
+            Some(href) => self
+                .post(href, &named(is))
+                .map(|_| ())
+                .map_err(|r| Not::Yet(why_of(&r), r.why)),
             None => Ok(()),
         }
     }
 
-    fn put(&self, is: &Pointer, at: &Path, to: &Value) -> Result<(), Refused> {
+    fn put(&self, is: &Pointer, at: &Path, to: &Value, until: Instant) -> Result<(), Refused> {
         let said = |why: String| Refused::said(why);
         let href = to["href"]
             .as_str()
@@ -235,35 +327,39 @@ impl To<'_> {
         }
         // The credential goes to githost alone: an address in its storage carries its own.
         if self.on_githost(href) {
-            put = put.header("Authorization", basic(self.ctx)?);
+            put = put.header("Authorization", &self.auth);
         }
-        let left = self.until.saturating_duration_since(Instant::now());
+        let left = until
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(1));
         let put = put
             .config()
-            .timeout_global(Some(left.max(LEAST)))
+            .timeout_global(Some(left))
             .http_status_as_error(false)
             .build();
         answered(put.send(&file)).map(|_| ())
     }
 
     fn on_githost(&self, href: &str) -> bool {
-        href.strip_prefix(self.ctx.host.trim_end_matches('/'))
+        href.strip_prefix(self.host)
             .is_some_and(|rest| rest.starts_with('/'))
     }
 
     /// Asked of githost itself, and its answer or its own words for why not.
-    fn post(&self, at: &str, body: &Value) -> Result<Value, String> {
+    fn post(&self, at: &str, body: &Value) -> Result<Value, Refused> {
         if !self.on_githost(at) {
-            return Err("githost named an address that isn't its own".into());
+            return Err(Refused::said(
+                "githost named an address that isn't its own".into(),
+            ));
         }
-        let answer = patiently(self.until, || {
+        let said = patiently(self.time.until, || {
             let mut r = answered(
                 self.http
                     .post(at)
                     .config()
                     .http_status_as_error(false)
                     .build()
-                    .header("Authorization", basic(self.ctx)?)
+                    .header("Authorization", &self.auth)
                     .header("Accept", TYPE)
                     .header("Content-Type", TYPE)
                     .send(body.to_string().as_str()),
@@ -274,11 +370,17 @@ impl To<'_> {
                 .read_to_end(&mut said)
                 .map_err(|e| Refused::said(e.to_string()))?;
             Ok(said)
-        });
-        match answer {
-            Ok(said) => serde_json::from_slice(&said).map_err(|e| format!("{at}: {e}")),
-            Err(r) => Err(r.why),
-        }
+        })?;
+        serde_json::from_slice(&said).map_err(|e| Refused::said(format!("{at}: {e}")))
+    }
+}
+
+/// Git LFS's refusal for storage has the plan's words (apps/repo over-limit.ts), as a 403.
+fn why_of(r: &Refused) -> Why {
+    if r.status == Some(403) && r.why.contains("storage") {
+        Why::Storage
+    } else {
+        Why::Other
     }
 }
 
@@ -304,19 +406,14 @@ pub(crate) fn is_gone(e: &std::io::Error) -> bool {
 }
 
 /// Where on this disk the file is, or what it not being there comes to. One that couldn't be read may be the only one
-/// there is: another try may read it, unless its permissions are what's in the way (githost#985).
+/// there is, so it counts as not sent.
 fn find(f: &File) -> Result<&Path, Not> {
     let mut not = Not::Anywhere;
     for at in &f.at {
         match is_at(&f.is, at) {
             Ok(true) => return Ok(at),
             Ok(false) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                if not == Not::Anywhere {
-                    not = Not::Ever(format!("it couldn't be read: {e}"));
-                }
-            }
-            Err(e) => not = Not::Yet(format!("it couldn't be read: {e}")),
+            Err(e) => not = Not::Yet(Why::Other, format!("it couldn't be read: {e}")),
         }
     }
     Err(not)

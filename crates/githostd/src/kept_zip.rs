@@ -30,9 +30,9 @@ pub const NO_REPOSITORY: &str = "/files";
 /// The download of the files in no repository.
 const FILES: &str = "left-files.zip";
 /// The note in each, first in it.
-const NOTE: &str = "About these files.txt";
+pub(crate) const NOTE: &str = "About these files.txt";
 /// Where a repository's changed files are in its download.
-const CHANGED: &str = "files";
+pub(crate) const CHANGED: &str = "files";
 /// Where the contents are of the files that its commits have only pointers to: as git-lfs keeps them.
 const LARGE: &str = "lfs/objects";
 /// Repositories a retire makes a download for.
@@ -93,10 +93,10 @@ pub trait Out {
 }
 
 /// Each piece but the last: R2 takes them all of one size, at least 5 MiB.
-const PIECE: usize = 16 << 20;
+pub(crate) const PIECE: usize = 16 << 20;
 
 /// One object on its way: at most a piece of it in memory.
-struct Upload<'a> {
+pub(crate) struct Upload<'a> {
     out: &'a dyn Out,
     name: String,
     piece: usize,
@@ -108,7 +108,7 @@ struct Upload<'a> {
 }
 
 impl<'a> Upload<'a> {
-    fn new(out: &'a dyn Out, name: &str, piece: usize) -> Self {
+    pub(crate) fn new(out: &'a dyn Out, name: &str, piece: usize) -> Self {
         Upload {
             out,
             name: name.into(),
@@ -343,22 +343,47 @@ fn note(login: &str, r: &Refused, beside: &Beside) -> String {
 }
 
 /// A path as a ZIP names it.
-fn slashed(at: &Path) -> String {
+pub(crate) fn slashed(at: &Path) -> String {
     at.components()
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
 }
 
+/// A file as far as it can be read.
+struct AsFar {
+    f: File,
+    /// Why it couldn't be read further.
+    stopped: Option<std::io::Error>,
+}
+
+impl AsFar {
+    fn new(f: File) -> Self {
+        AsFar { f, stopped: None }
+    }
+}
+
+impl Read for AsFar {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.f.read(into).or_else(|x| {
+            if x.kind() == std::io::ErrorKind::Interrupted {
+                return Err(x);
+            }
+            self.stopped = Some(x);
+            Ok(0)
+        })
+    }
+}
+
 /// A ZIP written forward only: each entry deflated as it's read, its sizes after its data.
-struct Zip<'a> {
+pub(crate) struct Zip<'a> {
     ar: rawzip::ZipArchiveWriter<Upload<'a>>,
     names: HashSet<String>,
     entries: usize,
 }
 
 impl<'a> Zip<'a> {
-    fn new(out: Upload<'a>) -> Self {
+    pub(crate) fn new(out: Upload<'a>) -> Self {
         Zip {
             ar: rawzip::ZipArchiveWriter::new(out),
             names: HashSet::new(),
@@ -366,13 +391,30 @@ impl<'a> Zip<'a> {
         }
     }
 
-    fn text(&mut self, name: &str, text: &str) -> Res<()> {
+    pub(crate) fn text(&mut self, name: &str, text: &str) -> Res<()> {
         self.add(name, 0o644, 0, &mut text.as_bytes())
     }
 
     /// The file at `path`. Not through a link put there since it was listed.
-    fn file(&mut self, name: &str, path: &Path) -> Res<()> {
+    pub(crate) fn file(&mut self, name: &str, path: &Path) -> Res<()> {
         let said = |x: std::io::Error| format!("{}: {x}", path.display());
+        let mut f = AsFar::new(Zip::open(path).map_err(said)?);
+        self.opened(name, path, &mut f)?;
+        f.stopped.map_or(Ok(()), |x| Err(said(x)))
+    }
+
+    /// [`Zip::file`], but one that can't be opened is passed over, and one that can't be read to its end stops where it
+    /// does: whether all of it is in.
+    pub(crate) fn file_if_read(&mut self, name: &str, path: &Path) -> Res<bool> {
+        let Ok(f) = Zip::open(path) else {
+            return Ok(false);
+        };
+        let mut f = AsFar::new(f);
+        self.opened(name, path, &mut f)?;
+        Ok(f.stopped.is_none())
+    }
+
+    fn open(path: &Path) -> std::io::Result<File> {
         let mut o = File::options();
         o.read(true);
         #[cfg(unix)]
@@ -380,8 +422,12 @@ impl<'a> Zip<'a> {
             use std::os::unix::fs::OpenOptionsExt;
             o.custom_flags(libc::O_NOFOLLOW);
         }
-        let mut f = o.open(path).map_err(said)?;
-        let m = f.metadata().map_err(said)?;
+        o.open(path)
+    }
+
+    fn opened(&mut self, name: &str, path: &Path, f: &mut AsFar) -> Res<()> {
+        let said = |x: std::io::Error| format!("{}: {x}", path.display());
+        let m = f.f.metadata().map_err(said)?;
         #[cfg(unix)]
         let mode = {
             use std::os::unix::fs::PermissionsExt;
@@ -398,11 +444,24 @@ impl<'a> Zip<'a> {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs() as i64);
-        self.add(name, mode, at, &mut f)
+        self.add(name, mode, at, f)
             .map_err(|x| format!("{}: {x}", path.display()))
     }
 
     fn add(&mut self, name: &str, mode: u32, at: i64, data: &mut dyn Read) -> Res<()> {
+        self.written(name, mode, at, &mut |out| {
+            std::io::copy(data, out).map(|_| ()).map_err(e)
+        })
+    }
+
+    /// An entry of what `write` writes. After an error, the ZIP is no more use.
+    pub(crate) fn written(
+        &mut self,
+        name: &str,
+        mode: u32,
+        at: i64,
+        write: &mut dyn FnMut(&mut dyn Write) -> Res<()>,
+    ) -> Res<()> {
         // Two names that read the same once made text would be a ZIP most tools refuse.
         let mut name = name.to_string();
         while !self.names.insert(name.clone()) {
@@ -419,7 +478,7 @@ impl<'a> Zip<'a> {
         let encoder =
             flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::default());
         let mut writer = config.wrap(encoder);
-        std::io::copy(data, &mut writer).map_err(e)?;
+        write(&mut writer)?;
         let (encoder, descriptor) = writer.finish().map_err(e)?;
         encoder.finish().map_err(e)?;
         entry.finish(descriptor).map_err(e)?;
@@ -428,7 +487,7 @@ impl<'a> Zip<'a> {
     }
 
     /// Its directory written and the upload finished: its size.
-    fn finish(self) -> Res<u64> {
+    pub(crate) fn finish(self) -> Res<u64> {
         self.ar.finish().map_err(e)?.finish()
     }
 }
