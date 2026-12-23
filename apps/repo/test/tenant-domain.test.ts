@@ -3447,7 +3447,7 @@ describe("agents' grants", () => {
             held: ReachSql.selectStanding(state.storage.sql, A.agent),
             made: state.storage.sql
               .exec<{ id: number }>(
-                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ?",
+                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ? AND ended = 0",
                 A.agent,
               )
               .toArray()

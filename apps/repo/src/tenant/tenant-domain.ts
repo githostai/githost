@@ -788,10 +788,18 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
     !isInt(v.id) ||
     (v.grantVersion !== null && !isInt(v.grantVersion)) ||
     !Array.isArray(v.chain) ||
-    !v.chain.every(isInt)
+    !v.chain.every(isInt) ||
+    (v.makes !== "private" && v.makes !== "open" && v.makes !== "fork") ||
+    typeof v.moved !== "boolean"
   )
-    return contract("agent must be {id, grantVersion, chain}");
-  return { id: v.id, grantVersion: v.grantVersion, chain: v.chain };
+    return contract("agent must be {id, grantVersion, chain, makes, moved}");
+  return {
+    id: v.id,
+    grantVersion: v.grantVersion,
+    chain: v.chain,
+    makes: v.makes,
+    moved: v.moved,
+  };
 }
 
 function settleOf(body: Json): Usage.SettleBody {
@@ -2051,6 +2059,8 @@ class TenantDomain extends DurableObject<Env> {
             now,
           ),
         );
+      case "GET /reach/repos/:repoId/made":
+        return json(ReachOps.madeBy(context, param(params, "repoId")));
       case "GET /reach/repos/:repoId/makers":
         return json(
           WaitingListOps.makers(
@@ -3127,7 +3137,10 @@ class TenantDomain extends DurableObject<Env> {
                   "deleted repository " + String(r.repoId),
                 bytes: r.bytes,
               }));
-            return UsageOps.reserve(sql, body, largest, now);
+            const held = UsageOps.reserve(sql, body, largest, now);
+            if (body.agent !== undefined)
+              ReachOps.placeMade(access.context, body.agent, body.repoId, now);
+            return held;
           }),
         );
       }

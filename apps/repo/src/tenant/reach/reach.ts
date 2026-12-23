@@ -676,6 +676,23 @@ interface Source {
   readonly role: Role;
 }
 
+/** The owner's agent that made a repository, and what it still is to that agent (githost#883). */
+interface MadeBy {
+  readonly agentId: number;
+  /**
+   * Still the agent's own: in a person's account, until a person gives anybody a role there. Meanwhile it isn't
+   * one of the person's private repositories to the others (it can't call their workflows).
+   */
+  readonly own: boolean;
+  /** Its maker may still delete it: while it's its own, and never again once it was revoked or it was deleted. */
+  readonly mayDelete: boolean;
+}
+
+/** `GET /reach/repos/:repoId/made`: the owner's agent that made it, or null. */
+interface MadeAnswer {
+  readonly made: MadeBy | null;
+}
+
 /**
  * Someone holding a role on a repository: the highest its sources give, at most what `limitedBy`
  * leaves an agent (null: none at all, as GET /reach/role and a write have it), and each source,
@@ -691,6 +708,8 @@ interface Person {
    * beside the agent, not for someone outside who only reads.
    */
   readonly maker?: number;
+  /** An agent of this owner's that made the repository. Absent otherwise, and on a trimmed page. */
+  readonly madeIt?: true;
   /**
    * For an agent: whose role here it's held to, the person at the top of its chain. Where no one here
    * knows the chain, its owner, which may be an organization: the directory says which. Absent for a
@@ -1125,6 +1144,8 @@ const countedAs = (
 ): number => countsAs?.accountId ?? accountId;
 
 export type {
+  MadeAnswer,
+  MadeBy,
   AgentKey,
   AgentKeyAccount,
   AgentKeyUses,

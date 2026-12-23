@@ -883,6 +883,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/repos/:repoId/made",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "The owner's agent that made a repository, for the repository deciding whether it may delete it, and for one asked to lend it workflows: {made: {agentId, own, mayDelete}}, or {made: null}.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/repos/:repoId/makers",
     accepts: [service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
@@ -1196,7 +1206,9 @@ const TENANT_ROUTES: readonly Route[] = [
       "Hold bytes (and a repository's slot) before a push or an upload, in one transaction. 403 over-limit with the readable refusal.",
     // What's reserved is a row however many are in flight; up to RELEASE (10) expired ones are
     // released first, and past them usage/expired is queued for the rest.
-    rows: { read: 40 + 20, written: 6 + 20 },
+    // An agent's create also counts what its tree has of its own and made today (20 of each, placeMade), names some
+    // of them in a refusal, and clears up to 10 that never came to be.
+    rows: { read: 40 + 20 + 160, written: 6 + 20 + 65 },
   },
   {
     aspect: "usage",
