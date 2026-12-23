@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Question from "@githost/auth/question";
-import { looksAgainAt, shownOf } from "../src/lib/account/asked-to-run.ts";
+import {
+  NEXT,
+  looksAgainAt,
+  shownOf,
+} from "../src/lib/account/asked-to-run.ts";
 
 const ME = 101;
 const NOW = 1_000_000_000;
@@ -76,6 +80,19 @@ void test("a settled one goes after a while, with nothing else waiting, and is n
     shownOf(list([], [over("a", "allowed")]), null, me, false, NOW),
     null,
   );
+});
+
+void test("the next is the oldest that waits, and with none waiting, the last to end, for a while", () => {
+  const next = (l: Question.List) => shownOf(l, NEXT, me, false, NOW)?.ask;
+  const first = over("a", "refused", { endedAt: NOW - 9_000 });
+  const last = over("b", "allowed", { answeredBy: ME });
+  assert.equal(next(list([open("c"), open("d")], [first, last]))?.id, "c");
+  const shown = next(list([], [first, last]));
+  assert.equal(shown?.id, "b");
+  assert.equal(shown.stands.kind, "allowed");
+  const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
+  assert.equal(next(list([], [longAgo])), undefined);
+  assert.equal(next(list([])), undefined);
 });
 
 void test("allowed is said only once the step started, by whom and through what", () => {

@@ -93,6 +93,8 @@ const looksAgainAt = (
       ? now + (now - since < JUST_ASKED_MS ? 1_000 : BACK_MS)
       : null;
 
+/** The address's word for the oldest that waits, in place of a question's id. */
+const NEXT = "next";
 /** How long after it ended a question stays on the page, with nothing else waiting. */
 const SAID_FOR_MS = 10 * 60_000;
 
@@ -165,7 +167,8 @@ function standsOf(
 
 /**
  * The question to show: the one `named` in the address, for as long as it's worth reading, so that no other ever takes
- * its place under somebody's finger; else, or with `next`, the oldest that waits.
+ * its place under somebody's finger; else, or with NEXT, the oldest that waits. Asked for the next with none waiting,
+ * the last to end: Home hears of an answer a little late, and whoever came from there reads that it's answered.
  */
 function shownOf(
   list: Question.List,
@@ -176,7 +179,12 @@ function shownOf(
   now: number,
 ): Asked | null {
   const [oldest] = list.open;
-  const byName = [...list.open, ...list.ended].find((q) => q.id === named);
+  const byName =
+    named === NEXT
+      ? oldest === undefined
+        ? list.ended.toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0]
+        : undefined
+      : [...list.open, ...list.ended].find((q) => q.id === named);
   const stale =
     byName?.endedAt != null &&
     now - byName.endedAt > SAID_FOR_MS &&
@@ -203,5 +211,5 @@ function shownOf(
   };
 }
 
-export { looksAgainAt, shownOf, standsOf };
+export { NEXT, looksAgainAt, shownOf, standsOf };
 export type { Asked, AskedToRun, AnsweredBy, Stands };

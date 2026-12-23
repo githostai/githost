@@ -7,8 +7,6 @@ import type { Services } from "../services/request";
 import { shownOf, type Asked } from "./asked-to-run";
 import { agentNamed, onAccount } from "./sessions";
 
-/** The address's word for the oldest that waits, in place of a question's id. */
-const NEXT = "next";
 /** An answer's words run to this many characters (auth's MAX_WORDS). */
 const WORDS_MAX = 10_000;
 
@@ -27,10 +25,9 @@ async function askedOf(
     throw e;
   });
   if (list === null) return null;
-  const named = at.searchParams.get("question");
   return shownOf(
     list,
-    named === NEXT ? null : named,
+    at.searchParams.get("question"),
     { id: s.viewerId, tried: at.searchParams.get("tried") === "1" },
     offline,
     now,
