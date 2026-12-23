@@ -578,4 +578,25 @@ void test("the agents of one computer that's been gone a day are one line, the l
       { name: "laptop", since: 60, agents: [1, 3] },
     ],
   );
+  // One that asked the reader something, or was stopped, doesn't go on when its computer is back.
+  const asks = {
+    account: 7,
+    at: 30,
+    on: "message",
+    repoId: null,
+    thing: null,
+    machine: null,
+    machineName: null,
+  } as const;
+  const kept = ledOf(
+    [
+      {
+        ...page([away(1, "laptop", 70), away(2, "laptop", 60)]),
+        agents: [row(1, 5, { asks }), row(2, 4)],
+      },
+    ],
+    null,
+    asks.account,
+  ).away;
+  assert.deepEqual(kept, [{ name: "laptop", since: 60, agents: [2] }]);
 });

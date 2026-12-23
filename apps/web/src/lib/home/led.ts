@@ -245,10 +245,17 @@ export interface AwayComputer {
   readonly agents: readonly number[];
 }
 
-/** By computer, the longest gone first: its agents all wait for the one thing (githost#944). */
-export function awayOf(away: readonly Listing.Away[]): AwayComputer[] {
+/**
+ * By computer, the longest gone first: its agents all wait for the one thing (githost#944). Without those that wait for
+ * the reader's answer or have stopped: the page says so of each, and they don't go on once the computer is back.
+ */
+export function awayOf(
+  away: readonly Listing.Away[],
+  held: ReadonlySet<number>,
+): AwayComputer[] {
   const by = new Map<string, Listing.Away[]>();
-  for (const a of away) by.set(a.computer, [...(by.get(a.computer) ?? []), a]);
+  for (const a of away.filter((x) => !held.has(x.accountId)))
+    by.set(a.computer, [...(by.get(a.computer) ?? []), a]);
   return [...by]
     .map(([name, on]) => ({
       name,
@@ -353,6 +360,13 @@ export function ledOf(
     agents: all.slice(0, shown),
     more: all.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
-    away: awayOf(pages.flatMap((p) => p.away)),
+    away: awayOf(
+      pages.flatMap((p) => p.away),
+      new Set(
+        all
+          .filter((a) => a.stopped !== null || waitsSince(a) !== null)
+          .map((a) => a.agentId),
+      ),
+    ),
   };
 }

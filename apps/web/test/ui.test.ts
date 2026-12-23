@@ -502,6 +502,11 @@ void describe("server rendering", () => {
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
+    // An agent asleep on a computer that's been gone for days is named with the computer (githost#944).
+    assert.match(
+      section("agents-h"),
+      /studio has been offline[\s\S]*?>helper<[\s\S]*?goes on when it's back/,
+    );
     // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
     // looking, so it leaves her last look where it is: one call fewer (githost#746).
     assert.match(html, /data-live-page data-live[ >]/);
