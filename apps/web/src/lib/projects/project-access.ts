@@ -4,7 +4,8 @@
 // An admin's, as the Project decides (projects-ops.ts); anyone else who sees the Project is told so.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), the Project's access (1),
-// and for an organization's Project with teams, their names from the organization (1, ≤ 100 ids).
+// and for an organization's Project, from the organization, its teams' names (1, ≤ 100 ids) and which of
+// the people listed are its members (1, ≤ 100 ids).
 // A write: the directory's number (1), the account by login or the team by slug (1), one PUT (1),
 // then a redirect.
 
@@ -21,6 +22,7 @@ import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
+import { moreByBase, type Inside } from "./role-held";
 
 /** One of the organization's teams with a role here, as the page names it. */
 export interface AccessTeam {
@@ -38,6 +40,8 @@ export interface AccessPage {
    * from outside it). A deleted team's grant gives nothing and isn't listed.
    */
   readonly teams: readonly AccessTeam[] | undefined;
+  /** Which of the people listed are in its organization; undefined when it wouldn't say, or it's a person's Project. */
+  readonly inside: Inside | undefined;
   readonly base: string;
   readonly here: string;
 }
@@ -79,30 +83,64 @@ export async function accessPage(
     const read = await onProject(s, "project access", (a) =>
       ProjectsClient.access(a, found.id),
     );
-    const teams =
-      read.project.ownerType !== "Organization" || read.teams.length === 0
-        ? []
-        : await teamsNamed(s, read.project.ownerId, {
-            ids: read.teams.map((t) => t.teamId),
-          }).then(
-            (named) =>
-              named.flatMap((n) => {
-                const role = read.teams.find(
-                  (t) => t.teamId === n.teamId,
-                )?.role;
-                return role === undefined ? [] : [{ ...n, role }];
-              }),
-            (e: unknown) => {
-              if (e instanceof HttpError && e.status < 500) return undefined;
-              throw e;
-            },
-          );
-    return { read, teams, base, here };
+    const org = read.project.ownerType === "Organization";
+    const people = read.collaborators
+      .filter((c) => c.person.type === "User")
+      .map((c) => c.person.id);
+    const [inside, teams] = await Promise.all([
+      org && people.length > 0
+        ? membersAmong(s, read.project.ownerId, people)
+        : undefined,
+      org && read.teams.length > 0 ? teamsHere(s, read) : [],
+    ]);
+    return { read, teams, inside, base, here };
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     if (e.status === 404) return undefined;
-    if (e.status === 403) return { read: null, teams: [], base, here };
+    if (e.status === 403)
+      return { read: null, teams: [], inside: undefined, base, here };
     throw e;
+  }
+}
+
+/** The teams with a role here that still exist, named; undefined where the organization won't name them. */
+async function teamsHere(
+  s: Services,
+  read: FramedAccess,
+): Promise<readonly AccessTeam[] | undefined> {
+  try {
+    const named = await teamsNamed(s, read.project.ownerId, {
+      ids: read.teams.map((t) => t.teamId),
+    });
+    return named.flatMap((n) => {
+      const role = read.teams.find((t) => t.teamId === n.teamId)?.role;
+      return role === undefined ? [] : [{ ...n, role }];
+    });
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500) return undefined;
+    throw e;
+  }
+}
+
+/** Which of `ids` (≤ 100) are the organization's members and owners; undefined where it won't say. One subrequest. */
+async function membersAmong(
+  s: Services,
+  orgId: number,
+  ids: readonly number[],
+): Promise<Inside | undefined> {
+  const e = await s.env();
+  try {
+    return await s.withSeal((on) => {
+      s.budget.spend("tenant members which");
+      return Tenant.membersWhich(
+        { TenantDomain: e.TenantDomain, token: on ?? undefined },
+        { tenantId: orgId },
+        { ids },
+      );
+    });
+  } catch (x) {
+    if (x instanceof HttpError && x.status < 500) return undefined;
+    throw x;
   }
 }
 
@@ -199,7 +237,7 @@ export async function accessWrite(
       const team = (await teamsNamed(s, found.ownerId, { slugs: [slug] }))[0];
       if (team === undefined)
         return back("failed", `There's no team ${slug}. Nothing was changed.`);
-      await onProject(s, "project teams", (a) =>
+      const { project } = await onProject(s, "project teams", (a) =>
         ProjectsClient.updateTeamCollaborators(a, found.id, [
           {
             teamId: team.teamId,
@@ -208,11 +246,15 @@ export async function accessWrite(
           },
         ]),
       );
+      const more =
+        role === undefined
+          ? undefined
+          : moreByBase(role, project.baseRole, project.ownerLogin);
       return back(
         "done",
         action === "team-remove" || role === undefined
           ? `The ${team.name} team no longer has a role here.`
-          : `Members of the ${team.name} team have the ${labelOf(role)} role here.`,
+          : `Members of the ${team.name} team have the ${labelOf(role)} role here.${more === undefined ? "" : ` It holds nobody back: ${more}.`}`,
       );
     }
     const login = str("login").replace(/^@/, "");

@@ -31,13 +31,16 @@ const isName = (v: unknown): v is string =>
 /** The most a cron expression, or a schedule in words, runs to. */
 const MAX_SCHEDULE = 200;
 
-function parseListed(value: unknown): Timer.Listed {
-  const { id, words, cron, every, repeats, dueAt } = isRecord(value)
+function parseSaid(value: unknown): Timer.Said {
+  const { id, words, was, cron, every, repeats, dueAt } = isRecord(value)
     ? value
     : {};
+  const said = words ?? null;
+  const before = was ?? null;
   if (
     !isName(id) ||
-    typeof words !== "string" ||
+    (said !== null && typeof said !== "string") ||
+    (before !== null && !isName(before)) ||
     typeof cron !== "string" ||
     cron.length > MAX_SCHEDULE ||
     typeof every !== "string" ||
@@ -46,10 +49,13 @@ function parseListed(value: unknown): Timer.Listed {
     !Number.isSafeInteger(dueAt) ||
     dueAt < 0
   )
-    throw invalid("timers: each {id, words, cron, every, repeats, dueAt}");
+    throw invalid(
+      "timers: each {id, words?, was?, cron, every, repeats, dueAt}",
+    );
   return {
     id,
-    words,
+    words: said,
+    was: before,
     cron,
     every: every.slice(0, MAX_SCHEDULE),
     repeats,
@@ -59,11 +65,9 @@ function parseListed(value: unknown): Timer.Listed {
 
 /** PUT /timers's body. */
 function parseSyncBody(body: unknown): Timer.SyncBody {
-  const { process, timers, gone, session, live } = isRecord(body) ? body : {};
+  const { process, timers, gone, live, noRule } = isRecord(body) ? body : {};
   if (!isName(process)) throw invalid("process: a short name");
-  const place = session ?? null;
   const window = live ?? null;
-  if (place !== null && !isName(place)) throw invalid("session: its id");
   if (window !== null && !Number.isSafeInteger(window))
     throw invalid("live: the window's generation, a whole number");
   const listed: unknown = timers;
@@ -76,9 +80,9 @@ function parseSyncBody(body: unknown): Timer.SyncBody {
     throw invalid("gone: the ids of at most " + String(most));
   return {
     process,
-    session: place,
+    noRule: noRule === true,
     live: typeof window === "number" ? window : null,
-    timers: listed.map(parseListed),
+    timers: listed.map(parseSaid),
     gone: ended,
   };
 }
@@ -148,11 +152,15 @@ function standing(context: Account.Context): readonly Timer.Val[] {
   });
 }
 
-/** Whether what says so is where the agent is live now. */
+/**
+ * Whether what says so is where the agent is live now. A session a runner started has a token of its own, which
+ * names it: its Claude Code isn't told its id, so nothing it says could.
+ */
 function isLive(
   context: Account.Context,
   live: Session.Val,
-  { session, live: window }: Timer.SyncBody,
+  session: string | null,
+  { live: window }: Timer.SyncBody,
 ): boolean {
   return session !== null
     ? session === live.id
@@ -184,12 +192,25 @@ function sync(
   body: Timer.SyncBody,
   now: number,
 ): Timer.Synced {
-  AccountOps.requireSelf(access);
+  const { session } = AccountOps.requireSelf(access);
   const { context } = access;
   const { sql } = context;
   const live = SessionSql.selectLive(sql, context.entity.accountId);
-  if (live === undefined || !isLive(context, live, body))
+  if (live === undefined || !isLive(context, live, session, body))
     return { moved: true, restore: [], refused: [], wakes: false };
+  // Words that a data rule may cover are never kept, whatever plugin sends them. An error, and not `moved`: the
+  // agent is then told that its timer runs only while it's awake. Told of none, githost gives back what it keeps.
+  if (
+    live.place !== "githost" &&
+    !body.noRule &&
+    body.timers.some((t) => t.words !== null)
+  )
+    throw new HttpError({
+      status: 409,
+      type: "data-rule-unsaid",
+      message:
+        "githost keeps an agent's timers here only where Claude Code says no data rule applies",
+    });
   const wakes = !Machine.onMachine(live.runner);
   // Somebody took the agent over in the middle of this conversation: what it holds was set under the person
   // before, and goes with it (githost#835).
@@ -200,10 +221,16 @@ function sync(
   const restore: Timer.Listed[] = [];
   const refused: string[] = [];
   context.storage.transactionSync(() => {
-    const listed = new Map(body.timers.map((t) => [t.id, t]));
     const gone = new Set(body.gone);
     const kept = new Set<string>();
     const rows = standing(context);
+    const listed = new Map<string, Timer.Listed>();
+    for (const { was, words, ...t } of body.timers) {
+      const its =
+        words ?? rows.find((row) => row.id === t.id || row.id === was)?.words;
+      if (its === undefined) refused.push(t.id);
+      else listed.set(t.id, { ...t, words: its });
+    }
     const ids = new Set(rows.map((t) => t.id));
     for (const row of rows) {
       let timer = row;

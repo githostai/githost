@@ -754,6 +754,8 @@ class AccountDomain extends DurableObject<Env> {
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
       case "GET /waiting-starts":
         return await WaitingStartDomain.getList(access);
+      case "GET /waiting-starts/told":
+        return WaitingStartDomain.getTold(access);
       case "DELETE /waiting-starts/:agentId":
         return WaitingStartDomain.remove(
           access,

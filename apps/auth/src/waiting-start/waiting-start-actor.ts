@@ -2,10 +2,13 @@
 //
 // - waiting-start/look: at the owner, a way to run its agents arrived, so each start that waited is tried again.
 // - waiting-start/end: at the agent, a wait of its is over without a start, and its owner forgets it.
+// - waiting-start/say, waiting-start/tell: at an organization, what waits changed, and its owners' one line with it.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
 import * as WaitingStartOps from "./waiting-start-ops.ts";
+import * as WaitingStartLineOps from "./waiting-start-line-ops.ts";
 import type * as WaitingStartQueue from "./waiting-start-queue.ts";
 
 /** Agents tried in one run: one send of a queue's one batch. */
@@ -26,6 +29,22 @@ const policies: Queue.Policies<WaitingStartQueue.Message> = {
     why: "The owner's pages would go on naming an agent that was stopped, or whose issue was closed, as one that's about to start. It couldn't start: the start is judged again. The receiver never throws; it queues its own successor with backoff.",
     cost: 1,
     rows: { read: 2, written: 3 },
+  },
+  "waiting-start/say": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Only an organization's owners can give its agents a way to use Claude, and this is how they hear that one waits, or that none does. Queued so that several starts at once say one thing. It reads what's so as it runs, so running again changes nothing.",
+    cost: 0,
+    // Every start that waits, to name the oldest, as GET /waiting-starts reads.
+    rows: { read: 400, written: 4 },
+  },
+  "waiting-start/tell": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "As notice/page: nothing else tells the owners. A page of them at a time, each its own message, and an Inbox or Tenant that's away is tried again with backoff. An Inbox ignores a saying it has, and older words are dropped once newer ones are said.",
+    cost: NoticeOps.PAGE_COST,
+    retry: { attempts: 16, baseMs: 5_000, capMs: 3600_000 },
+    rows: { read: 4, written: 4 },
   },
 };
 
@@ -64,6 +83,12 @@ async function receive(
           },
         );
       }
+      return;
+    case "waiting-start/say":
+      WaitingStartLineOps.say(access.context, Date.now());
+      return;
+    case "waiting-start/tell":
+      await WaitingStartLineOps.tell(access.context, message, Date.now());
       return;
     default:
       return Queue.unknownMessage(message);

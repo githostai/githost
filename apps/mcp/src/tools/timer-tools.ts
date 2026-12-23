@@ -10,9 +10,10 @@ const MAX_LISTED = 100;
 function timerOf(x: unknown) {
   if (typeof x !== "object" || x === null) return undefined;
   const of = (key: string): unknown => Reflect.get(x, key);
-  const [id, words, cron, every, repeats, due] = [
+  const [id, words, was, cron, every, repeats, due] = [
     of("id"),
-    of("words"),
+    of("words") ?? null,
+    of("was") ?? null,
     of("cron"),
     of("every"),
     of("repeats"),
@@ -20,12 +21,13 @@ function timerOf(x: unknown) {
   ];
   const dueAt = typeof due === "string" ? Date.parse(due) : Number.NaN;
   return typeof id === "string" &&
-    typeof words === "string" &&
+    (words === null || typeof words === "string") &&
+    (was === null || typeof was === "string") &&
     typeof cron === "string" &&
     typeof every === "string" &&
     typeof repeats === "boolean" &&
     Number.isFinite(dueAt)
-    ? { id, words, cron, every, repeats, dueAt }
+    ? { id, words, was, cron, every, repeats, dueAt }
     : undefined;
 }
 
@@ -33,11 +35,13 @@ const keepTimers: Tool = {
   name: "keep_timers",
   title: "Your timers, kept by githost",
   description:
-    "For githost's plugin: the timers your Claude Code (`process`) holds now, each with its `words`, `cron`, the schedule in words (`every`), whether it `repeats` and when it's next due (`due_at`, ISO 8601), and the ids of those you deleted (`gone`). `session` is the session a runner started it for, or `live` the window's generation as begin_session gave it: elsewhere than where you're live, `moved` is true and nothing is kept. githost says one that comes due while you sleep as a message to you. It answers what your Claude Code has lost and should set again (`restore`), the ids it couldn't keep (`refused`), and whether it can wake you (`wakes`).",
+    "For githost's plugin: the timers your Claude Code (`process`) holds now, each with its `words`, `cron`, the schedule in words (`every`), whether it `repeats` and when it's next due (`due_at`, ISO 8601), and the ids of those you deleted (`gone`). One without `words` is one githost keeps already, by its `id` or the one it had (`was`). `live` is the window's generation as begin_session gave it, left out in a session a runner started, whose token says which it is: elsewhere than where you're live, `moved` is true and nothing is kept. `no_data_rule` is that Claude Code says no data rule covers the conversation: without it, words are taken only from githost's own machines, and refused elsewhere. githost says one that comes due while you sleep as a message to you. It answers what your Claude Code has lost and should set again (`restore`), the ids it couldn't keep (`refused`), and whether it can wake you (`wakes`).",
   inputSchema: object(
     {
       process: { type: "string" },
+      // Deploy 56's plugin sends it, and it's never read: a machine started with that plugin may still be up.
       session: { type: "string" },
+      no_data_rule: { type: "boolean" },
       live: { type: "integer" },
       timers: {
         type: "array",
@@ -47,12 +51,13 @@ const keepTimers: Tool = {
           properties: {
             id: { type: "string" },
             words: { type: "string" },
+            was: { type: "string" },
             cron: { type: "string" },
             every: { type: "string" },
             repeats: { type: "boolean" },
             due_at: { type: "string" },
           },
-          required: ["id", "words", "cron", "every", "repeats", "due_at"],
+          required: ["id", "cron", "every", "repeats", "due_at"],
         },
       },
       gone: {
@@ -81,7 +86,7 @@ const keepTimers: Tool = {
     const timers = Array.isArray(listed) ? listed.map(timerOf) : [undefined];
     if (typeof a.process !== "string" || timers.includes(undefined))
       return badArguments(
-        "process is a name, and timers are {id, words, cron, every, repeats, due_at}",
+        "process is a name, and timers are {id, words?, was?, cron, every, repeats, due_at}",
       );
     if (
       !Array.isArray(gone) ||
@@ -89,19 +94,16 @@ const keepTimers: Tool = {
     )
       return badArguments("gone is a list of ids");
     const process = a.process;
-    const { session, live } = a;
-    if (
-      (session !== undefined && typeof session !== "string") ||
-      (live !== undefined && typeof live !== "number")
-    )
-      return badArguments("session is an id, and live a generation");
+    const { live } = a;
+    if (live !== undefined && typeof live !== "number")
+      return badArguments("live is a generation");
     const kept = await ctx.call("auth", (token) =>
       TimerClient.syncTimers(
         { AccountDomain: ctx.bindings.AccountDomain, token },
         { accountId: ctx.principal.id },
         {
           process,
-          session: session ?? null,
+          noRule: a.no_data_rule === true,
           live: live ?? null,
           timers: timers.flatMap((t) => (t === undefined ? [] : [t])),
           gone,

@@ -825,6 +825,11 @@ interface SessionList {
    * null for whoever couldn't read them on the session it starts.
    */
   readonly waitsOn: SessionWaitsOn | null;
+  /**
+   * The owners of its organization have been told that it can't start until it has a way to use Claude. False when
+   * nothing waits, for a person's agent, and until the notice has reached every owner.
+   */
+  readonly ownersTold: boolean;
   readonly next: number | null;
 }
 
