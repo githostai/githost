@@ -186,6 +186,7 @@ import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 import { reads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
@@ -893,6 +894,7 @@ class TenantDomain extends DurableObject<Env> {
         AgentReachOps.queueIfMarked(this.context, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 
@@ -935,6 +937,7 @@ class TenantDomain extends DurableObject<Env> {
       // A delivery's received grants mark agents too.
       AgentReachOps.queueIfMarked(context, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 
@@ -981,7 +984,11 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
-    MachineTimeActor.followPlan(this.context, Date.now());
+    // Its limits, and what settles what they ease, or neither.
+    const { context } = this;
+    context.storage.transactionSync(() =>
+      MachineTimeActor.followPlan(context, Date.now()),
+    );
     return this.context;
   }
 
@@ -3063,12 +3070,13 @@ class TenantDomain extends DurableObject<Env> {
         const body = machineLimitOf(await readObject(request));
         return json(
           storage.transactionSync(() => {
-            MachineTimeOps.setLimit(sql, whose, body, now);
+            const told = MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
             lapsed();
-            // Set at or below what's used, or near it, its people hear so now, whether or not a machine runs.
-            MachineTimeActor.queueNotice(sql, rates(), now);
+            // Set at or below what's used, or near it, its people hear so now, whether or not a machine
+            // runs. Raised clear of it, what they were told of the old one is settled.
+            MachineTimeActor.queueNotice(sql, rates(), now, told);
             return whose === "site"
               ? MachineTimeOps.state(sql, rates(), now)
               : MachineTimeOps.most(sql, rates(), now);

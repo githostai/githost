@@ -9,6 +9,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
+import * as PlanConfig from "@githost/lib/plan-config";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -524,14 +525,87 @@ describe("usage", () => {
       expect(again()).toBeNull();
       expect(add(50_000_000)).toBeNull();
       expect(add(150_000_000)).toBe(100);
+      // Under 100% again, and under 80%: what was told is settled, each time.
+      const some = { bytes: 850_000_000, at: 1.5 * GB };
+      expect(
+        UsageOps.settle(sql, { repoId: 1, stored: some }, NOW),
+      ).toMatchObject({ level: 0, used: 850_000_000, included: GB });
       const freed = { bytes: 700_000_000, at: 2 * GB };
       expect(
         UsageOps.settle(sql, { repoId: 1, stored: freed }, NOW),
-      ).toBeNull();
+      ).toMatchObject({ level: 0, used: 700_000_000 });
       const back = { bytes: 1.2 * GB, at: 3 * GB };
       expect(
         UsageOps.settle(sql, { repoId: 1, stored: back }, NOW)?.level,
       ).toBe(100);
+    });
+  });
+
+  it("settles storage once a repository leaves for good (githost#868)", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, null, FREE);
+      store(sql, 1, 500_000_000);
+      store(sql, 2, 400_000_000);
+      expect(UsageOps.forget(sql, 2)).toMatchObject({
+        level: 0,
+        used: 500_000_000,
+        included: GB,
+      });
+      expect(UsageOps.forget(sql, 2)).toBeNull();
+      expect(UsageOps.forget(sql, 1)).toBeNull();
+    });
+  });
+
+  it("settles what a new plan eases, and tells a CI level again once it's crossed again (githost#868)", async () => {
+    await withUsage((sql) => {
+      const period = UsageOps.periodOf(NOW);
+      const charge = (chargeKey: string, seconds: number) =>
+        UsageOps.ciCharge(sql, { chargeKey, period, seconds }, NOW).notice
+          ?.level;
+      const move = (limits: Usage.Limits) => {
+        const before = UsageOps.limitsOf(sql);
+        UsageOps.setLimits(sql, null, limits);
+        return UsageOps.eased(sql, before, NOW);
+      };
+      UsageOps.setLimits(sql, null, FREE);
+      store(sql, 1, 900_000_000);
+      expect(charge("a", FREE.ciSeconds)).toBe(100);
+      const minutes = Math.ceil(FREE.ciSeconds / 60);
+      // Twice as much of both: under 80% of each now.
+      const twice = {
+        ...FREE,
+        label: "Pro",
+        storageBytes: 2 * GB,
+        ciSeconds: 2 * FREE.ciSeconds,
+      };
+      expect(move(twice)).toEqual([
+        {
+          metric: "storage",
+          period,
+          used: 900_000_000,
+          included: 2 * GB,
+          plan: "Pro",
+        },
+        {
+          metric: "ci",
+          period,
+          used: minutes,
+          included: 2 * minutes,
+          plan: "Pro",
+        },
+      ]);
+      expect(move(twice)).toEqual([]);
+      expect(charge("b", Math.ceil(0.7 * FREE.ciSeconds))).toBe(80);
+      // Limits one and not the other; then nothing.
+      const { NO_LIMIT } = PlanConfig;
+      expect(move({ ...twice, ciSeconds: NO_LIMIT })).toMatchObject([
+        { metric: "ci", included: null },
+      ]);
+      // Tighter again: nothing's eased.
+      expect(move(FREE)).toEqual([]);
+      expect(move({ unlimited: true, plan: "self-host" })).toMatchObject([
+        { metric: "storage", included: null, plan: "self-host" },
+      ]);
     });
   });
 

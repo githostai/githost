@@ -2496,6 +2496,71 @@ describe("usage notices", () => {
     );
   });
 
+  it("tells auth that a machine limit's notice is over once the limit is raised or taken off, and only where one was sent (githost#868)", async () => {
+    const now = Date.now();
+    const period = new Date(now).toISOString().slice(0, 7);
+    const tenant = env.TenantDomain.getByName(t());
+    await runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+      MachineTimeSql.addSpent(
+        s.storage.sql,
+        period,
+        { agentId: A.agent, size: "standard-1" },
+        1_000_000,
+      );
+    });
+    const save = async (limitMicros: number | null) => {
+      await runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) => {
+        s.storage.sql
+          .exec("DELETE FROM actor_queue WHERE type = 'usage/notice'")
+          .toArray();
+      });
+      await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+        limitMicros,
+      });
+      return noticesQueued();
+    };
+    expect(await save(9_000_000)).toEqual([]);
+    expect(await save(8_000_000)).toEqual([]);
+    expect(await save(1_000_000)).toMatchObject([{ level: 100 }]);
+    expect(await save(5_000_000)).toMatchObject([
+      {
+        metric: "machine",
+        period,
+        level: 0,
+        used: 1_000_000,
+        included: 5_000_000,
+      },
+    ]);
+    expect(await save(6_000_000)).toEqual([]);
+    expect(await save(1_200_000)).toMatchObject([{ level: 80 }]);
+    expect(await save(null)).toMatchObject([{ level: 0, included: null }]);
+  });
+
+  it("tells auth that a plan's notices are over once the plan has more (githost#868)", async () => {
+    await charge("run:1", 120_000);
+    await ok(t(), "POST", "/usage/settle", repoSvc("usage"), {
+      repoId: REPOS.personRepo,
+      stored: { bytes: 900_000_000, at: 1 },
+    });
+    expect(await noticesQueued()).toHaveLength(2);
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/plan",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        assigned: "open",
+      },
+    ]);
+    const queued = await noticesQueued();
+    expect(queued).toHaveLength(4);
+    for (const over of [
+      { metric: "storage", level: 0, included: null, plan: "Open" },
+      { metric: "ci", level: 0, used: 2000, included: null },
+    ])
+      expect(queued).toContainEqual(expect.objectContaining(over));
+  });
+
   it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
     const stub = () => env.TenantDomain.getByName(t());
     await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>

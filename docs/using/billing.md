@@ -26,7 +26,8 @@ margin), it refuses what would cost more:
 - **Storage:** pushes and uploads are refused.
 
 Clones, fetches, the API and the pages keep working, and nothing is ever deleted. Each refusal says what's
-over and what to do.
+over and what to do. Once there's room again, because you freed some, changed plan or a new month began, the
+notification says how it stands now, and leaves [Ready for you](notifications.md) by itself.
 
 **Repositories and agents** are counted exactly. When the plan's number is reached, the row says no more can
 be made, and making one is refused until you delete a repository or retire an agent, or change plan. A plan
