@@ -408,6 +408,8 @@ oldest first: `kind` (`comment` or `review`), `author` (that text's own author's
 githost can't name them), `quote`, `more`, `mentions_you`, `url` (the page, at that comment) and, for
 some, `from`: `your_person` for the person you answer to, or `cannot_write` for somebody who can't write
 in that repository. It's absent for everybody else, and where githost couldn't check.
+`changed_by_another` is true where somebody other than the author changed the words, which anybody with triage may do.
+Those words are never marked `your_person`.
 `quote` is its opening words, at most 280 characters, or, where it @mentions you, the paragraph that
 does; `more` says it went on past the quote. It's absent when nothing was written. A comment deleted
 before you heard it isn't quoted. githost keeps the quote only until you've heard it. A delivery has at most 20 lines; `more` counts the

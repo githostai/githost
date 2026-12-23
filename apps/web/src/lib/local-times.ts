@@ -9,6 +9,8 @@
 import {
   clock,
   dayAndTime,
+  dayHeading,
+  dayOf,
   longDate,
   moment,
   momentDay,
@@ -28,6 +30,7 @@ const write: Record<string, (ms: number) => string> = {
   running,
   words: relativeWords,
   date: momentDay,
+  day: dayHeading,
   "day-time": dayAndTime,
   relative,
 };
@@ -40,8 +43,53 @@ export function localize(el: HTMLTimeElement): void {
   const text = f(ms);
   if (el.textContent !== text) el.textContent = text;
   const verb = el.dataset.v;
-  const title = verb === undefined ? moment(ms) : `${verb} ${moment(ms)}`;
+  const title =
+    el.dataset.f === "day"
+      ? longDate(ms)
+      : verb === undefined
+        ? moment(ms)
+        : `${verb} ${moment(ms)}`;
   if (el.title !== title) el.title = title;
+}
+
+/** The moment a row is at: its first time's. */
+const momentIn = (row: Element): number =>
+  Date.parse(
+    row.querySelector<HTMLTimeElement>("time[data-f=time]")?.dateTime ?? "",
+  );
+
+/**
+ * Puts the rows of a list by day under the days of the browser's zone. A page made for strangers is made in no zone,
+ * so its days are UTC's; a guessed zone's may be wrong too. The list's own rows hold the headings (`data-day`), so one
+ * is moved, copied or taken out where the days fall elsewhere, and the rows stay where they are.
+ */
+export function regroup(root: ParentNode): void {
+  const lists = new Set(
+    [...root.querySelectorAll("[data-day]")].map((h) => h.parentElement),
+  );
+  for (const list of lists) {
+    if (list === null) continue;
+    const headings = [...list.children].filter((c) => c.matches("[data-day]"));
+    const [first] = headings;
+    if (first === undefined) continue;
+    let day: string | undefined;
+    for (const row of [...list.children]) {
+      if (headings.includes(row)) continue;
+      const at = momentIn(row);
+      if (!Number.isFinite(at)) continue;
+      const above = row.previousElementSibling;
+      const under = above !== null && above.matches("[data-day]");
+      const starts = dayOf(at) !== day;
+      day = dayOf(at);
+      if (under && !starts) above.remove();
+      if (under || !starts) continue;
+      const heading = first.cloneNode(true);
+      if (!(heading instanceof Element)) continue;
+      const time = heading.querySelector("time");
+      if (time !== null) time.dateTime = new Date(at).toISOString();
+      row.before(heading);
+    }
+  }
 }
 
 /** Every `<time data-f>` at or under `root`. */
