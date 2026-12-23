@@ -334,6 +334,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
+    if (t.cause === "machine-lost" && t.asleep)
+      return "Its computer is offline. It reads this once that's back, or when it starts somewhere else.";
     return t.until !== null
       ? "It's stopped for now. It reads this when it goes on."
       : "It's stopped. It reads this when it's started again.";

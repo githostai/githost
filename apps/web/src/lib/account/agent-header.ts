@@ -76,6 +76,8 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: Session.Lost | null;
+  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  readonly offline: Session.Offline | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"

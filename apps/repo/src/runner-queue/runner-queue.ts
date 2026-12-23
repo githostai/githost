@@ -279,6 +279,8 @@ interface Placement {
   readonly room: number;
   /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
   readonly cannotStart: CannotStart | null;
+  /** While it isn't online: what it's called, and when it was last connected (ms). Null: it's online, or never was. */
+  readonly gone?: { readonly name: string; readonly at: number } | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */

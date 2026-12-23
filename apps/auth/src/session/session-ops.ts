@@ -5032,6 +5032,32 @@ async function pickRunner(
     : { ...at, on, ...moved };
 }
 
+/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+async function offlineOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Promise<Session.Offline | null> {
+  if (
+    open?.state !== "asleep" ||
+    open.place !== "computer" ||
+    Machine.onMachine(open.runner)
+  )
+    return null;
+  try {
+    const queue = await runnerQueueAccess(access, "session");
+    const { online, gone } = await RunnerQueueClient.placement(queue, {
+      runnerId: open.runner,
+    });
+    return online || gone === undefined || gone === null
+      ? null
+      : { computer: gone.name, since: gone.at };
+  } catch (error) {
+    // Its page is read all the same, without this.
+    console.error("session/list: whether its computer is online:", error);
+    return null;
+  }
+}
+
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
 async function shortOf(
   access: Account.ContextAccess,
@@ -7499,7 +7525,10 @@ async function listSessions(
     rows.length > rest.length
       ? (rest.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER)
       : null;
-  const details = await detailsOf(access, page);
+  const [details, offline] = await Promise.all([
+    detailsOf(access, page),
+    offlineOf(access, open),
+  ]);
   const goesOn =
     open === undefined
       ? resumable(context.sql, context.entity.accountId, { resume: true })
@@ -7519,6 +7548,7 @@ async function listSessions(
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
+    offline,
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
@@ -9018,6 +9048,8 @@ async function sessionMoved(
     // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
     if (
       lost !== undefined &&
+      // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
+      session.state !== "asleep" &&
       !TellingOps.makerOwns(context, session.runnerOwnerId)
     )
       TellingOps.oweMaker(
