@@ -138,6 +138,18 @@ function stored(has: (text: string) => boolean): Record<string, number> {
   return seen;
 }
 
+/** How far each part of the removal is. */
+const parts = (): string[] => {
+  const seen: string[] = [];
+  for (const { db, table } of tables())
+    if (table === "OrgRemovalPart")
+      for (const r of db.prepare(`SELECT * FROM OrgRemovalPart`).all())
+        seen.push(
+          `${String(r["part"])} ${r["doneAt"] === null ? `round ${String(r["rounds"])}` : "done"}`,
+        );
+  return seen;
+};
+
 /** As if `ms` had passed for what waits: every queue, the deletion's own times, and every alarm due. */
 function pass(ms: number): void {
   for (const { db, table, columns } of tables()) {
@@ -234,11 +246,14 @@ void describe("an organization removed for good", () => {
       stdio: ["ignore", "pipe", "pipe"],
     });
     serve = child;
-    createInterface({ input: child.stderr }).on("line", (l) => {
+    const keep = (l: string): void => {
       log = (log + l + "\n").slice(-400_000);
-    });
+    };
+    createInterface({ input: child.stderr }).on("line", keep);
     const up = await new Promise<boolean>((resolve) => {
+      // The Workers' own words come here.
       createInterface({ input: child.stdout }).on("line", (l) => {
+        keep(l);
         if (l.includes("ready")) resolve(true);
       });
       child.on("exit", () => {
@@ -521,7 +536,9 @@ void describe("an organization removed for good", () => {
       pass(rounds === 1 ? LATER_MS : DAY_MS);
       await start();
       await quiet();
-      if (!log.includes(ended)) await stop();
+      if (log.includes(ended)) break;
+      await stop();
+      console.log(`after round ${String(rounds)}: ${parts().join(", ")}`);
     }
     ok(
       log.includes(ended),
