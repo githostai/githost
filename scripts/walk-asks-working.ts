@@ -13,11 +13,13 @@ export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   page.setDefaultTimeout(20_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  const four = async (name: string): Promise<void> => {
+  const four = async (name: string, at?: string): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
+        if (at !== undefined)
+          await page.locator(at).first().scrollIntoViewIfNeeded();
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate(
           "document.documentElement.scrollWidth - innerWidth",
@@ -182,7 +184,10 @@ export default async function walk(w: Walk): Promise<void> {
       "/agents",
       /tidewater[^]{0,400}Asked you on/,
     );
-    await four(`${when.replaceAll(" ", "-")}-agents`);
+    await four(
+      `${when.replaceAll(" ", "-")}-agents`,
+      "[data-agent='mara/tidewater'] .sr-asked .sr-act",
+    );
     // While it works, its page is agent-page's to say it on (githost#157).
     if (!over) return;
     await says(
