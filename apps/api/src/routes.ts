@@ -4892,7 +4892,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues and pull requests): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

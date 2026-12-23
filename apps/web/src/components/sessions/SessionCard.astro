@@ -43,6 +43,8 @@ const none = compact.state === "none" || live === undefined;
 const exhausted = budget?.exhausted === true && !none && compact.state !== "stopping";
 const state = exhausted ? "exhausted" : compact.state;
 const since = exhausted ? (budget.exhaustedAt ?? compact.since) : compact.since;
+// Up, and Claude refused its last turn: it isn't at work, as its page's header says (githost#915).
+const refused = (state === "running" || state === "unheard") && live !== undefined && live.refused !== null;
 const goal = live?.goal ?? null;
 const down = live === undefined ? null : linkDown(live);
 const limited = budget !== null && budget.budget !== null;
@@ -51,7 +53,7 @@ const words = budget !== null ? budgetWords(budget) : { spent: "", rest: "", ove
 <section class="sc" aria-labelledby="sc-h">
   <h2 id="sc-h" class="sc-h">Session</h2>
   <p class="sc-state">
-    <StateLabel kind="session" state={none ? "none" : state} size="sm" />
+    <StateLabel kind="session" state={none ? "none" : refused ? "failed" : state} size="sm" />
     {!none && since !== null && <span class="sc-since">since <Time at={since} /></span>}
   </p>
   {!none && live && (
