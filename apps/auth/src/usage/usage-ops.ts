@@ -345,7 +345,7 @@ function noteTurn(
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);
     else if (written === "again" && turn.state === "idle")
-      SessionOps.goingMoved(context, ref);
+      SessionOps.restsMoved(context, ref);
     if (turn.answered) {
       SessionOps.turnRan(context, ref, turn.at);
       TimerOps.answered(context);

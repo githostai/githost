@@ -1128,7 +1128,7 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
-      ...goingOf(compact, resting, live),
+      ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
       ...(held !== null
@@ -1167,18 +1167,40 @@ function recordRun(
   StreamOps.scheduleRecorded(context, now);
 }
 
-/** While it's told as between turns: whether something it started still runs. Nothing where its plugin hasn't said. */
-function goingOf(
+/** Told by what else its rest says: what it started, and when it wakes. */
+const TOLD_APART: ReadonlySet<string> = new Set(["background", "wake"]);
+
+/** While it's told as between turns: what it waits on. Nothing where its plugin hasn't said. */
+function restsOf(
   compact: Session.Run,
   resting: number | null,
   live: Session.Val | undefined,
-): { readonly going?: boolean } {
+  rest: Session.Rest | null,
+): { readonly rests?: NonNullable<Ingest.AccountRunEvent["rests"]> } {
   const doing = live?.doing ?? null;
-  return compact.state === "running" &&
-    resting !== null &&
-    doing?.activity === "idle"
-    ? { going: doing.waits === "started" }
-    : {};
+  if (
+    compact.state !== "running" ||
+    resting === null ||
+    doing?.activity !== "idle"
+  )
+    return {};
+  const { started, wakeAt } = doing;
+  return {
+    rests: {
+      on:
+        rest?.as === "waiting" ? rest.on.filter((k) => !TOLD_APART.has(k)) : [],
+      until: wakeAt,
+      // A plugin that said only that something still runs didn't count it: one at least.
+      started:
+        started !== null || (doing.waits === "started" && wakeAt === null)
+          ? {
+              count: started?.count ?? 1,
+              kind: started?.kind ?? null,
+              since: started?.since ?? null,
+            }
+          : null,
+    },
+  };
 }
 
 /** What the session that just ended said at its last turn's end, with none live. */
@@ -1472,7 +1494,7 @@ function activityMoved(
  * A session between turns said again what it still has going: its home, told already that it's between turns,
  * hears that too.
  */
-function goingMoved(context: Account.Context, ref: Session.Ref): void {
+function restsMoved(context: Account.Context, ref: Session.Ref): void {
   const row = SessionSql.selectState(context.sql, ref.accountId);
   if (row !== undefined && row.restingSince !== null) recordNow(context);
 }
@@ -11301,7 +11323,7 @@ export {
   tellListing,
   wakeCheck,
   activityMoved,
-  goingMoved,
+  restsMoved,
   tellResting,
   covered,
   wakeSession,
