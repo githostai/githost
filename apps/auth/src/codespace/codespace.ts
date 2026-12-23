@@ -338,6 +338,9 @@ const EXPIRE_GRACE_MS = 60_000;
 const LAST_MOST_MS = 30 * 24 * 60 * 60_000;
 /** How long its machine has to send them, from when it's asked. */
 const LAST_ASKED_MS = 2 * 60 * 60_000;
+/** How long after a try that wasn't whole the next is, `tries` made: a day, then twice as long each time. */
+const lastAgainMs = (tries: number): number =>
+  24 * 60 * 60_000 * 2 ** Math.max(0, tries - 1);
 /** How long a download stays once its person was told of it. */
 const DOWNLOAD_KEPT_MS = 30 * 24 * 60 * 60_000;
 /** Most downloads one codespace makes (crates/githostd/src/last_zips.rs MOST). */
@@ -472,8 +475,9 @@ interface CodespaceVal extends CodespaceSettings {
   readonly crashes: readonly MachineCrash[];
   /** Its disk can't be saved now, so it stays up; null: it can, or it's down. */
   readonly unsaved: MachineUnsaved | null;
-  /** Its machine is up only so that its files are saved before it's deleted (codespace-last-ops.ts). */
-  readonly saving: boolean;
+  /** Its machine is up only so that its files are saved before it's deleted (codespace-last-ops.ts). Its object's
+   * own to go by; absent from one on the release before. */
+  readonly saving?: boolean | undefined;
 }
 
 /**
@@ -571,7 +575,7 @@ function shutBy(
 function closedBy(
   c: Pick<CodespaceVal, "accessEndedAt" | "locked" | "saving">,
 ): "access-ended" | "locked" | "saving" | undefined {
-  return shutBy(c) ?? (c.saving ? "saving" : undefined);
+  return shutBy(c) ?? (c.saving === true ? "saving" : undefined);
 }
 
 /** A download of what only a codespace had, as its person's object keeps it (codespace-last-ops.ts). */
@@ -784,6 +788,7 @@ type CodespaceRow = {
   readonly keepFailed: string | null;
   readonly keepClones: string | null;
   readonly lastAskedUntil: number | null;
+  readonly lastClosingUntil: number | null;
   readonly orgSecrets: string;
   readonly setup: string | null;
   readonly unpushed: string | null;
@@ -867,7 +872,9 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
             unkept: unkeptOf(row.keepClones),
             left: leftIn(clonesIn(row.keepClones)),
           },
-    saving: row.lastAskedUntil !== null,
+    // Answered, the same machine may be up a moment more.
+    saving:
+      row.lastAskedUntil !== null || (row.lastClosingUntil ?? 0) > Date.now(),
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
     setup,
     imageMissing:
@@ -1017,6 +1024,7 @@ export {
   EXPIRE_GRACE_MS,
   DOWNLOAD_KEPT_MS,
   LAST_ASKED_MS,
+  lastAgainMs,
   LAST_MOST_MS,
   MAX_DOWNLOADS,
   FIRST_NUMBER,

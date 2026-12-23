@@ -231,13 +231,25 @@ fn clone_zip(
     })
 }
 
-/// `owner/name` of a clone's URL, where it's this githost's.
+/// Where a clone's URL points on this githost, `owner/name` as a rule, whatever sign-in or scheme the URL has; None where
+/// it's somewhere else.
 pub fn on_githost(host: &str, url: &str) -> Option<String> {
-    url.strip_prefix(host.trim_end_matches('/')).map(|path| {
-        path.trim_start_matches('/')
-            .trim_end_matches(".git")
-            .to_string()
-    })
+    let parts = |url: &str| -> (String, String) {
+        let (whole, rest) = match url.split_once("://") {
+            Some((_, rest)) => (true, rest),
+            None => (false, url),
+        };
+        // `git@githost.ai:owner/name`, as ssh writes it, has no scheme and a colon before its path.
+        let cut = rest.find(|c| c == '/' || (!whole && c == ':'));
+        let (at, path) = cut.map_or((rest, ""), |i| (&rest[..i], &rest[i + 1..]));
+        let at = at.rsplit_once('@').map_or(at, |(_, host)| host);
+        (at.to_ascii_lowercase(), path.to_string())
+    };
+    let (here, _) = parts(host);
+    let (there, path) = parts(url);
+    let path: Vec<_> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let path = path.join("/");
+    (there == here).then(|| path.strip_suffix(".git").unwrap_or(&path).to_string())
 }
 
 fn loose(from: &From, folder: &Folder, name: &str, out: &dyn Out) -> Res<Option<Sent>> {

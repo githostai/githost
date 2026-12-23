@@ -819,7 +819,7 @@ async function expire(context: Account.Context, now: number): Promise<void> {
       },
       () => {
         unkept(context, c, now);
-        CodespaceLastOps.unsaved(context, c, now);
+        CodespaceLastOps.goes(context, c, now);
         removeOne(
           context,
           c,

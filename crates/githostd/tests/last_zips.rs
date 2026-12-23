@@ -309,3 +309,25 @@ fn one_that_could_not_be_sent_is_said_and_leaves_the_disk_as_it_was() {
     assert!(failed[0].contains("githost is away"), "{failed:?}");
     assert!(!d.0.join(".githost-kept").exists());
 }
+
+#[test]
+fn a_clone_is_on_githost_however_its_address_is_written() {
+    let on = |url: &str| last_zips::on_githost("https://githost.test/", url);
+    for url in [
+        "https://githost.test/mona/atlas.git",
+        "https://githost.test/mona/atlas/",
+        "https://mona:made-up@githost.test/mona/atlas",
+        "HTTPS://GitHost.test//mona/atlas.git/",
+        "git@githost.test:mona/atlas.git",
+        "ssh://git@githost.test/mona/atlas",
+    ] {
+        assert_eq!(on(url).as_deref(), Some("mona/atlas"), "{url}");
+    }
+    for url in [
+        "https://githost.test.example/mona/atlas",
+        "https://elsewhere.example/githost.test/mona/atlas",
+        "/srv/git/mona/atlas",
+    ] {
+        assert_eq!(on(url), None, "{url}");
+    }
+}

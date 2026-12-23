@@ -7,7 +7,7 @@ import type * as Account from "../account/account.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
-import type * as Codespace from "./codespace.ts";
+import * as Codespace from "./codespace.ts";
 
 const NO_ACCESS =
   "You can't use codespaces on its repository anymore, so it wasn't cloned";
@@ -44,14 +44,15 @@ async function opened(
   if (on === null)
     return { name, page, login, git, on, refused: null, devcontainer: null };
   const { repoId, ref, devcontainerPath, setupCommit } = on;
-  if (c.saving || !(await CodespaceToldOps.askAccess(context, c, rid)))
+  const saving = Codespace.closedBy(c) === "saving";
+  if (saving || !(await CodespaceToldOps.askAccess(context, c, rid)))
     return {
       name,
       page,
       login,
       git,
       on: { repoId, ref },
-      refused: c.saving ? SAVING : NO_ACCESS,
+      refused: saving ? SAVING : NO_ACCESS,
       devcontainer: null,
     };
   const setup =

@@ -95,7 +95,8 @@ const COLUMNS =
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones, " +
-  "(SELECT l.askedUntil FROM CodespaceLast l WHERE l.codespaceId = Codespace.id) AS lastAskedUntil";
+  "(SELECT l.askedUntil FROM CodespaceLast l WHERE l.codespaceId = Codespace.id) AS lastAskedUntil, " +
+  "(SELECT l.closingUntil FROM CodespaceLast l WHERE l.codespaceId = Codespace.id) AS lastClosingUntil";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);

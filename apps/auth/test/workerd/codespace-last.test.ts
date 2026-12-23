@@ -347,7 +347,7 @@ describe("a codespace nobody uses", () => {
     // Nothing its setup names runs.
     await inPerson((c) => {
       c.sql.exec(
-        "UPDATE Codespace SET repoId = ?, repoOwnerId = ?",
+        "UPDATE Codespace SET repoId = ?, repoOwnerId = ?, ref = 'main'",
         SITE,
         ACCOUNTS.person,
       );
@@ -393,19 +393,23 @@ describe("a codespace nobody uses", () => {
     expect(await asks()).toHaveLength(2);
   });
 
-  it("isn't deleted while they can't be saved: asked each day, its person told once, and 30 days at most", async () => {
+  it("isn't deleted while they can't be saved: asked again after longer each time, its person told once, and 30 days at most", async () => {
     await pass(4.1 * DAY);
     await answer([LOOSE], "a clone's upload was cut off");
     await says("Shutdown");
     expect(await notices()).toHaveLength(1);
-    expect((await notices())[0]).toContain("It tries again each day");
+    expect((await notices())[0]).toContain("It goes on trying for 30 days");
     await pass(0.5 * DAY);
     expect(await asks()).toHaveLength(1);
     await pass(0.6 * DAY);
     expect(await asks()).toHaveLength(2);
-    // This time nothing answers at all.
+    // This time nothing answers at all, and the next is two days after it.
     await pass(1.1 * DAY);
-    await pass(4 * DAY);
+    await pass(1.5 * DAY);
+    expect(await asks()).toHaveLength(2);
+    await pass(0.7 * DAY);
+    expect(await asks()).toHaveLength(3);
+    await pass(2 * DAY);
     expect(await read()).toBeDefined();
     expect(await notices()).toHaveLength(1);
     await pass(30 * DAY);
@@ -424,6 +428,14 @@ describe("a codespace nobody uses", () => {
       AGENTS.name,
       LOOSE.name,
     ]);
+  });
+
+  it("whose tries sent files and never said so, leaves none behind", async () => {
+    await pass(4.1 * DAY);
+    await pass(35 * DAY);
+    expect(await read()).toBeUndefined();
+    expect(await downloads()).toEqual([]);
+    expect(await dropped()).toEqual(["/left"]);
   });
 
   it("deleted by its person, takes its downloads with it", async () => {
@@ -449,7 +461,7 @@ describe("a codespace nobody uses", () => {
     for (const bad of [
       { ...AGENTS, name: "../other.zip" },
       { ...AGENTS, files: -1 },
-      { ...AGENTS, repository: "a/b/c" },
+      { ...AGENTS, repository: 7 },
       "left-0.zip",
     ])
       expect(await answer([bad])).toBe(422);
@@ -553,5 +565,53 @@ describe("what was saved of a codespace", () => {
     expect((await ask("person", "DELETE", AGENTS.name)).status).toBe(204);
     expect(await downloads()).toMatchObject([{ name: LOOSE.name }]);
     expect((await dropped()).at(-1)).toBe("/left/" + AGENTS.name);
+  });
+
+  describe("of a repository that isn't found by its name", () => {
+    const odd = async (repository: string): Promise<void> => {
+      await inPerson((c) => {
+        c.sql.exec("DELETE FROM CodespaceDownload");
+        c.sql.exec(
+          "UPDATE CodespaceLast SET doneAt = NULL, askedUntil = ?",
+          Date.now() + DAY,
+        );
+      });
+      expect(await answer([{ ...AGENTS, repository }, LOOSE])).toBe(204);
+      // None stops the rest.
+      expect((await ask("person", "GET", LOOSE.name)).status).toBe(200);
+    };
+
+    it("is theirs where the owner it names is them, under an old login too", async () => {
+      await odd("mona/gone");
+      expect((await ask("person", "GET", AGENTS.name)).status).toBe(200);
+      await env.directory
+        .prepare(
+          "INSERT INTO owner_redirects (login_lc, account_id, at) VALUES ('mona-before', ?, 0) RETURNING login_lc",
+        )
+        .bind(ACCOUNTS.person)
+        .all();
+      await odd("mona-before/gone");
+      expect((await ask("person", "GET", AGENTS.name)).status).toBe(200);
+    });
+
+    it("is theirs while they're in the organization it names", async () => {
+      const org = await env.directory
+        .prepare("SELECT login FROM accounts WHERE id = ?")
+        .bind(ACCOUNTS.org)
+        .first<{ login: string }>();
+      await odd(String(org?.login) + "/gone");
+      expect((await ask("person", "GET", AGENTS.name)).status).toBe(200);
+      await setMembers("org", ["admin"], []);
+      expect((await ask("person", "GET", AGENTS.name)).status).toBe(404);
+    });
+
+    it("is nobody's where it names nobody, or nothing that reads as one", async () => {
+      for (const address of ["nobody-here/gone", "", "a/b/c"]) {
+        await odd(address);
+        expect((await ask("person", "GET", AGENTS.name)).status, address).toBe(
+          404,
+        );
+      }
+    });
   });
 });

@@ -12,10 +12,12 @@ type Last = {
   readonly closingUntil: number | null;
   readonly doneAt: number | null;
   readonly failedAt: number | null;
+  /** How many tries weren't whole. */
+  readonly tries: number;
 };
 
 const LAST =
-  "codespaceId, id, dueAt, askedUntil, closingUntil, doneAt, failedAt";
+  "codespaceId, id, dueAt, askedUntil, closingUntil, doneAt, failedAt, tries";
 
 /** The next whose save is due, which this says has begun. */
 function takeDue(sql: SqlStorage, now: number): Codespace.Val | undefined {
@@ -93,7 +95,7 @@ function setFailed(
   now: number,
 ): void {
   sql.exec(
-    "UPDATE CodespaceLast SET failed = ?, failedAt = ? WHERE id = ?",
+    "UPDATE CodespaceLast SET failed = ?, failedAt = ?, tries = tries + 1 WHERE id = ?",
     why,
     now,
     id,

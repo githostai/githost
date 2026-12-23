@@ -1443,11 +1443,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces/keep/:id",
     accepts: [runner],
-    subrequests: 1,
+    subrequests: 2,
     // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
     rows: { read: 220, written: 420 },
     summary:
-      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. Or, before it is deleted for its age (codespace-last-ops.ts), {downloads: [{name, bytes, files, commits, missing, path?, agent?, repository?}], failed?}, what was sent of what only it had: their repositories are found by name (1), and its person is told once. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. Or, before it is deleted for its age (codespace-last-ops.ts), {downloads: [{name, bytes, files, commits, missing, path?, agent?, repository?}], failed?}, what was sent of what only it had: their repositories are found by name (1), and the owners of those that aren't (1), and its person is told once. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
   },
   {
     aspect: "codespace",

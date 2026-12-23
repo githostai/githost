@@ -4,19 +4,23 @@
 // agents', as ZIPs (crates/githostd/src/last_zips.rs). Nothing is pushed, and nobody but its person can open one.
 //
 // It's up for that alone. Nobody gets in, it's given no secret and no credential, and its setup doesn't run
-// (Codespace.closedBy, while `askedUntil` is set); it asks for no minutes and no place. It isn't a use of it, so what its
+// (Codespace.closedBy, while `askedUntil` is set and as it goes down after); it asks for no minutes and no place. It isn't a use of it, so what its
 // machine says of itself then changes nothing kept here (`hears`), its time least of all. Its person's start, or an
 // agent's, comes after it's down again, and then the downloads go: everything in them is on its disk.
 //
-// One that couldn't be saved is asked again a day on, its delete waiting LAST_MOST_MS at most, and its person hears the
-// first time. Once saved they hear what there is and until when, DOWNLOAD_KEPT_MS on, whatever becomes of the codespace.
+// One that couldn't be saved is asked again a day on, then after twice as long each time, its delete waiting LAST_MOST_MS
+// at most, and its person hears the first time. Once saved they hear what there is and until when, DOWNLOAD_KEPT_MS on, whatever becomes of the codespace.
 //
 // Who may open one, asked again each time (`requireDownload`): the codespace's person, by a full credential, and never an
 // agent, a fine-grained token, a repository's or an organization's owner, or an administrator who stepped in. One of a
 // repository's work also takes that they may read that repository now, by its id; where it's deleted, that it was theirs,
 // or that they're still in the organization it was in.
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
-import { reposByIds, reposByNames } from "@githost/directory/read";
+import {
+  accountsByLogins,
+  reposByIds,
+  reposByNames,
+} from "@githost/directory/read";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
@@ -70,7 +74,7 @@ function begin(context: Account.Context, now: number): void {
 
 /**
  * One is asked for its files (1 call), and looked at again once an answer should have come; or, that time over, it's
- * asked a day on. Undefined: nothing more is to be asked. Throws when its queue can't be asked.
+ * asked later. Undefined: nothing more is to be asked. Throws when its queue can't be asked.
  */
 async function ask(
   context: Account.Context,
@@ -97,10 +101,13 @@ async function ask(
       failed(context, last, c, "its codespace didn't answer", now);
       if (wantsUp(context, c.id)) drop(context, c.id);
     });
-    return now + DAY_MS;
+    return now + Codespace.lastAgainMs(last.tries + 1);
   }
-  if (last.failedAt !== null && last.failedAt + DAY_MS > now)
-    return last.failedAt + DAY_MS;
+  const again =
+    last.failedAt === null
+      ? now
+      : last.failedAt + Codespace.lastAgainMs(last.tries);
+  if (again > now) return again;
   // Its delete waits no longer (codespace-sql.ts listExpired).
   if (last.dueAt + Codespace.LAST_MOST_MS <= now) return undefined;
   const until = now + Codespace.LAST_ASKED_MS;
@@ -159,7 +166,7 @@ function failed(
     "Nobody has used your codespace " +
       c.displayName +
       " for a while, so githost deletes it, but couldn't save the work in it that was never pushed. " +
-      "It tries again each day, for 30 days at most, and keeps the codespace until then. " +
+      "It goes on trying for 30 days, and keeps the codespace until then. " +
       "Open the codespace to keep it.",
     "/codespaces/" + c.name,
     now,
@@ -247,7 +254,9 @@ const isCount = (v: unknown): v is number =>
 const isText = (v: unknown): v is string =>
   typeof v === "string" && v !== "" && v.length <= 1_000;
 
-const REPOSITORY = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+/** A repository's address on githost, or its wiki's, which goes by the repository. */
+const REPOSITORY =
+  /^([A-Za-z0-9_.-]{1,100})\/([A-Za-z0-9_.-]{1,100}?)(?:\.wiki)?$/;
 
 type Sent = Omit<
   Codespace.Download,
@@ -276,15 +285,22 @@ function sentOf(v: unknown): Sent {
     !isCount(missing) ||
     !(path === null || isText(path)) ||
     !(agent === null || isText(agent)) ||
-    !(
-      repository === null ||
-      (typeof repository === "string" && REPOSITORY.test(repository))
-    )
+    !(repository === null || typeof repository === "string")
   )
     throw invalid(
       "a download is {name, bytes, files, commits, missing, path?, agent?, repository?}",
     );
-  return { name, bytes, files, commits, missing, path, agent, repository };
+  return {
+    name,
+    bytes,
+    files,
+    commits,
+    missing,
+    path,
+    agent,
+    // Whatever a clone's address says: an odd one stops none of the others (`whose`).
+    repository: repository?.slice(0, 200) ?? null,
+  };
 }
 
 /** `body` as an answer, or undefined where it's a keep's of another kind. */
@@ -306,9 +322,53 @@ function answerOf(body: unknown):
   return { downloads: downloads.map(sentOf), failed };
 }
 
+type Whose = {
+  readonly repoId: number | null;
+  readonly ownerId: number | null;
+};
+
+/**
+ * What each clone's address names now (2 calls at most): the repository, under a name it had before too; else whose it
+ * would be, by the address's first part, an old login of theirs too, since one that's deleted leaves only that.
+ */
+async function whose(
+  context: Account.Context,
+  addresses: readonly string[],
+): Promise<ReadonlyMap<string, Whose>> {
+  const of = new Map<string, Whose>();
+  const named = [...new Set(addresses)].flatMap((address) => {
+    const [, owner, name] = REPOSITORY.exec(address) ?? [];
+    return owner === undefined || name === undefined
+      ? []
+      : [{ address, owner, name }];
+  });
+  if (named.length > 0)
+    for (const [i, repo] of (
+      await reposByNames(context.directory, named)
+    ).entries()) {
+      const address = named[i]?.address;
+      if (address !== undefined && repo !== undefined)
+        of.set(address, { repoId: repo.id, ownerId: repo.ownerId });
+    }
+  const ownerOf = (address: string): string => address.split("/")[0] ?? "";
+  const rest = addresses.filter((a) => !of.has(a) && ownerOf(a) !== "");
+  if (rest.length === 0) return of;
+  const owners = await accountsByLogins(context.directory, [
+    ...new Set(rest.map(ownerOf)),
+  ]);
+  for (const address of rest) {
+    const owner = owners.get(ownerOf(address).toLowerCase());
+    if (owner !== undefined)
+      of.set(address, { repoId: null, ownerId: owner.id });
+  }
+  return of;
+}
+
 /**
  * POST /codespaces/keep/:id with `downloads`: its githostd sent what only it had, or `failed` says why not all of it. Each
- * clone's repository is found by its name now, whose id decides who may open it after (1 call).
+ * clone's repository is found by its name now, whose id decides who may open it after (`whose`, 2 calls). A clone has only
+ * that name: where the repository was deleted and another made with the same one, it's the other that's asked about, as
+ * nothing here could tell them apart.
  */
 async function answer(
   access: Account.ContextAccess,
@@ -336,19 +396,9 @@ async function answer(
     return last;
   };
   asked();
-  const names = [...new Set(said.downloads.flatMap((d) => d.repository ?? []))];
-  const repos = new Map(
-    names.length === 0
-      ? []
-      : (
-          await reposByNames(
-            context.directory,
-            names.map((full) => {
-              const [owner = "", name = ""] = full.split("/");
-              return { owner, name };
-            }),
-          )
-        ).map((repo, i) => [names[i], repo] as const),
+  const of = await whose(
+    context,
+    said.downloads.flatMap((d) => d.repository ?? []),
   );
   context.storage.transactionSync(() => {
     const now = Date.now();
@@ -359,12 +409,12 @@ async function answer(
     const c = CodespaceSql.selectById(sql, last.codespaceId);
     if (c === undefined) return;
     for (const d of said.downloads) {
-      const repo = d.repository === null ? undefined : repos.get(d.repository);
+      const repo = d.repository === null ? undefined : of.get(d.repository);
       CodespaceLastSql.putDownload(sql, {
         ...d,
         runner: c.id,
         codespace: c.displayName,
-        repoId: repo?.id ?? null,
+        repoId: repo?.repoId ?? null,
         repoOwnerId: repo?.ownerId ?? null,
         madeAt: now,
       });
@@ -462,15 +512,16 @@ function told(context: Account.Context, c: Codespace.Val): boolean {
 const lookedThrough = (context: Account.Context, c: Codespace.Val): boolean =>
   CodespaceLastSql.selectOf(context.sql, c.id)?.doneAt != null;
 
-/** In the caller's transaction, as `c` is deleted for its age: its person hears that what was only there couldn't be saved. */
-function unsaved(
-  context: Account.Context,
-  c: Codespace.Val,
-  now: number,
-): void {
+/**
+ * In the caller's transaction, as `c` is deleted for its age: its person hears where what was only there couldn't be
+ * saved. With nothing of it to download, whatever a try sent and never said goes too.
+ */
+function goes(context: Account.Context, c: Codespace.Val, now: number): void {
   const last = CodespaceLastSql.selectOf(context.sql, c.id);
-  if (last === undefined || last.doneAt !== null) return;
+  if (last === undefined) return;
   const some = CodespaceLastSql.downloadsOf(context.sql, c.id).length > 0;
+  if (!some) CodespaceActor.queueDrop(context.sql, c.id, now);
+  if (last.doneAt !== null) return;
   if (some)
     CodespaceLastSql.setGoes(
       context.sql,
@@ -585,12 +636,15 @@ async function requireDownload(
     download.goesAt <= Date.now()
   )
     throw notFound();
-  const { repoId, repoOwnerId } = download;
-  if (repoId === null) return download;
-  if ((await CodespaceOps.askRepo(access, repoId)) !== undefined)
-    return download;
-  const there = (await reposByIds(context.directory, [repoId])).has(repoId);
-  if (there || repoOwnerId === null) throw notFound();
+  const { repository, repoId, repoOwnerId } = download;
+  if (repository === null) return download;
+  if (repoId !== null) {
+    if ((await CodespaceOps.askRepo(access, repoId)) !== undefined)
+      return download;
+    if ((await reposByIds(context.directory, [repoId])).has(repoId))
+      throw notFound();
+  }
+  if (repoOwnerId === null) throw notFound();
   if (repoOwnerId === entity.accountId) return download;
   const { members } = await TenantClient.membersWhich(
     {
@@ -664,7 +718,7 @@ export {
   remove,
   removed,
   told,
-  unsaved,
+  goes,
   used,
   waits,
 };

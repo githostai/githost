@@ -26,9 +26,10 @@ CREATE TABLE CodespaceLast (
   closingUntil INTEGER,
   -- When it was all sent; null until then.
   doneAt INTEGER,
-  -- Why the last try wasn't, for the logs, and when that was: it's asked again a day after.
+  -- Why the last try wasn't, for the logs, and when that was: it's asked again after a while, longer each time (codespace.ts lastAgainMs).
   failed TEXT,
-  failedAt INTEGER
+  failedAt INTEGER,
+  tries INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TRIGGER CodespaceLastDelete AFTER DELETE ON Codespace BEGIN
   DELETE FROM CodespaceLast WHERE codespaceId = old.id;
@@ -49,7 +50,8 @@ CREATE TABLE CodespaceDownload (
   path TEXT,
   -- The agent whose folder it was in; null for its person's own.
   agent TEXT,
-  -- The clone's repository on githost as it was then, its id, and whose it was; null where it had none here.
+  -- The clone's repository on githost as its address has it; null where it had none here. Its id then, null where none was
+  -- found by that name, and whose it was, null where nobody was found either: then nobody may have it.
   repository TEXT,
   repoId INTEGER,
   repoOwnerId INTEGER,
