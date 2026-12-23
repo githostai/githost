@@ -410,15 +410,16 @@ describe("issues: listing", () => {
           T0 + i,
         );
       const sql = access.context.sql;
-      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, 2);
+      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2);
       const second = IssuesSql.list(
         sql,
         1001,
         { direction: "asc", cursor: first.next ?? "" },
+        T0,
         2,
       );
       const numbered = (skip: number) =>
-        IssuesSql.list(sql, 1001, { direction: "asc" }, 2, skip);
+        IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2, skip);
       const third = numbered(4);
       return {
         first: first.items.map((i) => i.number),
@@ -427,14 +428,18 @@ describe("issues: listing", () => {
         third: { items: third.items.map((i) => i.number), next: third.next },
         past: numbered(6),
         cursor: second.next,
-        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, 10).items.map(
+        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, T0, 10).items.map(
           (i) => i.number,
         ),
-        assigned: IssuesSql.list(sql, 1001, { assignee: PERSON }, 10).items.map(
-          (i) => i.number,
-        ),
-        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, 10).items
-          .length,
+        assigned: IssuesSql.list(
+          sql,
+          1001,
+          { assignee: PERSON },
+          T0,
+          10,
+        ).items.map((i) => i.number),
+        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, T0, 10)
+          .items.length,
       };
     });
     expect(out.first).toEqual([1, 2]);
@@ -1495,11 +1500,12 @@ describe("issues: the page read", () => {
         T0 + 1,
       );
       return {
-        all: IssuesSql.list(access.context.sql, 1001, {}, 10).counts,
+        all: IssuesSql.list(access.context.sql, 1001, {}, T0, 10).counts,
         bug: IssuesSql.list(
           access.context.sql,
           1001,
           { labels: ["bug"], state: "closed" },
+          T0,
           10,
         ).counts,
       };

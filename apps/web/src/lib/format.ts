@@ -338,6 +338,8 @@ export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 /** An agent's Sessions tab, with an optional form or confirmation (`start`, `goal`, `confirm=renew`). Target: `/agents/<name>?tab=sessions…`. */
 /** Everything the reader and it have written to each other. */
 export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
+/** The goals it has had. */
+export const goalsPath = (login: string) => `${agentPath(login)}/goals`;
 export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
   `${agentPath(login)}?${new URLSearchParams({ tab: "sessions", ...q })}`;
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
