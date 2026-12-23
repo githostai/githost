@@ -183,6 +183,7 @@ import * as ViewsSql from "./views/views-sql.ts";
 import * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
+import * as WaitingActor from "./waiting/waiting-actor.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -1207,8 +1208,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.status(access, key, url, params, request);
       case "waiting":
         if (key === "PUT /waiting/key") {
-          WaitingSql.setKey(
-            context.sql,
+          WaitingActor.setKey(
+            context,
             keyWaitIn(
               TenantAuth.claimedAgentId(access),
               await readObject(request),

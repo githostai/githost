@@ -23,6 +23,7 @@
  *
  * @example <ReviewForm pull={pull} can={can} me={me?.name} here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
+import { isGone } from "../../lib/cant-act";
 import MarkdownBox from "../MarkdownBox.astro";
 import SendId from "../SendId.astro";
 import type { Abilities, PendingSummary, Pull } from "../../lib/collab";
@@ -70,7 +71,7 @@ const begun = pending?.begun;
 /** Who hears of it once it's sent: a review goes to everybody subscribed but whoever wrote it. */
 const told = !full && !finishing
   ? "Whoever you ask is notified."
-  : author
+  : author || isGone(pull.user.waits?.why)
     ? "Everyone else subscribed to this pull request is notified."
     : `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.`;
 // The sheet's own head and form go straight in the section, or under "Review again" once folded.
@@ -133,7 +134,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
                 <input type="radio" name="event" value="REQUEST_CHANGES" aria-keyshortcuts="R" required />
                 <span class="rf-icon" aria-hidden="true"><Icon name="comment" /></span>
                 <span class="rf-name">Request changes<kbd class="rf-key" aria-hidden="true">R</kbd></span>
-                <span class="rf-what">Changes for {sentenceName(pull.user, naming)} to make.</span>
+                <span class="rf-what">{isGone(pull.user.waits?.why) ? "What has to change." : `Changes for ${sentenceName(pull.user, naming)} to make.`}</span>
               </label>
             )}
             {ask && !finishing && (

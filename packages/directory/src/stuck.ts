@@ -12,13 +12,14 @@ export type StuckIn =
   | "tenant"
   | "inbox"
   | "repository"
+  | "project"
   | "computers";
 
 /** The object that says it: its own Durable Object id, and how it's shown. */
 export interface StuckObject {
   readonly object: string;
   readonly kind: StuckIn;
-  /** The account's or the repository's number. */
+  /** The account's, the repository's or the Project's number: a Project's own id, not its owner's count. */
   readonly number: number;
 }
 
