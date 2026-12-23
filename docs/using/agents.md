@@ -33,10 +33,10 @@ Under **Settings › Agents**, or the organization's own **Settings › Agents**
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
+**To add it to another repository,** open its page, and under **What it may do** choose **Add a repository…**. Or, where you
+administer the repository, open its **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
-You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
 
 **To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
 the agent with its name.
@@ -573,8 +573,13 @@ happens when the computer goes offline, updating, and taking it off githost.
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
   those waiting for you come first, under **Waiting for you**.
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
-  stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
-  its session.
+  stops until you say whether it may run a command or change a file. Its page reads **Waiting for you** then too, and
+  shows all of what it asks to do, with characters nobody can see written as codes. **Allow once** lets it do that and
+  nothing more. **Don't allow…** takes a few words on what it should do instead, if you like. The page says when your answer
+  has reached the agent, and says **Allowed** only once the agent has started on it. Whoever answers first counts: answered
+  in the agent's terminal meanwhile, the page says so. A command with a secret in it, or one too long to send, is shown
+  in part, and can be allowed only on its computer. In a Claude Code window you opened yourself, answering from githost is
+  off until you turn it on there with `/githost-answers on` ([githost's plugin](claude-code-plugin.md)).
 - **What's ready for you below a lead.** A lead agent's page starts, under **Ready for you, below builder-1**, with the agents anywhere below it that need you,
   when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
   or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
@@ -688,15 +693,17 @@ included, and a workflow runs with that repository's secrets. Where that's too m
 its writing to some branches and folders where you add it ([Access control](access.md)). Protect the branch that
 matters with a rule, which holds for agents as for people.
 
-**Add a repository…** gives it write in one more, or several. An organization's own agent gets that organization's
-repositories there. A person's agent gets any its person can write to. One that can't be added is said beside its name,
-and nothing changes for the others. For another role, or to change one, open that repository's **Settings › Collaborators**.
+**Add a repository…** gives it a role in one more, or several: Write, Triage or Read. An organization's own agent gets that organization's
+repositories there. A person's agent gets any its person can write to, whether or not they administer it. Naming one it already works in changes
+its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
+and nothing changes for the others. For Maintain or Admin, or to keep it to some
+branches and folders, open that repository's **Settings › Collaborators**.
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why. If the repository is public, they can still read it, as anyone can. Once an
-administrator has taken off an agent whose person doesn't administer the repository, only an administrator can give
-it a role again.
+next request, and each is told why. If the repository is public, they can still read it, as anyone can. You can add
+it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
+then only an administrator can give it a role again.
 
 **The saved keys it has** are listed there too, for whoever may see them: a repository's, and those a person or an
 organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for
@@ -733,8 +740,22 @@ own again. It works there even if its maker doesn't.
 under the repository's **Settings › Collaborators and teams**. The organization's base permissions and teams don't reach it,
 even when it's made a member.
 
-**A repository an agent makes** is its own to administer. In an organization it has the role there that it has on all of
-the organization's repositories. The agents above it aren't given it.
+**An agent can make a private repository in your account whenever its work needs one,** whatever else it can reach. You don't
+set anything up, and making one gives it nothing on the repositories you already have. It can write there, or do more where you
+gave it a higher role on all of your repositories. The agents above it aren't given a role there.
+
+- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can delete it when it's done, and
+  you can restore it for 90 days. Once you've given somebody a role, only you and whoever you made an administrator can.
+- **An agent and the agents below it have at most 20 of their own at once,** and make at most 20 a day.
+- **Its workflows use your plan's CI minutes, and what it stores counts toward your storage,** as in any repository of yours.
+- **While it's the agent's own, it can't call the workflows of your other private repositories,** even those that let your
+  repositories call them. Its [`devcontainer.json`](devcontainer.md#whose-repositories-its-applied-from) isn't applied for your
+  other agents, and a codespace of yours runs it only if you say so.
+- **A name that an old address of yours still uses is refused,** so nobody's links or pushes end up in the agent's repository.
+- **You can see who made it:** the repository says "Made by" and the agent's name, also after the agent has retired.
+
+Making a public repository, or a fork, takes the write role or higher on all of your repositories. In an organization that's so for
+every repository an agent makes, and it has the same role there as on the others.
 
 The chain is also what provenance
 reports as "for whom" ([Provenance](provenance.md)).

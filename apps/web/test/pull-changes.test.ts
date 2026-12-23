@@ -6,7 +6,12 @@ import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "../src/lib/api-error.ts";
 import { pullChanges } from "../src/lib/repo/pull-changes.ts";
 
-const pull = { number: 7, open: true, base: { ref: "main", oid: "b0" } };
+const pull = {
+  number: 7,
+  open: true,
+  base: { ref: "main", oid: "b0" },
+  gone: false,
+};
 /** A read that answers its base, but throws `bad[base]`. */
 const reads = (bad: Record<string, Error>) => {
   const asked: string[] = [];
@@ -67,6 +72,15 @@ void test("what's said: a deleted fork's words, the engine's refusal, or only th
   });
   for (const e of [new ApiError(502, "engine"), new ApiError(401, "no")])
     assert.deepEqual(await said(e), { why: "failed", detail: null });
+});
+
+void test("one whose commits aren't here asks for nothing", async () => {
+  const r = reads({});
+  assert.deepEqual(
+    await pullChanges({ ...pull, gone: true }, true, r.read, there),
+    { read: null, unread: { why: "gone" } },
+  );
+  assert.deepEqual(r.asked, []);
 });
 
 void test("a refusal, an ended session and a deploy's changeover are the whole page's", async () => {

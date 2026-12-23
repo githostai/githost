@@ -852,6 +852,41 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("what an agent asks to run is shown whole and answered on its page (githost/githost#841)", async () => {
+    const at = "/agents/ada/builder-1?question=q2";
+    const cookie = `githost_session=${SESSION}`;
+    // Its words, without the spans that keep a name on one line and mark a command's parts.
+    const read = async (): Promise<string> =>
+      (
+        await (await fetch(`${base}${at}`, { headers: { cookie } })).text()
+      ).replace(/<\/?span[^>]*>/g, "");
+    const page = await read();
+    assert.match(
+      page,
+      /id="question"[\s\S]*?builder-1 wants to run a command[\s\S]*?git push origin index-speed[\s\S]*?>Allow once<[\s\S]*?Don(?:'|&#39;)t allow…/,
+    );
+    const press = async (answer: string): Promise<string> => {
+      const res = await fetch(`${base}/agents/ada/builder-1`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({
+          question: "q2",
+          read: "digest-q2",
+          answer,
+        }),
+      });
+      assert.equal(res.status, 303);
+      return res.headers.get("location") ?? "";
+    };
+    assert.equal(await press("allow"), `${at}#question`);
+    // Pressed is never "Allowed", and a second press changes nothing.
+    const sent = await read();
+    assert.match(sent, /Sending the answer to builder-1…/);
+    assert.doesNotMatch(sent, />Allow once<|Allowed\./);
+    assert.equal(await press("refuse"), `${at}&tried=1#question`);
+  });
+
   void test("what an agent said or read links to that moment in its conversation (githost#801)", async () => {
     const page = await (
       await fetch(`${base}/agents/ada/builder-1`, {

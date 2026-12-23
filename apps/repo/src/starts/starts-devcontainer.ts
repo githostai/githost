@@ -7,7 +7,7 @@
 //
 // Subrequests: the engine's blobs for DEVCONTAINER_PATHS (1); only when neither is there, the
 // `.devcontainer` folder's tree (1) and the first named one's blob (1). At most 3, whatever the
-// repository holds; and at most 4 more for whose files they are, for an agent (starts-from.ts).
+// repository holds; and at most 5 more for whose files they are, for an agent (starts-from.ts).
 import type { CodeActions } from "@githost/engine/contract";
 import {
   DEVCONTAINER_FOLDER,
@@ -153,8 +153,20 @@ async function devcontainerFor(
   const start = await devcontainer(access, agent.accountId, asked);
   if (start === null) return null;
   const { context } = access;
+  const { tenantId, repoId, madeBy } = context.entity;
   const why = await StartsFrom.stranger(
-    { tenantId: context.entity.tenantId, above: ForksOps.above(context) },
+    {
+      tenantId,
+      above: ForksOps.above(context),
+      anotherAgents: async () => {
+        // Its maker is kept here, so one a person made asks nothing. Its owner's Tenant says whose it still is.
+        if (madeBy === null || [agent.accountId, ...chain].includes(madeBy))
+          return false;
+        return (
+          (await context.ports.tenant.madeBy(tenantId, repoId))?.own === true
+        );
+      },
+    },
     agent.ownerId ?? agent.accountId,
     {
       directory: context.directory,
