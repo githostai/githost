@@ -12,6 +12,7 @@ import {
   namedByIds,
   type AgentNamed,
 } from "@githost/directory/read";
+import * as SessionClient from "@githost/auth/session-client";
 import { MAX_OWNERS } from "@githost/rest/owners";
 import * as HomeRest from "@githost/rest/home";
 import { HttpError } from "@githost/lib/http-error";
@@ -24,7 +25,7 @@ import {
   listsOf,
   type FoundAgents,
 } from "./find-agents";
-import { agentAct } from "./profile";
+import { onAccount } from "./profile";
 import type { Restarted } from "./restart-words.ts";
 
 export interface AgentsNeeding extends Pick<
@@ -76,14 +77,14 @@ export async function agentsNeeding(
   return { said, ...(await agentsShown(s, listed, answer, mine)) };
 }
 
-/** How many one press restarts: each is a call or two of its own to that agent's object, so the number is fixed. */
+/** How many one press restarts: each is a call of its own to that agent's object, so the number is fixed. */
 export const RESTART_MOST = 10;
 
 /**
  * Restart those of `logins` that still don't get what's sent to them, each as its own page's Restart does: it goes on
  * with its conversation and files, and the turn it's in starts over. One that hears again by now isn't cut off for
  * nothing. auth decides who may restart each.
- * Bounds, in subrequests: 2 for what needs the reader now, then 2 for each (profile.ts agentAct), at most RESTART_MOST.
+ * Bounds, in subrequests: 2 for what needs the reader now, which has their ids, then 1 for each, at most RESTART_MOST.
  */
 export async function restartUnheard(
   s: Services,
@@ -95,24 +96,40 @@ export async function restartUnheard(
     s.budget.spend("directory names of what needs them");
     return HomeRest.homeNeeds(await s.rest(on), { need: "unheard", why: null });
   });
-  const now = new Set(
+  const now = new Map(
     needs.agents
       .filter(isOwnNeed)
-      .flatMap((a) =>
-        a.agent.login === null ? [] : [a.agent.login.toLowerCase()],
+      .flatMap(({ agent }) =>
+        agent.login === null
+          ? []
+          : [[agent.login.toLowerCase(), agent.id] as const],
       ),
   );
-  const still = asked.filter((login) => now.has(login.toLowerCase()));
-  const name = (login: string): string => login.slice(login.indexOf("/") + 1);
   const did = await Promise.all(
-    still.map(async (login) => {
+    asked.map(async (login) => {
+      const name = login.slice(login.indexOf("/") + 1);
+      const accountId = now.get(login.toLowerCase());
+      if (accountId === undefined) return { name, did: "fine" as const };
       try {
-        await agentAct(s, login, { kind: "restart" });
-        return { name: name(login), why: null };
+        await onAccount(s, "auth restart session", (a) =>
+          SessionClient.startSession(
+            a,
+            { accountId },
+            {
+              runner: null,
+              goal: null,
+              message: null,
+              fresh: true,
+              resume: true,
+            },
+          ),
+        );
+        return { name, did: "restarting" as const };
       } catch (e) {
         // The rest went their own way, so one that failed is said beside them, never in place of them.
         return {
-          name: name(login),
+          name,
+          did: "refused" as const,
           why:
             e instanceof HttpError && e.status < 500
               ? e.message
@@ -122,10 +139,10 @@ export async function restartUnheard(
     }),
   );
   return {
-    restarting: did.flatMap((d) => (d.why === null ? [d.name] : [])),
+    restarting: did.flatMap((d) => (d.did === "restarting" ? [d.name] : [])),
     refused: did.flatMap((d) =>
-      d.why === null ? [] : [{ name: d.name, why: d.why }],
+      d.did === "refused" ? [{ name: d.name, why: d.why }] : [],
     ),
-    fine: asked.filter((login) => !still.includes(login)).map(name),
+    fine: did.flatMap((d) => (d.did === "fine" ? [d.name] : [])),
   };
 }
