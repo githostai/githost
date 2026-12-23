@@ -298,16 +298,18 @@ interface Notice {
 
 /**
  * The notice due now, if the month's use is past 80% or 100% of its limit and that wasn't told. In the
- * caller's transaction, which queues it. Who used the most is read only then.
+ * caller's transaction, which queues it. Who used the most is read only then. A limit of $0 is due only
+ * once a workflow's run was `refused` at it: whoever set it may not expect their checks to fail.
  */
 function noticeDue(
   sql: SqlStorage,
   rates: MachineTime.Rates,
   now: number,
+  refused = false,
 ): Notice | null {
   const limit = limitsOf(sql).limitMicros;
   // At $0 nothing runs, and there's nothing to come near.
-  if (limit === null || limit === 0) return null;
+  if (limit === null || (limit === 0 && !refused)) return null;
   const { period, usedMicros } = state(sql, rates, now);
   const level =
     usedMicros >= limit ? 100 : usedMicros >= limit * 0.8 ? 80 : null;

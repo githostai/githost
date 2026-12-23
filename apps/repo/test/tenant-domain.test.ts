@@ -3030,6 +3030,25 @@ describe("usage notices", () => {
     expect(refusing.read).toBeLessThanOrEqual(admitRows.read);
     expect(refusing.written).toBeLessThanOrEqual(admitRows.written);
     expect(await noticesQueued()).toHaveLength(2);
+    // At $0, set on purpose, nothing is said until a run is refused, and then once.
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: 0,
+    });
+    const zero = async () =>
+      (await noticesQueued()).filter(
+        (n) => Reflect.get(Object(n) as object, "included") === 0,
+      );
+    const before = (await zero()).filter(
+      (n) => Reflect.get(Object(n) as object, "level") === 100,
+    );
+    expect(before).toEqual([]);
+    await admit();
+    await admit();
+    expect(
+      (await zero()).filter(
+        (n) => Reflect.get(Object(n) as object, "level") === 100,
+      ),
+    ).toHaveLength(1);
     const refused = await ask(["1"], ["2"]);
     expect(refused).toMatchObject({
       granted: [],

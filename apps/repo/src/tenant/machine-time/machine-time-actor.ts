@@ -78,16 +78,18 @@ function lapse(context: Tenant.Context, now: number): void {
 
 /**
  * Its people hear that the month is near its limit, or at it, once each (noticeDue). Where neither is so and
- * they were `told` of a limit that no longer holds, that's settled. In the caller's transaction.
+ * they were `told` of a limit that no longer holds, that's settled. `refused`: a workflow's run just was.
+ * In the caller's transaction.
  */
 function queueNotice(
   sql: SqlStorage,
   rates: MachineTime.Rates,
   now: number,
   told = false,
+  refused = false,
 ): void {
   const due =
-    MachineTimeOps.noticeDue(sql, rates, now) ??
+    MachineTimeOps.noticeDue(sql, rates, now, refused) ??
     (told ? easedOf(MachineTimeOps.state(sql, rates, now)) : null);
   if (due === null) return;
   QueueSql.enqueue<UsageActor.Message>(

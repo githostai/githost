@@ -920,7 +920,8 @@ interface InboundUsageNoticeMessage {
   readonly level: 0 | 80 | 100;
   /** In the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
-  /** As `used` is; null, only at level 0: there's no limit now. At level 0 it may be 0. */
+  /** As `used` is; null, only at level 0: there's no limit now. It may be 0 at level 0, and where a
+   * workflow's run was refused at a machine limit of $0. */
   readonly included: number | null;
   /** machine: the agents, codespaces and workflows that used the most, most first, at most USAGE_AGENTS. */
   readonly agents?: readonly InboundUsageBy[] | undefined;
@@ -945,7 +946,10 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     ((v["included"] === null && v["level"] === 0) ||
       (typeof v["included"] === "number" &&
         Number.isSafeInteger(v["included"]) &&
-        v["included"] >= (v["level"] === 0 ? 0 : 1))) &&
+        v["included"] >=
+          (v["level"] === 0 || (v["level"] === 100 && v["metric"] === "machine")
+            ? 0
+            : 1))) &&
     (v["agents"] === undefined ||
       (Array.isArray(v["agents"]) &&
         v["agents"].length <= USAGE_AGENTS &&

@@ -3153,6 +3153,8 @@ class TenantDomain extends DurableObject<Env> {
               sql,
               MachineTimeOps.ratesOf(this.env.MACHINE_RATES),
               now,
+              false,
+              true,
             );
           return r;
         });

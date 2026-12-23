@@ -338,6 +338,14 @@ describe("usage notices", () => {
     );
   });
 
+  it("says at a $0 limit that a run was refused, and what shares the limit (#919)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    await usageNoticeOne(env, machine({ level: 100, used: 0, included: 0 }));
+    expect((await titles())[0]).toMatch(
+      /: a workflow run wasn't started, because the monthly limit on machine time is \$0\.00\. Agents, codespaces and workflows share it,/,
+    );
+  });
+
   it("says a month's machine time once a level for each limit, naming who used the most", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const message: Inbound.UsageNoticeMessage = {

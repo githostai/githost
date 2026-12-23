@@ -186,6 +186,8 @@ function machineWords(
 ): string {
   const month = monthOf(n.period);
   if (n.included === null) return "machine time has no monthly limit now.";
+  if (n.level === 100 && n.included === 0)
+    return "a workflow run wasn't started, because the monthly limit on machine time is $0.00. Agents, codespaces and workflows share it, so none of them starts on githost's machines until the limit is raised. Agents and jobs can run on a computer of your own.";
   if (n.level === 100)
     return (
       month +
