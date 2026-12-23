@@ -162,7 +162,7 @@ interface QuestionList {
   readonly open: readonly QuestionView[];
   /** The newest that ended, the latest first, with none of their words. */
   readonly ended: readonly QuestionView[];
-  /** With one open: whether the plugin that asked is there to take an answer. Null where githost couldn't ask. */
+  /** With one open: whether the plugin that asked is there to take an answer. Null where githost can't tell. */
   readonly there: boolean | null;
 }
 

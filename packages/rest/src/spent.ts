@@ -156,14 +156,17 @@ export async function spent(
       const name =
         agent.login === null ? null : login(owner) + "/" + agent.login;
       return {
-        // Null once it isn't listed any more.
+        // Null once it's deleted.
         agent: {
           login: name,
           id: agent.accountId,
           type: "Bot" as const,
           html_url: name === null ? null : deps.origin + "/" + name,
         },
+        retired: agent.retired,
         usd: usd(agent.microUsd),
+        // What the agents it started spent in the same days, all the way down: not in its own `usd`.
+        below_usd: usd(agent.below),
         days: agent.days.map(usd),
         goals: agent.on.map(goalShape),
       };

@@ -163,17 +163,28 @@ export type Outbound = (
  * other fetch goes out as asked. Webhook receivers (tests/api/hookserver.ts) and a connected app's
  * metadata document (tests/system/connected-chat.test.ts) are fetched this way: the Worker sees a
  * public https name, so its address checks stay on and no setting turns them off. `.test` is
- * reserved (RFC 2606): nothing real answers there. Otherwise undefined: the network, as in production.
+ * reserved (RFC 2606): nothing real answers there. GITHOST_GITHUB_API=<origin> has a made-up GitHub there
+ * answer what's sent to api.github.com (walk-copy-from-github.ts). Otherwise undefined: the network, as in production.
  */
 export function testReceivers(): Outbound | undefined {
-  if (process.env.GITHOST_TEST_RECEIVERS !== "1") return undefined;
+  const github = process.env.GITHOST_GITHUB_API;
+  const receivers = process.env.GITHOST_TEST_RECEIVERS === "1";
+  if (!receivers && github === undefined) return undefined;
   return async (request) => {
     const url = new URL(request.url);
-    const m = /^r(\d{1,5})\.receiver\.test$/.exec(url.hostname);
-    if (m?.[1] === undefined) return miniflareFetch(request);
-    url.protocol = "http:";
-    url.hostname = "127.0.0.1";
-    url.port = m[1];
+    const port = receivers
+      ? /^r(\d{1,5})\.receiver\.test$/.exec(url.hostname)?.[1]
+      : undefined;
+    const to =
+      port !== undefined
+        ? "http://127.0.0.1:" + port
+        : url.hostname === "api.github.com"
+          ? github
+          : undefined;
+    if (to === undefined) return miniflareFetch(request);
+    const { protocol, host } = new URL(to);
+    url.protocol = protocol;
+    url.host = host;
     // The request as sent; redirects not followed, as both callers ask.
     return miniflareFetch(url, {
       method: request.method,

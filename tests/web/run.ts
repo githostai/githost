@@ -635,6 +635,7 @@ const idp = await claimIdp(BASE, [
   "otto",
   "pj-lena",
   "fern",
+  "passing-by",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -1436,6 +1437,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy issues from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -5149,6 +5151,47 @@ jobs:
       ownerToken: ada.token,
     });
   });
+  await check(
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    async () => {
+      await adaBot();
+      const outsider = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "passing-by",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: outsider.name,
+        token: outsider.token,
+      });
+      const found = async (as: typeof them, path: string): Promise<string> => {
+        const r = await as.get(path);
+        expect(r.status === 200, `${path}: ${String(r.status)}`);
+        const { people } = JSON.parse(r.html) as {
+          people: { login: string }[];
+        };
+        return people.map((p) => p.login).join(" ");
+      };
+      const boxes = ["/-/read/agents?of=ada&text=", "/-/read/people?text="];
+      for (const box of boxes) {
+        const its = await found(b, `${box}ada%2Fada-b`);
+        expect(its.includes("ada/ada-bot"), `${box}: ada isn't offered hers`);
+        for (const part of ["ada%2F", "ada%2Fada-b", "ada%2Fada-bo"]) {
+          const told = await found(them, box + part);
+          expect(told === "", `${box}${part} tells an outsider of ${told}`);
+        }
+        const whole = await found(them, `${box}ada%2Fada-bot`);
+        expect(
+          whole === "ada/ada-bot",
+          `${box}: the whole name finds "${whole}"`,
+        );
+      }
+      const any = await found(them, "/-/read/agents?of=ada&text=bot");
+      expect(any === "", `part of a name alone tells an outsider of ${any}`);
+      const none = await found(them, "/-/read/agents?of=ada&text=");
+      expect(none === "", `nothing typed tells an outsider of ${none}`);
+    },
+  );
   await check(
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     async () => {
@@ -18992,6 +19035,7 @@ jobs:
       await at("/-/read/people", [guild], async () => {
         const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
         await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);
+        await asked(`/-/read/people?text=ada%2Fada&org=${String(id)}`, 200);
         await asked(`/-/read/who?login=ada&org=${String(id)}`, 200);
       });
       // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session and its answers.

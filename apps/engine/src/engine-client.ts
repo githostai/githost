@@ -67,7 +67,7 @@ import type {
 } from "./engine.ts";
 import { NEEDS_OBJECTS } from "./engine-size.ts";
 import { granted } from "./granted.ts";
-import { jsonWithin } from "./json-within.ts";
+import { jsonWithin } from "@githost/lib/body-within";
 
 /** How long a concat with a tail has to answer (its headers) before the caller builds instead. */
 export const CONCAT_TAIL_ANSWER_MS = 30_000;
@@ -646,6 +646,7 @@ export const engineDomain: Pick<
       fastForward: v.fastForward === true,
       tooLarge: v.tooLarge === true,
       headMissing: v.headMissing === true,
+      lfs: optional(v.lfs, isLfsTold),
       forgotten: forgottenOf(res),
     };
   },

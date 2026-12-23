@@ -213,6 +213,16 @@ void test("a job's devcontainer crosses the wire as it was made, and nothing els
   strictEqual(typeof jobDevcontainerOf([]), "string");
 });
 
+void test("the size a file asks for goes with the job, for the machine to say", async () => {
+  const made = await start('{"hostRequirements": {"cpus": 4}}');
+  strictEqual(made.devcontainer.size, "standard-4");
+  deepStrictEqual(jobDevcontainerOf(made.devcontainer), made.devcontainer);
+  strictEqual(
+    typeof jobDevcontainerOf({ ...made.devcontainer, size: "huge" }),
+    "string",
+  );
+});
+
 void test("withheld applies nothing of the file, asks no size or image, and says why", async () => {
   const made = withheld(
     await start(

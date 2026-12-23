@@ -28,11 +28,14 @@ interface SpentGoal extends Sum {
   readonly goal: string;
 }
 
-/** An agent's own spend, without what the agents it made spent. */
+/** An agent's own spend, without what the agents it made spent: that's `below`. */
 interface SpentAgent extends Sum {
   readonly accountId: number;
-  /** Its name in its login; null once it isn't listed here. */
+  /** Its name in its login; null once it's deleted. */
   readonly login: string | null;
+  readonly retired: boolean;
+  /** What the agents it made spent in the same days, and those they made, all the way down. */
+  readonly below: number;
   /** What it spent most on, the most first. */
   readonly on: readonly SpentGoal[];
 }

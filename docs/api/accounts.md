@@ -288,7 +288,9 @@ name, `UTC` unless you say). An agent's token gets `403`.
   "agents": [
     {
       "agent": { "login": "ada/ledger-bot", "id": 1099511627777, "type": "Bot", "html_url": "https://githost.ai/ada/ledger-bot" },
+      "retired": false,
       "usd": 12.4,
+      "below_usd": 3.1,
       "days": [1.2],
       "goals": [{ "on": { "kind": "issue", "repository": "ada/tides", "number": 12 }, "usd": 9.1, "days": [0.9] }]
     }
@@ -300,8 +302,8 @@ name, `UTC` unless you say). An agent's token gets `403`.
 }
 ```
 
-- **`agents`** has the 25 that spent most, each with what it spent itself, without the agents it started, and the three
-  things it spent most on. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
+- **`agents`** has the 25 that spent most, each with what it spent itself (`usd`), what the agents it started spent, all
+  the way down (`below_usd`), and the three things it spent most on. An agent's `login` is `null` once it's deleted. **`goals`** has the 25 things most was spent on over all of them. `agents_rest_usd` and
   `goals_rest_usd` are what the rest came to, so each list adds up to `total_usd`.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
@@ -464,7 +466,7 @@ answered here. **A yes allows it once, and it runs at once**, so read all of `in
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
 
-`there` is whether the agent's computer is there to take an answer; `null` when githost couldn't tell. An answer nobody
+`there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
 came out, `allowed` only once the step has started, and `through` how the answer was given: a browser, a token or a
 connected app. Once a question has ended, its `input` is gone.

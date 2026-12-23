@@ -793,11 +793,18 @@ export class Framed {
       this.ended = true;
       return false;
     }
-    this.buf = concat([this.buf, value]);
+    this.buf = this.buf.length === 0 ? value : concat([this.buf, value]);
     return true;
   }
 
   private take(n: number): Uint8Array {
+    // All of it is handed on as it came: a pack's slices are 1 MiB each, and every clone in the isolate
+    // holds its own in the same 128 MB.
+    if (n === this.buf.length) {
+      const all = this.buf;
+      this.buf = new Uint8Array(0);
+      return all;
+    }
     const out = this.buf.slice(0, n);
     this.buf = this.buf.slice(n);
     return out;
