@@ -928,6 +928,19 @@ interface IssueTimelineWindow {
   readonly tail: readonly IssueTimelineItem[];
 }
 
+/** The most a page counts of what's new to its reader: past it, "500+". */
+const FRESH_MOST = 500;
+
+/**
+ * What others have written on an issue since the place its reader left off (`since`), at most FRESH_MOST of
+ * each: comments, and reviews on a pull request. `firstAt`: when the first of them was written.
+ */
+interface IssueFresh {
+  readonly comments: number;
+  readonly reviews: number;
+  readonly firstAt: number;
+}
+
 /** What a caller may do on an issue or pull page, and if not, why (the page's disabled controls). */
 type IssueViewerAction =
   | "comment"
@@ -979,6 +992,8 @@ interface IssuePageRead {
   readonly issue: IssueVal;
   readonly viewer: IssueViewer;
   readonly timeline: IssueTimelineWindow;
+  /** What's new since `since`; null when nothing is, or it wasn't asked. */
+  readonly fresh: IssueFresh | null;
   /** The label and milestone pickers (assignee candidates are the Tenant's collaborators). */
   readonly labels: IssuePicker<LabelVal>;
   readonly milestones: IssuePicker<MilestoneVal>;
@@ -1016,6 +1031,11 @@ interface IssuePageParams {
    * Kept while the pages move to `timelineAfter`; it goes after.
    */
   readonly timelineFrom?: number | undefined;
+  /**
+   * When the reader left off, ms: the read says what others wrote after it (`fresh`), and, unless another slice
+   * is asked for, its middle slice starts at the first of it where that isn't in the head or the tail.
+   */
+  readonly since?: number | undefined;
 }
 
 /** How many numbers one link-facts read takes: a page's bodies' `#n` candidates. */
@@ -1394,6 +1414,7 @@ export type {
   IssueAllowance as Allowance,
   IssueViewer as Viewer,
   IssuePicker as Picker,
+  IssueFresh as Fresh,
   IssuePageRead as PageRead,
   IssueLists as Lists,
   IssuePageParams as PageParams,
@@ -1425,6 +1446,7 @@ export {
   MAX_LOOP_WALK,
   NO_DEPENDENCIES,
   MAX_TITLE,
+  FRESH_MOST,
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,

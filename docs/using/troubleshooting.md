@@ -119,6 +119,13 @@ working.
 
 Your push to `refs/for/main` opened, or added a revision to, that pull request.
 
+### `remote: <n> files are kept in Git LFS, and their contents didn't come (<size>).`
+
+The push went through. githost stores the pointers git holds of those files, and not the files, which stay wherever
+they were stored before. With git-lfs set up, the push stops first with `batch response: githost doesn't store files
+kept in Git LFS`; `git push --no-verify` pushes everything else.
+[Files kept in Git LFS](repositories.md#files-kept-in-git-lfs)
+
 ### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`
 
 Another open branch changes the same file. Nothing was refused; talk to its author in its pull

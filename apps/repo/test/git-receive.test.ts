@@ -2993,6 +2993,34 @@ describe("RepoService POST /git/receive", () => {
     expect(await said(undefined, A, B)).not.toContain("sessions_ignored");
   });
 
+  it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
+    const r = await repository("private");
+    const said = async (
+      lfs: { files: number; bytes: number } | undefined,
+      old: string,
+      oid: string,
+    ) => {
+      const { engine } = fakeEngine((h) => stored(h, { commits: [oid], lfs }));
+      const got = await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/topic", old, new: oid }],
+        engine,
+      );
+      return JSON.stringify(got);
+    };
+    const many = { files: 12, bytes: 48_000_000 };
+    expect(await said(many, ZERO_OID, A)).toContain(
+      "12 files are kept in Git LFS, and their contents didn't come (48 MB).",
+    );
+    expect(await said({ files: 1, bytes: 5_000 }, A, B)).toContain(
+      "1 file is kept in Git LFS, and its contents didn't come (5 kB).",
+    );
+    // Refused: nothing came at all, so there's nothing to say of its files.
+    expect(await said(many, A, C)).not.toContain("LFS");
+    expect(await said(undefined, B, C)).not.toContain("LFS");
+  });
+
   it("marks a pack that holds a refused ref's commits, so no fetch streams it, until a ref reaches them", async () => {
     const r = await repository("private", [["refs/heads/main", A]]);
     const { engine } = fakeEngine((h) => stored(h));
@@ -6096,7 +6124,10 @@ describe("RepoService /imports", () => {
     const r = await repository("private");
     const claim = await importClaim(OWNER);
     const main = { ref: "refs/heads/main", oid: A };
-    const { engine, calls } = importEngine((req) => bundled(req, [main]));
+    const { engine, calls } = importEngine((req) => ({
+      ...bundled(req, [main]),
+      lfs: { files: 2, bytes: 7_000_000 },
+    }));
     const started = await imports(
       claim,
       `acme/${r.name}`,
@@ -6144,6 +6175,10 @@ describe("RepoService /imports", () => {
     expect(done.status, await done.clone().text()).toBe(200);
     expect(await done.json()).toEqual({
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
+      messages: [
+        "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
+        "githost doesn't store files kept in Git LFS. They're still wherever they were stored before.",
+      ],
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.object).toBe(`r${String(r.repoId)}/${id}`);
