@@ -93,6 +93,8 @@ describe("GET /session/reach", () => {
         halted: false,
         held: null,
         limitedUntil: null,
+        unheardAt: null,
+        asks: false,
         exhausted: false,
         manage: true,
         sees: true,
@@ -134,6 +136,33 @@ describe("GET /session/reach", () => {
       session: { machine: true },
     });
 
+    // Running with nothing taking its messages: since when, to whoever may read its sessions and nobody else.
+    const unheard = Date.now() - 120_000;
+    await inAgent((sql) => {
+      sql.exec("UPDATE Session SET state = 'running', unheardAt = ?", unheard);
+    });
+    expect((await reach("person")).body).toMatchObject({ unheardAt: unheard });
+    expect((await reach("stranger")).body).toMatchObject({
+      sees: false,
+      unheardAt: null,
+    });
+
+    // The same with a question open: that's what it waits on, not a restart.
+    await inAgent((sql) => {
+      sql.exec(
+        "UPDATE Session SET asking = ?",
+        JSON.stringify({ for: "permission", since: unheard }),
+      );
+    });
+    expect((await reach("person")).body).toMatchObject({
+      unheardAt: null,
+      asks: true,
+    });
+    expect((await reach("stranger")).body).toMatchObject({ asks: false });
+    await inAgent((sql) => {
+      sql.exec("UPDATE Session SET asking = NULL");
+    });
+
     // Asleep on a Claude usage limit: when that resets, to whoever may read its sessions and nobody else.
     const resets = Date.now() + 3_600_000;
     await inAgent((sql) => {
@@ -142,6 +171,7 @@ describe("GET /session/reach", () => {
     expect((await reach("person")).body).toMatchObject({
       session: { state: "asleep" },
       limitedUntil: resets,
+      unheardAt: null,
     });
     expect((await reach("stranger")).body).toMatchObject({
       sees: false,

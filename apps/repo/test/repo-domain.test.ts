@@ -201,6 +201,7 @@ function fakes(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async (_t, id) => tenant.owners.has(id),
+        madeBy: () => Promise.resolve(null),
         hasMember: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => {
@@ -3027,6 +3028,12 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
       status: 200,
       accepted: true,
     });
+    // Working on it is being at work here (githost#907).
+    expect(
+      await runInDurableObject(stub, (_i, state: DurableObjectState) =>
+        state.storage.sql.exec("SELECT * FROM agent_acted").toArray(),
+      ),
+    ).toEqual([{ agent_id: MINE, at: 5 }]);
     // A late or repeated message never takes it back.
     await tell(stub, MINE, OWNER, { number: 1 }, 100);
     // From another budget, it's another sum.

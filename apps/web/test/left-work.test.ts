@@ -9,14 +9,17 @@ import {
   leftWorkOf,
   leftWorkWords,
   retiringRevokedWords,
+  savedOn,
   wentWords,
 } from "../src/lib/account/left-work.ts";
 
 const kept = (
   result: "nothing" | "skipped" | "failed" | null,
   repo = "atlas",
+  repository = `ada/${repo}`,
 ) => ({
   repo,
+  repository,
   ref: result === null ? "ended/ada/scribe/atlas" : null,
   sha: null,
   result,
@@ -62,6 +65,24 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
   );
 });
 
+void test("what was saved is named by its repository, not the folder it was in", () => {
+  const ref = "ended/ada/scribe/atlas";
+  assert.deepEqual(
+    savedOn([
+      kept(null),
+      kept(null, "atlas.wiki"),
+      kept("nothing", "docs"),
+      kept("failed", "tide"),
+      { ...kept(null, "old"), repository: undefined },
+    ]),
+    [
+      { repo: "ada/atlas", ref },
+      { repo: "ada/atlas.wiki", ref },
+    ],
+  );
+  assert.deepEqual(savedOn(null), []);
+});
+
 void test("a retired agent's work in a codespace: waiting for its next start, tried again, staying there, or gone", () => {
   assert.deepEqual(said("later", null), {
     line: "What it hadn't pushed is saved nowhere but in the codespace harbor. githost saves it when harbor next starts.",
@@ -89,6 +110,12 @@ void test("a retired agent's work in a codespace: waiting for its next start, tr
 void test("saved says where; a clone githost never had, or nothing left, says nothing", () => {
   assert.deepEqual(said("saved", [kept(null)]), {
     line: "What it hadn't pushed is saved.",
+    more: "See where",
+    warn: false,
+  });
+  // A wiki's readers see one branch of it, so a page kept on another is named (githost/program#477).
+  assert.deepEqual(said("saved", [kept(null), kept(null, "atlas.wiki")]), {
+    line: "What it hadn't pushed is saved, with changes to the wiki that aren't published.",
     more: "See where",
     warn: false,
   });
@@ -137,6 +164,28 @@ void test("what a live agent left in a codespace it no longer runs in: only what
   );
   assert.deepEqual(
     left(ran("s9", "harbor", null, "asleep"), ran("s8", "harbor", "left")),
+    [],
+  );
+  // What its last session saved, while it works somewhere else; not an older one's, nor where it went on in its folder.
+  const saving = (...at: Parameters<typeof ran>) => ({
+    ...ran(...at),
+    kept: [kept(null)],
+  });
+  const savedLeft = (...sessions: Parameters<typeof leftElsewhere>[0]) =>
+    leftElsewhere(sessions).map((w) => w.session);
+  assert.deepEqual(
+    savedLeft(
+      ran("s9", "desk", null, "running"),
+      saving("s8", "laptop", null),
+      saving("s7", "harbor", "saved"),
+    ),
+    ["s8"],
+  );
+  assert.deepEqual(
+    savedLeft(
+      ran("s9", "laptop", null, "running"),
+      saving("s8", "laptop", null),
+    ),
     [],
   );
   // A start there that never ran leaves it as it was.

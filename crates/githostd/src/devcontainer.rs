@@ -93,6 +93,9 @@ pub struct Devcontainer {
     /// Which command the codespace waits for before it counts as Available.
     #[serde(default = "default_wait_for")]
     pub wait_for: String,
+    /// The size its `hostRequirements` ask for, as githost names its machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
     /// One plain line per thing not honored, for the creation log.
     #[serde(default)]
     pub notes: Vec<String>,
@@ -1096,7 +1099,8 @@ pub fn features(
     Ok(feature_env)
 }
 
-/// The lines a creation log begins with: what's applied, and what of it isn't honored.
+/// The lines a creation log begins with: what's applied, and what of it isn't honored. A recovery config is
+/// only named, since its first note says that nothing of it is applied.
 pub fn header(dc: &Devcontainer, log: &Log) {
     let at = if dc.commit.is_empty() {
         "as it is in the folder".to_string()
@@ -1104,7 +1108,8 @@ pub fn header(dc: &Devcontainer, log: &Log) {
         format!("at {}", short(&dc.commit))
     };
     log.line(&format!(
-        "Applying {} {at}",
+        "{} {} {at}",
+        if dc.recovery { "Found" } else { "Applying" },
         if dc.path.is_empty() {
             "devcontainer.json"
         } else {

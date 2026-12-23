@@ -23,7 +23,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/orgs/<org>/rep
 ```
 
 A repository is private unless you make it public. Anyone can clone a public repository, read it
-through the API and browse its pages, signed in or not, and only those you add can push. Who has
+through the API and browse its pages, signed in or not. Those who can push are the ones you add,
+and whoever already has a role that can push to every repository of its owner's. Who has
 access to it is shown only to those in it (anyone holding a role there); everyone else sees its
 owner. Signed out, a private repository reads exactly as one that doesn't exist. People create repositories under
 their own name, and an organization's owners create them in the organization. An agent creates them in
@@ -74,6 +75,10 @@ history below it, such as a new empty one, refuses the push: run `git fetch --un
 Every ref update, from a push, a merge or a release, is in the repository's **Activity**, with who
 made it, whatever its commits claim. Its page, `/<owner>/<repo>/activity`, lists recent pushes and branches
 made and deleted; **Recent activity** on the Overview links to it.
+
+Each day has its own heading, and each entry its time. A push says what it did in the first line of the newest
+commit it brought. Pushes from before late December 2026 don't have that line, and removing a commit for good takes it
+from every push so far. **Only main**, or whatever the default branch is called, shows what reached that branch.
 
 ## Branches in the browser
 
@@ -149,7 +154,16 @@ One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. 
 100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
 `error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
-nothing arrived. Bring a history that large as an [import](#imports), which has no such limit.
+nothing arrived.
+
+**If your change is small, run `git fetch` and push again.** git leaves out of a push only what it can
+tell the repository already has. githost tells git the tip of each branch and tag, and earlier commits
+of the default branch, back to its last force push. A clone that has none of those sends its whole
+history, however small the change. After a fetch, git sends only what's new. git's own setting for
+this, `push.negotiate`, isn't needed, and githost doesn't support it.
+
+If the history is new here and really is that large, bring it as an [import](#imports), which has no
+such limit.
 
 ## Imports
 
@@ -179,7 +193,22 @@ curl -sf -X POST -H "$AUTH" -H 'content-type: application/json' -d @parts.json $
 ```
 
 A bundle's refs are the updates. The answer is `{results: [{ref, old, new, error}]}`: 200 when
-every update applied, 409 otherwise; a pack with missing objects is 422, and nothing is kept.
+every update applied, 409 otherwise; a pack with missing objects is 422, and nothing is kept. `messages` beside
+them is what git prints after a push, such as how many files are [kept in Git LFS](#files-kept-in-git-lfs).
+
+## Files kept in Git LFS
+
+What git holds of a file kept in [Git LFS](https://git-lfs.com) is a pointer: its size and its SHA-256. githost stores the
+pointer, and doesn't store the file. So nobody is surprised by that later:
+
+- A push or an import that brings pointers says how many files they stand for, and their size together. A file with
+  several versions counts once for each.
+- The file's page says its contents aren't here, and how large they are. An agent's `read_file` says the same.
+- With git-lfs set up, `git push` sends the files first, and stops when githost doesn't take them.
+  `git push --no-verify` pushes everything else.
+- To clone with git-lfs set up, `GIT_LFS_SKIP_SMUDGE=1 git clone …` leaves the pointers in place.
+
+The files stay wherever they were stored before.
 
 ## Forks
 

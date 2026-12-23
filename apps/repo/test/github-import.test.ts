@@ -1,0 +1,1319 @@
+// A GitHub repository's issues copied here (github-import, githost#605), against a stand-in for GitHub's API:
+// numbers, authors and times as they were there, nobody told, and a copy that waits, stops, runs a page twice
+// or goes on without bringing anything twice.
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import type { DurableObjectStub } from "@cloudflare/workers-types";
+import { reads } from "@githost/directory/d1";
+import { applyAspectMigrations } from "@githost/lib/migrate";
+import { describe, expect, it } from "vitest";
+import * as ActsSql from "../src/acts/acts-sql.ts";
+import * as EventsSql from "../src/events/events-sql.ts";
+import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
+import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
+import type * as GithubImport from "../src/github-import/github-import.ts";
+import type * as GithubRead from "../src/github-import/github-read.ts";
+import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as MergeOps from "../src/merge/merge-ops.ts";
+import * as MergeSql from "../src/merge/merge-sql.ts";
+import * as PullsSql from "../src/pulls/pulls-sql.ts";
+import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
+import type * as Repo from "../src/repo/repo.ts";
+import { actOf } from "./fixtures/acts.ts";
+import { acting } from "./fixtures/collab-world.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { itemsOf, rowsIn } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
+
+const OWNER = 11;
+const TOKEN = "github_pat_example";
+const act = actOf(OWNER);
+
+let nextRepo = 9700;
+
+/** A new repository, empty, and `fn` run in it. */
+async function inNew<T>(
+  fn: (context: Repo.Context) => T | Promise<T>,
+  visibility: "public" | "private" = "public",
+): Promise<T> {
+  nextRepo += 1;
+  const repoId = nextRepo;
+  const stub = env.RepoDomain.getByName(
+    "r" + String(repoId),
+  ) as DurableObjectStub<RepoDomain>;
+  const made = await stub.fetch("https://repo/", {
+    method: "POST",
+    headers: {
+      authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "construct", anonymous: true },
+        })),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      repoId,
+      ownerId: OWNER,
+      tenantId: OWNER,
+      name: "copy" + String(repoId),
+      visibility,
+    }),
+  });
+  expect(made.status).toBe(201);
+  return runInDurableObject(stub, async (instance: RepoDomain) => {
+    const context = instance.initContext(reads(env.directory));
+    if (context === undefined) throw new Error("not constructed");
+    return fn(context);
+  });
+}
+
+// ---- the stand-in for GitHub ----
+
+const user = (id: number, login: string) => ({ id, login });
+const HUBOT = user(2, "hubot");
+const MONA = user(3, "mona");
+const at = (day: number): string =>
+  new Date(Date.UTC(2019, 0, day)).toISOString();
+const ms = (day: number): number => Date.UTC(2019, 0, day);
+
+const issue = (number: number, over: object = {}): object => ({
+  number,
+  title: "Issue " + String(number),
+  body: "Words",
+  user: MONA,
+  state: "open",
+  labels: [],
+  assignees: [],
+  created_at: at(number),
+  updated_at: at(number),
+  closed_at: null,
+  ...over,
+});
+
+const comment = (id: number, on: number, over: object = {}): object => ({
+  id,
+  issue_url: `https://api.github.com/repos/mona/hello/issues/${String(on)}`,
+  user: HUBOT,
+  body: "Comment " + String(id),
+  created_at: at(10),
+  updated_at: at(10),
+  ...over,
+});
+
+interface World {
+  readonly labels: readonly object[];
+  readonly milestones: readonly object[];
+  readonly issues: readonly object[];
+  readonly comments: readonly object[];
+  readonly pulls: readonly object[];
+  readonly lines: readonly object[];
+  /** Each pull request's reviews, by its number. */
+  readonly reviews: Readonly<Record<number, readonly object[]>>;
+}
+
+const oid = (n: number): string => n.toString(16).padStart(40, "0");
+const HERE = { id: 50 };
+const FORK = { id: 51 };
+
+/** As the list of pull requests gives one: closed, from a branch of its own, unless `over` says. */
+const pull = (number: number, over: object = {}): object => ({
+  ...issue(number, { state: "closed", closed_at: at(20) }),
+  draft: false,
+  merged_at: null,
+  merge_commit_sha: null,
+  head: { ref: "topic-" + String(number), sha: oid(number), repo: HERE },
+  base: { ref: "main", sha: oid(1000), repo: HERE },
+  ...over,
+});
+
+const review = (id: number, over: object = {}): object => ({
+  id,
+  user: HUBOT,
+  state: "COMMENTED",
+  body: "Review " + String(id),
+  commit_id: oid(1),
+  submitted_at: at(12),
+  ...over,
+});
+
+const line = (id: number, on: number, over: object = {}): object => ({
+  id,
+  pull_request_url: `https://api.github.com/repos/mona/hello/pulls/${String(on)}`,
+  pull_request_review_id: null,
+  user: HUBOT,
+  body: "Line " + String(id),
+  path: "src/a.ts",
+  line: 3,
+  side: "RIGHT",
+  start_line: null,
+  start_side: null,
+  commit_id: oid(1),
+  original_commit_id: oid(1),
+  original_line: 3,
+  original_start_line: null,
+  diff_hunk: "@@ -1,2 +1,3 @@\n+words",
+  created_at: at(12),
+  updated_at: at(12),
+  ...over,
+});
+
+const HELLO: World = {
+  labels: [
+    { name: "bug", color: "D73A4A", description: "Something's wrong" },
+    { name: "later", color: "ffffff", description: null },
+  ],
+  milestones: [
+    {
+      number: 4,
+      title: "v1",
+      state: "open",
+      creator: MONA,
+      created_at: at(1),
+      updated_at: at(1),
+    },
+  ],
+  issues: [
+    issue(1, {
+      state: "closed",
+      state_reason: "not_planned",
+      closed_at: at(5),
+      closed_by: HUBOT,
+      labels: [{ name: "bug", color: "d73a4a" }],
+      milestone: { number: 4 },
+      assignees: [HUBOT],
+      reactions: { total_count: 2 },
+    }),
+    issue(2, { pull_request: {} }),
+    // Its author's account is gone from GitHub. Its words name an account here.
+    issue(3, { user: null, body: "cc @member and #1" }),
+    issue(7),
+  ],
+  comments: [
+    comment(101, 1, { updated_at: at(11) }),
+    comment(102, 2),
+    comment(103, 1, { user: null }),
+    // On one GitHub deleted.
+    comment(104, 6),
+  ],
+  // Still open there, from a fork: its branch isn't here.
+  pulls: [
+    pull(2, {
+      state: "open",
+      closed_at: null,
+      head: { ref: "topic", sha: oid(2), repo: FORK },
+    }),
+  ],
+  lines: [],
+  reviews: {},
+};
+
+/** Pull requests as they end: 1 merged, 2 closed, 3 and 4 open. */
+const PULLS: World = {
+  labels: [],
+  milestones: [],
+  issues: [
+    issue(1, { pull_request: {}, state: "closed", closed_by: MONA }),
+    issue(2, {
+      pull_request: {},
+      state: "closed",
+      closed_by: HUBOT,
+      reactions: { total_count: 3 },
+    }),
+    issue(3, { pull_request: {} }),
+    issue(4, { pull_request: {} }),
+  ],
+  comments: [comment(201, 1), comment(202, 4)],
+  pulls: [
+    pull(1, {
+      merged_at: at(20),
+      merge_commit_sha: oid(77),
+      labels: [{ name: "bug", color: "d73a4a" }],
+    }),
+    // Its fork is gone from GitHub.
+    pull(2, { head: { ref: "patch-1", sha: oid(2), repo: null } }),
+    pull(3, { state: "open", closed_at: null }),
+    pull(4, {
+      state: "open",
+      closed_at: null,
+      head: { ref: "topic-4", sha: oid(4), repo: FORK },
+    }),
+  ],
+  lines: [
+    line(301, 1, { pull_request_review_id: 401 }),
+    line(302, 1, { pull_request_review_id: 402, in_reply_to_id: 301 }),
+    // Outdated since; on a whole file; and on one that didn't come.
+    line(303, 1, { line: null, original_line: 9 }),
+    line(304, 2, { line: null, original_line: null }),
+    line(305, 4),
+  ],
+  reviews: {
+    1: [
+      review(401, { state: "CHANGES_REQUESTED" }),
+      review(402, { user: MONA, body: "" }),
+      review(403, { state: "APPROVED", user: null }),
+    ],
+    3: [
+      review(404, { state: "APPROVED" }),
+      // Not submitted yet: only its author sees it.
+      { ...review(405), state: "PENDING", submitted_at: undefined },
+    ],
+  },
+};
+
+/** What `world` has at a list's path. */
+function listOf(world: World, path: string): readonly object[] {
+  const on = /\/pulls\/(\d+)\/reviews$/.exec(path)?.[1];
+  if (on !== undefined) return world.reviews[Number(on)] ?? [];
+  if (path.endsWith("/pulls/comments")) return world.lines;
+  if (path.endsWith("/issues/comments")) return world.comments;
+  if (path.endsWith("/pulls")) return world.pulls;
+  if (path.endsWith("/issues")) return world.issues;
+  if (path.endsWith("/labels")) return world.labels;
+  if (path.endsWith("/milestones")) return world.milestones;
+  throw new Error("no such list: " + path);
+}
+
+interface Github {
+  readonly send: GithubRead.Send;
+  /** Each address asked for, with the authorization it carried. */
+  readonly asked: { readonly url: string; readonly auth: string | undefined }[];
+  /** Answers given in place of a page, first to last. */
+  readonly instead: Response[];
+}
+
+/** GitHub with `world`, `size` items a page. */
+function githubOf(world: World, size = 2): Github {
+  const asked: Github["asked"] = [];
+  const instead: Response[] = [];
+  return {
+    asked,
+    instead,
+    send: (address, init) => {
+      asked.push({ url: address, auth: init.headers["authorization"] });
+      const other = instead.shift();
+      if (other !== undefined) return Promise.resolve(other);
+      const url = new URL(address);
+      const list = listOf(world, url.pathname);
+      if (url.searchParams.get("direction") === "desc")
+        return Promise.resolve(Response.json(list.slice(-1)));
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const items = list.slice((page - 1) * size, page * size);
+      url.searchParams.set("page", String(page + 1));
+      return Promise.resolve(
+        Response.json(items, {
+          headers:
+            page * size < list.length
+              ? { link: `<${url.href}>; rel="next"` }
+              : {},
+        }),
+      );
+    },
+  };
+}
+
+// ---- driving it ----
+
+const start = (
+  context: Repo.Context,
+  github: Github,
+  over: { repository?: unknown; token?: unknown } = {},
+) =>
+  GithubImportOps.start(
+    context,
+    act,
+    { repository: "mona/hello", token: undefined, ...over },
+    github.send,
+  );
+
+/** The one step queued, taken off the queue, and when it's due; undefined when none is. */
+function takeStep(
+  context: Repo.Context,
+):
+  | { readonly message: GithubImportOps.StepMessage; readonly due: number }
+  | undefined {
+  const rows = context.sql
+    .exec<{ payload: string; scheduled: number }>(
+      "DELETE FROM actor_queue WHERE type = 'github-import/step' RETURNING payload, scheduled",
+    )
+    .toArray();
+  expect(rows.length).toBeLessThan(2);
+  const [row] = rows;
+  return row === undefined
+    ? undefined
+    : {
+        message: JSON.parse(row.payload) as GithubImportOps.StepMessage,
+        due: row.scheduled,
+      };
+}
+
+const step = (
+  context: Repo.Context,
+  message: GithubImportOps.StepMessage,
+  github: Github,
+): Promise<void> =>
+  GithubImportOps.step(
+    { context, claims: undefined, iss: undefined },
+    message,
+    github.send,
+  );
+
+/** One queued step run. Whether there was one. */
+async function next(context: Repo.Context, github: Github): Promise<boolean> {
+  const queued = takeStep(context);
+  if (queued === undefined) return false;
+  await step(context, queued.message, github);
+  return true;
+}
+
+async function finish(context: Repo.Context, github: Github): Promise<void> {
+  while (await next(context, github));
+}
+
+function viewOf(context: Repo.Context): GithubImport.View {
+  const view = GithubImportOps.view(context);
+  if (view === null) throw new Error("no import");
+  return view;
+}
+
+const count = (context: Repo.Context, from: string): number =>
+  context.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM " + from).one().n;
+
+const events = (context: Repo.Context): string[] =>
+  EventsSql.selectAfter(context.sql, 0, 1000).map((e) => e.type);
+
+const get = (context: Repo.Context, number: number) =>
+  IssuesSql.select(context.sql, context.entity.repoId, number);
+
+const outsider = ({ id, login }: { id: number; login: string }) => ({
+  outside: { host: "github.com", id, login },
+});
+
+/** Everything the copy wrote, to compare two of them. */
+const written = (context: Repo.Context) =>
+  [
+    "SELECT number, title, body, author_outside, state, comments, created_at FROM issues ORDER BY number",
+    "SELECT number, body, author_outside, created_at, github_id FROM issue_comments ORDER BY github_id",
+    "SELECT number, kind FROM issue_numbers ORDER BY number",
+    "SELECT name, color, description FROM labels ORDER BY name",
+    "SELECT number, title FROM milestones ORDER BY number",
+    "SELECT number, event, actor_outside, at FROM issue_events ORDER BY number, event",
+    "SELECT number, head_ref, head_oid, base_oid, merged_at, merged_by_outside, let_go_why FROM pulls ORDER BY number",
+    "SELECT * FROM reviews ORDER BY github_id",
+    "SELECT * FROM review_comments ORDER BY github_id",
+    "SELECT * FROM review_threads ORDER BY root_id",
+  ].map((q) => context.sql.exec(q).toArray());
+
+describe("copying a GitHub repository's issues", () => {
+  it("keeps each number, author and time, and says what didn't come", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      expect(await start(context, github)).toMatchObject({
+        repository: "mona/hello",
+        state: "running",
+        by: OWNER,
+      });
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        stopped: null,
+        came: { labels: 2, milestones: 1, issues: 3, comments: 2 },
+        missed: {
+          "open-pull-requests": 1,
+          "pull-request-comments": 1,
+          "no-issue": 1,
+          assignees: 1,
+          reactions: 2,
+        },
+        elsewhere: [{ number: 2, title: "Issue 2" }],
+      });
+      expect(get(context, 1)).toMatchObject({
+        number: 1,
+        title: "Issue 1",
+        author: outsider(MONA),
+        state: "closed",
+        stateReason: "not_planned",
+        createdAt: ms(1),
+        closedAt: ms(5),
+        closedBy: outsider(HUBOT),
+        comments: 2,
+        labels: [{ name: "bug", color: "d73a4a" }],
+        milestone: { number: 4, title: "v1" },
+      });
+      // Whoever's account is gone from GitHub is its ghost.
+      expect(get(context, 3)?.author).toEqual(
+        outsider({ id: 10137, login: "ghost" }),
+      );
+      // Open there with a branch that isn't here, it doesn't come, and its number stays its own.
+      expect(get(context, 2)).toBeUndefined();
+      expect(
+        context.sql
+          .exec("SELECT number, kind FROM issue_numbers ORDER BY number")
+          .toArray(),
+      ).toEqual([
+        { number: 1, kind: "issue" },
+        { number: 2, kind: "pull" },
+        { number: 3, kind: "issue" },
+        { number: 7, kind: "issue" },
+      ]);
+      expect(
+        context.sql
+          .exec(
+            "SELECT number, author_outside, created_at, updated_at FROM issue_comments ORDER BY comment_id",
+          )
+          .toArray(),
+      ).toEqual([
+        {
+          number: 1,
+          author_outside: "github:2:hubot",
+          created_at: ms(10),
+          updated_at: ms(11),
+        },
+        {
+          number: 1,
+          author_outside: "github:10137:ghost",
+          created_at: ms(10),
+          updated_at: null,
+        },
+      ]);
+    });
+  });
+
+  it("tells nobody: no event, mention, subscription, webhook or run", async () => {
+    await inNew(async (context) => {
+      const before = events(context);
+      const github = githubOf(HELLO);
+      await start(context, github);
+      await finish(context, github);
+      expect(count(context, "issues")).toBe(3);
+      expect(events(context)).toEqual(before);
+      expect(count(context, "issue_mentions")).toBe(0);
+      expect(count(context, "ci_runs")).toBe(0);
+      expect(count(context, "webhook_deliveries")).toBe(0);
+      expect(count(context, "issue_subscriptions")).toBe(0);
+      // Its owner's lists and search are told all at once, silently.
+      expect(
+        count(context, "actor_queue WHERE type = 'replication/retell'"),
+      ).toBe(1);
+    });
+  });
+
+  it("names whoever ran it in the audit log, and where from", async () => {
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO), { token: TOKEN });
+      const said = context.sql
+        .exec("SELECT * FROM audit_log WHERE entry LIKE '%\"github-import\"%'")
+        .toArray();
+      expect(said).toHaveLength(1);
+      const text = JSON.stringify(said);
+      expect(text).toContain("mona/hello");
+      expect(text).not.toContain(TOKEN);
+    });
+  });
+
+  it("begins only where nothing has a number, and looks before it asks GitHub", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      context.sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 0)",
+      );
+      await expect(start(context, github)).rejects.toMatchObject({
+        status: 409,
+        type: "has-issues",
+      });
+      expect(github.asked).toEqual([]);
+    });
+  });
+
+  it("says at once what GitHub refuses, and leaves nothing behind", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      for (const [answer, words] of [
+        [new Response("{}", { status: 404 }), /no such repository/],
+        [new Response("{}", { status: 401 }), /doesn't accept that token/],
+        [new Response("{}", { status: 410 }), /issues turned off/],
+      ] as const) {
+        github.instead.push(answer);
+        await expect(
+          start(context, github, { token: TOKEN }),
+        ).rejects.toMatchObject({
+          status: 422,
+          message: expect.stringMatching(words) as string,
+        });
+      }
+      for (const repository of ["hello", "https://example.com/a/b", 3])
+        await expect(
+          start(context, github, { repository }),
+        ).rejects.toMatchObject({ status: 422 });
+      expect(GithubImportOps.view(context)).toBeNull();
+      expect(takeStep(context)).toBeUndefined();
+      // So the next try begins.
+      expect((await start(context, github)).state).toBe("running");
+      await expect(start(context, github)).rejects.toMatchObject({
+        status: 409,
+        type: "running",
+      });
+    });
+  });
+
+  it("keeps what's opened here meanwhile clear of GitHub's numbers", async () => {
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      expect(
+        context.sql
+          .exec<{ n: number }>("SELECT MAX(number) AS n FROM issue_numbers")
+          .one().n,
+      ).toBe(7);
+    });
+  });
+
+  it.each([
+    ["issues", HELLO],
+    ["pull requests", PULLS],
+  ])("brings no %s twice when a page is read twice", async (_, world) => {
+    const once = await inNew(async (context) => {
+      const github = githubOf(world);
+      await start(context, github);
+      await finish(context, github);
+      return { rows: written(context), view: viewOf(context) };
+    });
+    await inNew(async (context) => {
+      const github = githubOf(world);
+      await start(context, github);
+      for (;;) {
+        const queued = takeStep(context);
+        if (queued === undefined) break;
+        // The queue may run one twice, and one more while GitHub answers the first.
+        await Promise.all([
+          step(context, queued.message, github),
+          step(context, queued.message, github),
+        ]);
+      }
+      expect(written(context)).toEqual(once.rows);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        came: once.view.came,
+        missed: once.view.missed,
+      });
+    });
+  });
+
+  it("stops when asked and goes on from there, from the same repository only", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      // Labels, milestones, pull requests and the first page of issues.
+      for (let i = 0; i < 4; i += 1) await next(context, github);
+      const late = takeStep(context);
+      expect(GithubImportOps.stop(context)).toMatchObject({
+        state: "stopped",
+        stopped: "asked",
+        came: { issues: 1 },
+      });
+      if (late === undefined) throw new Error("no step was queued");
+      const asked = github.asked.length;
+      await step(context, late.message, github);
+      expect(github.asked).toHaveLength(asked);
+      await expect(
+        start(context, github, { repository: "mona/other" }),
+      ).rejects.toMatchObject({ status: 409, type: "other-repository" });
+      await start(context, github, { repository: "Mona/Hello" });
+      // The stopped run's step, late, does nothing to the new one.
+      await step(context, late.message, github);
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({
+        repository: "mona/hello",
+        state: "done",
+        came: { labels: 2, milestones: 1, issues: 3, comments: 2 },
+      });
+      await expect(start(context, github)).rejects.toMatchObject({
+        status: 409,
+        type: "done",
+      });
+    });
+  });
+
+  it("stopped while GitHub answers, it writes nothing of that page", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      const queued = takeStep(context);
+      if (queued === undefined) throw new Error("no step was queued");
+      await step(context, queued.message, {
+        ...github,
+        send: (url, init) => {
+          GithubImportOps.stop(context);
+          return github.send(url, init);
+        },
+      });
+      expect(count(context, "labels")).toBe(0);
+      expect(viewOf(context)).toMatchObject({ state: "stopped", came: {} });
+      expect(takeStep(context)).toBeUndefined();
+    });
+  });
+
+  it("waits until GitHub's limit starts over, then goes on", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      const reset = Math.floor(Date.now() / 1000) + 1800;
+      github.instead.push(
+        new Response("{}", {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": String(reset),
+          },
+        }),
+      );
+      await next(context, github);
+      expect(viewOf(context)).toMatchObject({
+        state: "running",
+        waitUntil: reset * 1000 + 1000,
+      });
+      const queued = takeStep(context);
+      expect(queued?.due).toBe(reset * 1000 + 1000);
+      if (queued === undefined) return;
+      await step(context, queued.message, github);
+      expect(viewOf(context)).toMatchObject({
+        waitUntil: null,
+        came: { labels: 2 },
+      });
+    });
+  });
+
+  it("tries again through GitHub's trouble, and says so when it doesn't end", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      let tries = 0;
+      do {
+        github.instead.push(new Response("", { status: 502 }));
+        tries += 1;
+      } while ((await next(context, github)) && tries < 20);
+      expect(viewOf(context)).toMatchObject({
+        state: "stopped",
+        stopped: "trouble",
+      });
+      expect(tries).toBe(11);
+    });
+  });
+
+  it("stops once whoever began it may no longer, or it's another owner's", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github, { token: TOKEN });
+      const asked = github.asked.length;
+      const moved: Repo.Context = {
+        ...context,
+        entity: { ...context.entity, ownerId: 22 },
+      };
+      await next(moved, github);
+      expect(viewOf(context)).toMatchObject({
+        state: "stopped",
+        stopped: "access",
+      });
+      expect(github.asked).toHaveLength(asked);
+      expect(count(context, "github_import WHERE token IS NOT NULL")).toBe(0);
+    });
+  });
+
+  it("sends the token to GitHub alone, keeps it sealed, and only while it runs", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      const view = await start(context, github, { token: TOKEN });
+      expect(JSON.stringify(view)).not.toContain(TOKEN);
+      const kept = JSON.stringify(
+        context.sql.exec("SELECT * FROM github_import").toArray(),
+      );
+      expect(kept).not.toContain(TOKEN);
+      expect(count(context, "github_import WHERE token IS NOT NULL")).toBe(1);
+      await finish(context, github);
+      expect(new Set(github.asked.map((a) => a.auth))).toEqual(
+        new Set(["Bearer " + TOKEN]),
+      );
+      expect(new Set(github.asked.map((a) => new URL(a.url).origin))).toEqual(
+        new Set(["https://api.github.com"]),
+      );
+      expect(count(context, "github_import WHERE token IS NOT NULL")).toBe(0);
+    });
+  });
+
+  it("stops when GitHub ends the token, and drops it", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github, { token: TOKEN });
+      github.instead.push(new Response("{}", { status: 401 }));
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({
+        state: "stopped",
+        stopped: "token",
+      });
+      expect(count(context, "github_import WHERE token IS NOT NULL")).toBe(0);
+    });
+  });
+
+  it("tells nobody when somebody here edits copied words", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      await finish(context, github);
+      const access = { context, claims: undefined, iss: undefined };
+      // The front found an account here by a name in the words. It's somebody else on GitHub.
+      const mentions = [33];
+      IssuesOps.editIssue(
+        access,
+        acting(OWNER, "admin"),
+        {
+          number: 3,
+          patch: { body: "cc @member, #1 and other/repo#3, tidied" },
+          mentions,
+        },
+        Date.now(),
+      );
+      const [{ id } = { id: 0 }] = context.sql
+        .exec<{ id: number }>(
+          "SELECT comment_id AS id FROM issue_comments WHERE author_outside IS NOT NULL",
+        )
+        .toArray();
+      IssuesOps.editComment(
+        access,
+        acting(OWNER, "admin"),
+        { commentId: id, body: "@member on other/repo#3, tidied", mentions },
+        Date.now(),
+      );
+      expect(get(context, 3)?.body).toContain("tidied");
+      expect(count(context, "issue_mentions")).toBe(0);
+      expect(
+        EventsSql.selectAfter(context.sql, 0, 1000).flatMap(
+          (e) => e.mentions ?? [],
+        ),
+      ).toEqual([]);
+      // `other/repo` is GitHub's too: whoever has that name here hears nothing, of an edit or a delete.
+      IssuesOps.deleteComment(access, acting(OWNER, "admin"), id, Date.now());
+      expect(count(context, "actor_queue WHERE type = 'issues/xref-out'")).toBe(
+        0,
+      );
+    });
+  });
+
+  it("costs a full page no more rows than its message declares", async () => {
+    const labels = Array.from({ length: 5 }, (_, i) => ({
+      name: "label " + String(i),
+      color: "ffffff",
+    }));
+    const world: World = {
+      labels,
+      milestones: [],
+      issues: Array.from({ length: 100 }, (_, i) =>
+        issue(i + 1, {
+          labels,
+          state: "closed",
+          closed_at: at(400),
+          closed_by: HUBOT,
+        }),
+      ),
+      comments: Array.from({ length: 100 }, (_, i) => comment(i + 1, i + 1)),
+      pulls: Array.from({ length: 100 }, (_, i) =>
+        pull(i + 101, {
+          labels,
+          ...(i % 2 === 0
+            ? { merged_at: at(20), merge_commit_sha: oid(9) }
+            : { state: "open", closed_at: null }),
+        }),
+      ),
+      lines: Array.from({ length: 100 }, (_, i) =>
+        line(i + 1, 101, {
+          pull_request_review_id: i + 1,
+          in_reply_to_id: i === 0 ? undefined : 1,
+        }),
+      ),
+      reviews: { 101: Array.from({ length: 100 }, (_, i) => review(i + 1)) },
+    };
+    const { rows } = GithubImportActor.policies["github-import/step"];
+    if (rows?.each === undefined) throw new Error("no rows for each item");
+    const { each } = rows;
+    await inNew(async (context) => {
+      const github = githubOf(world, 100);
+      for (const name of [
+        "main",
+        ...world.pulls.map((_, i) => "topic-" + String(i + 101)),
+      ])
+        context.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/" + name,
+          oid(name.length * 1000 + Number(name.slice(6))),
+        );
+      await start(context, github);
+      const used: Record<string, { read: number; written: number }> = {};
+      for (;;) {
+        const { list, state } = viewOf(context);
+        if (state !== "running") break;
+        let items = 0;
+        const cost = await rowsIn(
+          context.sql,
+          async () => {
+            items = await itemsOf(() => next(context, github));
+          },
+          true,
+        );
+        used[list] ??= cost;
+        const over = {
+          list,
+          read: cost.read > rows.read + items * each.read,
+          written: cost.written > rows.written + items * each.written,
+        };
+        expect(over, JSON.stringify(cost)).toEqual({
+          list,
+          read: false,
+          written: false,
+        });
+      }
+      console.log("rows a full page", JSON.stringify(used));
+    });
+  });
+});
+
+describe("copying a GitHub repository's pull requests", () => {
+  it("counts each line comment a review brings together among its page's rows", async () => {
+    const many = 400;
+    const world: World = {
+      ...PULLS,
+      lines: Array.from({ length: many }, (_, i) =>
+        line(i + 1, 1, { pull_request_review_id: 1 }),
+      ),
+      reviews: { 1: [review(1)] },
+    };
+    const { rows } = GithubImportActor.policies["github-import/step"];
+    if (rows?.each === undefined) throw new Error("no rows for each item");
+    const { each } = rows;
+    await inNew(async (context) => {
+      const github = githubOf(world, 100);
+      await start(context, github);
+      while (viewOf(context).list !== "reviews") await next(context, github);
+      let items = 0;
+      const cost = await rowsIn(
+        context.sql,
+        async () => {
+          items = await itemsOf(() => next(context, github));
+        },
+        true,
+      );
+      expect(items).toBe(many + 1);
+      expect(cost.read).toBeLessThanOrEqual(rows.read + items * each.read);
+      expect(cost.written, JSON.stringify(cost)).toBeLessThanOrEqual(
+        rows.written + items * each.written,
+      );
+      expect(cost.written).toBeGreaterThan(many);
+      expect(
+        context.sql
+          .exec(
+            "SELECT count(*) AS n FROM review_comments WHERE review_id IS NOT NULL",
+          )
+          .one(),
+      ).toEqual({ n: many });
+    });
+  });
+
+  it("closes no issue here for a merge made on GitHub", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(pullAt(context, 1)?.merged?.oid).toBe(oid(77));
+      expect(PullsSql.selectMergedBy(context.sql, [oid(77)])).toEqual([]);
+    });
+  });
+
+  /** Branches here, as a push from GitHub leaves them. */
+  const branch = (context: Repo.Context, name: string, at: string): void => {
+    context.sql.exec(
+      "INSERT INTO refs (name, oid) VALUES (?, ?)",
+      "refs/heads/" + name,
+      at,
+    );
+  };
+  /** A push by the owner that left `name` at `to`. */
+  const moved = (
+    context: Repo.Context,
+    name: string,
+    to: string,
+    when: number,
+  ): void => {
+    context.sql.exec(
+      "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "refs/heads/" + name,
+      oid(899),
+      to,
+      OWNER,
+      OWNER,
+      ActsSql.put(context.sql, act),
+      when,
+    );
+  };
+  const copied = async (context: Repo.Context): Promise<void> => {
+    branch(context, "main", oid(900));
+    branch(context, "topic-3", oid(903));
+    // Named as the fork's branch is, and not that branch.
+    branch(context, "topic-4", oid(904));
+    const github = githubOf(PULLS);
+    await start(context, github);
+    await finish(context, github);
+  };
+  const pullAt = (context: Repo.Context, number: number) =>
+    PullsSql.select(context.sql, context.entity.repoId, number);
+
+  it("keeps who merged or closed each, and when, and says none has its commits", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        pulls: true,
+        reviewed: 3,
+        came: { pulls: 3, comments: 1, "line-comments": 4, reviews: 4 },
+        missed: {
+          "open-pull-requests": 1,
+          "other-commits": 1,
+          "pull-request-comments": 2,
+          reactions: 3,
+          unread: 1,
+        },
+        elsewhere: [{ number: 4, title: "Issue 4" }],
+      });
+      expect(pullAt(context, 1)).toMatchObject({
+        issue: {
+          author: outsider(MONA),
+          state: "closed",
+          createdAt: ms(1),
+          closedAt: ms(20),
+          closedBy: outsider(MONA),
+          labels: [{ name: "bug" }],
+        },
+        head: { ref: "topic-1", oid: oid(1) },
+        merged: { at: ms(20), by: outsider(MONA), oid: oid(77) },
+      });
+      expect(pullAt(context, 2)).toMatchObject({
+        issue: { state: "closed", closedBy: outsider(HUBOT) },
+        // A branch here by its fork's name isn't its own.
+        head: {
+          ref: "patch-1",
+          repoId: 0,
+          goneAt: expect.any(Number) as number,
+        },
+        merged: null,
+      });
+      for (const number of [1, 2])
+        expect(PullsSql.letGoWhy(context.sql, number)).toBe("copied");
+      expect(pullAt(context, 4)).toBeUndefined();
+      // Said only where they're gone: an object on older code says nothing, and its pull requests are whole.
+      expect(pullAt(context, 1)?.commitsGone).toBe("copied");
+      expect(pullAt(context, 3)).not.toHaveProperty("commitsGone");
+    });
+  });
+
+  it("won't reopen one whose commits never came, and says why", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      const access = { context, claims: undefined, iss: undefined };
+      const before = pullAt(context, 2);
+      expect(() =>
+        IssuesOps.editIssue(
+          access,
+          acting(OWNER, "admin"),
+          { number: 2, patch: { state: "open" }, mentions: [] },
+          Date.now(),
+        ),
+      ).toThrow(/copied from GitHub without its commits/);
+      expect(pullAt(context, 2)).toEqual(before);
+    });
+  });
+
+  it("opens one still open there at its branches' tips here", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(pullAt(context, 3)).toMatchObject({
+        issue: { state: "open", author: outsider(MONA) },
+        head: { ref: "topic-3", oid: oid(903) },
+        base: { ref: "main", oid: oid(900) },
+        merged: null,
+      });
+      expect(PullsSql.letGoWhy(context.sql, 3)).toBeUndefined();
+      // Looked at for conflicts, as one opened here is, and its code owners aren't asked for having come.
+      expect(
+        context.sql
+          .exec(
+            "SELECT json_extract(payload, '$.number') AS n FROM actor_queue WHERE type = 'merge/compute'",
+          )
+          .toArray(),
+      ).toEqual([{ n: 3 }]);
+      expect(MergeSql.ownersAskedAt(context.sql, 3, oid(903))).toBe(true);
+      expect(MergeSql.ownersAskedAt(context.sql, 3, oid(904))).toBe(false);
+    });
+  });
+
+  it("leaves one with nothing to merge here open on GitHub", async () => {
+    await inNew(async (context) => {
+      // main went through what topic-3 is at, and on.
+      moved(context, "main", oid(903), ms(2));
+      moved(context, "main", oid(900), ms(3));
+      await copied(context);
+      expect(pullAt(context, 3)).toBeUndefined();
+      expect(viewOf(context).elsewhere?.map((x) => x.number)).toEqual([3, 4]);
+    });
+  });
+
+  it("isn't merged by a push from before it was copied, and is by one from after", async () => {
+    await inNew(async (context) => {
+      const access = { context, claims: undefined, iss: undefined };
+      const refused = {
+        state: "unavailable",
+        reason: "not computed",
+        conflicts: [],
+        conflictCount: 0,
+      } as const;
+      // The engine found every commit of its head on the base already.
+      const nothingLeft = () =>
+        MergeOps.recordCheck(
+          access,
+          3,
+          {
+            head: oid(903),
+            tip: oid(900),
+            methods: { merge: refused, squash: refused, rebase: refused },
+            owners: null,
+            at: Date.now(),
+          },
+          { commits: 0, files: 0, additions: 0, deletions: 0 },
+        );
+      // Pushed here after it was opened on GitHub, and before it came.
+      moved(context, "main", oid(900), Date.now() - 1000);
+      await copied(context);
+      nothingLeft();
+      expect(pullAt(context, 3)?.issue.state).toBe("open");
+      moved(context, "main", oid(900), Date.now() + 1000);
+      nothingLeft();
+      expect(pullAt(context, 3)?.issue.state).toBe("closed");
+    });
+  });
+
+  it("counts no approval given on GitHub", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(
+        PullsSql.selectReviews(context.sql, context.entity.repoId, 3, 0, 10)
+          .items,
+      ).toMatchObject([{ author: outsider(HUBOT), state: "APPROVED" }]);
+      expect(PullsSql.selectLatestVerdicts(context.sql, 3, 10)).toEqual([]);
+      expect(pullAt(context, 3)?.reviewState).not.toBe("approved");
+    });
+  });
+
+  it("shows each review where it was given, but not the empty one a reply makes", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(
+        context.sql
+          .exec(
+            "SELECT r.github_id AS id, e.actor_outside AS by, e.at FROM issue_events e " +
+              "JOIN reviews r ON r.review_id = json_extract(e.data, '$.reviewId') WHERE e.event = 'reviewed' ORDER BY r.github_id",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: 401, by: "github:2:hubot", at: ms(12) },
+        { id: 403, by: "github:10137:ghost", at: ms(12) },
+        { id: 404, by: "github:2:hubot", at: ms(12) },
+      ]);
+    });
+  });
+
+  it("keeps each line comment in its thread and under its review", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(
+        context.sql
+          .exec(
+            "SELECT c.github_id AS id, r.github_id AS review, p.github_id AS parent, c.line, c.original_line AS was, " +
+              "c.github_review AS waiting FROM review_comments c LEFT JOIN reviews r ON r.review_id = c.review_id " +
+              "LEFT JOIN review_comments p ON p.comment_id = c.in_reply_to ORDER BY c.github_id",
+          )
+          .toArray(),
+      ).toEqual([
+        { id: 301, review: 401, parent: null, line: 3, was: 3, waiting: null },
+        { id: 302, review: 402, parent: 301, line: 3, was: 3, waiting: null },
+        {
+          id: 303,
+          review: null,
+          parent: null,
+          line: null,
+          was: 9,
+          waiting: null,
+        },
+        { id: 304, review: null, parent: null, line: 0, was: 0, waiting: null },
+      ]);
+      expect(
+        context.sql
+          .exec("SELECT live_count AS n FROM review_threads ORDER BY root_id")
+          .toArray(),
+      ).toEqual([{ n: 2 }, { n: 1 }, { n: 1 }]);
+      // Removing a commit for good counts them apart: theirs was never here to read.
+      expect(PullsSql.countHunksAt(context.sql, JSON.stringify([oid(1)]))).toBe(
+        0,
+      );
+      expect(PullsSql.countCopiedHunks(context.sql)).toBe(4);
+      // GitHub doesn't say which were resolved, so none holds up a merge.
+      expect(PullsSql.countUnresolvedThreads(context.sql, 1)).toBe(0);
+    });
+  });
+
+  it("tells nobody of any of it", async () => {
+    await inNew(async (context) => {
+      const before = events(context);
+      await copied(context);
+      expect(events(context)).toEqual(before);
+      for (const table of [
+        "issue_mentions",
+        "issue_subscriptions",
+        "webhook_deliveries",
+        "ci_runs",
+      ])
+        expect(count(context, table), table).toBe(0);
+    });
+  });
+
+  it("goes on for them in a copy made before they came", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      const whole = viewOf(context);
+      // As such a copy left it: the issues' numbers kept, and no pull request.
+      for (const table of [
+        "review_threads",
+        "review_comments",
+        "reviews",
+        "pull_revisions",
+        "pulls",
+      ])
+        context.sql.exec("DELETE FROM " + table);
+      context.sql.exec("DELETE FROM issue_comments");
+      context.sql.exec("DELETE FROM issue_events");
+      context.sql.exec("DELETE FROM issues");
+      context.sql.exec(
+        "UPDATE github_import SET pulls = 0, reviewed = 0, came = '{}', elsewhere = '[]', missed = '{\"pull-requests\":4}'",
+      );
+      const github = githubOf(PULLS);
+      await start(context, github);
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        pulls: true,
+        came: whole.came,
+        missed: whole.missed,
+        elsewhere: whole.elsewhere,
+      });
+      await expect(start(context, github)).rejects.toMatchObject({
+        type: "done",
+      });
+    });
+  });
+});
+
+describe("who may see how a copy went", () => {
+  it("takes reading the issues and the pull requests, whose titles it says", async () => {
+    let repoId = 0;
+    await inNew(async (context) => {
+      repoId = context.entity.repoId;
+      const github = githubOf(HELLO);
+      await start(context, github);
+      await finish(context, github);
+    }, "private");
+    const ask = async (
+      scopes: Readonly<Record<string, "read">>,
+    ): Promise<Response> =>
+      env.RepoDomain.getByName("r" + String(repoId)).fetch(
+        "https://repo/github-import",
+        {
+          headers: {
+            authorization:
+              "Bearer " +
+              (await testSeal({
+                iss: "auth",
+                key: TEST_KEYS.authPrivate,
+                sub: {
+                  kind: "user",
+                  id: OWNER,
+                  login: "owner",
+                  owner: null,
+                  chain: [],
+                  token: {
+                    id: "t1",
+                    scopes,
+                    repos: "all",
+                    refs: null,
+                    paths: null,
+                    expiresAt: null,
+                    agentsOrg: null,
+                  },
+                  grantVersion: null,
+                  credential: { kind: "signed-in" },
+                  session: null,
+                },
+              })),
+          },
+        },
+      );
+    const both = await ask({ issues: "read", pull_requests: "read" });
+    expect(both.status).toBe(200);
+    expect(await both.text()).toContain('"elsewhere":[{"number":2');
+    const one = await ask({ issues: "read" });
+    expect(one.status).toBe(403);
+    expect(await one.text()).toContain("pull_requests");
+  });
+});
+
+describe("a repository from before copies could be made", () => {
+  it("reads its issues and comments as it did", async () => {
+    const stub = env.RepoDomain.getByName(
+      "before-copies",
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(stub, (_instance: RepoDomain, state) => {
+      const { storage } = state;
+      const { sql } = storage;
+      const isNew = (m: (typeof MIGRATIONS)[number]) =>
+        m.aspect === "github-import" ||
+        (m.aspect === "issues" && m.version >= 36);
+      applyAspectMigrations(
+        storage,
+        MIGRATIONS.filter((m) => !isNew(m)),
+      );
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 5)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, body, author_id, author_relation, state, created_at, updated_at, closed_at, closed_by_id, comments) " +
+          "VALUES (1, 0, 'Old', 'Words', 11, 'owner', 'closed', 5, 6, 6, 22, 1)",
+      );
+      sql.exec(
+        "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at) VALUES (1, 22, 'none', 'Old words', 6)",
+      );
+      const rows = () =>
+        ["issues", "issue_comments", "issue_numbers"].map((t) =>
+          sql.exec(`SELECT * FROM ${t}`).toArray(),
+        );
+      const before = rows();
+      applyAspectMigrations(storage, MIGRATIONS);
+      expect(rows()).toMatchObject(before);
+      expect(IssuesSql.select(sql, 1, 1)).toMatchObject({
+        title: "Old",
+        author: { accountId: 11, ownerId: null },
+        closedBy: { accountId: 22, ownerId: null },
+        comments: 1,
+      });
+      const [{ id } = { id: 0 }] = sql
+        .exec<{ id: number }>("SELECT comment_id AS id FROM issue_comments")
+        .toArray();
+      expect(IssuesSql.selectComment(sql, 1, id)).toMatchObject({
+        body: "Old words",
+        author: { accountId: 22, ownerId: null },
+      });
+    });
+  });
+});

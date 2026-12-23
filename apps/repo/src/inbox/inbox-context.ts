@@ -13,6 +13,7 @@ import type { Reads, StandIn } from "@githost/directory/read";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as Reach from "../tenant/reach/reach.ts";
 import type * as Timeline from "../tenant/timeline/timeline.ts";
+import type * as Waiting from "../tenant/waiting/waiting.ts";
 import type * as Inbox from "./inbox.ts";
 import type * as Handed from "./slots/handed.ts";
 import type * as WakeSql from "./wake/wake-sql.ts";
@@ -72,6 +73,12 @@ interface InboxTenantPort {
    * readability and who's asking. A pair with no role is left out.
    */
   roles(tenantId: number, body: Reach.RolesBody): Promise<Reach.RolesAnswer>;
+  /** `POST /waiting/closed` at a repository's Tenant, for the person `accountId`. */
+  closeQuestions(
+    tenantId: number,
+    accountId: number,
+    body: Waiting.Closed,
+  ): Promise<void>;
   /** `POST /timeline/messages` at an agent's home: keep these in its agents' timelines. */
   recordMessages(
     homeId: number,
@@ -178,6 +185,13 @@ interface InboxKept {
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
   goneChecks?: number | undefined;
+  /**
+   * When the last wait that carries questions closed, and whose it was (word-ops.ts), in memory only:
+   * undefined after an eviction, when it isn't known.
+   */
+  waited?: { readonly waiter: string; readonly at: number } | undefined;
+  /** Word of an answer that a next wait still hears, in memory only: an answer nobody takes is withdrawn. */
+  word?: { readonly waiter: string; readonly until: number } | undefined;
   /**
    * Whether each session a credential has named here ended (wake-sql.ts ended_sessions), in memory
    * once looked up: a session's later takes and acknowledgments read no row for it.

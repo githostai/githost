@@ -16,6 +16,8 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -278,6 +280,8 @@ interface Placement {
   readonly room: number;
   /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
   readonly cannotStart: CannotStart | null;
+  /** While it isn't online: what it's called, and when it was last connected (ms). Null: it's online, or never was. */
+  readonly gone: { readonly name: string; readonly at: number } | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
@@ -386,6 +390,12 @@ interface JobMovedFrom {
    * codespace next starts. Absent where its session's end saved it.
    */
   readonly saves?: "now" | "next-start" | undefined;
+  /** Some of it couldn't be saved as that session ended, and is still in its folder there. */
+  readonly unsaved?: true | undefined;
+  /** The branches that session's end saved it on, by repository. */
+  readonly saved?:
+    | readonly { readonly repo: string; readonly ref: string }[]
+    | undefined;
   /** It was a codespace, deleted since with what the agent had only there (githost#860). */
   readonly deleted?: DeletedWith | undefined;
 }
@@ -394,6 +404,12 @@ interface JobMovedFrom {
 interface JobTakenOver {
   readonly by: string;
   readonly at: string;
+}
+
+/** A repository's wiki, as a start is told of it. */
+interface JobWiki {
+  readonly url: string;
+  readonly bytes: number;
 }
 
 /** A saved key given to an agent whose machine runs: its id (`r12.7`), and the variable it's set as. */
@@ -428,6 +444,8 @@ interface Job {
     | undefined;
   /** Whose act queued it; none for a wake a delivery asked for. */
   readonly by?: string | undefined;
+  /** A stop's: nobody asked for it. Its agent went on somewhere else while this computer was offline (githost#237). */
+  readonly moved?: true | undefined;
   /** A remove's: the folder to remove, relative to the agent's folder (`<root>/<login>`), inside it. */
   readonly path?: string | undefined;
   /** A remove's: the account of whoever asked, who hears its answer. */
@@ -447,6 +465,11 @@ interface Job {
    * agent's folder for the wakes after.
    */
   readonly devcontainer?: JobDevcontainer | undefined;
+  /**
+   * A start's, renew's or resume's whose repository has a wiki with pages: where it's cloned from, and what its
+   * packs come to. githostd clones it beside the code once the session runs, and tells the agent (githost/program#477).
+   */
+  readonly wiki?: JobWiki | undefined;
   /**
    * A start's, renew's, resume's or wake's: the machine's idle timeout as githost sets it, in minutes
    * (jobs/idle-timeout.ts), set as the job is taken and never stored: 0, never shut down for idleness;
@@ -551,6 +574,8 @@ interface TakeAnswer {
   readonly job: Job | KeepJob | null;
   /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
   readonly standing_by?: StandingBy | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** The runner's answer to a job (the runner's wire). */
@@ -688,6 +713,10 @@ interface Report {
     readonly ran?: RanOn | undefined;
     /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
     readonly asking?: SessionAsking | undefined;
+    /** How its machine's setup went, where there's something to say. */
+    readonly setup?: SessionSetup | undefined;
+    /** Running, and Claude refused its last turn: how that ended. */
+    readonly failed_turn?: SessionFailedTurn | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */
@@ -824,6 +853,8 @@ interface ReportAnswer {
   readonly standing_by?: StandingBy | undefined;
   /** A codespace's: the logins of the agents its person's Stop holds there, until they let them go on. */
   readonly held?: readonly string[] | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */
@@ -925,6 +956,7 @@ export type {
   Goal,
   JobAgent,
   JobKey,
+  JobWiki,
   JobKit,
   KeptWork,
   Job,

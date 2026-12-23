@@ -158,6 +158,12 @@ type Referenced =
   /** Or one that couldn't be checked as the thread was read; never stored. */
   | { readonly from: "unchecked" };
 
+/**
+ * How whoever wrote something stands to the agent told of it (githost#415): its own person, or somebody
+ * who can't write in the repository. Nothing for everybody else, and for one githost couldn't check.
+ */
+type WriterStands = "your_person" | "cannot_write";
+
 /** Which of a subject's texts was written: its kind on the wire (a delivery's `said`). */
 type WroteWhat = "comment" | "review_comment" | "review";
 
@@ -170,6 +176,10 @@ type WroteWhat = "comment" | "review_comment" | "review";
  */
 interface Wrote {
   readonly kind: "wrote";
+  /** How its author stands, where an agent hears it and that changes how to weigh the words (slots-ops.ts standsOf). */
+  readonly from?: WriterStands | undefined;
+  /** Somebody other than `by` changed the words since: never `from: "your_person"` then. */
+  readonly changed?: true | undefined;
   readonly what: WroteWhat;
   readonly id: number;
   readonly by: number;
@@ -544,10 +554,48 @@ interface TakeAnswer extends Withheld {
    * another, and nothing was handed over. Absent otherwise.
    */
   readonly moved?: true | undefined;
+  /**
+   * Somebody answered a question the taker's Claude Code asked (githost#841): the taker asks auth for the
+   * answer. Only said to a take that carries questions (Waiter). Absent otherwise.
+   */
+  readonly answered?: true | undefined;
+}
+
+/** Which of an agent's programs takes or waits, as it says. */
+interface Waiter {
+  /** The live generation of the window it's from (githost#315). Absent for a runner's session. */
+  readonly live?: number | undefined;
+  /**
+   * It sends githost the questions its Claude Code asks (githost#841), so word of an answer ends its wait.
+   * githost's plugin says so on each. A wait that doesn't, such as a script's, is told nothing of them.
+   */
+  readonly questions?: boolean | undefined;
+}
+
+/** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
+interface QuestionAnsweredBody {
+  /** The session that asked, as its credential names it. */
+  readonly sessionId: string;
+  /** The window that asked. Absent for a runner's session. */
+  readonly live?: number | undefined;
+  /** Until when the answer may be taken: a wait that opens before then hears of it. Null: nobody has answered,
+   * and only whether the plugin is there is asked. */
+  readonly until: number | null;
+}
+
+/**
+ * Whether the plugin that asked hears that there's an answer: `now`, on the wait it has open; `next`, as
+ * its next wait opens, which may be any moment; `nobody`, when it has gone; or `unknown`, where the Inbox restarted and
+ * hasn't heard from it since: it may be either.
+ */
+interface QuestionAnsweredAnswer {
+  readonly hears: "now" | "next" | "nobody" | "unknown";
 }
 
 type ChannelFrame =
   | { readonly kind: "ready"; readonly delivery: Taken }
+  /** Somebody answered a question of this window's: nothing of the question or the answer. */
+  | { readonly kind: "answered" }
   | ({ readonly kind: "hello"; readonly pending: number } & Withheld);
 
 interface AsleepBody {
@@ -1042,6 +1090,8 @@ interface ReadyAsk {
 interface ReadyMention {
   readonly by: number;
   readonly passages: readonly string[];
+  /** Which comment, review comment or review it is: a link opens there. Null where the Inbox doesn't say. */
+  readonly wrote: { readonly what: WroteWhat; readonly id: number } | null;
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
@@ -1061,6 +1111,11 @@ interface ReadyGroup {
 interface ReadyAnswer {
   readonly groups: readonly ReadyGroup[];
   readonly more: boolean;
+  /**
+   * With `waiting`: the repository of each unread mention it left out, since whoever wrote it doesn't say that they
+   * wait. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
+   */
+  readonly mentioned?: readonly number[] | undefined;
 }
 
 /** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */
@@ -1073,19 +1128,34 @@ interface AskedOn {
 /** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
+  /**
+   * Since when nobody waits on the owner's answer there, and whether they wrote there; else they put the question
+   * away, or it was closed or taken back. Null while somebody waits, and where that isn't known.
+   */
+  readonly over: { readonly at: number; readonly answered: boolean } | null;
 }
 
-/** `GET /asked`: those of the asked that hold any such words. */
+/** A message to the owner, by its id, in the words it was sent in, cut to MAX_ASKED_TEXT. */
+interface AskedMessage {
+  readonly id: string;
+  readonly text: string;
+}
+
+/** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */
 interface AskedAnswer {
   readonly asked: readonly AskedThere[];
+  readonly messages: readonly AskedMessage[];
 }
 
-/** The most `GET /asked` takes. */
+/** The most `GET /asked` takes of each. */
 const MAX_ASKED = 50;
+/** The most of a message it gives, in characters. */
+const MAX_ASKED_TEXT = 1_200;
 
 export type {
   AskedOn,
   AskedThere,
+  AskedMessage,
   AskedAnswer,
   AskKind,
   ReadyAsk,
@@ -1130,6 +1200,7 @@ export type {
   Chain,
   Relation,
   SubjectType,
+  WriterStands,
   Subject,
   ReachChoice,
   Stands,
@@ -1155,6 +1226,9 @@ export type {
   AcknowledgedAnswer,
   AgainAnswer,
   TakeAnswer,
+  Waiter,
+  QuestionAnsweredBody,
+  QuestionAnsweredAnswer,
   AsleepBody,
   LeftBody,
   WaitsBody,
@@ -1183,6 +1257,7 @@ const TAKEN_BACK = "-";
 export {
   TAKEN_BACK,
   MAX_ASKED,
+  MAX_ASKED_TEXT,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,

@@ -102,6 +102,14 @@ function usingMost(
     if (u.micros < CENT) return [];
     const spent = " (" + Budget.usdDown(u.micros) + ")";
     if ("codespace" in u) return ["codespace " + u.codespace + spent];
+    if ("workflow" in u)
+      return [
+        u.workflow.slice(u.workflow.lastIndexOf("/") + 1) +
+          (u.repo === null
+            ? ""
+            : " in " + context.entity.login + "/" + u.repo) +
+          spent,
+      ];
     const name = AgentsSql.selectOwned(context.sql, u.id)?.name;
     return name === undefined
       ? []
@@ -178,12 +186,14 @@ function machineWords(
 ): string {
   const month = monthOf(n.period);
   if (n.included === null) return "machine time has no monthly limit now.";
+  if (n.level === 100 && n.included === 0)
+    return "a workflow run wasn't started, because the monthly limit on machine time is $0.00. Agents, codespaces and workflows share it, so none of them starts on githost's machines until the limit is raised. Agents and jobs can run on a computer of your own.";
   if (n.level === 100)
     return (
       month +
       "'s machine time is used up (" +
       Budget.usd(n.included) +
-      "). What runs on githost's machines saves its work and sleeps within about 20 minutes, until the month turns or the limit is raised. Agents can go on now on a computer of your own."
+      "). What runs on githost's machines saves its work and sleeps within about 20 minutes, until the month turns or the limit is raised. No workflow job starts there until then either; one that's running finishes. Agents and jobs can go on now on a computer of your own."
     );
   const amount = Budget.usdDown(n.used) + " of the " + Budget.usd(n.included);
   if (n.level === 0)
@@ -201,7 +211,7 @@ function machineWords(
     " limit on machine time for " +
     month +
     share(n.used, n.included) +
-    "." +
+    ", which agents, codespaces and workflows share." +
     usingMost(context, n.agents ?? [])
   );
 }
@@ -262,7 +272,8 @@ function usage(
     context.entity.login +
       ": " +
       (n.metric === "machine" ? machineWords(context, n) : planWords(n)),
-    null,
+    // The section of the page that has the limit (web's askOf offers it as a button).
+    n.metric === "machine" ? planPage(context.entity) + "#machines" : null,
     now,
   );
   if (n.metric !== "storage" && n.level !== 0)
@@ -355,7 +366,11 @@ function codespaceSave(
   }
   record(
     context,
-    "codespace-save:" + n.ref + ":" + n.kind,
+    "codespace-save:" +
+      n.ref +
+      ":" +
+      n.kind +
+      (n.because === undefined ? "" : ":" + n.because),
     n.kind === "deleted"
       ? lead +
           "couldn't be saved to it at " +
@@ -365,9 +380,20 @@ function codespaceSave(
           (n.kind === "soon" ? "still can't" : "couldn't") +
           " be saved to it at " +
           branch +
-          ". githost tries again until the codespace is deleted with that work, " +
+          (n.because === "storage"
+            ? ", because " + entity.login + "'s storage is used up"
+            : n.because === "secrets"
+              ? ", because it has keys in it that push protection refuses"
+              : "") +
+          ". githost tries again each day until the codespace is deleted with that work, " +
           inDays(n.at, now) +
-          ". Letting the push through, or giving " +
+          ". " +
+          (n.because === "storage"
+            ? "Freeing some storage"
+            : n.because === "secrets"
+              ? "Turning push protection off there until then"
+              : "Letting the push through") +
+          ", or giving " +
           n.login +
           " access again, keeps it.",
     ownersPage(entity),

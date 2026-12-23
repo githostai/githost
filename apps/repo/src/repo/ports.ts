@@ -5,6 +5,7 @@
 // whose port it is asks it, and that port's interface is the typed call, which a test gives an answer of its own.
 import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import type * as Lfs from "../lfs/lfs.ts";
 import type * as Forks from "../forks/forks.ts";
 import type * as ForksPort from "../forks/forks-port.ts";
 import type * as TemplatesPort from "../templates/templates-port.ts";
@@ -100,6 +101,22 @@ function tenantPort(env: Env): Tenant.Port {
         ref,
         accountId,
       );
+    },
+    async madeBy(tenantId, repoId) {
+      const ref = { tenantId };
+      try {
+        const { made } = await TenantClient.madeBy(
+          await tenantAccess(env, ref, "authorize"),
+          ref,
+          repoId,
+        );
+        return made;
+      } catch (error) {
+        // An object still on release 58 has no such route, and one never set up or emptied answers nothing: neither
+        // holds a repository an agent made. Once no object runs 58, this goes and a 404 refuses (githost#931).
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
     },
     async reserve(tenantId, r) {
       const ref = { tenantId };
@@ -852,26 +869,38 @@ function planPort(env: Env): PlanPort.Port {
 
 /** A template's loan to a repository started from it (templates-port.ts). */
 function templatesPort(env: Env): TemplatesPort.Port {
-  return {
-    async lend(source, loan) {
-      const token = await mintRepoSeal(env.SERVICE_KEYS, {
-        sub: { kind: "service", purpose: "fork", anonymous: true },
-        rid: crypto.randomUUID(),
-      });
-      const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
-        "https://repo/template/lend",
-        {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + token,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(loan),
+  const ask = async (
+    source: number,
+    path: string,
+    body: unknown,
+  ): Promise<Response> => {
+    const token = await mintRepoSeal(env.SERVICE_KEYS, {
+      sub: { kind: "service", purpose: "fork", anonymous: true },
+      rid: crypto.randomUUID(),
+    });
+    const res = await env.RepoDomain.getByName(storageKey(source)).fetch(
+      "https://repo" + path,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
         },
-      );
-      if (!res.ok) throw await fromHttpErrorResponse(res);
-      return await res.json<Templates.Lent>();
-    },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!res.ok) throw await fromHttpErrorResponse(res);
+    return res;
+  };
+  return {
+    lend: async (source, loan) =>
+      await (await ask(source, "/template/lend", loan)).json<Templates.Lent>(),
+    files: async (source, asked) =>
+      (
+        await (
+          await ask(source, "/template/files", asked)
+        ).json<{ files: readonly Lfs.Lent[] }>()
+      ).files,
   };
 }
 
@@ -938,6 +967,25 @@ function forksPort(env: Env): ForksPort.Port {
       }
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.Lent>();
+    },
+    async files(lenderId, loan) {
+      const res = await env.RepoDomain.getByName(storageKey(lenderId)).fetch(
+        "https://repo/lfs/lent",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + (await seal("fork")),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(loan),
+        },
+      );
+      if (res.status === 404 || res.status === 403) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return (await res.json<{ files: readonly Lfs.Lent[] }>()).files;
     },
     async readers(headRepoId, readers, branch) {
       const res = await env.RepoDomain.getByName(storageKey(headRepoId)).fetch(

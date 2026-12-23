@@ -9,7 +9,8 @@
  * is open; inside a public repository, search scoped to it (elsewhere search finds nothing signed
  * out, so it isn't offered). No sections, create, notifications or avatar: each asks for an account.
  * On phones, signed in, the bar has no brand (the owner): menu, the section's name, then the
- * controls; home and the brand are the drawer's first item.
+ * controls. The drawer has the brand, which goes Home, and names Home first in its list: somebody new on a phone
+ * had to guess that the brand goes there.
  *
  * The unread dot reads `Astro.locals.unread` (set by middleware from platform's notifications
  * count; absent means no dot).
@@ -89,12 +90,12 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       <button type="button" class="icon-btn drawer-btn" commandfor={drawerId} command="show-modal" aria-haspopup="dialog" aria-label="Open navigation"><Icon name="three-bars" /></button>
       <dialog id={drawerId} class="drawer" closedby="any" aria-label="Navigation" autofocus>
         <div class="drawer-head">
-          <a class="brand" href={dashboardPath()} aria-label="githost, Home" aria-current={section === HOME.key ? "page" : undefined}><span class="brand-lockup on-light" set:html={lockupPaper} /><span class="brand-lockup on-dark" set:html={lockupInk} /></a>
+          <a class="brand" href={dashboardPath()} aria-label="githost, Home"><span class="brand-lockup on-light" set:html={lockupPaper} /><span class="brand-lockup on-dark" set:html={lockupInk} /></a>
           <button type="button" class="icon-btn" commandfor={drawerId} command="close" aria-label="Close navigation"><Icon name="x" /></button>
         </div>
         <nav aria-label="Main menu">
           <ul class="nav-list">
-            {SECTIONS.map((s) => (
+            {[HOME, ...SECTIONS].map((s) => (
               <li><a href={s.href} aria-current={section === s.key ? "page" : undefined}><Icon name={s.icon} />{s.label}</a></li>
             ))}
           </ul>
@@ -188,6 +189,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import * as Box from "../lib/box-draft";
   import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
+  import * as LetGo from "../lib/let-go";
   import * as Unsaved from "../lib/workspace/unsaved";
   import { forgetPages } from "../lib/page-store";
   import * as Write from "../lib/write-draft";
@@ -219,6 +221,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         Box.clear(sessionStorage);
         Unsaved.clear(sessionStorage);
         Write.clear(sessionStorage);
+        LetGo.clear(sessionStorage);
         Draft.signedOut(sessionStorage);
         forgetPages(localStorage);
       });
@@ -235,6 +238,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         Unsaved.clear(sessionStorage);
         Box.clear(sessionStorage);
         Write.clear(sessionStorage);
+        LetGo.clear(sessionStorage);
       });
   } catch {
     // Storage refused: nothing was kept.

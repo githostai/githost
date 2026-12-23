@@ -318,8 +318,9 @@ export async function accountKey(
       k.changedBy,
       ...(taken === null || taken.by === null ? [] : [taken.by]),
       ...(taken?.who.kind === "agent" ? [taken.who.id] : []),
+      ...(taken?.all?.agents ?? []),
     ],
-    repoIdsOf(k),
+    [...repoIdsOf(k), ...(taken?.all?.repositories ?? [])],
   );
   const act = (by: number, at: number): KeyAct => ({
     by: n.login(by),
@@ -354,6 +355,15 @@ export async function accountKey(
             byViewer: taken.by === s.viewerId,
             at: taken.at,
             transferred: false,
+            all:
+              taken.all === undefined
+                ? null
+                : {
+                    agents: taken.all.agents.map((id) => n.login(id)),
+                    repositories: taken.all.repositories.map((id) =>
+                      n.repo(id),
+                    ),
+                  },
           },
     restored: k.restored,
   };
@@ -666,6 +676,16 @@ export const takeFromAgent = (
     onTenant(s, p, "tenant take account key", (on, ref) =>
       Tenant.accountKeys.takeAway(on, ref, number, agentId),
     ),
+  );
+
+/** From every agent and repository that has it by then, in one write. */
+export const takeFromEveryone = (
+  s: Services,
+  p: KeysPlace,
+  number: number,
+): Promise<void> =>
+  onTenant(s, p, "tenant take account key uses", (on, ref) =>
+    Tenant.accountKeys.takeUses(on, ref, [{ number, user: "everyone" }]),
   );
 
 export const takeFromRepository = (

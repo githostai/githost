@@ -74,6 +74,8 @@ describe("GET /api/v3/users/:agent/reach", () => {
       halted: false,
       held: null,
       limited_until: null,
+      unheard_since: null,
+      asks: false,
     });
     // Every call but the assignment's.
     expect(w.subrequests()).toBeLessThanOrEqual(bound - 1);
@@ -85,6 +87,15 @@ describe("GET /api/v3/users/:agent/reach", () => {
       "tenant",
       "repo",
     ]);
+  });
+
+  it("answers while the agent's object still runs the version before, as for a few minutes of a deploy", async () => {
+    const w = world({ older: true });
+    const r = await call(w, "GET", PATH, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ state: "working", unheard_since: null });
   });
 
   it("asked about an issue, says whether the agent has read its assignment, within its bound", async () => {
@@ -164,6 +175,8 @@ describe("GET /api/v3/users/:agent/reach", () => {
         halted: false,
         held: null,
         limited_until: null,
+        unheard_since: null,
+        asks: false,
       });
     }
     const outsider = world();

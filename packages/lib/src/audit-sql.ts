@@ -262,6 +262,37 @@ function selectLastEnded(
   return row === undefined ? undefined : (JSON.parse(row.entry) as Audit.Entry);
 }
 
+/**
+ * The entry selectLastEnded finds and this object's others on the same thing from the same act, newest first, among the
+ * `limit` entries of the thing from that one back: an act writes a thing's entries together, however many it writes on others.
+ */
+function selectEndedTogether(
+  sql: SqlStorage,
+  on: Audit.On,
+  what: Audit.What,
+  limit: number,
+): Audit.Entry[] {
+  const entries = sql
+    .exec<{ readonly entry: string }>(
+      "SELECT entry FROM audit_log WHERE json_extract(entry, '$.on.kind') = ?1 " +
+        "AND json_extract(entry, '$.on.id') = ?2 AND origin IS NULL AND seq <= (" +
+        "SELECT seq FROM audit_log WHERE json_extract(entry, '$.on.kind') = ?1 " +
+        "AND json_extract(entry, '$.on.id') = ?2 AND origin IS NULL " +
+        "AND json_extract(entry, '$.what') = ?3 AND json_type(entry, '$.after') = 'null' " +
+        "ORDER BY seq DESC LIMIT 1) ORDER BY seq DESC LIMIT ?4",
+      on.kind,
+      on.id,
+      what,
+      limit,
+    )
+    .toArray()
+    .map((r) => JSON.parse(r.entry) as Audit.Entry);
+  const act = entries[0]?.act;
+  return entries.filter(
+    (e) => e.act === act && e.what === what && e.after === null,
+  );
+}
+
 /** The entries of one thing selectLast looks through. */
 const LAST_SCAN = 50;
 
@@ -387,9 +418,7 @@ function selectAuditPage(
       (q.what === undefined || entry.what === q.what) &&
       (q.why === undefined || entry.from?.why === q.why)
     ) {
-      // The one it's on, or the one a secret of an account's is selected for: no entry names two.
-      const named = [entry.on, entry.who].find((x) => x?.kind === "repository");
-      const repoId = named?.id;
+      const repoId = auditRepoId(entry);
       entries.push({
         seq: r.seq,
         origin: r.origin,
@@ -403,6 +432,7 @@ function selectAuditPage(
             ? null
             : selectAuditName(sql, "repository", repoId, entry.at),
         signIn: signInNamed(sql, entry)?.name ?? null,
+        key: keyNamed(sql, entry)?.name ?? null,
         reason: entry.admin ? selectReason(sql, entry.act) : null,
       });
     }
@@ -439,6 +469,27 @@ function signInNamed(
   if (typeof id !== "string") return undefined;
   const name = selectAuditName(sql, "sign-in", id, entry.at);
   return name === null ? undefined : { id, name };
+}
+
+/** What the key `entry` is on is called, where that's known. */
+function keyNamed(
+  sql: SqlStorage,
+  entry: Audit.Entry,
+): Audit.NamedKey | undefined {
+  if (entry.on.kind !== "key") return undefined;
+  const id = String(entry.on.id);
+  const name = selectAuditName(sql, "key", id, entry.at);
+  return name === null ? undefined : { id, name };
+}
+
+/**
+ * The repository an entry names: the one it's on, the one a secret of an account's is selected for, or the one
+ * whose key it's on, from the key's id (`r12.3`). No entry names two.
+ */
+function auditRepoId(entry: Audit.Entry): number | string | undefined {
+  const named = [entry.on, entry.who].find((x) => x?.kind === "repository");
+  if (named !== undefined || entry.on.kind !== "key") return named?.id;
+  return /^r(\d+)\./.exec(String(entry.on.id))?.[1];
 }
 
 /** The accounts an entry names: who did it, whose access, and an account or agent it's on. */
@@ -507,6 +558,7 @@ function selectAuditOut(sql: SqlStorage, limit: number): Audit.Copy[] {
         ...r,
         names: accountsNamed(sql, entry).names,
         signIn: signInNamed(sql, entry),
+        key: keyNamed(sql, entry),
         reason: entry.admin
           ? (selectReason(sql, entry.act) ?? undefined)
           : undefined,
@@ -593,6 +645,9 @@ function insertAuditCopies(
   for (const { signIn } of copies)
     if (signIn !== undefined && !selectAuditNamed(sql, "sign-in", signIn.id))
       noteAuditName(sql, "sign-in", signIn.id, signIn.name, now);
+  for (const { key } of copies)
+    if (key !== undefined && !selectAuditNamed(sql, "key", key.id))
+      noteAuditName(sql, "key", key.id, key.name, now);
   for (const { reason, entry } of copies)
     if (reason !== undefined)
       noteReason(sql, (JSON.parse(entry) as Audit.Entry).act, reason, now);
@@ -665,6 +720,7 @@ export {
   selectAuditPage as selectPage,
   selectLast as last,
   selectLastEnded as lastEnded,
+  selectEndedTogether as endedTogether,
   selectOfAct as ofAct,
   selectActEntries as entriesOf,
   selectAuditOut as selectOut,

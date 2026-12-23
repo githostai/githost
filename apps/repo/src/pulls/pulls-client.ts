@@ -74,10 +74,10 @@ async function getPull(
   access: CollabAccess,
   repoId: number,
   number: number,
-): Promise<Pulls.Val> {
-  return (
-    await callRepo(access, repoId, "GET", pullPath(number))
-  ).json<Pulls.Val>();
+): Promise<Pulls.Val & Pulls.ApprovedChecks> {
+  return (await callRepo(access, repoId, "GET", pullPath(number))).json<
+    Pulls.Val & Pulls.ApprovedChecks
+  >();
 }
 
 /** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */
@@ -97,6 +97,7 @@ async function readPullPage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          since: params.since ?? null,
           placed: params.placed === true ? "1" : null,
         }),
     )
@@ -368,6 +369,8 @@ async function submitPending(
   submit: {
     readonly event: Pulls.ReviewVerdict;
     readonly body?: string;
+    /** The base branch the reviewer's page showed. */
+    readonly base?: string;
     /** Whom the whole review mentions, and how they hear it. */
     readonly mentions?: readonly number[];
     readonly mentionedTeams?: readonly string[];

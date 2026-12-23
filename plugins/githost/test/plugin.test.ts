@@ -199,6 +199,7 @@ function host(stub: Stub, session: Session, logs: string[] = []): Host {
       messages: async () => session.transcript.map((text) => ({ text })),
       ...NO_TRANSCRIPT,
     },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       // A wait left over once its call was answered keeps nothing alive.
@@ -554,6 +555,59 @@ void describe("the message", () => {
       "  > bo: Looks fine.",
       "  > ana, naming you: @helper can you take the parser? … (more: https://git.example.com/acme/web/issues/4#issuecomment-2)",
     ]);
+  });
+
+  void test("a quote says when its author is your person, or can't write there, and nothing it doesn't know (githost#415)", () => {
+    const quote = (author: string, from?: string, mentions_you = false) => ({
+      kind: "comment",
+      author,
+      quote: "Hi.",
+      more: false,
+      mentions_you,
+      url: "https://git.example.com/acme/web/issues/12#issuecomment-1",
+      ...(from === undefined ? {} : { from }),
+    });
+    const d = parseDelivery({
+      delivery: {
+        id: "x",
+        lines: [
+          {
+            ...issue(12),
+            said: [
+              quote("maya", "your_person", true),
+              quote("passerby", "cannot_write"),
+              quote("bo", "something newer"),
+            ],
+          },
+          {
+            ...issue(13),
+            said: [
+              { ...quote("maya", "your_person"), changed_by_another: true },
+              {
+                ...quote("passerby", "cannot_write"),
+                changed_by_another: true,
+              },
+              { ...quote("bo"), changed_by_another: true },
+            ],
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.deepEqual(
+      render(d)
+        .split("\n")
+        .filter((l) => l.startsWith("  > ")),
+      [
+        "  > maya (your person), naming you: Hi.",
+        "  > passerby (can't write here): Hi.",
+        "  > bo: Hi.",
+        "  > maya (changed by somebody else): Hi.",
+        "  > passerby (can't write here, changed by somebody else): Hi.",
+        "  > bo (changed by somebody else): Hi.",
+      ],
+    );
   });
 
   void test("one header naming the delivery, then one pointer per subject", () => {
@@ -1220,6 +1274,29 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(await c.beside(), undefined, "nothing left");
   });
 
+  void test("its own open questions go before the deliveries, which are read to the end as what others sent (githost#886)", async () => {
+    const s = await stub();
+    const { c, acked } = offering(s, new Session(), "d-in", [
+      inIt(1, [comment(1, "acme/ana", "I'd keep the old route.")]),
+    ]);
+    await c.tick();
+    let said = 0;
+    const also = { text: "githost: a question", said: () => (said += 1) };
+    const dropped = await c.beside(also);
+    dropped?.release();
+    assert.equal(said, 0, "the prompt was dropped: not said");
+    const p = await c.beside(also);
+    assert.match(
+      p?.text ?? "",
+      /^githost: a question\n\ngithost delivery d-in:/,
+    );
+    await p?.commit();
+    assert.equal(said, 1);
+    assert.deepEqual(acked, ["d-in"]);
+    const alone = await c.beside(also);
+    assert.equal(alone?.text, "githost: a question");
+  });
+
   void test("with no turn for about a minute, the plugin starts one for what piled up", async () => {
     const s = await stub();
     const session = new Session();
@@ -1662,10 +1739,68 @@ void describe("delivery, against githost's wire", () => {
     };
     await c.tick();
     assert.equal(heard, 1);
+    c.live = 1;
     answer = { moved: true };
     await c.tick();
     assert.equal(c.moved, true);
     assert.equal(heard, 1);
+  });
+
+  void test("a message that can't go in yet, as at a question to a person, keeps neither the answer nor other messages from it (githost#841)", async () => {
+    const s = await stub();
+    const line = (n: number) => ({
+      delivery: {
+        id: `${String(n).repeat(8)}beef`,
+        lines: [
+          {
+            ...issue(n),
+            thread: `m${String(n)}`,
+            reason: "message",
+            tier: "ready_for_you",
+            from: { login: "mara", kind: "user", your_person: true },
+            text: `words ${String(n)}`,
+          },
+        ],
+        more: 0,
+      },
+    });
+    const answers: unknown[] = [
+      line(1),
+      line(2),
+      { delivery: null, answered: true },
+    ];
+    let takes = 0;
+    const sent: string[] = [];
+    let goIn: () => void = () => undefined;
+    const c = new Courier({
+      ...port(host(s, new Session(), [])),
+      take: async () => {
+        takes++;
+        return answers.shift() ?? { delivery: null };
+      },
+      holds: async (text) => sent.some((t) => t.includes(text)),
+      submit: async (text) => {
+        sent.push(text);
+        if (sent.length === 1) await new Promise<void>((ok) => (goIn = ok));
+        return undefined;
+      },
+    });
+    let answered = 0;
+    c.onAnswered = () => answered++;
+    // Each second, whether or not the last has ended.
+    for (let i = 0; i < 12; i++) {
+      void c.tick();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(answered, 1, `${String(takes)} takes`);
+    assert.equal(sent.length, 1);
+    goIn();
+    await new Promise((r) => setTimeout(r, 20));
+    await c.retry();
+    assert.equal(sent.length, 2);
+    assert.match(sent[0] ?? "", /words 1/);
+    assert.match(sent[1] ?? "", /words 2/);
+    assert.doesNotMatch(sent[1] ?? "", /words 1/);
   });
 
   void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
@@ -2425,6 +2560,30 @@ void describe("metering", () => {
     assert.equal(m.waiting.length, 0);
   });
 
+  void test("a first turn Claude refused, over before its session is known, is told once it is (githost#915)", async () => {
+    const sent: (readonly [string, Turn[]])[] = [];
+    let session: string | undefined;
+    const m = new Meter(
+      async (to, turns) => {
+        sent.push([to, turns]);
+        return undefined;
+      },
+      () => session,
+    );
+    await m.started();
+    await m.completed();
+    assert.equal(sent.length, 0);
+    session = "s1";
+    await m.known();
+    assert.deepEqual(
+      sent.map(([to, turns]) => [to, turns.map((t) => [t.state, t.usage])]),
+      [["s1", [["idle", []]]]],
+    );
+    // Nothing waits any more, so nothing is said again.
+    await m.known();
+    assert.equal(sent.length, 1);
+  });
+
   void test("what it started is counted by kind, never named (githost#470)", () => {
     const shell = {
       id: "b1",
@@ -2860,6 +3019,7 @@ void describe("metering", () => {
     let type = "too-late";
     const $ = {
       ...bareHost(),
+      command: { register: async () => undefined },
       clock: {
         every: () => undefined,
         sleep: () => new Promise<void>(() => undefined),
@@ -3589,13 +3749,16 @@ void describe("the budget", () => {
 });
 
 void describe("in Claude Code", () => {
-  // The install guide says what these do and that none approves a call (docs/using/claude-code-plugin.md,
-  // "What the plugin does in your session"): a hook added here is said there.
-  void test("hooks only the tool events the install guide tells of, and none that approves a call", () => {
+  // The install guide says what these do, and that only its person's own answer ever allows a call
+  // (docs/using/claude-code-plugin.md, "What the plugin does in your session"): a hook added here is said there.
+  // question.test.ts holds the one that can allow, `classic.PermissionRequest`, to that.
+  void test("hooks only the tool events the install guide tells of", () => {
     const events: string[] = [];
     register((event: string) => events.push(event));
     assert.deepEqual(events.toSorted(), [
+      "classic.PermissionRequest",
       "classic.Stop",
+      "command.run",
       "prompt.compose",
       "prompt.submit",
       "session.end",
@@ -3603,7 +3766,11 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
+      "tool.call",
+      "tool.call",
+      "tool.check",
       "tool.offer",
+      "tool.run",
       "tool.run",
       "tool.run",
       "turn.complete",
@@ -3656,6 +3823,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",
       "mcp__githost__keep_timers",
+      "mcp__githost__carry_question",
     ]);
 
     const s = await startStub();
@@ -3960,6 +4128,7 @@ void describe("in Claude Code", () => {
           ...NO_TRANSCRIPT,
         },
         env: { get: async () => "a-runner-started-this" },
+        command: { register: async () => undefined },
         clock: { every: (_ms, fn) => void ticks.push(fn), sleep },
         ui: {
           log: () => undefined,
@@ -4207,6 +4376,14 @@ void describe("a refused cd and git", () => {
     assert.equal(refusalOf({ deny: "no" }), "no");
     assert.equal(refusalOf({ isError: true, result: text, text }), text);
     assert.equal(refusalOf({ isError: true, result: text }), text);
+    // A question its person dismissed at the terminal isn't one (githost#923).
+    assert.equal(
+      refusalOf({
+        isError: true,
+        text: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+      }),
+      undefined,
+    );
     // A command that ran and failed isn't a refusal.
     assert.equal(
       refusalOf({ isError: true, text: "fatal: not a git repository" }),

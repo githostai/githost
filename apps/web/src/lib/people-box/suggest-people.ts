@@ -4,7 +4,11 @@
 // member comes from the organization's own members list, which answers its members alone: anyone else gets
 // the suggestions without a word about who is in it.
 //
-// Bounds, in subrequests: 2 each, the organization's Tenant (none without one) and the directory (one batch).
+// An owner's agents (`harbor/` and part of a name) are suggested to whoever may read that owner's list of them:
+// names often say what the work is. Anybody else finds one by its whole login, as its page answers them.
+//
+// Bounds, in subrequests: the organization's Tenant (none without one) and the directory (one batch), and once
+// there's a slash, the Tenant of the agents' owner: 3 for suggestions, 2 for who a login is.
 import { HttpError } from "@githost/lib/http-error";
 import type { Reads } from "@githost/directory/d1";
 import {
@@ -12,8 +16,10 @@ import {
   agentsByLogins,
   MAX_SUGGESTED,
   suggested,
+  type Suggested,
 } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
+import type { Listing } from "@githost/repo/tenant";
 import type { Picked, Suggestion } from "./login-text";
 
 /** What these reads take of a request's services. */
@@ -40,6 +46,42 @@ async function ofOrg<T>(
     if (e instanceof HttpError && e.status < 500) return undefined;
     throw e;
   }
+}
+
+/**
+ * Of `found`, one owner's agents that `typed` finds, those this reader may be told of: all, where the owner's Tenant
+ * lets them read its list, whose rows for them are answered too; else only one whose whole login was typed.
+ */
+export async function tellable<
+  A extends Pick<Suggested, "id" | "login" | "ownerId">,
+>(
+  s: PeopleReads,
+  typed: string,
+  found: readonly A[],
+): Promise<{
+  readonly agents: readonly A[];
+  readonly rows: readonly Listing.Listed[];
+}> {
+  const ownerId = found[0]?.ownerId;
+  const home =
+    ownerId === undefined
+      ? undefined
+      : await ofOrg(s, "tenant agent rows", (on) =>
+          Tenant.listingRows(
+            on,
+            { tenantId: ownerId },
+            found.map((a) => a.id),
+            false,
+            // One that has retired is answered with its last words, where it was found.
+            true,
+          ),
+        );
+  return home === undefined
+    ? {
+        agents: found.filter((a) => a.login.toLowerCase() === typed),
+        rows: [],
+      }
+    : { agents: found, rows: home.agents };
 }
 
 /** Whom to suggest for `typed` (login-text.ts typedLogin), members of `orgId` first. */
@@ -78,7 +120,10 @@ export async function suggestPeople(
       agent: x.type === "Bot",
       here,
     });
-  return [...first.map(as(true)), ...others.map(as(false))];
+  const { agents } = typed.includes("/")
+    ? await tellable(s, typed, others)
+    : { agents: others };
+  return [...first.map(as(true)), ...agents.map(as(false))];
 }
 
 /** Who `login` is, and whether they're a member of `orgId`: asked about that one account. */

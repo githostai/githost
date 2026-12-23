@@ -8,7 +8,7 @@
  * @example <AccountKeys here="/settings/keys" keys={keys} canSave whose="your" />
  */
 import { type AccountKeyRow, whoHas } from "../../lib/keys-held";
-import { plural } from "../../lib/format";
+import { orgSettingsPath, plural } from "../../lib/format";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
@@ -26,10 +26,12 @@ interface Props {
   canSave: boolean;
   /** Whose agents: "your", or "harbor's". */
   whose: string;
+  /** Organizations whose keys the reader keeps too, on their own settings: named here, since somebody looking for one starts here. */
+  owns?: readonly string[] | undefined;
   /** What just happened to a key, and its name. */
   did?: { readonly what: "removed" | "gone" | "ask-gone"; readonly key: string | undefined } | undefined;
 }
-const { here, keys, canSave, whose, did } = Astro.props;
+const { here, keys, canSave, whose, owns = [], did } = Astro.props;
 const now = Date.now();
 /** How many agents a row names; its own page has them all. */
 const FEW = 3;
@@ -73,7 +75,10 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
         </ul>
       )}
     </div>
-    <p class="key-meta">A key for one repository, or for its workflows, can be saved in that repository's Settings › Keys.</p>
+    {owns.length > 0 && (
+      <p class="key-meta">Keys for an organization's agents are in its own settings: {owns.map((org, i) => <>{i > 0 && ", "}<a href={`${orgSettingsPath(org)}/keys`}>{org}'s keys</a></>)}.</p>
+    )}
+    <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too. If a key leaked, look in those for other copies of it.</p>
   </section>
 </div>
 <KeyStyles />

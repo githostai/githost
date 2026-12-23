@@ -14,7 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { codeGrant } from "../code/code-ops.ts";
-import { REACH } from "../forks/forks-ops.ts";
+import { REACH } from "../forks/forks.ts";
 import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { pathsAllowed } from "../repo/path-gate.ts";
@@ -23,8 +23,8 @@ import type * as Ci from "./ci.ts";
 import { MAX_COMMITS } from "./ci-routes.ts";
 import * as CiSql from "./ci-sql.ts";
 
-/** Subrequests `lend` makes at most: the engine's read of each commit, and of the default branch's. */
-const LEND_COST = MAX_COMMITS + 1;
+/** Subrequests `lend` makes at most: who made the caller, the engine's read of each commit, and of the default branch's. */
+const LEND_COST = 1 + MAX_COMMITS + 1;
 
 const HEX40 = /^[0-9a-f]{40}$/;
 /** A name as git has one, near enough: what's anything else names no ref here. */
@@ -49,18 +49,28 @@ function partsOf(uses: string): {
 const notLent = (repo: string): string =>
   "there's no repository " +
   repo +
-  " here that lets this one call its workflows. One that isn't public has to allow it, in its Settings under Actions, and can't be called from a repository that more people can read";
+  " here that lets this one call its workflows. One that isn't public has to allow it, in its Settings under Actions, and can't be called from a repository that more people can read, nor from one that's still its agent's own: one an agent made, where no person has given anybody a role";
 
-/** Whether `from` may call this repository's workflows now. */
-function lendsTo(context: Repo.Context, from: Ci.LendFrom): boolean {
+/**
+ * Whether `from` may call this repository's workflows now. One that's still its agent's own isn't one of the
+ * owner's others (githost#883): else any agent would have what they were lent by making a repository. The owner's
+ * Tenant says so, and unasked it isn't lent (1, unless this one is public or lends none).
+ */
+async function lendsTo(
+  context: Repo.Context,
+  from: Ci.LendFrom,
+): Promise<boolean> {
   const { sql, entity } = context;
   if (from.repoId === entity.repoId) return true;
   if (from.ownerId !== entity.ownerId) return false;
-  return (
-    entity.visibility === "public" ||
-    (CiSql.selectLends(sql) &&
-      REACH[from.visibility] <= REACH[entity.visibility])
-  );
+  if (entity.visibility === "public") return true;
+  if (
+    !CiSql.selectLends(sql) ||
+    REACH[from.visibility] > REACH[entity.visibility]
+  )
+    return false;
+  const made = await context.ports.tenant.madeBy(entity.tenantId, from.repoId);
+  return made?.own !== true;
 }
 
 /** The commit `ref` names, a tag's before a branch's, and the ref; undefined when none has the name. */
@@ -106,7 +116,7 @@ async function lend(
   asked: Ci.LendAsked,
 ): Promise<Plan.Called> {
   const { sql, entity } = context;
-  if (!lendsTo(context, asked.from))
+  if (!(await lendsTo(context, asked.from)))
     return {
       files: asked.uses.map((uses) => ({
         uses,

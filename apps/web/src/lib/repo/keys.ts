@@ -5,7 +5,7 @@
 // Bounds, in subrequests: keysList 4 (the keys, whether there are workflow secrets, the asks, the names);
 // keyPage 2 (the key, the names), and with the agents it can be given to 1 more (the Tenant's people);
 // keyPushers 2 (the Tenant's people, the agents' names);
-// saveKey, changeKey, removeKey, takeKey, giveWorkflows, takeWorkflows, giveMirror and takeMirror 1; giveKey 2 (the directory's agent, then Repo); keyUses 2
+// saveKey, changeKey, removeKey, takeKey, takeFromEveryone, giveWorkflows, takeWorkflows, giveMirror and takeMirror 1; giveKey 2 (the directory's agent, then Repo); keyUses 2
 // (the record, then the agents' names); keyAsks 2 (the asks, then the agents' names); answerAsk and
 // declineAsk 1.
 import {
@@ -221,6 +221,7 @@ export async function keyPage(
       : [
           ...(k.taken.by === null ? [] : [k.taken.by]),
           ...(k.taken.who.kind === "agent" ? [k.taken.who.id] : []),
+          ...(k.taken.all?.agents ?? []),
         ]),
   ]);
   return {
@@ -265,6 +266,13 @@ export async function keyPage(
             byViewer: k.taken.by === s.viewerId,
             at: k.taken.at,
             transferred: k.taken.why === "repository-transferred",
+            all:
+              k.taken.all === undefined
+                ? null
+                : {
+                    agents: k.taken.all.agents.map((id) => loginOf(n, id)),
+                    repositories: [],
+                  },
           },
     lastUsedAt: k.lastUsedAt,
     restored: k.restored,
@@ -520,6 +528,16 @@ export const takeKey = (
     onRepo(s, "repo take key", (a) =>
       KeysClient.takeAway(a, r.repoId, { number }, agentId),
     ),
+  );
+
+/** From every agent, the workflows and the mirror, whoever has it by then, in one write. */
+export const takeFromEveryone = (
+  s: Services,
+  r: FoundRepo,
+  number: number,
+): Promise<void> =>
+  onRepo(s, "repo take key uses", (a) =>
+    KeysClient.takeUses(a, r.repoId, [{ number, user: "everyone" }]),
   );
 
 export const removeKey = (

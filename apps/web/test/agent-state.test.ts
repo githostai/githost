@@ -22,7 +22,14 @@ const RESET = Date.UTC(2026, 11, 18, 12);
 
 // Only what agentState reads of a live session: its id and what's against it.
 const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
-  ({ id: "s1", runner, asleepWhy, asking: null }) as AgentSession;
+  ({
+    id: "s1",
+    runner,
+    asleepWhy,
+    wokeUnread: null,
+    asking: null,
+    refused: null,
+  }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
   agentState({
@@ -64,6 +71,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       exhaustedAt: 4,
       unpriced: [],
       low: null,
+      spentBelow: 0,
     },
     gone: null,
   });
@@ -182,6 +190,22 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
     }).trying,
     undefined,
   );
+});
+
+void test("woken, and asleep again before it read what waits, it isn't resting: it says so, and when githost tries next", () => {
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: Object.assign(session(null), { wokeUnread: RESET }),
+    budget: null,
+    gone: null,
+  });
+  assert.equal(s.state, "asleep");
+  assert.equal(s.label, "Waiting");
+  assert.equal(s.trying, true);
+  assert.equal(s.until, RESET);
+  assert.match(s.why ?? "", /went back to sleep before it read/);
+  assert.equal(notHeard(s, 2), TRYING_READS);
+  assert.equal(asleep(null).state, "done");
 });
 
 void test("asleep since its computer went offline, it waits, and says for which: it hasn't failed (githost#470)", () => {
@@ -632,6 +656,51 @@ void test("a question open in its session is waited on, never work (githost#760)
     /Write to it and it goes on/,
   );
   assert.equal(on("asleep", null).state, "done");
+});
+
+void test("up with its last turn refused by Claude, it says so and why, never resting, working or deaf (githost#915)", () => {
+  const why = {
+    cause: "turn-refused",
+    why: "Claude refused its last turn: too large",
+    until: null,
+    next: "restart",
+    detail: "too large",
+    at: 9,
+  } as const;
+  const on = (
+    state: "running" | "unheard" | "asleep",
+    over: Partial<AgentSession> = {},
+  ) =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: Object.assign(session(null), {
+        state: state === "asleep" ? "asleep" : "running",
+        refused: why,
+        ...over,
+      }),
+      budget: null,
+      gone: null,
+    });
+  const up = on("running");
+  assert.deepEqual([up.label, up.at, up.live], ["Failed", 9, true]);
+  assert.match(up.why ?? "", /Claude refused its last turn: too large/);
+  assert.equal(up.refused, "wake");
+  // Taking no messages either: why it does nothing comes first, and only starting it again helps.
+  const deaf = on("unheard");
+  assert.equal(deaf.label, "Failed");
+  assert.equal(deaf.unheard, undefined);
+  assert.equal(deaf.refused, "restart");
+  // Asked again, a model that isn't there still isn't.
+  const lacks = { ...why, cause: "no-model" } as const;
+  assert.equal(on("running", { refused: lacks }).refused, "model");
+  assert.equal(on("unheard", { refused: lacks }).refused, "model");
+  // A question open there comes before it.
+  assert.equal(
+    on("running", { asking: { for: "input needed", since: 7 } }).label,
+    "Waiting for you",
+  );
+  // Another session's says nothing of this one.
+  assert.equal(on("running", { id: "s0" }).refused, undefined);
 });
 
 void test("a refused key is told from its other failures, asleep or ended, so its page can say where a new one goes", () => {

@@ -17,6 +17,7 @@ import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
 import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
 import migration0026 from "../../migrations/packs/0026-reach-sha256.sql";
+import migration0027 from "../../migrations/packs/0027-copied-comments.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -44,6 +45,7 @@ const packsMigrations: readonly Migration[] = [
     sql: migration0025,
   },
   { aspect: "packs", version: 26, name: "reach-sha256", sql: migration0026 },
+  { aspect: "packs", version: 27, name: "copied-comments", sql: migration0027 },
 ];
 
 /**
@@ -1084,9 +1086,9 @@ function markPurged(sql: SqlStorage): void {
 }
 
 /**
- * The code cache's epoch (code-cache.ts): moved by every swap that drops a pack, after which what
- * the dropped packs alone held is gone from storage, so cached reads of it must go too. 0 before
- * the first.
+ * The code cache's epoch (code-cache.ts): moved by a rewrite's swap, after which what only the old
+ * pack held is no longer served, so cached reads of it must go too. A repack drops no object, so what
+ * was cached before one stays good. 0 before the first.
  */
 function selectCacheEpoch(sql: SqlStorage): number {
   const [row] = sql
@@ -1098,7 +1100,7 @@ function selectCacheEpoch(sql: SqlStorage): number {
   return Number.isSafeInteger(n) ? n : 0;
 }
 
-/** A swap dropped packs: the code cache's values before it are read no more. */
+/** A rewrite let objects go: the code cache's values before it are read no more. */
 function bumpCacheEpoch(sql: SqlStorage): void {
   sql.exec(
     "INSERT INTO pack_work (name, due_at, cursor) VALUES ('cache_epoch', NULL, '1') " +
@@ -2541,6 +2543,11 @@ interface RemovalVal {
   /** Comments whose hunks it cleared, and those whose commit couldn't be read to tell. */
   readonly commentsCleared: number;
   readonly commentsUnchecked: number;
+  /**
+   * Null while it looks at the comments written here; then it looks at the ones copied from GitHub, and this is
+   * how many of those still have a hunk once it's done.
+   */
+  readonly commentsCopied: number | null;
   readonly error: string | null;
 }
 
@@ -2562,11 +2569,12 @@ type RemovalRow = {
   readonly let_go: number;
   readonly comments_cleared: number;
   readonly comments_unchecked: number;
+  readonly comments_copied: number | null;
   readonly error: string | null;
 };
 
 const REMOVAL_COLUMNS =
-  "id, commit_oid, state, asked_by_id, asked_by_owner_id, asked_at, job_id, look_job_id, count_job_id, confirmed_by_id, confirmed_by_owner_id, confirmed_at, rounds, clears, let_go, comments_cleared, comments_unchecked, error";
+  "id, commit_oid, state, asked_by_id, asked_by_owner_id, asked_at, job_id, look_job_id, count_job_id, confirmed_by_id, confirmed_by_owner_id, confirmed_at, rounds, clears, let_go, comments_cleared, comments_unchecked, comments_copied, error";
 
 const removalOf = (r: RemovalRow): RemovalVal => ({
   id: r.id,
@@ -2587,6 +2595,7 @@ const removalOf = (r: RemovalRow): RemovalVal => ({
   letGo: r.let_go,
   commentsCleared: r.comments_cleared,
   commentsUnchecked: r.comments_unchecked,
+  commentsCopied: r.comments_copied,
   error: r.error,
 });
 
@@ -2686,6 +2695,15 @@ function addRemovalComments(
     "UPDATE commit_removals SET comments_cleared = comments_cleared + ?, comments_unchecked = ? WHERE id = ?",
     cleared,
     unchecked,
+    id,
+  );
+}
+
+/** Removal `id` is at the comments copied from GitHub, and `left` of them still have a hunk. */
+function setRemovalCopied(sql: SqlStorage, id: number, left: number): void {
+  sql.exec(
+    "UPDATE commit_removals SET comments_copied = ? WHERE id = ?",
+    left,
     id,
   );
 }
@@ -2806,6 +2824,7 @@ export {
   confirmRemoval,
   addRemovalLetGo,
   addRemovalComments,
+  setRemovalCopied,
   setRemovalState,
   selectJob,
   selectJobRunning,

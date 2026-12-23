@@ -38,6 +38,8 @@ import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeLfs } from "../lfs/lfs-http.ts";
+import * as LfsSql from "../lfs/lfs-sql.ts";
 import { routeImages } from "../images/images-http.ts";
 import * as ImagesSql from "../images/images-sql.ts";
 import { routeDeployments } from "../deployments/deployments-http.ts";
@@ -60,6 +62,8 @@ import { routeExport } from "../export/export-http.ts";
 import { isBackup } from "../export/export.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
+import { routeGithubImport } from "../github-import/github-import-http.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
@@ -68,6 +72,7 @@ import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
 import { routeStarts } from "../starts/starts-http.ts";
 import * as StartsSql from "../starts/starts-sql.ts";
@@ -179,6 +184,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
   ...ImagesSql.migrations,
+  ...LfsSql.migrations,
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
@@ -190,11 +196,13 @@ const MIGRATIONS: readonly Migration[] = [
   ...TemplatesSql.migrations,
   ...CodeFront.migrations,
   ...ImportsSql.migrations,
+  ...GithubImportSql.migrations,
   ...ExportSql.migrations,
   ...SearchSql.migrations,
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
+  ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
@@ -257,6 +265,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "secret-scanning": routeSecretScanning,
   releases: routeReleases,
   images: routeImages,
+  lfs: routeLfs,
   deployments: routeDeployments,
   environments: routeDeployments,
   watches: routeWatches,
@@ -267,6 +276,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   template: routeTemplates,
   wiki: routeWiki,
   imports: routeImports,
+  "github-import": routeGithubImport,
   webhooks: routeWebhooks,
   export: routeExport,
 };
@@ -647,8 +657,17 @@ class RepoDomain extends DurableObject<Env> {
           routing.path === "/webhooks/body" ||
           (routing.request.method === "POST" &&
             HOOK_DELIVERY.test(routing.path)) ||
+          // A site administrator can also see whether it's whole, and what it stores, while it can still be restored.
+          // The check's report comes back as every job's does.
+          CHECK.test(routing.path) ||
+          (routing.request.method === "GET" &&
+            routing.path === "/packs/reclaim") ||
+          (routing.request.method === "POST" &&
+            JOB_REPORT.test(routing.path)) ||
           // Its parent's word reaches a deleted fork, and its owner asks which forks go with it.
           routing.path === "/forks/parent-told" ||
+          // A pull request from a deleted fork asks for the files its commits name.
+          routing.path === "/lfs/lent" ||
           routing.path === "/forks/going")
       )
     )
@@ -726,6 +745,16 @@ class RepoDomain extends DurableObject<Env> {
             PitrOps.parseEnded(await readJson(routing.request)),
           ),
         );
+      // Deleted only as the agent that made it. A path of its own, not a word on `DELETE /`: a version of githost
+      // that doesn't know it answers 404, and would have passed over the word and deleted by role alone.
+      case "own":
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        await RepoOps.removeRepo(access, Date.now(), true);
+        return new Response(null, { status: 204 });
       case "agent-work": {
         const { route, params } = matchRoute(
           REPO_ROUTES,
@@ -867,7 +896,7 @@ class RepoDomain extends DurableObject<Env> {
       } = Messages.parseConstruct(body);
       const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: packsAware(this.ctx.storage, sql), sql },
+        { storage: packsAware(this.ctx.storage, sql), sql, env: this.env },
         def,
         reservationId,
         now,
@@ -1032,6 +1061,11 @@ export { RepoDomain, ASPECT_ROUTES, MIGRATIONS };
 
 /** What the delivery consumer asks a repository of its own webhook's delivery: the request, then its record. */
 const HOOK_DELIVERY = /^\/webhooks\/\d+\/(?:prepare|deliveries)$/;
+
+/** Whether a repository has lost anything: a check started or read (packs/check-ops.ts), which changes nothing. */
+const CHECK = /^\/packs\/check(?:\/[^/]+)?$/;
+/** What a pack job came to (packs/jobs-ops.ts). */
+const JOB_REPORT = /^\/packs\/jobs\/[^/]+$/;
 
 /** What passes between a repository and its wiki (wiki-port.ts), whatever the state of either. */
 const BETWEEN_WIKI: ReadonlySet<string> = new Set([

@@ -89,6 +89,12 @@ const canAct = (f: {
   f.revokedAt === null &&
   (f.needs === null || f.needs === "asks" || f.needs === "idle");
 
+/** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
+const inTurn = (f: {
+  readonly runState: string;
+  readonly runResting: number | null;
+}): boolean => f.runState === "running" && f.runResting === null;
+
 /** One agent a person is told of: ids and reasons, never names or words, which are read as it's shown. */
 interface NeedsAgent {
   readonly agentId: number;
@@ -100,6 +106,17 @@ interface NeedsAgent {
   readonly until: number | null;
   /** The agent whose move it would be, if it could act: said once for all of those it made. */
   readonly lead: number | null;
+  /** For one that asked: whether it's in a turn, going on meanwhile. Null for any other need, and in a word told before this was said. */
+  readonly working: boolean | null;
+  /** The agent that started it; null where a person did. */
+  readonly startedBy: number | null;
+  /** For one that asked in a comment: the issue or pull request, as `issue/12` in a repository by id, which may not be the person's to read. */
+  readonly on: { readonly repoId: number; readonly thing: string } | null;
+  /**
+   * For one that asked in a message, or says its goal is done: the message that says so, by its id in the person's own
+   * Inbox, which has its words. Null for any other, where it isn't here yet, and in a word told before this was said.
+   */
+  readonly message: string | null;
 }
 
 /**
@@ -123,11 +140,16 @@ interface NeedsGroup {
   readonly about: number | null;
   /** The agent whose move it would be, if it could act, where that's the same for all of them. */
   readonly lead: number | null;
+  /**
+   * The computer that has to be put right, where it's one for all of them, and whose it is: the person's own, or the
+   * organization's whose agents these are. Null for anybody else's, and in a word told before this was said.
+   */
+  readonly runner: { readonly id: string; readonly of: number } | null;
 }
 
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
 interface NeedsStanding {
-  /** At most MAX_NAMED: those stuck first, then those that ask, and the longest first in each. */
+  /** At most MAX_NAMED of each need, so that many stuck leave none of the others unnamed: those stuck first, then those that ask, and the longest first in each. */
   readonly agents: readonly NeedsAgent[];
   /** All of them, each in one group; the most agents first. */
   readonly groups: readonly NeedsGroup[];
@@ -142,7 +164,7 @@ interface NeedsAnswer {
   })[];
 }
 
-/** The most agents one telling names. */
+/** The most agents one telling names of each need. */
 const MAX_NAMED = 20;
 /** The most agents one telling reads of each kind (theirs, and those that asked them). */
 const MAX_COUNTED = 200;
@@ -197,6 +219,7 @@ function madeOne(
             lastUntil: greatest(had.lastUntil, g.lastUntil),
             about: shared(had.about, g.about),
             lead: shared(had.lead, g.lead),
+            runner: had.runner?.id === g.runner?.id ? had.runner : null,
           },
     );
   }
@@ -217,6 +240,26 @@ const isInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v);
 const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 
+/** Where one asked, as it was told; undefined for what isn't one. */
+function onOf(v: unknown): NeedsAgent["on"] | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object") return undefined;
+  const repoId: unknown = Reflect.get(v, "repoId");
+  const thing: unknown = Reflect.get(v, "thing");
+  return isInt(repoId) && typeof thing === "string"
+    ? { repoId, thing }
+    : undefined;
+}
+
+/** The computer a group is stopped by, as it was told; undefined for what isn't one. */
+function runnerOf(v: unknown): NeedsGroup["runner"] | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object") return undefined;
+  const id: unknown = Reflect.get(v, "id");
+  const of: unknown = Reflect.get(v, "of");
+  return typeof id === "string" && isInt(of) ? { id, of } : undefined;
+}
+
 function agentOf(v: unknown): NeedsAgent | null {
   if (typeof v !== "object" || v === null) return null;
   const f = (k: string): unknown => Reflect.get(v, k);
@@ -226,13 +269,32 @@ function agentOf(v: unknown): NeedsAgent | null {
   const since = f("since");
   const until = f("until");
   const lead = f("lead");
+  const working = f("working") ?? null;
+  const startedBy = f("startedBy") ?? null;
+  const on = onOf(f("on") ?? null);
+  const message = f("message") ?? null;
   return isInt(agentId) &&
     isNeed(need) &&
     (why === null || typeof why === "string") &&
     isInt(since) &&
     isIntOrNull(until) &&
-    isIntOrNull(lead)
-    ? { agentId, need, why, since, until, lead }
+    isIntOrNull(lead) &&
+    (working === null || typeof working === "boolean") &&
+    isIntOrNull(startedBy) &&
+    on !== undefined &&
+    (message === null || typeof message === "string")
+    ? {
+        agentId,
+        need,
+        why,
+        since,
+        until,
+        lead,
+        working,
+        startedBy,
+        on,
+        message,
+      }
     : null;
 }
 
@@ -247,6 +309,7 @@ function groupOf(v: unknown): NeedsGroup | null {
   const lastUntil = f("lastUntil");
   const about = f("about");
   const lead = f("lead");
+  const runner = runnerOf(f("runner") ?? null);
   return isNeed(need) &&
     (cause === null || typeof cause === "string") &&
     isInt(count) &&
@@ -255,8 +318,9 @@ function groupOf(v: unknown): NeedsGroup | null {
     isIntOrNull(firstUntil) &&
     isIntOrNull(lastUntil) &&
     isIntOrNull(about) &&
-    isIntOrNull(lead)
-    ? { need, cause, count, since, firstUntil, lastUntil, about, lead }
+    isIntOrNull(lead) &&
+    runner !== undefined
+    ? { need, cause, count, since, firstUntil, lastUntil, about, lead, runner }
     : null;
 }
 
@@ -268,7 +332,7 @@ function standingOf(v: unknown): NeedsStanding | null {
   const more: unknown = Reflect.get(v, "more");
   if (
     !Array.isArray(list) ||
-    list.length > MAX_NAMED ||
+    list.length > MAX_NAMED * NEEDS.length ||
     !Array.isArray(grouped) ||
     grouped.length > MAX_GROUPS ||
     typeof more !== "boolean"
@@ -302,6 +366,7 @@ export type {
   NeedsAnswer as Answer,
 };
 export {
+  inTurn,
   GOAL,
   MAX_COUNTED,
   MAX_GROUPS,

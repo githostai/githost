@@ -30,6 +30,7 @@
 // Durable Objects take up to five minutes after an upload to move to the new code, so for that long both
 // versions answer, and they have to understand each other.
 //
+// --keep-disks leaves deleted codespaces' disks where they are this time (scripts/selfhost/remove-disks.ts).
 // --keep-live deploys over a live instance without the secrets folder (scripts/selfhost/keep-live.ts): each
 // Worker's vars from its live version, its secrets declared and kept where they are, nothing that needs a
 // secret made. --keep-images keeps the live Container images, so only Workers change, except those
@@ -178,6 +179,7 @@ const { values: flags } = parseArgs({
     "keep-live": { type: "boolean", default: false },
     "keep-images": { type: "boolean", default: false },
     "new-images": { type: "string" },
+    "keep-disks": { type: "boolean", default: false },
     "saved-keys-from": { type: "string" },
     "take-address-from": { type: "string" },
     undo: { type: "boolean", default: false },
@@ -1070,7 +1072,7 @@ if (newImages.size > 0 && !keepImages)
         const built = await newestBuilt(reg, repo, tag);
         if (built === undefined && newImages.has(c.key))
           fail(
-            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it daily, or by hand for this commit with only=${c.key}). Run it, then deploy again.`,
+            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it, started for this commit with only=${c.key}). Run it, then deploy again.`,
           );
         if (built === undefined) {
           say(
@@ -1098,7 +1100,7 @@ if (newImages.size > 0 && !keepImages)
       let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
-          `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it on main). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
+          `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it, started for that commit). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
         );
       if (m === null) {
         say(
@@ -1688,8 +1690,10 @@ if (move?.stage === "undone") {
 const folders = prod.engine.r2.find((b) => b.binding === "folders");
 if (folders !== undefined) {
   step("Deleted codespaces' disks");
-  for (const line of await removeForgotten(run, rn(folders.name), Date.now()))
-    say(`  ${line}`);
+  if (flags["keep-disks"]) say("  left where they are (--keep-disks)");
+  else
+    for (const line of await removeForgotten(run, rn(folders.name), Date.now()))
+      say(`  ${line}`);
 }
 
 step("Done");

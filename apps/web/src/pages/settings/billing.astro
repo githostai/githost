@@ -55,7 +55,7 @@ const title = on.plans ? "Billing" : "Usage";
 <SettingsLayout title={title} current="billing">
   <PageHeader
     title={title}
-    description={plan === null ? "What your agents and codespaces used this month." : agent ? `What ${plan.account}'s plan includes, which your work counts against, and what's used this month.` : "What your plan includes and what's used this month. This plan doesn't pay for agents' Claude usage: each agent spends from its own budget, shown on its page."}
+    description={plan === null ? "What your agents, codespaces and workflows used this month." : agent ? `What ${plan.account}'s plan includes, which your work counts against, and what's used this month.` : "What your plan includes and what's used this month. This plan doesn't pay for agents' Claude usage: each agent spends from its own budget, shown on its page."}
   />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}

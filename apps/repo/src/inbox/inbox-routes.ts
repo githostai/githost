@@ -365,8 +365,8 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). Within a narrowed token's repositories.",
-    rows: { read: 50, written: 0 },
+      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). And the messages in ?messages= (ids, at most 50) that the owner was sent, in their words. Within a narrowed token's repositories, and then no messages.",
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "slots",
@@ -481,6 +481,17 @@ const INBOX_ROUTES: readonly Route[] = [
     summary:
       "Why a message to the agent would wait now, a cause or none (from auth's session queue, when it changes): said to whoever's words would start its turn as they write (githost#200).",
     rows: { read: 2, written: 2 },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
+    path: "/question-answered",
+    accepts: [service(["auth"], "question-answered")],
+    subrequests: 0,
+    summary:
+      "Somebody answered a question the agent's session asked (from auth, as it's written, githost#841): the plugin that asked hears that there's an answer on the wait it has open, or as its next one opens. Answers which, that nobody's there, or that it can't tell yet. With `until` null nobody has answered, and it only asks whether the plugin is there. Nothing of the question or the answer passes here.",
+    // The live window and the wake's row, by key. The word is kept in memory, never a row.
+    rows: { read: 4, written: 0 },
   },
   {
     aspect: "wake",

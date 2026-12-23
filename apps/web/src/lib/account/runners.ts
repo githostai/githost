@@ -4,7 +4,7 @@
 // free disk, its sessions, folders and newest jobs) on its RunnerQueue (repo). The shapes are
 // lib/sessions.ts's Runner.
 //
-// Bounds, in subrequests: listRunners 1 (the Account's list);
+// Bounds, in subrequests: listRunners 1 (the Account's list); withAdders 1 (the directory's names);
 // loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
 // Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's remove, then the same on the runner's
@@ -22,6 +22,7 @@ import {
   agentsByLogins,
   isAgentId,
   MAX_NAMED,
+  namedByIds,
   namedByIdsWithRepos,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -204,6 +205,8 @@ export async function runnersAndRemoved(
 ): Promise<{
   readonly runners: Runner[];
   readonly removed: readonly RemovedRunner[];
+  /** Who added each of `runners`, by its id: withAdders names them. */
+  readonly addedBy: ReadonlyMap<string, number>;
   readonly codespaces: readonly WhereCodespace[];
   /** What a start in any of them would do now; null where they aren't the viewer's. */
   readonly inCodespaces: InCodespaces | null;
@@ -219,6 +222,7 @@ export async function runnersAndRemoved(
     runners: list.runners
       .filter((r) => r.revokedAt === null)
       .map((r) => runnerOf(r, owner.login, null)),
+    addedBy: new Map(list.runners.map((r) => [r.id, r.createdBy])),
     removed: list.removed.flatMap((r) =>
       r.revokedAt === null
         ? []
@@ -245,6 +249,49 @@ export async function runnersAndRemoved(
       list.inCodespaces === null
         ? null
         : { ...list.inCodespaces, back: false, left: null },
+  };
+}
+
+/** The runners with who added each, and the names of `also` with them: the directory's one read, none for nobody. */
+export async function withAdders(
+  s: Services,
+  list: {
+    readonly runners: readonly Runner[];
+    readonly addedBy: ReadonlyMap<string, number>;
+  },
+  also: readonly number[] = [],
+): Promise<{
+  readonly runners: Runner[];
+  readonly nameOf: (id: number) => string | null;
+  /** How an agent's access ended, so that no token of its works; null where it hasn't, or githost doesn't know. */
+  readonly endedOf: (id: number) => "revoked" | "retired" | null;
+}> {
+  const ids = [...new Set([...list.addedBy.values(), ...also])].slice(
+    0,
+    MAX_NAMED,
+  );
+  if (ids.length === 0)
+    return {
+      runners: [...list.runners],
+      nameOf: () => null,
+      endedOf: () => null,
+    };
+  s.budget.spend("directory names by id");
+  const named = await namedByIds(await s.directory(), ids);
+  const nameOf = (id: number): string | null =>
+    named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null;
+  return {
+    runners: list.runners.map((r) => {
+      const by = list.addedBy.get(r.id);
+      return { ...r, createdBy: by === undefined ? null : nameOf(by) };
+    }),
+    nameOf,
+    endedOf: (id) => {
+      const agent = named.agents.get(id);
+      if (agent === undefined) return null;
+      if (agent.retiredAt !== undefined) return "retired";
+      return agent.revoked ? "revoked" : null;
+    },
   };
 }
 

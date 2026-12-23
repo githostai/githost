@@ -16,14 +16,14 @@ import {
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Keys from "../../keys/keys.ts";
+import * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as KeyGivenActor from "../key-given/key-given-actor.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import * as TenantClient from "../tenant-client.ts";
-import { KEY_REPOS } from "../tenant-routes.ts";
+import { KEY_ACCOUNTS, KEY_REPOS } from "../tenant-routes.ts";
 import { contract } from "../tenant-parse.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
@@ -98,7 +98,8 @@ function agentKeys(
 
 /**
  * `GET /reach/agent-keys/:accountId/uses?after=`, at the agent's home: what it has, asked of each
- * repository on the list as it stands now (at most KEY_REPOS). For those who may read the agent's pages,
+ * repository on the list as it stands now (at most KEY_REPOS), and on the first page each person or organization whose
+ * key it was given by name (KEY_ACCOUNTS; `moreAccounts` when there are others). For those who may read the agent's pages,
  * on their full credential: it names keys of repositories a narrower one may not cover. One that can't be
  * asked fails the page, so nobody starts an agent from a list that left a key out.
  */
@@ -109,52 +110,172 @@ async function agentKeyUses(
 ): Promise<Reach.AgentKeyUses> {
   const { context } = access;
   const { sql, env } = context;
-  ViewsOps.requireAgentReader(access, accountId);
+  const chain = ViewsOps.requireAgentReader(access, accountId);
   const reader = TenantAuth.principalOf(access);
   TenantAuth.requireFullCredential(reader);
   const listed = ReachSql.selectAgentKeys(sql, accountId, after, KEY_REPOS + 1);
   const asked = listed.slice(0, KEY_REPOS);
+  const whoseKeys =
+    after > 0
+      ? []
+      : ReachSql.selectAgentKeyAccounts(sql, accountId, KEY_ACCOUNTS + 1);
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "keys", for: reader.id },
     rid: crypto.randomUUID(),
   });
-  const given = await Promise.all(
-    asked.map(async (repoId) => ({
-      repoId,
-      keys: await KeysClient.givenTo(
-        { KeysDomain: env.KeysDomain, token },
-        { repoId },
-        accountId,
-      ),
-    })),
-  );
-  // The repositories and who gave each key: one batch.
+  const keys = { KeysDomain: env.KeysDomain, token };
+  const [given, byName, toRepos] = await Promise.all([
+    Promise.all(
+      asked.map(async (repoId) => ({
+        repoId,
+        keys: await KeysClient.givenTo(keys, { repoId }, accountId),
+      })),
+    ),
+    Promise.all(
+      whoseKeys.slice(0, KEY_ACCOUNTS).map(async (whose) => ({
+        whose,
+        keys: await KeysClient.givenTo(keys, { accountId: whose }, accountId),
+      })),
+    ),
+    after > 0 || context.entity.kind === "User"
+      ? null
+      : KeysClient.givenRepos(keys, {
+          accountId: context.entity.tenantId,
+        }).catch((error: unknown) => {
+          // Null says they weren't asked, and the page then says it has any its organization gave a repository.
+          // The keys it was given by name still stand.
+          console.error("reach: an organization's keys weren't asked", error);
+          return null;
+        }),
+  ]);
+  const writes =
+    toRepos === null
+      ? []
+      : ReachSql.rankedRepos(
+          sql,
+          accountId,
+          chain,
+          ReachSql.lowestRank([reader.id, ...reader.chain], {
+            public: true,
+            direct: true,
+          }),
+          [...new Set(toRepos.given.map((g) => g.repoId))],
+          0,
+          null,
+          Keys.MAX_GIVEN_REPOS,
+        ).filter((r) => r.rank >= ReachSql.rankOf("write"));
+
+  // The repositories, the accounts and who gave each key: one batch.
   const named = await namedByIdsWithRepos(
     context.directory,
-    given.flatMap(({ keys }) => keys.map((k) => k.givenBy)),
+    [
+      ...given.flatMap(({ keys }) => keys.map((k) => k.givenBy)),
+      ...byName.flatMap(({ whose, keys }) =>
+        keys.length === 0 ? [] : [whose, ...keys.map((k) => k.givenBy)],
+      ),
+      ...(writes.length === 0 ? [] : [context.entity.tenantId]),
+    ],
     given.flatMap(({ repoId, keys }) => (keys.length === 0 ? [] : [repoId])),
   );
   // As its home has it now: what it had when it was revoked isn't its again.
   const endedAt = ReachSql.selectStanding(sql, accountId)?.endedAt ?? null;
+  const hasNow = (all: readonly Keys.Given[]): Reach.AgentKey[] =>
+    all
+      .filter((k) => endedAt === null || k.givenAt > endedAt)
+      .map((k) => ({ ...k, givenByLogin: loginOf(named, k.givenBy) }));
   const repos = given.flatMap(({ repoId, keys }) => {
-    const has = keys.filter((k) => endedAt === null || k.givenAt > endedAt);
+    const has = hasNow(keys);
     if (has.length === 0) return [];
     return [
       {
         repoId,
         fullName: fullNameOf(named.repos.get(repoId)),
         mayTakeAway: mayManage(context, reader, repoId),
-        keys: has.map((k) => ({
-          ...k,
-          givenByLogin: loginOf(named, k.givenBy),
-        })),
+        keys: has,
       },
     ];
   });
+  const inPerson = !isAgentId(reader.id);
+  const owns = inPerson && TenantAuth.isOwner(access, reader);
+  const accounts = byName.flatMap(({ whose, keys }) => {
+    const has = hasNow(keys);
+    if (has.length === 0) return [];
+    const account = named.accounts.get(whose);
+    return [
+      {
+        accountId: whose,
+        login: account?.login ?? null,
+        type:
+          account?.type === "Organization"
+            ? ("Organization" as const)
+            : ("User" as const),
+        // Their own keys' front settles it, in person (account-keys-ops.ts).
+        mayTakeAway:
+          whose === context.entity.tenantId
+            ? owns
+            : inPerson && whose === reader.id,
+        keys: has,
+      },
+    ];
+  });
+  const ours = loginOf(named, context.entity.tenantId);
+  const through =
+    toRepos === null
+      ? null
+      : throughOf(
+          // One it was given by name it has everywhere, there too.
+          {
+            ...toRepos,
+            given: toRepos.given.filter(
+              (g) =>
+                !accounts.some(
+                  (a) =>
+                    a.accountId === context.entity.tenantId &&
+                    a.keys.some((k) => k.number === g.number),
+                ),
+            ),
+          },
+          new Map(
+            writes.flatMap(({ repoId }) => {
+              const repo = DirectorySql.selectRepo(sql, repoId);
+              return repo === undefined || ours === null
+                ? []
+                : [[repoId, ours + "/" + repo.name] as const];
+            }),
+          ),
+          owns,
+        );
   return {
+    accounts,
+    moreAccounts: whoseKeys.length > KEY_ACCOUNTS,
+    through,
     repos,
     next: listed.length > asked.length ? (asked.at(-1) ?? null) : null,
   };
+}
+
+/** What `toRepos` gave the repositories in `names`, a key at a time. */
+function throughOf(
+  toRepos: Keys.GivenRepos,
+  names: ReadonlyMap<number, string>,
+  mayTakeAway: boolean,
+): Reach.AgentKeysThrough {
+  const keys = new Map<
+    number,
+    {
+      readonly number: number;
+      readonly name: string;
+      readonly at: { fullName: string; until: number | null }[];
+    }
+  >();
+  for (const { repoId, number, name, until } of toRepos.given) {
+    const fullName = names.get(repoId);
+    if (fullName === undefined) continue;
+    const key = keys.get(number) ?? { number, name, at: [] };
+    keys.set(number, key);
+    key.at.push({ fullName, until });
+  }
+  return { keys: [...keys.values()], more: toRepos.more, mayTakeAway };
 }
 
 /** `keysBy`'s place: past a repository (`7`), or within one, past one of its uses (`7:2.0`). */

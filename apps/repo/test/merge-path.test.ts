@@ -441,6 +441,46 @@ describe("MergePath", () => {
     expect(out.runs).toEqual([["triage/no-merges", "refuse", C]]);
   });
 
+  it("has a queue's squash authored by whoever opened the pull request, as a merge made directly does", async () => {
+    const params = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      const enqueuer = { accountId: OWNER, ownerId: null };
+      await MergePath.queueGroup(w.access, {
+        number: n,
+        base: "main",
+        onto: A,
+        head: B,
+        method: "squash",
+        message: "group",
+        enqueuer,
+        by: actBy(enqueuer),
+      });
+      return w.calls.find((c) => c.action === "merge")?.params;
+    });
+    expect(params).toMatchObject({
+      name: "octo",
+      author: { name: "octo/helper" },
+    });
+  });
+
+  it("has a squash of one copied from GitHub authored by whoever opened it there", async () => {
+    const author = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      w.access.context.sql.exec(
+        "UPDATE issues SET author_id = 0, author_owner_id = NULL, author_outside = 'github:583231:octocat' WHERE number = ?",
+        n,
+      );
+      await MergePath.merge(w.access, asOwner, n, { method: "squash" });
+      return w.calls.find((c) => c.action === "merge")?.params["author"];
+    });
+    expect(author).toEqual({
+      name: "octocat",
+      email: "583231+octocat@users.noreply.github.com",
+    });
+  });
+
   it("computes a stale gate, merges through the engine, and moves the base with its pack in one transaction", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => merged());
@@ -1975,6 +2015,8 @@ describe("MergePath", () => {
           { method: "merge" },
           T0,
         );
+        // What it lands later by itself doesn't say its agent was at work here (githost#907).
+        context.sql.exec("DELETE FROM agent_acted").toArray();
         for (const type of ["merge/compute", "merge/auto"] as const)
           await MergeActor.receive(
             { context: access.context },
@@ -1982,17 +2024,19 @@ describe("MergePath", () => {
           );
         return {
           tip: tipOf(access),
+          atWork: context.sql.exec("SELECT * FROM agent_acted").toArray(),
           auto: MergeSql.selectAutoMerge(context.sql, n),
           off: EventsSql.selectAfter(context.sql, 0, 1000)
             .map((e) => e.type)
             .filter((t) => t.startsWith("merge.auto_merge_")),
         };
       });
-    expect((await attempt("write")).tip).toBe(C);
+    expect(await attempt("write")).toMatchObject({ tip: C, atWork: [] });
     // Narrowed since: nothing lands, and auto-merge is off, disabled as GitHub says it when
     // whoever turned it on loses write, not refused.
     expect(await attempt("read")).toEqual({
       tip: A,
+      atWork: [],
       auto: null,
       off: ["merge.auto_merge_enabled", "merge.auto_merge_disabled"],
     });

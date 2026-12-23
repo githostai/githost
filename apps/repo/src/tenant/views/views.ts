@@ -84,12 +84,20 @@ type ViewItem =
       readonly standing: Needs.Standing;
     }
   | Reworded
-  | IssueStands;
+  | IssueStands
+  | TitlesCleared;
 
 /** An issue where the sender's agents acted was deleted, restored or deleted for good (deleted-issues). */
 interface IssueStands extends DeletedIssues.Ref {
   readonly kind: "issue";
   readonly state: DeletedIssues.State;
+}
+
+/** A repository of the sender's forgot what its pushes were titled, up to a row of the sender's feed (feed-titles.ts). */
+interface TitlesCleared {
+  readonly kind: "titles-cleared";
+  readonly repoId: number;
+  readonly upTo: number;
 }
 
 /** The account's comment or review says something else now, or nothing: its activity follows. */
@@ -194,6 +202,12 @@ interface AgentRepo {
   readonly tenantId: number;
   readonly role: Reach.Role;
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /**
+   * Whether the reader changes its role on the repository's own page: they administer it, and the account was given
+   * that role there, not by one on every repository. False elsewhere, where the reader's role isn't known here.
+   */
+  readonly mayChange: boolean;
 }
 
 interface AgentReposAnswer {
@@ -246,7 +260,7 @@ const WRITES_LOOKED = 100;
 const WRITES_AMONG = 200;
 
 /**
- * `GET /views/writes`, to api as an agent starts (githost#755): where to ask whether it may write, as its home knows
+ * `GET /views/writes`, to api and auth as an agent starts (githost#755): where to ask whether it may write, as its home knows
  * it. It can be a moment behind, so it never decides: each repository named is asked. One just given can be missed
  * until the next start.
  */
@@ -257,6 +271,11 @@ interface Writes {
   readonly first: readonly number[];
   /** It writes in others too, or in all of its home's, however many those are today. */
   readonly several: boolean;
+  /**
+   * The one repository it works in (githost#938): the only one it writes in, else, writing in none, the only one it
+   * has any role in. null: it has none, or there's no one to choose.
+   */
+  readonly only: number | null;
 }
 
 /** `GET /views/public`: the repositories it answers, and how many the agent worked in it looks at, at most. */
@@ -282,6 +301,7 @@ export {
   PUBLIC_WORKED,
 };
 export type {
+  TitlesCleared,
   Writes,
   ViewItem as Item,
   Reworded,

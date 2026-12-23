@@ -111,7 +111,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (an id): every repository on the instance, those deleted that can still be undeleted among them, by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt, deletedAt}], deletedAt null for one that's there, a full page linking the next.",
+      "?limit (≤500)&after (an id): every repository on the instance, those deleted that can still be restored among them (by themselves or with their organization), by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt, deletedAt}], deletedAt null for one that's there, a full page linking the next.",
   },
   {
     aspect: "admin",
@@ -651,18 +651,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 11,
+    subrequests: CALLER_CALLS + 14,
     summary:
-      "GitHub's codespaces: the person's own, last used first, then their agents' machines they may open (program#474, #394), by one cursor. ?repository_id= (the directory, 1), the person's own at their Account (1) and their names (1); on a page with none of their own, the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
+      "GitHub's codespaces: the person's own, last used first, then their agents' machines they may open (program#474, #394), by one cursor. ?repository_id= (the directory, 1), the person's own at their Account (1) their name (1) and repositories (2); where they leave room on the page, the person's organizations (1), the listing of each owner they belong to, their own first (≤ 4, at once), the owners' names and their goals' repositories as the caller reads them (3). {total_count, codespaces}, Link-paged by cursor; none for an agent. rest listOwnCodespaces (its bound is the same list by a repository's name, which this path doesn't look up).",
   },
   {
     aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/codespaces",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 11,
+    subrequests: CALLER_CALLS + 14,
     summary:
-      "The caller's codespaces on this repository: their own, then their agents' machines whose latest goal is in it. The repository as the caller reads it (2), the person's own on it (1), and their names (1) or the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
+      "The caller's codespaces on this repository: their own, then their agents' machines whose latest goal is in it. The repository as the caller reads it (2), the person's own on it (1), their name (1) and repositories (2); where they leave room on the page, the person's organizations (1), each owner's listing for it (≤ 4), names and the repositories the caller reads (3). rest listOwnCodespaces.",
   },
   {
     aspect: "rest",
@@ -815,7 +815,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first, each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
+      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first (or with ?need= and ?why=, the first 20 of those alone), each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
   },
   {
     aspect: "rest",
@@ -825,6 +825,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 6,
     summary:
       "Home, read 2 (the wiki's What-the-main-pages-read), ?time_zone=<IANA, default UTC>: what the agents the person answers for spent today and the 7 days before in the reader's days, `since` when it's counted, `basis: estimate`, what's left of their budgets, when that runs out at the last hour's pace, how many made by a person have no budget, and the leads (≤20) with their days, and `left_out` as /user/home/stops: the person's organizations (1), each owner's Tenant GET /agents/spend (≤4, at once), the owners' names (1): rest homeSpend (≤6). An agent is 403; none read is 503.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/user/spend",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 31, default 7, today included>&day=<one of them, as 2026-12-21: the total and the lists are of it alone>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -3356,9 +3365,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (2).",
   },
   {
     aspect: "rest",
@@ -4870,6 +4879,33 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/repos/:owner/:repo/github-import",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues and pull requests): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/repos/:owner/:repo/github-import",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Copy a GitHub repository's issues and pull requests here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/repos/:owner/:repo/github-import",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Stop the copy (members:admin): what came stays, and it can go on later. 200 GithubImport.View; 404 when there's none. Directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/repos/:owner/:repo/mirror",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -5064,6 +5100,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "204: a comment deleted on the caller's seal: rest deleteComment (≤2).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it with a role there), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: a comment unpinned on the caller's seal: rest unpinComment (≤2).",
   },
   {
     aspect: "rest",
@@ -6527,6 +6581,25 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "{verdict: done | not_yet, reason, version?}: whoever set the goal, or someone above them, calls it: the agent by login (1), auth's POST /goal/calls (1), the names (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/questions",
+    accepts: [raw],
+    // auth asks three of its own: its chain's organization, whose computer it's on, and whether its plugin is there.
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What the agent's Claude Code asks before it goes on, whole, with the newest that ended: the agent by login (1), auth's GET /questions (1), which decides who may read, the people's names (1). {open, ended, there}.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/users/:agent/questions/:id/answer",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{digest, answer: yes|no, words?}: a person answers what the agent asks: the agent by login (1), auth's POST /questions/:id/answer (1), which decides who may and what may be allowed here, the names (1). {question, there}.",
   },
   {
     aspect: "principals",

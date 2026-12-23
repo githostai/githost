@@ -176,7 +176,8 @@ const headMissing = (
 
 interface PullMerged {
   readonly at: Repo.Millis;
-  readonly by: Repo.Actor;
+  /** Somebody on GitHub, where it was merged there before it was copied here. */
+  readonly by: Repo.Author;
   readonly oid: Repo.Oid;
   readonly method: PullMergedMethod;
 }
@@ -252,10 +253,15 @@ interface PullDef extends PullRef {
 }
 
 /** What the pulls aspect stores and reads: a pull without the merge aspect's parts. */
+/** Why a pull request's commits aren't here: a removal let go of them, or it was copied without them. */
+type PullCommitsGone = "removed" | "copied";
+
 interface PullStored extends PullDef, Repo.Versioned {
   readonly issue: Issues.Val;
   /** Null for a head in this repository. */
   readonly headCopy: PullHeadCopy | null;
+  /** Only where its commits aren't here: it has no diff then, and can't be reopened. */
+  readonly commitsGone?: PullCommitsGone | undefined;
   readonly maintainerCanModify: boolean;
   /** A merged pull is closed too (its issue part's state). */
   readonly merged: PullMerged | null;
@@ -348,6 +354,15 @@ interface PullFailingCheck {
   readonly url: string | null;
 }
 
+/** A commit's check runs and statuses in one word: failing over running over passing. */
+type PullChecksState = "success" | "failure" | "pending";
+
+/** Whether an approved pull is ready in truth: a check at its head may still run, or have failed, that no rule requires. */
+interface PullApprovedChecks {
+  /** Null: it isn't approved, nothing reported there, or the caller may not read checks. */
+  readonly approvedChecks: PullChecksState | null;
+}
+
 /** The whole pull: its stored part, and its auto-merge and queue entry (the merge aspect's). */
 interface PullVal extends PullStored {
   readonly autoMerge: PullAutoMerge | null;
@@ -425,7 +440,7 @@ interface ReviewRef extends Repo.Ref {
 
 interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly pull: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly state: ReviewState;
   readonly body: string;
@@ -448,6 +463,8 @@ interface ReviewCreate {
   readonly event?: ReviewVerdict | undefined;
   readonly body?: string | undefined;
   readonly commitOid?: Repo.Oid | undefined;
+  /** The base branch the reviewer's page showed: an approval is taken only on that one (pulls-base-read.ts). */
+  readonly base?: string | undefined;
   readonly comments?: readonly ReviewCommentCreate[] | undefined;
   /** The reviewer's teams (code owners), resolved by the route. */
   readonly teams?: readonly number[] | undefined;
@@ -500,7 +517,7 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly commentId: number;
   readonly pull: number;
   readonly reviewId: number | null;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly body: string;
   readonly path: string;
@@ -634,14 +651,22 @@ interface PullVerdicts {
  * merge box (merge aspect), files and commits (the code aspect) are read beside it.
  */
 interface PullPageRead {
-  readonly pull: PullStored;
+  readonly pull: PullStored & Partial<PullApprovedChecks>;
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
+  readonly fresh: Issues.Fresh | null;
+  /** The conversation's pinned comments, oldest first. */
+  readonly pinned: readonly Issues.Pinned[];
   readonly reviews: readonly ReviewVal[];
   /** The sidebar's reviewers: each one's standing review, whatever the timeline window holds. */
   readonly verdicts: PullVerdicts;
   /** The newest PAGE_THREADS, oldest first; `next` is set when older ones are left out. */
   readonly threads: Repo.Page<ReviewThreadVal>;
+  /**
+   * How many comments others have left on lines since `since`, at most Issues.FRESH_MOST: replies, and those in no
+   * review. A review's own are in it, and `fresh` counts that. 0 when it wasn't asked.
+   */
+  readonly freshLines: number;
   /** Every unresolved thread, shown or not, so a reader learns of those left out. */
   readonly unresolved: number;
   /** The caller's own pending review, if they have one. */
@@ -693,6 +718,8 @@ export type {
   PullDef as Def,
   PullStored as Stored,
   PullListed as Listed,
+  PullApprovedChecks as ApprovedChecks,
+  PullChecksState as ChecksState,
   PullListedChecks as ListedChecks,
   PullListedStatus as ListedStatus,
   PullStanding as Standing,
@@ -728,6 +755,7 @@ export type {
   Applied,
   AppliedElsewhere,
   PullApplies as Applies,
+  PullCommitsGone as CommitsGone,
   PullAppliesIn as AppliesIn,
 };
 export {

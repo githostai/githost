@@ -205,9 +205,25 @@ export function shots(s: Seed): Shot[] {
       path: "/notifications/new",
     },
     {
+      id: "agents-find",
+      title: "Agents found by part of their name, and what each is doing",
+      path: "/agents/find?name=bot",
+    },
+    {
+      id: "agents-needs",
+      title:
+        "Just the agents Home counts for one thing, such as not getting messages",
+      path: "/agents/needs?need=unheard",
+    },
+    {
       id: "agents-stopped",
       title: "Your agents that aren't running, why, and Restart",
       path: "/agents/stopped",
+    },
+    {
+      id: "agents-spend",
+      title: "Where the money went: which agents spent the most, and on what",
+      path: "/agents/spend",
     },
     { id: "orgs", title: "Your organizations", path: "/orgs" },
     {

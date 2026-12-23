@@ -39,7 +39,13 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   chain: ["ada"],
   personRevoked: false,
   may,
-  uses: { keys: null, next: null, claudeLogin: null },
+  uses: {
+    through: null,
+    keys: null,
+    next: null,
+    moreAccounts: false,
+    claudeLogin: null,
+  },
   goal: null,
   halt: null,
   unavailable: false,
@@ -49,6 +55,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   timer: null,
   tasks: null,
   lost: null,
+  offline: null,
   neverRan: false,
   unbegun: false,
   afresh: false,
@@ -115,6 +122,7 @@ const endedSession: AgentSession = {
   endedBy: "ada",
   unheardSince: null,
   asleepWhy: null,
+  wokeUnread: null,
   queued: false,
   wokenBy: null,
   wokenAt: null,
@@ -135,6 +143,8 @@ const endedSession: AgentSession = {
   remoteControlUrl: null,
   remoteControlLink: null,
   asking: null,
+  setup: null,
+  refused: null,
 };
 
 /** That agent as ada sees it. */
@@ -309,6 +319,17 @@ void test("its box says when it reads what's written: working, resting, and noth
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
+  // Resting on a computer that's offline: nothing brings it back until that's back or it moves (githost#926).
+  for (const state of ["done", "starting"])
+    assert.equal(
+      waitsFor({
+        ...head,
+        stateKnown: true,
+        offline: "laptop",
+        state: { ...head.state, state, why: null },
+      }),
+      "scout's computer, laptop, is offline. scout reads this once laptop is back, or when it starts somewhere else.",
+    );
   // Out of budget waits for money; out of Claude usage doesn't (githost#470).
   assert.equal(
     at("exhausted", { next: "fund" }),
@@ -587,6 +608,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     clauses: [],
     since: 1_000,
     asking: null,
+    setup: null,
     asked: null,
     wroteBack: null,
   } as const;
@@ -856,6 +878,7 @@ void test("writing to an agent that has never been at work starts it, and the bo
           exhaustedAt: 5,
           unpriced: [],
           low: null,
+          spentBelow: 0,
         },
       },
     }),

@@ -12,6 +12,8 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { sessionAskingOf } from "@githost/lib/session-asking";
+import { sessionFailedTurnOf } from "@githost/lib/session-failed-turn";
+import { sessionSetupOf } from "@githost/lib/session-setup";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
@@ -50,6 +52,7 @@ import {
   type Goal,
   type JobKind,
   type JobKey,
+  type JobWiki,
   type JobKit,
   type JobResult,
   type JobSpec,
@@ -264,8 +267,23 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     transcript: v.transcript === true ? true : undefined,
     message: optStr(v, "message", MAX_TOLD),
     saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
+    saved: savedOf(v.saved),
+    unsaved: v.unsaved === true ? true : undefined,
     deleted: deletedWithOf(v.deleted),
   };
+}
+
+function savedOf(
+  v: unknown,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 10)
+    return contract("saved must be at most 10");
+  return v.map((s: unknown) => {
+    if (!isObject(s) || !isText(s.repo) || !isText(s.ref))
+      return contract("each saved must have a repo and a ref");
+    return { repo: s.repo, ref: s.ref };
+  });
 }
 
 function takenOverOf(v: unknown): JobSpec["taken_over"] {
@@ -295,6 +313,19 @@ function devcontainerOf(v: unknown): JobDevcontainer | undefined {
   if (v === undefined) return undefined;
   const d = jobDevcontainerOf(v);
   return typeof d === "string" ? contract("spec." + d) : d;
+}
+
+/** A repository's wiki, beside its code. */
+function wikiOf(v: unknown): JobWiki | undefined {
+  if (v === undefined) return undefined;
+  if (
+    !isObject(v) ||
+    !isText(v.url) ||
+    typeof v.bytes !== "number" ||
+    !isCount(v.bytes)
+  )
+    return contract("spec.wiki must be {url, bytes}");
+  return { url: v.url, bytes: v.bytes };
 }
 
 function kitOf(v: unknown): JobKit | undefined {
@@ -396,11 +427,13 @@ function specOf(v: unknown): JobSpec {
     taken_over: takenOverOf(v.taken_over),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
+    moved: v.kind === "stop" && v.moved === true ? true : undefined,
     transcripts: v.transcripts === false ? false : undefined,
     cut: optStr(v, "cut"),
     pressed: v.kind === "wake" && v.pressed === true ? true : undefined,
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
+    wiki: wikiOf(v.wiki),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,
     key: v.kind === "key" ? jobKeyOf(v.key) : undefined,
     by_id:
@@ -726,6 +759,8 @@ function parseReport(body: Json): Report {
         remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
         asking: sessionAskingOf(s.asking),
+        setup: sessionSetupOf(s.setup),
+        failed_turn: sessionFailedTurnOf(s.failed_turn),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,

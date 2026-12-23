@@ -635,6 +635,7 @@ const idp = await claimIdp(BASE, [
   "otto",
   "pj-lena",
   "fern",
+  "passing-by",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -1416,6 +1417,9 @@ jobs:
         'class="repo-owner" href="/acceptance">acceptance<',
       ],
     ],
+    // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
+    ["/acceptance/atlas.wiki", ["Home.md"]],
+    ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -1436,6 +1440,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -2421,6 +2426,161 @@ jobs:
   );
 
   await check(
+    "left off: a conversation opens at the first comment after where its reader got to, and says how many are new",
+    async () => {
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const auth = `Bearer ${builder.token}`;
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth,
+        body: { title: "Left off", body: "Which one goes first?" },
+      });
+      const comments = async (n: number): Promise<void> => {
+        for (let i = 0; i < n; i++)
+          await api("POST", `${v3}/issues/${String(issue.number)}/comments`, {
+            auth,
+            body: { body: `Finding ${String(i + 1)}.` },
+          });
+      };
+      await comments(25);
+      const path = `/acceptance/atlas/issues/${String(issue.number)}`;
+      const says = "since you left off";
+      const first = await b.get(path);
+      const told = /<template data-left-off="([^"]*)"/.exec(first.html)?.[1];
+      if (told === undefined)
+        throw new Error(`${path} doesn't keep where its reader left off`);
+      expect(!first.html.includes(says), "a first visit has something new");
+      const place = JSON.parse(
+        told.replaceAll("&quot;", '"').replaceAll("&#34;", '"'),
+      ) as Record<string, unknown>;
+      const reached = async (body: unknown): Promise<number> =>
+        (
+          await b.send(
+            "/-/read/reached",
+            new TextEncoder().encode(JSON.stringify(body)),
+          )
+        ).status;
+      const { repoId, number, at } = place;
+      expect((await reached({ repoId, number, at })) === 204, "not kept");
+      for (const body of [{}, { repoId, number, at: "now" }, { number, at }])
+        expect(
+          (await reached(body)) === 400,
+          `reached took ${JSON.stringify(body)}`,
+        );
+      expect(
+        !(await b.get(path)).html.includes(says),
+        "read to the end, and something is new",
+      );
+      // More than the last 20 the page always shows, so the first new one would be folded away.
+      await comments(30);
+      const back = await b.get(path);
+      expect(
+        back.html.includes("30 new comments</a> since you left off") &&
+          back.html.includes('href="#left-off"'),
+        "30 new comments aren't said",
+      );
+      const line = back.html.indexOf('id="left-off"');
+      const next = back.html.indexOf('id="issuecomment-', line);
+      expect(
+        line !== -1 &&
+          back.html.slice(0, line).includes("Finding 19.") &&
+          /Finding \d+\./.exec(back.html.slice(next))?.[0] === "Finding 1.",
+        "the line isn't above the first new comment",
+      );
+      const v = await audit(path, back.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Read again, nothing's open in the middle: what's drawn and what's said to be hidden are all 55.
+      expect(
+        (await reached({ repoId, number, at: Date.now() })) === 204,
+        "kept",
+      );
+      const whole = (await b.get(path)).html;
+      const drawn = whole.match(/id="issuecomment-\d+"/g)?.length ?? 0;
+      const hidden = Number(/(\d+) more items/.exec(whole)?.[1]);
+      expect(
+        drawn + hidden === 55,
+        `${String(drawn)} are drawn, and ${String(hidden)} said to be hidden`,
+      );
+    },
+  );
+
+  await check(
+    "pinned: what was decided is under the description, on an issue and a pull request, wherever the conversation is folded",
+    async () => {
+      const v3 = "/api/v3/repos/acceptance/atlas";
+      const auth = `Bearer ${builder.token}`;
+      const issue = await api<{ number: number }>("POST", `${v3}/issues`, {
+        auth,
+        body: { title: "Decided", body: "Friday or Monday?" },
+      });
+      const n = String(issue.number);
+      const say = async (body: string): Promise<number> =>
+        (
+          await api<{ id: number }>("POST", `${v3}/issues/${n}/comments`, {
+            auth,
+            body: { body },
+          })
+        ).id;
+      const pin = (id: number) =>
+        api("PUT", `${v3}/issues/comments/${String(id)}/pin`, { auth });
+      for (let i = 0; i < 24; i++) await say(`Before ${String(i)}.`);
+      const friday = await say("Friday it is.");
+      for (let i = 0; i < 24; i++) await say(`After ${String(i)}.`);
+      const path = `/acceptance/atlas/issues/${n}`;
+      const monday = await say(
+        `Monday, changing [Friday](${path}#issuecomment-${String(friday)}).\n\nThe pass has to run over a weekend first.`,
+      );
+      expect(
+        !(await b.get(path)).html.includes('id="pinned"'),
+        "nothing's pinned, and it says so",
+      );
+      await pin(monday);
+      await pin(friday);
+      const page = await b.get(path);
+      const top = page.html.slice(
+        page.html.indexOf('id="pinned"'),
+        page.html.indexOf('<ol class="conv-list"'),
+      );
+      const [first, second] = [
+        top.indexOf(`id="pinned-${String(friday)}"`),
+        top.indexOf(`id="pinned-${String(monday)}"`),
+      ];
+      expect(first !== -1 && second > first, "they aren't oldest first");
+      expect(
+        top.slice(first, second).includes("A later pin refers to this") &&
+          top.slice(first, second).includes("“Monday, changing Friday.”") &&
+          !top.slice(second).includes("A later pin refers to this"),
+        "the changed one doesn't lead to the change, or both do",
+      );
+      expect(
+        page.html.includes("2 pinned comments") &&
+          top.includes("Monday, changing Friday."),
+        "they aren't said by their first words",
+      );
+      const href = new RegExp(
+        `href="([^"]*timeline_after[^"]*#issuecomment-${String(friday)})"`,
+      ).exec(top)?.[1];
+      expect(href !== undefined, "the folded one has no link to its place");
+      const placed = await b.get(href.split("#")[0] ?? "");
+      expect(
+        placed.html.includes(`id="issuecomment-${String(friday)}"`),
+        "its link doesn't open where it is",
+      );
+      const v = await audit(path, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      // Unpinned from the page, as its menu does.
+      const down = await b.post(path, {
+        action: "unpin-comment",
+        entry: String(friday),
+      });
+      expect(down.status === 303, `unpin: ${String(down.status)}`);
+      expect(
+        !(await b.get(path)).html.includes(`id="pinned-${String(friday)}"`),
+        "it's still pinned",
+      );
+    },
+  );
+
+  await check(
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back",
     async () => {
       const auth = `Bearer ${ada.token}`;
@@ -2829,7 +2989,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -2871,10 +3031,11 @@ jobs:
         sent.status === 303 && sent.location!.includes("done=Sent"),
         `message: ${sent.status} ${sent.location}`,
       );
-      const told = await b.get(page);
-      expect(
-        told.html.includes("Which notes are oldest?"),
-        "the message isn't on the page after it was sent",
+      // A message reaches a page through its Inbox's queue, a moment after it's sent.
+      await until(
+        () => b.get(page),
+        ({ html }) => html.includes("Which notes are oldest?"),
+        "the message on the page after it was sent",
       );
       // Everything the two have written to each other has a page of its own, with the box to write
       // the next: a message written there lands on it, after the first.
@@ -2887,7 +3048,6 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      // A message reaches the page through its Inbox's queue, a moment after it's sent.
       const both = await until(
         () => b.get(thread),
         ({ html }) =>
@@ -2965,6 +3125,66 @@ jobs:
         ),
         `the comments: ${JSON.stringify(comments)}`,
       );
+      // It asks her something there, and she closes the question without answering, from its page.
+      const asked = await fetch(`${BASE}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${agent.token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "comment",
+            arguments: {
+              repo: repo.full_name,
+              number: made.number,
+              markdown: "@ada by year, or by month?",
+              asks: true,
+            },
+          },
+        }),
+      }).then((r) => r.text());
+      expect(
+        asked.includes("Your question stands until they answer"),
+        `the question: ${asked.slice(0, 400)}`,
+      );
+      const closed = await b.post(`${page}/close`, {
+        on: `/${repo.full_name}/issues/${String(made.number)}`,
+        back: page,
+      });
+      expect(
+        closed.status === 303 && closed.location!.includes("done=You+closed"),
+        `close: ${closed.status} ${closed.location}`,
+      );
+      // The goals it has had: one that names an issue, then another in its place, on a page of their own.
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: {
+          sentence: "Every note is in the index.",
+          body: "Start with the **oldest**.",
+          issue: { repository: repo.full_name, number: made.number },
+        },
+      });
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The index is one page." },
+      });
+      const goals = await b.get(`${page}/goals`);
+      expect(
+        goals.html.includes("Every note is in the index.") &&
+          goals.html.includes(`${repo.full_name}#${String(made.number)}`) &&
+          goals.html.includes("Another goal took its place") &&
+          goals.html.includes("The index is one page.") &&
+          goals.html.includes("Its goal now"),
+        "the goals it has had aren't on their page",
+      );
+      const g = await audit(`${page}/goals`, goals.html);
+      expect(g.length === 0, g.join("\n    "));
     },
   );
 
@@ -4970,6 +5190,78 @@ jobs:
     });
   });
   await check(
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    async () => {
+      await adaBot();
+      const outsider = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "passing-by",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: outsider.name,
+        token: outsider.token,
+      });
+      const found = async (as: typeof them, path: string): Promise<string> => {
+        const r = await as.get(path);
+        expect(r.status === 200, `${path}: ${String(r.status)}`);
+        const { people } = JSON.parse(r.html) as {
+          people: { login: string }[];
+        };
+        return people.map((p) => p.login).join(" ");
+      };
+      const boxes = ["/-/read/agents?of=ada&text=", "/-/read/people?text="];
+      for (const box of boxes) {
+        const its = await found(b, `${box}ada%2Fada-b`);
+        expect(its.includes("ada/ada-bot"), `${box}: ada isn't offered hers`);
+        for (const part of ["ada%2F", "ada%2Fada-b", "ada%2Fada-bo"]) {
+          const told = await found(them, box + part);
+          expect(told === "", `${box}${part} tells an outsider of ${told}`);
+        }
+        const whole = await found(them, `${box}ada%2Fada-bot`);
+        expect(
+          whole === "ada/ada-bot",
+          `${box}: the whole name finds "${whole}"`,
+        );
+      }
+      const any = await found(them, "/-/read/agents?of=ada&text=bot");
+      expect(any === "", `part of a name alone tells an outsider of ${any}`);
+      const none = await found(them, "/-/read/agents?of=ada&text=");
+      expect(none === "", `nothing typed tells an outsider of ${none}`);
+      // The same rule on the pages that find one by name (githost#922).
+      const link = 'href="/agents/ada/ada-bot"';
+      for (const at of ["/search?q=", "/agents/find?name="]) {
+        for (const part of ["ada-b", "ADA+bot", "ada%2Fada-b"]) {
+          const hers = await b.get(at + part);
+          expect(
+            hers.status === 200 && hers.html.includes(link),
+            `${at}${part}: ada doesn't find hers (${hers.status})`,
+          );
+          const told = await them.get(at + part);
+          expect(
+            told.status === 200 && !told.html.includes(link),
+            `${at}${part} tells an outsider of it (${told.status})`,
+          );
+        }
+        const whole = await them.get(`${at}ada%2Fada-bot`);
+        expect(
+          whole.html.includes(link),
+          `${at}: an outsider's whole name finds nothing (${whole.status})`,
+        );
+      }
+      for (const path of [
+        "/search?q=ada-b",
+        "/agents/find",
+        "/agents/find?name=ada-b",
+        "/agents/find?name=zzz",
+        "/agents/needs?need=unheard",
+      ]) {
+        const v = await audit(path, (await b.get(path)).html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
+  await check(
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     async () => {
       await adaBot();
@@ -6585,7 +6877,7 @@ export function register(on) {
       const drafted = await b.get("/");
       expect(
         !(
-          drafted.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+          drafted.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
         ).includes(esc),
         "Home offers a draft as ready",
       );
@@ -6645,9 +6937,9 @@ export function register(on) {
         () => b.get("/"),
         (h) =>
           !(
-            h.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+            h.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
           ).includes(r2.title),
-        "the conflicting review off Ready for you",
+        "the conflicting review off Waiting for you",
       );
       const v = await audit("/", home.html);
       expect(v.length === 0, v.join("\n    "));
@@ -6716,7 +7008,7 @@ export function register(on) {
         return last!;
       };
       const awaiting = (h: Page) =>
-        section(h.html, "ready-h").includes("Add dialect notes");
+        section(h.html, "waiting-h").includes("Add dialect notes");
       let home = await homeWhen(awaiting);
       expect(awaiting(home), "a fresh review isn't awaiting a verdict");
       const asked = await b.post(`/acceptance/atlas/pull/${r3.number}`, {
@@ -6804,7 +7096,7 @@ export function register(on) {
         };
         await status("failure");
         const blocked = (h: Page) =>
-          !section(h.html, "ready-h").includes("Turn lint on");
+          !section(h.html, "waiting-h").includes("Turn lint on");
         let home = await homeWhen(blocked);
         // The merge box, for a reviewer the rule binds (admins enforced): failing checks lead it, and
         // it never asks for an approval under them, with a review rule or without one (the approval
@@ -6854,7 +7146,7 @@ export function register(on) {
         // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on");
+          section(h.html, "waiting-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),
@@ -10697,8 +10989,7 @@ export function register(on) {
       const wrong = await b.post(here, { action: "delete", verify: "scratch" });
       expect(
         wrong.status === 303 &&
-          wrong.location!.includes("confirm=delete") &&
-          wrong.location!.includes("failed="),
+          wrong.location!.includes("confirm=delete&typed=scratch#"),
         `wrong name: ${wrong.status} ${wrong.location}`,
       );
       expect(
@@ -11569,7 +11860,7 @@ export function register(on) {
       });
       expect(
         wrong.status === 303 &&
-          wrong.location?.includes("Nothing+was+moved") === true,
+          wrong.location?.includes("to=guild&typed=moving#") === true,
         `a wrong name: ${wrong.status} ${wrong.location}`,
       );
       const moved = await b.post(S, {
@@ -11821,10 +12112,17 @@ export function register(on) {
           .split('<li class="ac-row')
           .find((r) => r.includes(">ada/ada-bot<"))
           ?.split("</li>")[0] ?? "";
+      // Its role is the heading its row is under.
+      const roleOf = (html: string) =>
+        /class="sheet-group-h"[^>]*>(\w+)/.exec(
+          html
+            .split('<section class="sheet-group"')
+            .find((g) => rowOf(g) !== "") ?? "",
+        )?.[1];
       const row = rowOf(list.html);
       expect(
-        row.includes("Write") &&
-          row.includes("limited to") &&
+        roleOf(list.html) === "Write" &&
+          row.includes("Limited to") &&
           row.includes(">branches under bot/<") &&
           row.includes("refs/heads/bot/*") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(row),
@@ -11861,9 +12159,10 @@ export function register(on) {
         paths: field("paths"),
         ...was,
       });
-      const kept = rowOf((await b.get(page)).html);
+      const after = (await b.get(page)).html;
+      const kept = rowOf(after);
       expect(
-        kept.includes("Maintain") &&
+        roleOf(after) === "Maintain" &&
           kept.includes(">branches under bot/<") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(kept),
         "changing the role lifted a limit",
@@ -11897,7 +12196,7 @@ export function register(on) {
       });
       expect(ch.status === 303, `change: ${ch.status}`);
       expect(
-        rowOf((await b.get(page)).html).includes("Read"),
+        roleOf((await b.get(page)).html) === "Read",
         "the role didn't change to Read",
       );
       // The Access panel beside the files lists who is added directly.
@@ -12597,9 +12896,7 @@ export function register(on) {
       // Said as what happened, not as if nobody ever had it: whose use, who took it, when.
       const tookPage = text((await get(page)).html);
       expect(
-        tookPage.includes(
-          "No agent may use it now. You took it away from ada/ada-bot",
-        ),
+        tookPage.includes("You took it from ada/ada-bot"),
         `ada-bot still has it, or the page doesn't say it was taken away: ${tookPage.slice(tookPage.indexOf("Who may use it"), tookPage.indexOf("Who may use it") + 400)}`,
       );
       const gone = await post(page, { action: "remove" });
@@ -14606,6 +14903,42 @@ export function register(on) {
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
+      // And names the open issues it's still on (githost#907), which a stop leaves with it. An agent of its own:
+      // a first repository would give ada-runs's page more to read than it had above.
+      const sweeper = await api<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { body: { name: "ada-sweeps" } },
+      );
+      await api("POST", "/acceptance/repos", {
+        body: { name: "still-on", writers: [], readers: [] },
+      });
+      const its = encodeURIComponent(sweeper.login);
+      await api(
+        "PUT",
+        `/api/v3/repos/acceptance/still-on/collaborators/${its}`,
+        {
+          body: { permission: "push" },
+        },
+      );
+      for (const title of ["Sweep the runs", "Name the runs"])
+        await api("POST", "/api/v3/repos/acceptance/still-on/issues", {
+          body: { title, assignees: [sweeper.login] },
+        });
+      const stillOn = must(
+        /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+          (await b.get("/agents/ada/ada-sweeps?confirm=stop")).html,
+        )?.[1],
+        "the stop question's StillOn island",
+      );
+      await until(
+        () => b.get(stillOn),
+        (p) =>
+          plain(p.html).includes("ada-sweeps is assigned 2 open issues") &&
+          p.html.includes('href="/acceptance/still-on/issues/1"') &&
+          p.html.includes("Name the runs"),
+        "the open issues it's still on",
+      );
       // Stopped, its page says by whom and why, with Start it again beside it. Sent without
       // `ran`, as for an agent githost never ran, it takes the stop off and starts nothing.
       const suspended = await b.post(home, {
@@ -14733,7 +15066,7 @@ export function register(on) {
       const told = await b.post(minute, { body: "Only the ones that nest." });
       expect(
         told.status === 303 &&
-          told.location === minute &&
+          told.location === `${minute}?done=said` &&
           (await b.get(minute)).html.includes("Only the ones that nest."),
         `${minute}: ${told.status} ${told.location}`,
       );
@@ -18596,6 +18929,15 @@ export function register(on) {
           `the agents ada made: ${made.status}`,
         );
       });
+      // Where the money went, over every owner the viewer answers for and one organization's.
+      await at("/agents/spend", [], async () => {
+        const all = await b.get("/agents/spend?days=30");
+        expect(
+          all.status === 200 && all.html.includes(">Spend<"),
+          `where the money went: ${all.status}`,
+        );
+        await b.get("/agents/spend?mine=1&days=1");
+      });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
         await b.get("/agents/stopped?after=stale");
@@ -18823,6 +19165,7 @@ export function register(on) {
       await at("/-/read/people", [guild], async () => {
         const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
         await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);
+        await asked(`/-/read/people?text=ada%2Fada&org=${String(id)}`, 200);
         await asked(`/-/read/who?login=ada&org=${String(id)}`, 200);
       });
       // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session and its answers.

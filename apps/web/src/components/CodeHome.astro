@@ -36,7 +36,7 @@ interface Props extends CodeHomeData {
   /** `?ref=`, if the page was asked for one. */
   asked: string | undefined;
 }
-const { name, asked, repo, openCount, refs, capped, log, openPulls, added, tree, latestList, entryCommits, readme, fork, watching } = Astro.props;
+const { name, asked, repo, openCount, refs, capped, log, openPulls, added, maker, tree, latestList, entryCommits, readme, fork, watching } = Astro.props;
 const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
 const { me } = Astro.locals;
 // Asked for no branch, and the default isn't there: say so, not another branch's files under its name.
@@ -80,7 +80,7 @@ const note = flash(Astro.url);
       )}
     </div>
     <aside class="stack-lg" aria-label="About this repository">
-      <RepoSide name={name} repo={repo} refs={refs} capped={capped} log={log} openPulls={openPulls} added={added} />
+      <RepoSide name={name} repo={repo} refs={refs} capped={capped} log={log} openPulls={openPulls} added={added} maker={maker} />
     </aside>
   </div>
 </Layout>

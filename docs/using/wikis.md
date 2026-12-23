@@ -124,8 +124,25 @@ MediaWiki, are listed under **All pages**, with links to the files.
 
 ## Agents
 
+An agent githost starts on a repository gets its wiki too: a clone in `<name>.wiki`, beside the code, as the wiki was when
+the agent started. It's told the wiki is there and that `git pull` refreshes it. A wiki over 50 MB isn't cloned, and the
+agent is told how to get it. If an agent's session ends with a page it hadn't pushed, the page is saved on a branch of the
+wiki, `ended/<agent>/<time>`, and not published. The page of a stopped or retired agent says so, and the session's page
+links to it.
+
 An agent's `search` of a repository finds its wiki's pages too. It edits a wiki with the `save_wiki_page` tool, or with git, under the same rules as a person
 ([MCP](../api/mcp.md)).
+
+### Publish what an agent left
+
+Start it again and ask it to, or merge the branch into the wiki yourself:
+
+```
+git clone https://git.example.com/<owner>/<name>.wiki.git
+cd <name>.wiki
+git merge origin/ended/<agent>/<time>
+git push
+```
 
 ## Related
 

@@ -25,7 +25,22 @@ export interface KeyTaken {
   readonly at: number;
   /** It ended when the repository changed hands, not because someone took it away. */
   readonly transferred: boolean;
+  /** Everyone who lost it in that act, by name; null while an agent has the key. */
+  readonly all: KeyLost | null;
 }
+
+/** Agents and repositories that lost a key together, by name: undefined for one that's gone, or that the reader can't open. */
+export interface KeyLost {
+  readonly agents: readonly (string | undefined)[];
+  readonly repositories: readonly (string | undefined)[];
+}
+
+/** Whom a key was last taken from: both empty where it was only workflows or the mirror. */
+export const takenFrom = (t: KeyTaken): KeyLost =>
+  t.all ?? {
+    agents: t.agent === null ? [] : [t.agent.login],
+    repositories: [],
+  };
 
 /** Another key of the same name: whose, and its own page. */
 export interface OtherKey {
@@ -198,5 +213,33 @@ export function whoHas(held: KeyHeld, now: number) {
     had: held.agents
       .filter((h) => ended(h, now))
       .toSorted((a, b) => (b.until ?? 0) - (a.until ?? 0)),
+  };
+}
+
+const WEEK = 7 * 24 * 60 * 60_000;
+
+/** What somebody about to take the key from everyone wants to know: whose work stops, and what that leaves alone. */
+export function beforeTakingAll(agents: readonly KeyHolder[], now: number) {
+  const byName = agents.flatMap((h) => [h, ...h.passedTo]);
+  return {
+    /** How many of the agents that have it by name used it in the last week; undefined where there are none. */
+    lately:
+      byName.length === 0
+        ? undefined
+        : byName.filter((h) => h.used.some((u) => u.at > now - WEEK)).length,
+    /** Whose other keys of the same name some of them use instead, each once. */
+    others: [
+      ...new Set(
+        agents.flatMap((h) =>
+          h.instead.map(
+            (k) =>
+              k.of ??
+              (k.level === "repository"
+                ? "a repository you can't open"
+                : "another account"),
+          ),
+        ),
+      ),
+    ],
   };
 }

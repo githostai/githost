@@ -12,6 +12,8 @@ import PageHeader from "../../../../../components/PageHeader.astro";
 import KeyGive from "../../../../../components/keys/KeyGive.astro";
 import KeyItself from "../../../../../components/keys/KeyItself.astro";
 import KeyUses from "../../../../../components/keys/KeyUses.astro";
+import TakeFromAll from "../../../../../components/keys/TakeFromAll.astro";
+import KeyTakenFrom from "../../../../../components/keys/KeyTakenFrom.astro";
 import KeyWhere from "../../../../../components/keys/KeyWhere.astro";
 import KeysFrame from "../../../../../components/keys/KeysFrame.astro";
 import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
@@ -20,11 +22,11 @@ import { viewerCan } from "../../../../../lib/can";
 import { accountPath, dateValue, longDate, repoParam, repoSettingsPath } from "../../../../../lib/format";
 import { formText } from "../../../../../lib/form";
 import { PASTE_AGAIN, firstProblem, readKey, readTyped, readUntil, readWhere, refusal, samePlace, typedOf, type KeyProblems } from "../../../../../lib/keys-form";
-import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
+import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeFromEveryone, takeKey, takeMirror, takeWorkflows, type KeyUser } from "../../../../../lib/repo/keys";
 import Icon from "../../../../../components/Icon.astro";
 import Time from "../../../../../components/Time.astro";
 import { ownedBy } from "../../../../../lib/people-box/login-text";
-import { notSetText, type KeyTaken } from "../../../../../lib/keys-held";
+import { notSetText, takenFrom, type KeyTaken } from "../../../../../lib/keys-held";
 import { repoPage } from "../../../../../lib/repo/page";
 import { pageAt } from "../../../../../lib/caught-page";
 
@@ -72,11 +74,16 @@ let miRefused: string | undefined;
 
 if (posted !== undefined) {
   const action = formText(posted, "action");
-  const done = (did: string, more: Record<string, string> = {}, at = "") => Astro.redirect(`${here}?${new URLSearchParams({ did, ...more })}${at}`, 303);
+  // At the top, where the page says what was done: at a heading further down, that would be off the screen (githost#902).
+  const done = (did: string, more: Record<string, string> = {}) => Astro.redirect(`${here}?${new URLSearchParams({ did, ...more })}`, 303);
   const held = key;
   if (action === "remove") {
     await removeKey(services, found, number);
     return Astro.redirect(`${list}?${new URLSearchParams({ did: "removed", key: held.name })}`, 303);
+  }
+  if (action === "take-all") {
+    await takeFromEveryone(services, found, number);
+    return done("took-all");
   }
   if (action === "take") {
     const id = Number(formText(posted, "agent"));
@@ -85,16 +92,16 @@ if (posted !== undefined) {
   }
   if (action === "take-workflows") {
     await takeWorkflows(services, found, held.name);
-    return done("took-workflows", {}, "#who");
+    return done("took-workflows");
   }
   if (action === "take-mirror") {
     await takeMirror(services, found, held.name);
-    return done("took-mirror", {}, "#who");
+    return done("took-mirror");
   }
   if (action === "mirror") {
     try {
       await giveMirror(services, found, held.name);
-      return done("gave-mirror", {}, "#who");
+      return done("gave-mirror");
     } catch (e) {
       if (!(e instanceof HttpError) || (e.status >= 500 && e.type !== "unavailable")) throw e;
       const why = refusal(e, { repo, key: held.name });
@@ -105,7 +112,7 @@ if (posted !== undefined) {
   if (action === "workflows") {
     try {
       await giveWorkflows(services, found, held.name, null);
-      return done("gave-workflows", {}, "#who");
+      return done("gave-workflows");
     } catch (e) {
       if (!(e instanceof HttpError) || (e.status >= 500 && e.type !== "unavailable")) throw e;
       const why = refusal(e, { repo, key: held.name });
@@ -150,7 +157,7 @@ if (posted !== undefined) {
         noAccess = e.type === "agent-no-access";
       }
     }
-    if (gave !== undefined) return done("gave", { agent: String(gave) }, "#who");
+    if (gave !== undefined) return done("gave", { agent: String(gave) });
     if (saved) return done(action === "where" ? "moved" : action === "key" ? "replaced" : "about");
     if (stale) {
       // As it is now, and none of what they typed: it was about another state of the key.
@@ -172,6 +179,7 @@ const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
   : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
+  : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
   : didOf === "took-workflows" ? { title: "Taken away.", text: "A workflow's next use of it fails, in a job that's running too." }
@@ -183,11 +191,14 @@ const did: { title: string; text: string } | undefined =
   : undefined;
 const taking = q.get("confirm") === "take" ? users.find((u) => String(u.agentId) === q.get("agent")) : undefined;
 const removing = q.get("confirm") === "remove";
+const counted = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+/** Everyone who has it, in words: with more than one, they can all lose it at once. */
+const everyone = [...(users.length > 0 ? [counted(users.length, "agent", "agents")] : []), ...(key.workflows !== null ? ["this repository's workflows"] : []), ...(key.mirror !== null ? ["its mirror"] : [])];
+const several = users.length > 1 || everyone.length > 1;
+const takingAll = several && q.get("confirm") === "take-all";
 // The last use that ended, said where it was (not "yet" after a take-away).
 const tookBy = (t: KeyTaken) => (t.byViewer ? "You" : (t.by ?? "Someone who's gone"));
-const agentTaken = key.taken !== null && key.taken.who === "agent" && key.taken.agent !== null && !users.some((u) => u.agentId === key.taken?.agent?.id)
-  ? { name: key.taken.agent.login ?? "an agent that's gone", by: tookBy(key.taken), at: key.taken.at, transferred: key.taken.transferred }
-  : undefined;
+const agentTaken = key.taken !== null && users.length === 0 && takenFrom(key.taken).agents.length > 0 ? key.taken : undefined;
 const miConfirm = q.get("confirm") === "mirror" && key.mirror === null && posted === undefined ? "give" : q.get("confirm") === "take-mirror" && key.mirror !== null ? "take" : undefined;
 // The mirror publishes, so only a public repository has one; a key an agent saved never goes to it (keys-store/27).
 const miShown = key.mirror !== null || (found.detail.visibility === "public" && key.savedByKind === "person") || key.taken?.who === "mirror";
@@ -196,7 +207,6 @@ const wfConfirm = q.get("confirm") === "workflows" && key.workflows === null && 
 /** Exactly as broad as Repo's rule: runs it trusts with secrets, any branch, not a fork's pull request but for pull_request_target's. */
 // Who can push here, for the confirmation: exact, or left out.
 const pushers = wfConfirm === "give" ? await keyPushers(services, found) : null;
-const counted = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 const pushersText = (p: { people: number; agents: number }) =>
   p.agents === 0 ? counted(p.people, "person", "people") : `${counted(p.people, "person", "people")} and ${counted(p.agents, "agent", "agents")}`;
 const wfReach = `Any workflow that runs in ${repo}, from any branch pushed here.`;
@@ -237,7 +247,11 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
     )}
 
     <section class="set-sec" aria-labelledby="who-h" id="who">
-      <h2 id="who-h">Who may use it</h2>
+      <div class="set-head">
+        <h2 id="who-h">Who may use it</h2>
+        {several && !takingAll && <Button size="sm" href={`${here}?confirm=take-all#take`}>Take it from everyone…</Button>}
+      </div>
+      {takingAll && <TakeFromAll here={here} name={key.name} from={everyone} />}
       <p class="set-sub">They can do anything with it that's allowed below.</p>
       <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="who-h">
@@ -302,9 +316,9 @@ const uses = showUses ? await keyUses(services, found, number, q.get("after")) :
               )}
             </li>
           )}
-          {users.length === 0 && <li><p class="set-empty">{agentTaken === undefined ? (key.lastUsedAt === null ? "No agent may use it yet." : "No agent may use it now.") : agentTaken.transferred
-            ? <>No agent may use it now. {agentTaken.name}'s use ended when the repository changed hands, <Time at={agentTaken.at} />.</>
-            : <>No agent may use it now. {agentTaken.by} took it away from {agentTaken.name} <Time at={agentTaken.at} />.</>}</p></li>}
+          {users.length === 0 && <li>{agentTaken === undefined
+            ? <p class="set-empty">{key.lastUsedAt === null ? "No agent may use it yet." : "No agent may use it now."}</p>
+            : <div class="set-empty"><KeyTakenFrom taken={agentTaken}>No agent may use it now.</KeyTakenFrom></div>}</li>}
             {users.map((u) => (
               <li>
                 <div class="set-row">

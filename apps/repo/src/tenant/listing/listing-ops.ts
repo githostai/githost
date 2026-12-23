@@ -16,6 +16,8 @@ import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Status from "../status/status.ts";
+import * as SpentOps from "../spent/spent-ops.ts";
+import * as SpentSql from "../spent/spent-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -56,6 +58,9 @@ function queryOf(params: URLSearchParams): Listing.Query {
   const ready = readyText === "1";
   if (below !== null && sort !== "tree")
     throw invalid("below: in tree order only");
+  const spentText = params.get("spent_since");
+  if (spentText !== null && sort !== "tree")
+    throw invalid("spent_since: in tree order only");
   if (ready && sort !== "changed")
     throw invalid("ready: in changed order only");
   if (creator !== null && sort !== "status" && sort !== "stopped")
@@ -74,6 +79,8 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort,
     incident: cause === null || about === null ? null : { cause, about },
     below,
+    spentSince:
+      spentText === null ? undefined : SpentOps.sinceOf(spentText, Date.now()),
     ready,
     creator,
     repo,
@@ -100,6 +107,13 @@ function idsOf(params: URLSearchParams): number[] {
 function withMeAsked(params: URLSearchParams): boolean {
   const text = params.get("with_me");
   if (text !== null && text !== "1") throw invalid("with_me: 1");
+  return text === "1";
+}
+
+/** GET /agents/listing/rows's `retired=1`: those of `ids` that have retired too, as status order lists them. */
+function retiredAsked(params: URLSearchParams): boolean {
+  const text = params.get("retired");
+  if (text !== null && text !== "1") throw invalid("retired: 1");
   return text === "1";
 }
 
@@ -434,6 +448,17 @@ async function list(
               String(last.accountId)
         : null,
     total: creator?.created ?? null,
+    ...(q.spentSince !== undefined &&
+    StatusOps.answersFor(access, root?.accountId ?? null)
+      ? {
+          spent: SpentOps.spentSince(
+            sql,
+            root?.accountId ?? SpentSql.TEAM,
+            shown.map((r) => r.accountId),
+            q.spentSince,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -517,20 +542,24 @@ function incidentsOf(sql: SqlStorage): Listing.Incidents {
  * GET /agents/listing/rows: the rows of `ids`, each a primary-key read, for whoever reads the
  * Tenant's people, and for auth's own lists of agents (S(auth, listing)), whose structure auth keeps
  * and whose state is here. `withMe`: each with the reader's own conversation with it, as on a list.
+ * `retired`: those that have retired too, with their last words, where they said anything.
  */
 async function rows(
   access: Tenant.ContextAccess,
   ids: readonly number[],
   withMe: boolean,
+  retired: boolean,
 ): Promise<Listing.Rows> {
   if (TenantAuth.actsAsPrincipal(access)) TenantAuth.requireInside(access);
   countItems(ids.length);
-  const { sql } = access.context;
+  const { sql, entity } = access.context;
   return {
     agents: await listedOf(
       access,
       ids.flatMap((id) => {
-        const row = ListingSql.select(sql, id);
+        const row =
+          ListingSql.select(sql, id) ??
+          (retired ? RetiredSql.select(sql, entity.tenantId, id) : undefined);
         return row === undefined ? [] : [row];
       }),
       withMe,
@@ -547,5 +576,6 @@ export {
   readsStatus,
   rows,
   said,
+  retiredAsked,
   withMeAsked,
 };

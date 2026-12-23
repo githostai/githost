@@ -13,6 +13,7 @@ import CommitTable from "../../components/CommitTable.astro";
 import ChecksSummary from "../../components/ChecksSummary.astro";
 import CloneUrl from "../../components/CloneUrl.astro";
 import Confirm from "../../components/Confirm.astro";
+import TypeName from "../../components/TypeName.astro";
 import InvitationForm from "../../components/InvitationForm.astro";
 import InvitedRow from "../../components/InvitedRow.astro";
 import Counter from "../../components/Counter.astro";
@@ -55,7 +56,7 @@ import PeopleSheet from "../../components/collab/PeopleSheet.astro";
 import ReviewForm from "../../components/collab/ReviewForm.astro";
 import Layout from "../../layouts/Layout.astro";
 import type { CheckRun, Commit, DiffFile, GitEvent, LogEntry, RepoDetail } from "../../lib/api";
-import { commitPath, repoPath } from "../../lib/format";
+import { commitPath, currentZone, repoPath } from "../../lib/format";
 import { builder, events, foldedPushes, merges, peopleGroups, pull, reactions, reader, rhea, sam, writer } from "../../lib/ui-samples";
 import { roadmapSample } from "../../lib/ui-samples-roadmap";
 import RoadmapLayout from "../../components/projects/RoadmapLayout.astro";
@@ -421,9 +422,9 @@ const iconNames = Object.keys(ICONS) as IconName[];
     <section id="feed" aria-labelledby="feed-h" class="stack">
       <h2 id="feed-h">Feed</h2>
       <p class="muted"><code>ActivityFeed</code> (an island with <code>live</code>; rendered once on the server without it):</p>
-      <ActivityFeed initial={[...feedEvents].reverse()} cursor="" />
+      <ActivityFeed initial={[...feedEvents].reverse()} cursor="" zone={currentZone()} />
       <p class="muted">On an identity's own page (<code>agent="builder-7"</code>):</p>
-      <ActivityFeed initial={[...feedEvents].reverse().slice(0, -2)} cursor="" agent="builder-7" />
+      <ActivityFeed initial={[...feedEvents].reverse().slice(0, -2)} cursor="" zone={currentZone()} agent="builder-7" />
     </section>
 
     <section id="feedback" aria-labelledby="feedback-h">
@@ -444,7 +445,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
         <Confirm id="ui-confirm-2" title="Rotate the token?" action="#feedback" value="rotate" confirm="Rotate the token" cancel="#feedback" neutral focus={false}>The old token stops working; the new one is shown once.</Confirm>
         <Confirm id="ui-confirm-3" title="Delete acme/atlas?" action="#feedback" value="delete" confirm="Delete acme/atlas" cancel="#feedback" focus={false}>
           Nothing is deleted unless the name matches.
-          <div class="field" slot="fields"><label for="ui-verify">To confirm, type <strong class="mono">acme/atlas</strong></label><input id="ui-verify" name="verify" type="text" class="mono" autocomplete="off" spellcheck="false" /></div>
+          <TypeName slot="fields" id="ui-verify" name="acme/atlas" typed="atlas" nothing="Nothing was deleted." mono focus={false} />
         </Confirm>
       </Specimen>
       <Specimen title="InvitationForm" note="an invitation answered in place, in AuthSheet's sheet: an agent's, answered by its person; an org's, the viewer's own" scope="inv">

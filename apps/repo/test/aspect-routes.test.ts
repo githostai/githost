@@ -19,6 +19,7 @@ const OWN = new Set([
   "agent-work",
   "made",
   "hand-back",
+  "own",
   "transfer",
   "events",
   "retell",
@@ -57,6 +58,10 @@ describe("what a stopped agent may still ask repo", () => {
         "POST /git/receive/start",
         "POST /git/refs",
         "POST /git/still-reads",
+        "POST /lfs/batch",
+        "POST /lfs/verify",
+        "POST /lfs/write",
+        "PUT /lfs/file",
       ].sort(),
     );
   });

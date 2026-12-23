@@ -17,7 +17,7 @@ use away and the agent's next request fails.
 
 **For your agents, wherever they work:** your own **Settings › Keys** (`/settings/keys`), yours alone. An
 organization's owners keep keys for its agents under its **Settings › Keys**
-(`/orgs/<organization>/settings/keys`). You choose the agents that have each one. An organization's key can also
+(`/orgs/<organization>/settings/keys`), and your own page links to those of each organization you own. You choose the agents that have each one. An organization's key can also
 go to a repository: any agent that can write there has it while it works there, those added later included.
 
 **In one repository, for its agents and workflows:** the repository's **Settings › Keys**
@@ -68,6 +68,8 @@ allowing more requests, for anyone but whoever saved the key. Taking requests aw
 
 On the key's page, under **Who has it** (**Who may use it** for a repository's), **Give it to an agent** or **Let an
 agent use it** asks which agent and, if you like, a date its use ends.
+Once you've taken a key from everyone, its page offers **Replace it** first: if the key may have leaked, end it at the
+service it's for and replace it before an agent has it again.
 For a repository's key, the agent must have access to the repository first; the page links to
 [giving it access](access.md). The agent finds the stand-in in its environment by the key's name:
 in the commands it runs from then on if it's working, and otherwise from its next start. A
@@ -119,6 +121,9 @@ Taken from an agent, it goes from every agent that one passed it on to.
 
 **Take away…** beside an agent, or beside the workflows, ends that use at once: the next request
 with the key fails, in a job or a session that's already running too. You can give it again later.
+**Take it from everyone…**, above the list when more than one has the key, ends every use of it in one press,
+through a repository too, and first says how many of its agents used it lately. A different key saved under the same name
+in a repository isn't touched, and the question names it. The key stays saved, so you can give it again to those who need it. If somebody may have the key itself, end it at the service too.
 **Remove it…**, under **The key itself**, deletes the key, and every use of it fails from then on.
 If the repository moves to another owner, every use ends: whoever has it now gives the key again to
 whom they choose. When a person moves it to another account or organization, the saved keys

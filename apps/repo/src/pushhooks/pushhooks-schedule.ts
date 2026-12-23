@@ -97,6 +97,10 @@ function plan(sql: SqlStorage, mods: readonly Mod[], now: number): void {
   waitForEarliest(sql);
 }
 
+/** As workflows' schedules (ci/ci-default-ops.ts): none runs while its repository is deleted or archived. */
+const runsSchedules = (repo: Repo.Val): boolean =>
+  repo.state === "live" && !repo.settings.archived;
+
 /** pushhooks/tick: local SQL only; never throws. */
 function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
   const { context } = access;
@@ -110,6 +114,11 @@ function receiveTick(access: Repo.ContextAccess, _m: TickMessage): void {
         p.hook,
         nextDue({ every: p.every, at: p.at }, now),
       );
+    // Nothing runs in a deleted or archived one. Each next time is planned all the same, so a restore has only to wait.
+    if (!runsSchedules(context.entity)) {
+      waitForEarliest(sql);
+      return;
+    }
     for (const [file, theirs] of Map.groupBy(due, (p) => fileOf(p.hook))) {
       const mod = PushHooksSql.selectMod(sql, file);
       if (mod === null) continue;
@@ -258,6 +267,8 @@ async function receiveSchedule(
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
+  // Deleted or archived since the tick.
+  if (!runsSchedules(context.entity)) return;
   const mod = PushHooksSql.selectMod(sql, m.file);
   const code = PushHooksSql.selectCode(sql, m.file);
   if (mod === null || code === null || mod.bundle !== m.bundle) return;

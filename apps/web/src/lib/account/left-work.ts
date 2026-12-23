@@ -6,8 +6,8 @@ import {
   lostThere,
 } from "@githost/lib/codespace-deleted";
 import * as Inbound from "@githost/lib/inbound";
+import { inWords } from "@githost/lib/machine-unpushed";
 import { counted } from "../format.ts";
-import { inWords } from "../unpushed-words.ts";
 
 /** What its runner said, from the agent's newest session once that has ended. */
 export interface LeftWork {
@@ -25,9 +25,27 @@ export interface LeftWork {
   readonly lost: boolean;
   /** Something was saved, on a branch. */
   readonly saved: boolean;
+  /** Some of that is its repository's wiki's, whose readers never see a branch: nobody finds it unless it's said. */
+  readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
   readonly went: DeletedWith | null;
 }
+
+/**
+ * The branches its runner saved to, each by its repository's `owner/name`, as its links and the check of who reads it
+ * need. A kept entry's own `repo` is a folder.
+ */
+export const savedOn = (
+  kept: readonly Inbound.KeptWork[] | null,
+): readonly { readonly repo: string; readonly ref: string }[] =>
+  (kept ?? []).flatMap((k) =>
+    k.result === null &&
+    k.ref !== null &&
+    k.repository !== undefined &&
+    k.repository !== null
+      ? [{ repo: k.repository, ref: k.ref }]
+      : [],
+  );
 
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
 export function leftWorkOf(d: {
@@ -46,6 +64,7 @@ export function leftWorkOf(d: {
       k.result === "failed" ||
       (k.result === "skipped" && d.retiredWork === "left"),
   );
+  const saved = kept.filter((k) => k.result === null && k.ref !== null);
   return {
     session: d.id,
     runner: d.runner,
@@ -54,7 +73,10 @@ export function leftWorkOf(d: {
     work: d.retiredWork,
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
-    saved: kept.some((k) => k.result === null && k.ref !== null),
+    saved: saved.length > 0,
+    wiki: saved.some(
+      (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
+    ),
     went: d.deletedWith,
   };
 }
@@ -101,6 +123,9 @@ export function wentWords(short: string, went: DeletedWith): string {
  * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there
  * is nothing to do about it. One it has worked in again since has its folder back, so nothing is left there: a
  * start there that never ran changes nothing.
+ *
+ * And its last session's, where that saved something and the agent goes on in another place: on no page but that
+ * session's own would anybody learn there's a branch, and the next end takes its place (githost/githost#237).
  */
 export function leftElsewhere(
   sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
@@ -108,13 +133,16 @@ export function leftElsewhere(
     readonly nativeId: string | null;
   })[],
 ): readonly LeftWork[] {
+  const last = sessions.find((d) => d.state === "ended" && d.nativeId !== null);
   return sessions
     .filter(
       (d, i) =>
         d.state === "ended" &&
         // Gone with its codespace: its session's page says so.
         d.deletedWith === null &&
-        (d.retiredWork === "later" || d.retiredWork === "left") &&
+        (d.retiredWork === "later" ||
+          d.retiredWork === "left" ||
+          (d === last && leftWorkOf(d).saved)) &&
         !sessions
           .slice(0, i)
           .some(
@@ -226,8 +254,8 @@ export interface LeftWorkSaid {
   readonly warn: boolean;
 }
 
-const SAVED = (whose: string): LeftWorkSaid => ({
-  line: `What ${whose} hadn't pushed is saved.`,
+const SAVED = (whose: string, wiki: boolean): LeftWorkSaid => ({
+  line: `What ${whose} hadn't pushed is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`,
   more: "See where",
   warn: false,
 });
@@ -248,8 +276,9 @@ export function leftWorkWords(
   if (left.went !== null) {
     const { found } = left.went;
     if (found !== null && found.whole && !lostThere(found))
-      return left.saved ? SAVED(whose) : null;
-    if (found === null && left.saved && !left.failed) return SAVED(whose);
+      return left.saved ? SAVED(whose, left.wiki) : null;
+    if (found === null && left.saved && !left.failed)
+      return SAVED(whose, left.wiki);
     return { line: wentWords(short, left.went), more: null, warn: true };
   }
   const where =
@@ -310,5 +339,5 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
-  return left.saved ? SAVED(whose) : null;
+  return left.saved ? SAVED(whose, left.wiki) : null;
 }

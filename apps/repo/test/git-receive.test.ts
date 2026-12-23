@@ -80,9 +80,11 @@ import * as GitSql from "../src/git/git-sql.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
+import * as ForksSql from "../src/forks/forks-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
+import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import { handleRepoService } from "../src/service.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
 import type * as Wiki from "../src/wiki/wiki.ts";
@@ -294,6 +296,7 @@ async function repository(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
+        madeBy: () => Promise.resolve(null),
         hasMember: async () => false,
         issueTypes: async () => [],
       },
@@ -1620,6 +1623,28 @@ describe("RepoService POST /git/receive", () => {
         ],
       },
     });
+  });
+
+  it("keeps the first line of what a push brought beside it in the log, as the engine read it", async () => {
+    const r = await repository("private");
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        tips: [
+          { oid: A, kind: "commit", peeled: null, subject: "Show the tides" },
+        ],
+      }),
+    );
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      engine,
+    );
+    expect(
+      await sql(r.repoId, (s) =>
+        s.exec("SELECT ref, title FROM ref_log ORDER BY seq").toArray(),
+      ),
+    ).toEqual([{ ref: "refs/heads/main", title: "Show the tides" }]);
   });
 
   it("bounds what one push fans out to: a push of many tags records none for them, and says so", async () => {
@@ -2992,6 +3017,66 @@ describe("RepoService POST /git/receive", () => {
       "provenance: sessions_ignored=2 (Agent-Session trailers that aren't valid session URLs)",
     );
     expect(await said(undefined, A, B)).not.toContain("sessions_ignored");
+  });
+
+  it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
+    const r = await repository("private");
+    const said = async (
+      lfs:
+        | { files: number; bytes: number; named: [string, number][] }
+        | undefined,
+      old: string,
+      oid: string,
+    ) => {
+      const { engine } = fakeEngine((h) => stored(h, { commits: [oid], lfs }));
+      const got = await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/topic", old, new: oid }],
+        engine,
+      );
+      return JSON.stringify(got);
+    };
+    const [one, other] = ["1".repeat(64), "2".repeat(64)];
+    const missing = () => sql(r.repoId, (s) => LfsSql.countMissing(s));
+    const many = {
+      files: 12,
+      bytes: 48_000_000,
+      named: [
+        [one, 40_000_000],
+        [other, 8_000_000],
+      ] as [string, number][],
+    };
+    expect(await said(many, ZERO_OID, A)).toContain(
+      "12 files are kept in Git LFS, and their contents didn't come (48 MB).",
+    );
+    expect(await missing()).toEqual({
+      files: 2,
+      bytes: 48_000_000,
+      more: false,
+    });
+    // One that has arrived since is named again by a later push, and isn't missing for it.
+    await sql(r.repoId, (s) => {
+      const file = { oid: one, bytes: 40_000_000 };
+      const key = "lfs/r" + String(r.repoId) + "/k/0";
+      LfsSql.expect(s, file, key, { accountId: 1, ownerId: null }, 1);
+      LfsSql.markHere(s, { ...file, key }, 1);
+    });
+    expect(
+      await said({ files: 1, bytes: 5_000, named: [[one, 40_000_000]] }, A, B),
+    ).toContain(
+      "1 file is kept in Git LFS, and its contents didn't come (5 kB).",
+    );
+    expect(await missing()).toEqual({
+      files: 1,
+      bytes: 8_000_000,
+      more: false,
+    });
+    // Refused: nothing came at all, so there's nothing to say of its files.
+    const never: [string, number][] = [["3".repeat(64), 1]];
+    expect(await said({ ...many, named: never }, A, C)).not.toContain("LFS");
+    expect((await missing()).files).toBe(1);
+    expect(await said(undefined, B, C)).not.toContain("LFS");
   });
 
   it("marks a pack that holds a refused ref's commits, so no fetch streams it, until a ref reaches them", async () => {
@@ -4818,6 +4903,68 @@ describe("push hooks on a push", () => {
     ]);
   });
 
+  it("while a repository's object is still on the last release, takes a push no mod would judge, and holds any other (githost#931)", async () => {
+    const r = await repository("private");
+    /** The object, whose start answers as it did before mods had a file each. */
+    const older = (registration: object | null): typeof env => ({
+      ...env,
+      RepoDomain: new Proxy(env.RepoDomain, {
+        get: (namespace, key): unknown =>
+          key !== "getByName"
+            ? Reflect.get(namespace, key)
+            : (name: string) => ({
+                fetch: async (url: string, init?: RequestInit) => {
+                  const res = await namespace
+                    .getByName(name)
+                    .fetch(new Request(url, init));
+                  if (!url.endsWith("/git/receive/start")) return res;
+                  const got = await res.json<{
+                    started: { hooks: Record<string, unknown> };
+                  }>();
+                  const { mods: _, codes: __, ...hooks } = got.started.hooks;
+                  got.started.hooks = { ...hooks, registration, code: null };
+                  return Response.json(got);
+                },
+              }),
+      }),
+    });
+    const send = async (
+      ref: string,
+      registration: object | null,
+      more: Parameters<typeof stored>[1] = {},
+    ) =>
+      push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref, old: ZERO_OID, new: B }],
+        fakeEngine((h) => stored(h, more)).engine,
+        false,
+        [],
+        2048,
+        fakeLeaf({}).leaf,
+        undefined,
+        older(registration),
+      );
+    expect(await send("refs/heads/one", null)).toMatchObject({
+      report: { refs: [{ ref: "refs/heads/one", ok: true }] },
+    });
+    const one = { tree: A, bundle: B, hooks: [], permissions: null };
+    // `push` expects 200: a 503's words are git's report (apps/git serve.ts toldInReport).
+    await expect(send("refs/heads/two", one)).rejects.toThrow("503");
+    await expect(
+      send("refs/heads/three", null, {
+        hooks: { githost: { ref: "refs/heads/three", outside: false } },
+      }),
+    ).rejects.toThrow("503");
+    expect(
+      await sql(r.repoId, (q) =>
+        ["one", "two", "three"].map(
+          (b) => RefsSql.select(q, "refs/heads/" + b)?.oid,
+        ),
+      ),
+    ).toEqual([B, undefined, undefined]);
+  });
+
   /** An agent whose session is open: its computer pushes with this token, late or not. */
   const agent: Principal = {
     kind: "agent",
@@ -5780,6 +5927,40 @@ describe("a stopped agent's push", () => {
     });
     expect(await sql(r.repoId, (q) => RefsSql.select(q, KEPT))).toBeDefined();
     expect(await started(r.repoId)).toEqual([]);
+    // What's too big for one push goes on in the next (githost#904), on its own branches alone.
+    for (const [ref, old] of [
+      [KEPT, A],
+      [OTHER, B],
+    ] as const)
+      expect(
+        await push(
+          await pushClaim(keep),
+          r.name,
+          [{ ref, old, new: C }],
+          engine,
+        ),
+      ).toMatchObject({ report: { refs: [{ ref, ok: true }] } });
+    await push(
+      await pushClaim(stopped),
+      r.name,
+      [{ ref: SAVED, old: ZERO_OID, new: A }],
+      engine,
+    );
+    for (const [ref, next] of [
+      [SAVED, B],
+      [KEPT, ZERO_OID],
+    ] as const)
+      expect(
+        await push(
+          await pushClaim(keep),
+          r.name,
+          [{ ref, old: ref === KEPT ? C : A, new: next }],
+          engine,
+        ),
+        ref,
+      ).toMatchObject({
+        report: { refs: [{ ref, error: expect.any(String) as unknown }] },
+      });
     // Nothing but its own: not another ended/ ref, nor a branch.
     for (const ref of [
       "refs/heads/ended/mona/other/20261221T000000Z",
@@ -5799,46 +5980,261 @@ describe("a stopped agent's push", () => {
     expect(await started(r.repoId)).toEqual([]);
   });
 
-  it("keeps saved work as it was: no update or deletion of it, stopped or running", async () => {
+  /** A push that moves SAVED, and what's there afterward. */
+  const adding = (
+    r: { readonly repoId: number; readonly name: string },
+    engine: EnginePort,
+  ) => ({
+    move: async (
+      who: Principal,
+      old: string,
+      next: string,
+      ref = SAVED,
+    ): Promise<unknown> =>
+      push(await pushClaim(who), r.name, [{ ref, old, new: next }], engine),
+    tip: async (ref = SAVED): Promise<string | undefined> =>
+      sql(r.repoId, (q) => RefsSql.select(q, ref)?.oid),
+  });
+  const refusedWith = (words: string, ref = SAVED): object => ({
+    report: {
+      refs: [{ ref, error: expect.stringContaining(words) as unknown }],
+    },
+  });
+
+  it("takes a save too big for one push in several, each on the last, and never deletes it (githost#904)", async () => {
     const r = await registered();
     const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    for (const [who, old, next] of [
+      [stopped, A, B],
+      [helper, B, C],
+    ] as const)
+      expect(await move(who, old, next)).toMatchObject({
+        report: { unpack: "ok", refs: [{ ref: SAVED, ok: true }] },
+      });
+    expect(await started(r.repoId)).toEqual([]);
+    for (const who of [stopped, helper])
+      expect(await move(who, C, ZERO_OID)).toMatchObject(
+        refusedWith("never deleted"),
+      );
+    // Another agent's, whoever they are.
+    expect(
+      await move({ ...stopped, login: "other-helper" }, C, A),
+    ).toMatchObject(refusedWith("agent's own ended work"));
+    expect(await tip()).toBe(C);
+  });
+
+  it("adds to saved work only what builds on it: a forced push, or one the engine couldn't say of, is refused", async () => {
+    const r = await registered();
+    let forced: boolean | undefined = true;
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        protected: h.commands.flatMap((c) =>
+          c.old === ZERO_OID || forced === undefined
+            ? []
+            : [{ ref: c.ref, forced, merges: false }],
+        ),
+      }),
+    );
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    forced = undefined;
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    expect(await tip()).toBe(A);
+  });
+
+  it("adds nothing to saved work once a pull request was opened from it, here or from a fork, open or closed", async () => {
+    const r = await repository("private", [
+      ["refs/heads/main", "c".repeat(40)],
+    ]);
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        tips: h.commands.map((c) => ({
+          oid: c.new,
+          kind: "commit",
+          peeled: null,
+          subject: "Add the thing",
+        })),
+      }),
+    );
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const branch = SAVED.slice("refs/heads/".length);
+    await sql(r.repoId, (q) => {
+      ForksSql.trackOutgoing(q, branch, 77);
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("pull request"),
+    );
+    // Its base has no open one now, which a fork finds out only as an administrator moves the branch.
+    await sql(r.repoId, (q) => {
+      ForksSql.dropOutgoing(q, branch, 77);
+      q.exec(
+        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, at) " +
+          "SELECT ref, new, new, ?, NULL, act, at FROM ref_log WHERE ref = ?",
+        OWNER_ID,
+        SAVED,
+      );
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("pull request"),
+    );
+    expect(await tip()).toBe(A);
+
+    const other = SAVED.replace(/\d{6}Z$/, "235959Z");
+    await move(stopped, ZERO_OID, A, other);
     await push(
-      await pushClaim(stopped),
+      await pushClaim(OWNER),
       r.name,
-      [{ ref: SAVED, old: ZERO_OID, new: A }],
+      [{ ref: "refs/for/main", old: ZERO_OID, new: "d".repeat(40) }],
       engine,
     );
-    // An update (forced or not: either way it isn't a new ref) and a deletion.
-    for (const who of [stopped, helper])
-      for (const next of [B, ZERO_OID])
-        expect(
-          await push(
-            await pushClaim(who),
-            r.name,
-            [{ ref: SAVED, old: A, new: next }],
-            engine,
-          ),
-          `${who.stopped === undefined ? "running" : "stopped"} ${next}`,
-        ).toMatchObject({
-          report: {
-            refs: [
-              {
-                ref: SAVED,
-                error: expect.stringContaining(
-                  "never updated or deleted",
-                ) as unknown,
-              },
-            ],
-          },
-        });
-    expect(await sql(r.repoId, (q) => RefsSql.select(q, SAVED))).toMatchObject({
-      oid: A,
+    await sql(r.repoId, (q) => {
+      q.exec(
+        "UPDATE pulls SET head_ref = ?",
+        other.slice("refs/heads/".length),
+      );
+      expect(q.exec("SELECT 1 FROM pulls").toArray()).toHaveLength(1);
     });
+    for (const state of ["open", "closed"]) {
+      await sql(r.repoId, (q) => {
+        q.exec("UPDATE issues SET state = ?", state);
+      });
+      expect(await move(stopped, A, B, other), state).toMatchObject(
+        refusedWith("pull request", other),
+      );
+    }
+    expect(await tip(other)).toBe(A);
+  });
+
+  it("adds nothing to saved work a day after its branch was made, whatever its name says", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const back = (ms: number): Promise<void> =>
+      sql(r.repoId, (q) => {
+        q.exec("UPDATE ref_log SET at = at - ? WHERE ref = ?", ms, SAVED);
+      });
+    await back(23 * 3_600_000);
+    expect(await move(stopped, A, B)).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    await back(2 * 3_600_000);
+    expect(await move(stopped, B, C)).toMatchObject(refusedWith("for a day"));
+    expect(await tip()).toBe(B);
+  });
+
+  it("checks what a public repository's save adds against the hidden packs it's in, and hides it too", async () => {
+    const r = await repository("public", [["refs/heads/main", "c".repeat(40)]]);
+    const { engine, calls } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const [first] = await sql(r.repoId, (q) =>
+      PacksSql.select(q).flatMap((p) => (p.hidden ? [p.key] : [])),
+    );
+    expect(first).toBeDefined();
+    await move(stopped, A, B);
+    expect(calls.at(-1)?.head.scope.keys).toContain(first);
+    expect(
+      await sql(r.repoId, (q) =>
+        PacksSql.select(q)
+          .slice(-2)
+          .map((p) => ({ hidden: p.hidden, stray: p.stray })),
+      ),
+    ).toEqual([
+      { hidden: true, stray: undefined },
+      { hidden: true, stray: undefined },
+    ]);
+  });
+
+  it("adds nothing to work saved before its repository went back to an earlier moment", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    // As pitr-ops.ts startOver leaves it. What was opened from the branch since went with its log.
+    await sql(r.repoId, (q) => {
+      q.exec("UPDATE repo SET epoch_base = ? - generation", Date.now() + 1);
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    expect(await tip()).toBe(A);
+  });
+
+  /** What each push went past, as the audit log has it. */
+  const skippedIn = (repoId: number): Promise<unknown[]> =>
+    sql(repoId, (q) =>
+      q
+        .exec<{ skipped: string }>(
+          "SELECT json_extract(entry, '$.after.skipped') AS skipped FROM audit_log " +
+            "WHERE json_extract(entry, '$.what') = 'bypass' ORDER BY seq",
+        )
+        .toArray()
+        .map((e): unknown => JSON.parse(e.skipped)),
+    );
+
+  it("logs no bypass as an administrator's agent adds to its own save, unless a rule there asks for a pull request", async () => {
+    const r = await registered();
+    r.tenant.role = "admin";
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(helper, ZERO_OID, A);
+    const added = await move(helper, A, B);
+    expect(added).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    expect(JSON.stringify(added)).not.toContain("Bypassed");
+    expect(await skippedIn(r.repoId)).toEqual([]);
+    await sql(r.repoId, (q) => {
+      Rules.put(
+        q,
+        "refs/heads/ended/**",
+        { ...Protection.MIGRATED, enforceAdmins: false, blockCreations: false },
+        OWNER_ID,
+        1,
+      );
+    });
+    expect(await move(helper, B, C)).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    expect(await skippedIn(r.repoId)).toEqual([["pull_request"]]);
+  });
+
+  it("logs each push an administrator makes to somebody else's saved work", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    r.tenant.role = "admin";
+    for (const [old, next] of [
+      [A, B],
+      [B, C],
+    ] as const)
+      expect(await move(OWNER, old, next)).toMatchObject({
+        report: { refs: [{ ref: SAVED, ok: true }] },
+      });
+    expect(await skippedIn(r.repoId)).toEqual([["ended_work"], ["ended_work"]]);
   });
 
   it("is an administrator's to force or delete, and the audit log names it ended_work", async () => {
     const r = await registered();
-    const { engine } = fakeEngine((h) => stored(h));
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        protected: h.commands.flatMap((c) =>
+          c.old === ZERO_OID || c.new === ZERO_OID
+            ? []
+            : [{ ref: c.ref, forced: true, merges: false }],
+        ),
+      }),
+    );
     await push(
       await pushClaim(stopped),
       r.name,
@@ -5876,16 +6272,7 @@ describe("a stopped agent's push", () => {
     expect(
       await sql(r.repoId, (q) => RefsSql.select(q, SAVED)),
     ).toBeUndefined();
-    const skipped = await sql(r.repoId, (q) =>
-      q
-        .exec<{ skipped: string }>(
-          "SELECT json_extract(entry, '$.after.skipped') AS skipped FROM audit_log " +
-            "WHERE json_extract(entry, '$.what') = 'bypass' ORDER BY seq",
-        )
-        .toArray()
-        .map((e): unknown => JSON.parse(e.skipped)),
-    );
-    expect(skipped).toEqual([["ended_work"], ["ended_work"]]);
+    expect(await skippedIn(r.repoId)).toEqual([["ended_work"], ["ended_work"]]);
   });
 
   it("pushes nowhere else, proposals included; running, it does, and that starts both", async () => {
@@ -6136,7 +6523,10 @@ describe("RepoService /imports", () => {
     const r = await repository("private");
     const claim = await importClaim(OWNER);
     const main = { ref: "refs/heads/main", oid: A };
-    const { engine, calls } = importEngine((req) => bundled(req, [main]));
+    const { engine, calls } = importEngine((req) => ({
+      ...bundled(req, [main]),
+      lfs: { files: 2, bytes: 7_000_000, named: [] },
+    }));
     const started = await imports(
       claim,
       `acme/${r.name}`,
@@ -6184,6 +6574,10 @@ describe("RepoService /imports", () => {
     expect(done.status, await done.clone().text()).toBe(200);
     expect(await done.json()).toEqual({
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
+      messages: [
+        "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
+        "githost doesn't store files kept in Git LFS. They're still wherever they were stored before.",
+      ],
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.object).toBe(`r${String(r.repoId)}/${id}`);

@@ -2,6 +2,7 @@
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type {
+  LfsTold,
   PathsOutside,
   ProtectCheck,
   TipInfo,
@@ -342,6 +343,7 @@ function outcome(v: unknown): ReceiveOutcome {
     sessions: strings(v.sessions, "outcome.sessions"),
     sessionsTruncated: bool(v.sessionsTruncated, "outcome.sessionsTruncated"),
     sessionsIgnored: size(v.sessionsIgnored, "outcome.sessionsIgnored"),
+    lfs: lfsOf(v.lfs),
     githost: nullableStr(v.githost, "outcome.githost"),
     tokens: tokensOf(v.tokens),
     tokensMore:
@@ -354,6 +356,27 @@ function outcome(v: unknown): ReceiveOutcome {
         ? false
         : bool(v.outsideMore, "outcome.outsideMore"),
   };
+}
+
+/** `outcome.lfs`: the files the push's Git LFS pointers stand for; absent is none. */
+function lfsOf(v: unknown): LfsTold | null {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v)) return contract("outcome.lfs must be an object or null");
+  return {
+    files: size(v.files, "outcome.lfs.files"),
+    bytes: size(v.bytes, "outcome.lfs.bytes"),
+    named: Array.isArray(v.named)
+      ? v.named.map(lfsNamed)
+      : contract("outcome.lfs.named must be a list"),
+  };
+}
+
+function lfsNamed(v: unknown): readonly [string, number] {
+  return Array.isArray(v) &&
+    typeof v[0] === "string" &&
+    /^[0-9a-f]{64}$/.test(v[0])
+    ? [v[0], size(v[1], "outcome.lfs.named")]
+    : contract("outcome.lfs.named must hold SHA-256s and sizes");
 }
 
 /** `outcome.tokens`: the githost tokens a refused push held (hashes, never a token); absent is none. */

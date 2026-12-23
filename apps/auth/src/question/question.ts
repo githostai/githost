@@ -1,0 +1,251 @@
+// The question aspect's types: what an agent's Claude Code asked a person, such as whether it may run a command,
+// kept so that somebody can answer it on githost without going to the agent's computer (githost/githost#841).
+
+import { askedTool, mayAllow } from "@githost/lib/asked-tool";
+
+/** The most an input runs to, in UTF-8 bytes. A longer one is sent cut, and can't be allowed here. */
+const MAX_INPUT = 100_000;
+/** What else is sent with it, and the words with an answer, in characters. */
+const MAX_REASON = 4_000;
+const MAX_WORDS = 10_000;
+/** Open in one session at once. Past it, a question is asked only where the agent runs. */
+const MAX_OPEN = 8;
+/** An answer nobody took by then is withdrawn: whoever gave it is told it didn't arrive. */
+const TAKE_WITHIN_MS = 30_000;
+/** Taken, and nothing said of how it ended by then: the words go, and how it ended isn't known. */
+const ENDS_WITHIN_MS = 5 * 60_000;
+/** Nobody has answered by then: the person who may hears of it, on their phone too. */
+const TELL_AFTER_MS = 30_000;
+/** A computer that died without a word: its question is over then, as its session is. */
+const OPEN_FOR_MS = 12 * 60 * 60_000;
+/** The newest kept of those a person answered, and as many of the others. */
+const KEPT = 100;
+
+/**
+ * Why the input isn't all of what the step would do: something was masked in it, it was too long, or answering from
+ * githost is `off` in that window, so nothing of it came and only the terminal can answer.
+ */
+const HIDDEN = ["masked", "long", "off"] as const;
+type QuestionHidden = (typeof HIDDEN)[number];
+type QuestionAnswer = "yes" | "no";
+
+/**
+ * How a question ended. The plugin's word: `allowed` or `refused` by an answer from githost, `allowed_there` or
+ * `refused_there` where the agent runs, `not_run` (allowed, and the step never started), or `only_there` (the plugin
+ * couldn't go on holding it, so it's answered where the agent runs). githost's own: its session slept, ended or went on elsewhere (`left`), nobody
+ * answered for OPEN_FOR_MS (`expired`), or an answer was taken and nothing was said of it since (`unknown`).
+ */
+const SAID = [
+  "allowed",
+  "refused",
+  "allowed_there",
+  "refused_there",
+  "not_run",
+  "only_there",
+] as const;
+type QuestionSaid = (typeof SAID)[number];
+type QuestionEnded = QuestionSaid | "left" | "expired" | "unknown";
+
+/** What a person answered through: their browser, a token by its id and name, or an app they connected. */
+interface QuestionThrough {
+  readonly kind: string;
+  readonly id: string | null;
+  readonly name: string | null;
+}
+
+/** Which of the agent's sessions says so: its token names a runner's; a window opened by hand says its generation. */
+interface QuestionFrom {
+  readonly live: number | null;
+}
+
+/** POST /questions: the agent's own session, as Claude Code asks and a person can answer. */
+interface QuestionOpenBody extends QuestionFrom {
+  /** Claude Code's id for the step: the same step sent again is one question. */
+  readonly step: string;
+  readonly tool: string;
+  /** The step's whole input as one string, as a person is to read it. */
+  readonly input: string;
+  /** That string's SHA-256, in hex. */
+  readonly digest: string;
+  readonly hidden: QuestionHidden | null;
+  /** What the agent says it's for, the folder it runs in, and which of its helpers asks. */
+  readonly reason: string | null;
+  readonly folder: string | null;
+  readonly helper: string | null;
+  /** On a person's computer or codespace: that Claude Code says no data rule covers the conversation. */
+  readonly noRule: boolean;
+}
+
+/** `moved`: the agent isn't live there any more, and nothing was kept. */
+type QuestionOpened =
+  | { readonly moved: true }
+  | { readonly moved: false; readonly id: string };
+
+/** POST /questions/:id/take: the answer, for the plugin that asked. Null: none to take. */
+interface QuestionTaken {
+  readonly answer: {
+    readonly answer: QuestionAnswer;
+    readonly words: string | null;
+    /** What was answered, for the plugin to compare with what it holds before a yes. */
+    readonly digest: string;
+  } | null;
+}
+
+/** POST /questions/:id/over: how it ended, as the plugin saw it. */
+interface QuestionOverBody extends QuestionFrom {
+  readonly how: QuestionSaid;
+}
+
+/** POST /questions/:id/answer: a person who may type where the agent runs. */
+interface QuestionAnswerBody {
+  /** The digest of what they were shown. */
+  readonly digest: string;
+  readonly answer: QuestionAnswer;
+  /** What to tell the agent, with a no. */
+  readonly words: string | null;
+}
+
+/**
+ * Where a question stands: nobody has answered (`open`), an answer is on its way (`sending`) or wasn't taken in
+ * time (`missed`, and it can be answered again), the plugin has it (`taken`), or it's `over`.
+ */
+type QuestionState = "open" | "sending" | "missed" | "taken" | "over";
+
+interface QuestionVal {
+  readonly id: string;
+  readonly session: string;
+  readonly live: number | null;
+  readonly step: string;
+  readonly tool: string;
+  readonly input: string | null;
+  readonly digest: string;
+  readonly hidden: QuestionHidden | null;
+  readonly reason: string | null;
+  readonly folder: string | null;
+  readonly helper: string | null;
+  readonly askedAt: number;
+  readonly answer: QuestionAnswer | null;
+  readonly words: string | null;
+  readonly answeredBy: number | null;
+  readonly through: QuestionThrough | null;
+  readonly answeredAt: number | null;
+  readonly takenAt: number | null;
+  readonly missedAt: number | null;
+  readonly ended: QuestionEnded | null;
+  readonly endedAt: number | null;
+}
+
+/** Whom the agent's question was told to, or is to be, until they've heard that it's over. */
+interface QuestionNotice {
+  readonly person: number;
+  readonly at: number;
+  readonly title: string;
+  readonly sent: boolean;
+  readonly over: boolean;
+}
+
+/** One as a person who may answer it reads it. */
+interface QuestionView extends Omit<
+  QuestionVal,
+  "session" | "live" | "step" | "words" | "digest"
+> {
+  /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
+  readonly digest: string | null;
+  readonly state: QuestionState;
+  /** What may be answered to it here now (answersTo): the write refuses anything else, whoever sends it. */
+  readonly can: readonly QuestionAnswer[];
+}
+
+/** GET /questions. */
+interface QuestionList {
+  /** Still open, the oldest first, whole. */
+  readonly open: readonly QuestionView[];
+  /** The newest that ended, the latest first, with none of their words. */
+  readonly ended: readonly QuestionView[];
+  /** With one open: whether the plugin that asked is there to take an answer. Null where githost can't tell. */
+  readonly there: boolean | null;
+}
+
+/** POST /questions/:id/answer's answer: the question as it stands, and whether the plugin that asked was there. */
+interface QuestionAnswered {
+  readonly question: QuestionView;
+  readonly there: boolean;
+}
+
+/** Where a kept question stands at `now`. */
+function stateOf(
+  q: Pick<QuestionVal, "endedAt" | "takenAt" | "answeredAt" | "missedAt">,
+  now: number,
+): QuestionState {
+  if (q.endedAt !== null) return "over";
+  if (q.takenAt !== null) return "taken";
+  if (q.answeredAt !== null)
+    return now < q.answeredAt + TAKE_WITHIN_MS ? "sending" : "missed";
+  return q.missedAt === null ? "open" : "missed";
+}
+
+/**
+ * What a question may be answered here, asked by the write and shown to the page, so that REST or a connected app
+ * can't allow what the page wouldn't. Nothing for a tool besides a command, an edit or a new file: the plugin hears
+ * those start at once, and any other only as it finishes, so a no given here after a yes in the terminal would be
+ * called a refusal while the step runs. No yes to what holds a part back, or isn't what that tool is given.
+ */
+function answersTo(
+  q: Pick<
+    QuestionVal,
+    | "tool"
+    | "input"
+    | "hidden"
+    | "endedAt"
+    | "takenAt"
+    | "answeredAt"
+    | "missedAt"
+  >,
+  now: number,
+): readonly QuestionAnswer[] {
+  const state = stateOf(q, now);
+  if (
+    askedTool(q.tool, null).kind === "other" ||
+    q.hidden === "off" ||
+    (state !== "open" && state !== "missed")
+  )
+    return [];
+  return q.hidden === null && mayAllow(q.tool, q.input)
+    ? ["yes", "no"]
+    : ["no"];
+}
+
+export type {
+  QuestionAnswer as Answer,
+  QuestionAnswerBody as AnswerBody,
+  QuestionAnswered as Answered,
+  QuestionEnded as Ended,
+  QuestionFrom as From,
+  QuestionHidden as Hidden,
+  QuestionList as List,
+  QuestionNotice as Notice,
+  QuestionOpenBody as OpenBody,
+  QuestionOpened as Opened,
+  QuestionOverBody as OverBody,
+  QuestionSaid as Said,
+  QuestionState as State,
+  QuestionTaken as Taken,
+  QuestionThrough as Through,
+  QuestionVal as Val,
+  QuestionView as View,
+};
+export {
+  ENDS_WITHIN_MS,
+  HIDDEN,
+  KEPT,
+  MAX_INPUT,
+  MAX_OPEN,
+  MAX_REASON,
+  MAX_WORDS,
+  OPEN_FOR_MS,
+  SAID,
+  TAKE_WITHIN_MS,
+  TELL_AFTER_MS,
+  answersTo,
+  stateOf,
+};

@@ -47,8 +47,10 @@ interface Props {
   pushedTo?: string | undefined;
   /** comment_deleted and renamed: the history the comment or an earlier title can be restored from, for who may. */
   history?: string | undefined;
+  /** The pinned comments at the top of this page, by id: a pin's row links to what it pinned (Pinned). */
+  pinned?: ReadonlySet<number> | undefined;
 }
-const { repo, e, milestones, pull = false, chunk = false, pushes, into, passed, pushedTo, history } = Astro.props;
+const { repo, e, milestones, pull = false, chunk = false, pushes, into, passed, pushedTo, history, pinned } = Astro.props;
 // Every kind of event githost records: its icon, or null for a kind not drawn as a row, with why.
 const KINDS: Record<string, IconName | null> = {
   labeled: "tag", unlabeled: "tag", assigned: "person", unassigned: "person", closed: "issue-closed", reopened: "issue-reopened",
@@ -56,6 +58,7 @@ const KINDS: Record<string, IconName | null> = {
   merged: "git-merge", referenced: "git-commit", "cross-referenced": "comment", head_ref_pushed: "git-commit", head_ref_force_pushed: "git-commit", locked: "lock", unlocked: "unlock", ready_for_review: "eye", convert_to_draft: "git-pull-request-draft",
   // A comment deleted: its text is kept in its history for the restore window.
   comment_deleted: "trash", restored: "history",
+  comment_pinned: "pin", comment_unpinned: "pin-slash",
   // Moved between a board's columns.
   moved: "table",
   // Sub-issues, on each end: the other issue by number.
@@ -76,6 +79,13 @@ const KINDS: Record<string, IconName | null> = {
   // Not drawn as rows yet: turning auto-merge on says itself in the merge box, and a review thread's
   // resolution shows on the thread itself.
   auto_merge_enabled: null, review_thread_resolved: null, review_thread_unresolved: null,
+};
+/** What became of its approvals as its base moved, and why. */
+const APPROVALS_MOVED: Record<NonNullable<IssueEvent["approvals"]>, string> = {
+  kept: "Its approvals stay, since merging it changes exactly what was approved",
+  different: "Its approvals were dismissed: merging it there would change something its reviewers hadn't seen",
+  unknown: "Its approvals were dismissed: githost couldn't tell whether merging it there changes only what was approved",
+  limited: "Its approvals were dismissed: nobody who gave one may approve changes to that branch",
 };
 /** What became of the pull request itself, which its merge box says too: an open page adds these as they come (lib/live-page.ts). */
 const STANDS: ReadonlySet<string> = new Set(["added_to_merge_queue", "removed_from_merge_queue", "auto_merge_disabled", "auto_merge_refused", "merged", "closed", "reopened", "ready_for_review", "convert_to_draft"]);
@@ -114,10 +124,12 @@ const bare = crossed || put !== undefined;
 // The viewer did it: "You assigned yourself", not their own login and "self-assigned this".
 const mine = e.actor !== null && Astro.locals.me !== null && Astro.locals.me.name === e.actor.login;
 const self = (u: { login: string } | undefined) => u !== undefined && e.actor !== null && u.login === e.actor.login;
+/** A pin whose comment is still at the top links to it there: by whom it was, or the viewer's own. */
+const pinnedWords = e.comment === undefined || pinned?.has(e.comment.id) !== true ? undefined : self(e.comment.author) ? `${mine ? "your" : "their"} comment` : "a comment";
 const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_request ? (src.pull_request.merged_at ? "git-merge" : src.state === "closed" ? "git-pull-request-closed" : "git-pull-request") : "issue-opened") : ev === "closed" && e.state_reason === "not_planned" ? "skip" : (listed ? (KINDS[ev] ?? undefined) : "dot-fill");
 ---
 {known && (
-  <li class="ev" id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-live-line={pull && STANDS.has(ev) ? "" : undefined} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
+  <li class="ev" data-at={e.created_at === null ? undefined : ms(e.created_at)} id={chunk === "first" ? "timeline-chunk" : `event-${e.id}`} data-live-line={pull && STANDS.has(ev) ? "" : undefined} data-more-chunk={chunk ? "" : undefined} tabindex={chunk === "first" ? -1 : undefined}>
     <span class="ev-icon" aria-hidden="true"><Icon name={icon!} /></span>
     <p class="ev-text ink-links">
       {e.actor ? <Who name={e.actor.login} kind={kindOf(e.actor)} size={16} via={e.via ?? undefined} you /> : !bare && <span>{e.template !== undefined ? <>The <strong>{e.template}</strong> template</> : byHost ? "githost" : "Someone"}</span>}{ev === "auto_merge_refused" || bare ? "" : " "}
@@ -130,6 +142,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "reopened" && <>reopened this</>}
       {ev === "comment_deleted" && e.comment && (self(e.comment.author) ? <>deleted {mine ? "your" : "their"} comment</> : <>deleted a comment from <Who name={e.comment.author.login} kind={kindOf(e.comment.author)} size={16} /></>)}
+      {(ev === "comment_pinned" || ev === "comment_unpinned") && e.comment && <>{ev === "comment_pinned" ? "pinned" : "unpinned"} {pinnedWords !== undefined ? <a href={`#pinned-${String(e.comment.id)}`}>{pinnedWords}</a> : self(e.comment.author) ? <>{mine ? "your" : "their"} comment</> : <>a comment from <Who name={e.comment.author.login} kind={kindOf(e.comment.author)} size={16} /></>}</>}
       {ev === "sub_issue_added" && e.related && <>added <a href={relHref}>{relRef}</a> as a sub-issue</>}
       {ev === "sub_issue_removed" && e.related && <>removed the sub-issue <a href={relHref}>{relRef}</a></>}
       {ev === "parent_issue_added" && e.related && <>made this a sub-issue of <a href={relHref}>{relRef}</a></>}
@@ -158,7 +171,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "head_ref_force_pushed" && <>force-pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.before && <> over <Oid oid={e.before} /></>}{e.before && e.commit_id && into !== undefined && <> · <a href={comparePath(repo, e.before, e.commit_id, into)}>See what changed</a></>}</>}
       {ev === "head_ref_deleted" && (e.from ? <>deleted this pull request's branch, <Ref name={e.from} />, which closed it</> : <>deleted the repository this pull request's head came from</>)}
       {ev === "base_ref_changed" && <>changed the base from <Ref name={e.from ?? ""} /> to <Ref name={e.to ?? ""} /></>}
-      {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now</>}
+      {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now{e.approvals !== undefined && <>. {APPROVALS_MOVED[e.approvals]}</>}</>}
       {ev === "base_ref_deleted" && <>deleted this pull request's base, <Ref name={e.from ?? ""} /></>}
       {ev === "locked" && <>locked the conversation{e.lock_reason !== null && e.lock_reason !== undefined ? ` as ${e.lock_reason}` : ""}</>}
       {ev === "unlocked" && <>unlocked the conversation</>}

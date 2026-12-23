@@ -5,6 +5,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { expect } from "vitest";
 import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as Keys from "../src/keys/keys.ts";
@@ -402,6 +403,24 @@ const copiesAt = (
         .map((r) => JSON.parse(r.entry) as Audit.Entry),
   );
 
+/** What the names of a Tenant's page of a repository's keys' log are, latest first. */
+const listedAt = (
+  tenantId: number,
+  repoId: number,
+): Promise<readonly Audit.Listed[]> =>
+  runInDurableObject(
+    tenantOf(tenantId),
+    (_held: unknown, state: DurableObjectState) =>
+      (
+        AuditSql.selectPage(state.storage.sql, {
+          before: undefined,
+          what: undefined,
+          why: undefined,
+          limit: AuditSql.MAX_PAGE,
+        })?.entries ?? []
+      ).filter((l) => l.origin === "k" + String(repoId)),
+  );
+
 /** A person's move, by `by` (an owner of the organization `to` when it's ORG). */
 async function transfer(
   repoId: number,
@@ -546,6 +565,7 @@ export {
   ask,
   call,
   copiesAt,
+  listedAt,
   fromAuth,
   give,
   held,

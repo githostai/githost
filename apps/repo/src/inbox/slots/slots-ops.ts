@@ -74,6 +74,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as WordOps from "../wake/word-ops.ts";
 import * as WakeSql from "../wake/wake-sql.ts";
 import * as Asks from "./asks.ts";
 import * as Handed from "./handed.ts";
@@ -985,6 +986,7 @@ function fireSlot(
   t: number,
   who: Who = NO_ONE,
   others = false,
+  stands: StandsOf = () => undefined,
 ): Settled | undefined {
   const sql = context.sql;
   const row = SlotsSql.select(sql, key);
@@ -1068,6 +1070,14 @@ function fireSlot(
     };
   }
   const actor = stored(row.actor, actorOf) ?? null;
+  change.items = change.items.map((c) => {
+    if (c.kind !== "wrote") return c;
+    const from = stands(c.by);
+    // Words somebody else changed don't carry the weight of the agent's person.
+    return from === undefined || (from === "your_person" && c.changed === true)
+      ? c
+      : { ...c, from };
+  });
   const reason = reasonOf(seen, now);
   const write: ThreadsSql.ThreadWrite = {
     key,
@@ -1521,6 +1531,55 @@ function whoOf(
   return { relation: teammate ? "teammate" : "reader", role };
 }
 
+/** How an account that wrote something stands (Inbox.WriterStands). */
+type StandsOf = (accountId: number) => Inbox.WriterStands | undefined;
+
+/**
+ * How whoever wrote on a line stands to the agent told of it (githost#415). It goes by the writer's own
+ * role: `relation` calls someone a reader where the agent itself can't write, a repository's own admin
+ * among them. Nothing for an account that wasn't `asked` about, or for githost's own (a mod, a job).
+ */
+function standsOf(
+  chain: Inbox.Chain | undefined,
+  self: number,
+  repo: Inbox.RepoRef | undefined,
+  {
+    asked,
+    roles,
+  }: {
+    readonly asked: ReadonlySet<number>;
+    readonly roles: ReadonlyMap<string, Role>;
+  },
+): StandsOf {
+  return (accountId) => {
+    if (chain === undefined || repo === undefined || accountId === self)
+      return undefined;
+    const actor = { accountId, kind: "User", ownerId: null } as const;
+    const { relation, role } = whoOf(chain, self, actor, repo, roles);
+    if (relation === "person") return "your_person";
+    return relation === "tree" ||
+      accountId <= 0 ||
+      !asked.has(accountId) ||
+      writes(role ?? undefined)
+      ? undefined
+      : "cannot_write";
+  };
+}
+
+/** The writers whose words a line would quote, the newest QUOTED: what the plugin shows. */
+function quoted(r: SlotsSql.DueRow): ReadonlySet<number> {
+  const now = SlotsSql.heldOf(r.now);
+  const wrote = differing(SlotsSql.heldOf(r.seen), now)
+    .flatMap((k) =>
+      k.startsWith(WROTE) ? (wroteOf(k, now[k]?.[0] ?? "") ?? []) : [],
+    )
+    .toSorted((a, b) => a.at - b.at);
+  return new Set(wrote.slice(-QUOTED).map((w) => w.by));
+}
+
+/** The plugin's SAID_SHOWN: a writer of more than the last of these is asked about for nothing. */
+const QUOTED = 3;
+
 /**
  * Whether only others asked for a line: no one in the agent's tree, and no one who writes a
  * repository it has a role in too (without that, anyone could ask from a repository of their own).
@@ -1628,6 +1687,14 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
     for (const a of accounts) turn.accounts.add(a);
     inTurn.add(r.key);
   }
+  // Whom the lines quote, in what room is left: a line never waits for them (githost#415).
+  if (turn !== undefined && chain !== undefined)
+    for (const r of due) {
+      if (!inTurn.has(r.key)) continue;
+      for (const id of quoted(r))
+        if (id > 0 && turn.accounts.size < Reach.MAX_ROLES_ACCOUNTS)
+          turn.accounts.add(id);
+    }
   if (turn !== undefined)
     try {
       const answer = await context.ports.tenant.roles(turn.tenantId, {
@@ -1696,7 +1763,17 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         stored(r.repo, repoRefOf),
         roles,
       );
-      const out = fireSlot(context, r.key, t, who, others);
+      const out = fireSlot(
+        context,
+        r.key,
+        t,
+        who,
+        others,
+        standsOf(chain, self, repo, {
+          asked: turn?.accounts ?? new Set(),
+          roles,
+        }),
+      );
       if (out !== undefined) fired.push(out);
     }
     if (fired.length > 0) {
@@ -2277,6 +2354,8 @@ async function offer(
   );
   if (cleared === null) return 0;
   for (const ws of context.state.getWebSockets()) {
+    // Its wait ended with word of an answer: what's ready goes to the next one.
+    if (WordOps.told(ws)) continue;
     const delivery = hand(context, t, socketScope(ws), false, cleared);
     if (delivery === null) continue;
     const frame: Inbox.ChannelFrame = { kind: "ready", delivery };

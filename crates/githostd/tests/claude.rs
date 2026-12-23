@@ -319,6 +319,27 @@ fn answer(fake: &Fake, job: &str, ask: impl FnOnce()) -> Value {
         .unwrap_or_default()
 }
 
+/// Claude Code's environment for a person who isn't signed in, with `home` and `config` of their own.
+fn as_nobody(home: &Path, config: &Path) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
+        .collect();
+    env.push(("HOME".into(), home.display().to_string()));
+    // What Windows' own programs need to start, as githostd gives claude (runner::env_kept).
+    if cfg!(windows) {
+        env.extend(
+            githostd::runner::WINDOWS_ENV
+                .iter()
+                .filter(|k| **k != "USERPROFILE")
+                .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+        );
+        env.push(("USERPROFILE".into(), home.display().to_string()));
+    }
+    env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
+    env
+}
+
 /// What `join` and `start` ask of it, of the real one: a sign-in is found in the session's environment and
 /// in Claude Code's own folder, and its absence is a plain no. Every one is made up.
 #[test]
@@ -335,22 +356,7 @@ fn claude_code_says_whether_anyone_is_signed_in() {
         if let Some(text) = file {
             write(&config.join(".credentials.json"), text);
         }
-        let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "LANG", "TMPDIR"]
-            .iter()
-            .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?)))
-            .collect();
-        env.push(("HOME".into(), d.display().to_string()));
-        // What Windows' own programs need to start, as githostd gives claude (runner::env_kept).
-        if cfg!(windows) {
-            env.extend(
-                githostd::runner::WINDOWS_ENV
-                    .iter()
-                    .filter(|k| **k != "USERPROFILE")
-                    .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
-            );
-            env.push(("USERPROFILE".into(), d.display().to_string()));
-        }
-        env.push(("CLAUDE_CONFIG_DIR".into(), config.display().to_string()));
+        let mut env = as_nobody(&d, &config);
         env.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let out = githostd::claude_code::signed_out(&claude, &env);
         println!(
@@ -378,6 +384,54 @@ fn claude_code_says_whether_anyone_is_signed_in() {
         } });
         assert!(!with("subscription", &[], Some(&kept.to_string())));
     }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Where a person's settings say Claude Code's sandbox must work and it can't here, Claude Code refuses to start and
+/// githost-runner says why (githost#930): on Windows, which has none, and on Linux without bubblewrap. Without
+/// that setting it starts anyway, and nothing is said against it. The person's sign-in is as it was after: Claude Code
+/// empties one that Anthropic refuses, as it does a made-up one.
+#[test]
+#[ignore = "needs Claude Code"]
+fn a_claude_code_that_refuses_to_start_says_why() {
+    let claude = std::env::var("CLAUDE").unwrap_or_else(|_| "claude".into());
+    let d = std::env::temp_dir().join(format!(
+        "refuses-{}",
+        githostd::util::hex(&githostd::util::rand_bytes::<3>())
+    ));
+    let with = |name: &str, must: bool| {
+        let config = d.join(name);
+        let settings =
+            json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } }).to_string();
+        write(&config.join("settings.json"), &settings);
+        let sign_in = json!({ "claudeAiOauth": {
+            "accessToken": "made-up-access", "refreshToken": "made-up-refresh",
+            "expiresAt": githostd::util::now_ms() + 8 * 3_600_000,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+        } })
+        .to_string();
+        let kept = config.join(".credentials.json");
+        write(&kept, &sign_in);
+        let mut env = as_nobody(&d, &config);
+        if cfg!(target_os = "linux") {
+            // Claude Code's own folder and nothing else: bubblewrap isn't in it.
+            let paths = std::env::var_os("PATH").unwrap_or_default();
+            let own = std::env::split_paths(&paths)
+                .find(|p| p.join("claude").exists())
+                .unwrap();
+            assert!(!own.join("bwrap").exists(), "{}", own.display());
+            env.retain(|(k, _)| k != "PATH");
+            env.push(("PATH".into(), own.display().to_string()));
+        }
+        let said = githostd::claude_code::wont_start(&claude, &env);
+        println!("{name}: {said:?}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), sign_in);
+        said
+    };
+    assert_eq!(with("may", false), None);
+    let must = with("must", true);
+    // A Mac's is part of macOS, so it's always there.
+    assert_eq!(must.is_none(), cfg!(target_os = "macos"), "{must:?}");
     let _ = std::fs::remove_dir_all(&d);
 }
 

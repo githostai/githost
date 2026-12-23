@@ -1,0 +1,12 @@
+---
+/**
+ * The line in a conversation above the first entry that's new to its reader: LeftOff's link lands here, and takes
+ * the keyboard with it.
+ */
+---
+<li class="left-off-line" id="left-off" tabindex="-1"><span>New since you left off</span></li>
+<style>
+  .left-off-line { position: relative; display: flex; align-items: center; gap: var(--space-parts); margin: var(--space-inline) 0; background: var(--bg-page); color: var(--fg-accent); font-size: var(--text-sm); font-weight: var(--fw-medium); scroll-margin-top: var(--space-5); }
+  .left-off-line::before, .left-off-line::after { content: ""; flex: 1; border-top: 1px solid currentColor; }
+  .left-off-line[data-pressed] { outline: none; box-shadow: none; }
+</style>

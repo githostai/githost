@@ -33,6 +33,9 @@ import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
 import migration0037 from "../../../migrations/reach/0037-agent-standing.sql";
 import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql";
 import migration0039 from "../../../migrations/reach/0039-left-members.sql";
+import migration0040 from "../../../migrations/reach/0040-agents-own-repositories.sql";
+import migration0041 from "../../../migrations/reach/0041-taken-off-by.sql";
+import accessSet0005 from "../../../migrations/access-set/0005-audit-taken-off.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -142,6 +145,24 @@ const reachMigrations: readonly Migration[] = [
     version: 39,
     name: "left-members",
     sql: migration0039,
+  },
+  {
+    aspect: "reach",
+    version: 40,
+    name: "agents-own-repositories",
+    sql: migration0040,
+  },
+  {
+    aspect: "reach",
+    version: 41,
+    name: "taken-off-by",
+    sql: migration0041,
+  },
+  {
+    aspect: "access-set",
+    version: 5,
+    name: "audit-taken-off",
+    sql: accessSet0005,
   },
 ];
 
@@ -647,17 +668,45 @@ function judgedOn(
 
 export { type Judged, judgedOn };
 
-/** Shut an agent out of a repository, whatever its maker's role there; whether it wasn't already. */
-function shutOut(sql: SqlStorage, repoId: number, accountId: number): boolean {
+/**
+ * Shut an agent out of a repository, whatever its maker's role there; whether that changed anything. `byOwn`: its
+ * own side took off what its person had brought, so its person may bring it back (githost#898). An administrator's
+ * replaces that one, and is never replaced by it.
+ */
+function shutOut(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+  byOwn = false,
+): boolean {
   return (
     sql
       .exec(
-        "INSERT INTO shut_out (repo_id, account_id) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING repo_id",
+        "INSERT INTO shut_out (repo_id, account_id, by_own) VALUES (?, ?, ?) ON CONFLICT DO UPDATE " +
+          "SET by_own = 0 WHERE by_own = 1 AND excluded.by_own = 0 RETURNING repo_id",
         repoId,
         accountId,
+        byOwn ? 1 : 0,
       )
       .toArray().length > 0
   );
+}
+
+/** Who keeps an agent off a repository: an administrator, or its own side (githost#898); null for nobody. */
+function shutOutBy(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): "administrator" | "own" | null {
+  const row = sql
+    .exec<{ readonly byOwn: number }>(
+      "SELECT by_own AS byOwn FROM shut_out WHERE repo_id = ? AND account_id = ?",
+      repoId,
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined) return null;
+  return row.byOwn === 1 ? "own" : "administrator";
 }
 
 function isShutOut(
@@ -1655,7 +1704,8 @@ const ACCESS_COLUMNS =
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
  * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
  * `broughtBy`: the person who brought their own agent here, writing and not administering (githost#648), who
- * never lifts a removal; null for anyone else's role, which does.
+ * lifts a removal by its own side and never an administrator's (githost#898); null for anyone else's role, which
+ * lifts either.
  */
 function putAccess(
   sql: SqlStorage,
@@ -1666,14 +1716,14 @@ function putAccess(
   giverRoot: number | null = null,
   broughtBy: number | null = null,
 ): AccessRow {
-  if (broughtBy === null)
-    sql
-      .exec(
-        "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
-        repoId,
-        accountId,
-      )
-      .toArray();
+  sql
+    .exec(
+      "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? AND by_own >= ? RETURNING repo_id",
+      repoId,
+      accountId,
+      broughtBy === null ? 0 : 1,
+    )
+    .toArray();
   return sql
     .exec<AccessRow>(
       "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
@@ -2391,8 +2441,8 @@ const GROUP_ORDER =
 
 /**
  * Who holds a role on the repository (peopleWhere), people before agents, each by login, after
- * `after`, at most `limit`: the order Members groups its roles in, so a repository's people come
- * first however many agents it has.
+ * `after`, at most `limit`, and with `only`, a login it's in, or agents AGENT_ALL names: the order Members groups its roles in, so a
+ * repository's people come first however many agents it has.
  */
 function peopleInOrder(
   sql: SqlStorage,
@@ -2400,9 +2450,16 @@ function peopleInOrder(
   scope: "all" | "direct" | "outside",
   members: "all" | "owners" | "none",
   after: GroupKey | null,
+  only: { readonly find: string | undefined; readonly everywhere: boolean },
   limit: number,
 ): GroupKey[] {
   const { where, args } = peopleWhere(repoId, scope, members);
+  // First, so nobody else's role is looked up.
+  if (only.everywhere) where.unshift(AGENT_ALL);
+  if (only.find !== undefined) {
+    where.unshift("instr(ifnull(l.login_lc, ''), ?) > 0");
+    args.unshift(only.find.toLowerCase());
+  }
   if (after !== null) {
     where.push(GROUP_KEY + " > (?, ?, ?)");
     args.push(after.agent, after.login, after.accountId);
@@ -3043,37 +3100,156 @@ function insertAgentKeys(
     .toArray();
 }
 
-/** `repoId` was made by `agentIds` (the maker, when it's an agent homed here): recorded for each. */
-function insertMadeRepo(
+/** A repository an agent homed here makes. */
+interface MadeRepo {
+  readonly repoId: number;
+  readonly agentId: number;
+  /** The first agent of its tree: the one a person made. */
+  readonly rootId: number | null;
+  readonly at: number;
+  /** It's the agent's own until a person gives a role there: never in an organization. */
+  readonly own: boolean;
+}
+
+/**
+ * An agent is making `m` (`pending`: its place is held), or has made it. Said again, what's stored since stands.
+ * Whether its maker has been revoked or retired since its place was held.
+ */
+function putMadeRepo(
   sql: SqlStorage,
-  agentIds: readonly number[],
-  repoId: number,
-): void {
-  const ids = JSON.stringify(agentIds);
+  m: MadeRepo,
+  pending: boolean,
+): { readonly ended: boolean } {
+  const { ended } = sql
+    .exec<{ ended: number }>(
+      "INSERT INTO agent_made_repos (agent_id, repo_id, root_id, at, pending, given) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (agent_id, repo_id) DO UPDATE SET pending = min(pending, excluded.pending) RETURNING ended",
+      m.agentId,
+      m.repoId,
+      m.rootId,
+      m.at,
+      pending ? 1 : 0,
+      m.own ? 0 : 1,
+    )
+    .one();
+  return { ended: ended !== 0 };
+}
+
+/** Up to `limit` of those whose place was held by `before` and that never said they were made go, the oldest first. */
+function dropUnmade(sql: SqlStorage, before: number, limit: number): void {
   sql
     .exec(
-      "INSERT OR IGNORE INTO agent_made_repos (agent_id, repo_id) SELECT value, ? FROM json_each(?) RETURNING agent_id",
+      "DELETE FROM agent_made_repos WHERE (agent_id, repo_id) IN " +
+        "(SELECT agent_id, repo_id FROM agent_made_repos WHERE pending = 1 AND at <= ? ORDER BY at LIMIT ?) RETURNING repo_id",
+      before,
+      limit,
+    )
+    .toArray();
+}
+
+/** Of what a tree of agents made: how many are still its own, and when the `nth` latest since `since` was made. */
+function countMade(
+  sql: SqlStorage,
+  rootId: number,
+  since: number,
+  nth: number,
+): { readonly own: number; readonly nthAt: number | null } {
+  return sql
+    .exec<{ own: number; nthAt: number | null }>(
+      "SELECT (SELECT count(*) FROM agent_made_repos WHERE root_id = ?1 AND given = 0 AND deleted = 0) AS own, " +
+        "(SELECT at FROM agent_made_repos WHERE root_id = ?1 AND at > ?2 ORDER BY at DESC LIMIT 1 OFFSET ?3) AS nthAt",
+      rootId,
+      since,
+      nth - 1,
+    )
+    .one();
+}
+
+/** The names of up to `limit` repositories `agentId`, of `rootId`'s tree, may still delete as their maker, the oldest first. */
+function namesOfOwn(
+  sql: SqlStorage,
+  rootId: number,
+  agentId: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ name: string }>(
+      "SELECT r.name FROM agent_made_repos m JOIN repos r ON r.repo_id = m.repo_id " +
+        "WHERE m.root_id = ? AND +m.agent_id = ? AND m.given = 0 AND m.ended = 0 AND m.deleted = 0 ORDER BY +m.repo_id LIMIT ?",
+      rootId,
+      agentId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.name);
+}
+
+/**
+ * Who made `repoId`, and what it still is to them; undefined when no agent homed here did. It's its agent's own
+ * from when its place is held: a template's workflows can ask another repository for its own before it's listed.
+ */
+function selectMade(sql: SqlStorage, repoId: number): Reach.MadeBy | undefined {
+  const row = sql
+    .exec<{
+      agentId: number;
+      given: number;
+      ended: number;
+      deleted: number;
+      pending: number;
+    }>(
+      "SELECT agent_id AS agentId, given, ended, deleted, pending FROM agent_made_repos WHERE repo_id = ? " +
+        "ORDER BY agent_id DESC LIMIT 1",
       repoId,
-      ids,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        agentId: row.agentId,
+        own: row.given === 0,
+        mayDelete:
+          row.given === 0 &&
+          row.ended === 0 &&
+          row.deleted === 0 &&
+          row.pending === 0,
+      };
+}
+
+/** A person gave somebody a role on `repoId`: it's no longer an agent's own, for good. */
+function setMadeGiven(sql: SqlStorage, repoId: number): void {
+  sql
+    .exec(
+      "UPDATE agent_made_repos SET given = 1 WHERE repo_id = ? AND given = 0 RETURNING repo_id",
+      repoId,
+    )
+    .toArray();
+}
+
+/** `repoId` was deleted: restored, it isn't its maker's to delete again. */
+function setMadeDeleted(sql: SqlStorage, repoId: number): void {
+  sql
+    .exec(
+      "UPDATE agent_made_repos SET deleted = 1 WHERE repo_id = ? AND deleted = 0 RETURNING repo_id",
+      repoId,
     )
     .toArray();
 }
 
 /**
- * The repositories here `agentId` made go, and the admin role making them gave it on each: revoked or
- * retired, it holds nothing of them if it's restored. Two statements however many it made.
+ * The role that making them gave `agentId` goes from each repository it made: revoked or retired, it holds
+ * nothing of them if it's restored. That it made them stays. Two statements however many it made.
  */
-function deleteMadeRepos(sql: SqlStorage, agentId: number): void {
+function endMadeRepos(sql: SqlStorage, agentId: number): void {
   sql
     .exec(
-      "DELETE FROM access WHERE account_id = ? AND repo_id IN (SELECT repo_id FROM agent_made_repos WHERE agent_id = ?) RETURNING repo_id",
+      "DELETE FROM access WHERE account_id = ? AND repo_id IN (SELECT repo_id FROM agent_made_repos WHERE agent_id = ? AND ended = 0) RETURNING repo_id",
       agentId,
       agentId,
     )
     .toArray();
   sql
     .exec(
-      "DELETE FROM agent_made_repos WHERE agent_id = ? RETURNING repo_id",
+      "UPDATE agent_made_repos SET ended = 1 WHERE agent_id = ? AND ended = 0 RETURNING repo_id",
       agentId,
     )
     .toArray();
@@ -3367,6 +3543,7 @@ function selectStanding(
 }
 
 export type {
+  MadeRepo,
   EndedInvitation,
   BroughtCount,
   BroughtEnded,
@@ -3391,8 +3568,14 @@ export type {
 export {
   MAX_BROUGHT,
   deleteMadeRepo,
-  deleteMadeRepos,
-  insertMadeRepo,
+  countMade,
+  dropUnmade,
+  endMadeRepos,
+  namesOfOwn,
+  putMadeRepo,
+  selectMade,
+  setMadeDeleted,
+  setMadeGiven,
   limitsInForce,
   listAccess,
   reachMigrations as migrations,
@@ -3431,6 +3614,7 @@ export {
   givenTo,
   these,
   isShutOutAnywhere,
+  shutOutBy,
   listShutOut,
   shutOut,
   PUBLIC_RANK,
@@ -3758,7 +3942,7 @@ function repoHere(sql: SqlStorage, repoId: number): boolean {
   );
 }
 
-/** The agents that made `repoId`, by id, at most `limit`. */
+/** The agents that made `repoId` and haven't ended since, by id, at most `limit`. */
 function selectMakers(
   sql: SqlStorage,
   repoId: number,
@@ -3766,7 +3950,7 @@ function selectMakers(
 ): number[] {
   return sql
     .exec<{ readonly agentId: number }>(
-      "SELECT agent_id AS agentId FROM agent_made_repos WHERE repo_id = ? ORDER BY agent_id LIMIT ?",
+      "SELECT agent_id AS agentId FROM agent_made_repos WHERE repo_id = ? AND pending = 0 AND ended = 0 ORDER BY agent_id LIMIT ?",
       repoId,
       limit,
     )

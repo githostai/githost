@@ -16,6 +16,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
 import { MAX_ASKED, objectName } from "./inbox.ts";
@@ -211,30 +212,31 @@ async function lookedAtInboxSubjects(
 // slots and wake
 
 /** `?turn=1` and `?live=`, as a take or a channel says them. */
-function takeQuery(turn: boolean, live: number | undefined): string {
+function takeQuery(turn: boolean, waiter: Inbox.Waiter): string {
   const p = new URLSearchParams();
   if (turn) p.set("turn", "1");
-  if (live !== undefined) p.set("live", String(live));
+  if (waiter.live !== undefined) p.set("live", String(waiter.live));
+  if (waiter.questions === true) p.set("questions", "1");
   return p.size === 0 ? "" : "?" + p.toString();
 }
 
 /**
  * `POST /deliveries/take` (the owner): what's ready now, leased; no wait. `turn`: one is starting.
- * `live`: the live generation of the window taking (githost#315), answered `moved` when the agent went
- * on in a later one.
+ * `waiter.live`: the live generation of the window taking (githost#315), answered `moved` when the agent
+ * went on in a later one.
  */
 async function takeInboxDeliveries(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   turn = false,
-  live?: number,
+  waiter: Inbox.Waiter = {},
 ): Promise<Inbox.TakeAnswer> {
   return (
     await callInbox(
       access,
       ref,
       "POST",
-      "/deliveries/take" + takeQuery(turn, live),
+      "/deliveries/take" + takeQuery(turn, waiter),
     )
   ).json<Inbox.TakeAnswer>();
 }
@@ -280,6 +282,8 @@ async function readyInbox(
     readonly times?: boolean | undefined;
     /** Only these kinds (Home leaves out what it says went wrong). */
     readonly kinds?: readonly Inbox.AskKind[] | undefined;
+    /** Only what somebody waits on them for, every one up to `limit` (Home's one list). */
+    readonly waiting?: true | undefined;
   } = {},
 ): Promise<Inbox.ReadyAnswer> {
   const p = new URLSearchParams();
@@ -287,11 +291,44 @@ async function readyInbox(
   if (q.since !== undefined) p.set("since", String(q.since));
   if (q.times === true) p.set("times", "1");
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
+  if (q.waiting === true) p.set("waiting", "1");
   const query = p.size === 0 ? "" : "?" + p.toString();
-  return (
+  const answer = await (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<Inbox.ReadyAnswer>();
+  ).json<OlderReady>();
+  return {
+    ...answer,
+    groups: answer.groups.map((g) => ({
+      ...g,
+      asks: g.asks.map((a) => ({ ...a, mentions: a.mentions.map(whole) })),
+    })),
+  };
 }
+
+type OlderMention = Older<Inbox.ReadyMention, "wrote">;
+type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
+  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
+    readonly asks: readonly (Omit<
+      Inbox.ReadyGroup["asks"][number],
+      "mentions"
+    > & {
+      readonly mentions: readonly OlderMention[];
+    })[];
+  })[];
+};
+type OlderAsked = Omit<Older<Inbox.AskedAnswer, "messages">, "asked"> & {
+  readonly asked: readonly (Omit<
+    Older<Inbox.AskedThere, "over">,
+    "mentions"
+  > & {
+    readonly mentions: readonly OlderMention[];
+  })[];
+};
+
+const whole = (m: OlderMention): Inbox.ReadyMention => ({
+  ...m,
+  wrote: m.wrote ?? null,
+});
 
 /**
  * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
@@ -301,16 +338,28 @@ async function askedInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   on: readonly Inbox.AskedOn[],
+  messages: readonly string[] = [],
 ): Promise<Inbox.AskedAnswer> {
   const p = new URLSearchParams({
+    ...(messages.length === 0
+      ? {}
+      : { messages: messages.slice(0, MAX_ASKED).join(",") }),
     on: on
       .slice(0, MAX_ASKED)
       .map((o) => `${String(o.repoId)}.${o.type}.${String(o.number)}`)
       .join(","),
   });
-  return (
+  const answer = await (
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
-  ).json<Inbox.AskedAnswer>();
+  ).json<OlderAsked>();
+  return {
+    messages: answer.messages ?? [],
+    asked: answer.asked.map((a) => ({
+      ...a,
+      over: a.over ?? null,
+      mentions: a.mentions.map(whole),
+    })),
+  };
 }
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */
@@ -342,6 +391,10 @@ const isReady = (
   v.kind === "ready" &&
   "delivery" in v;
 
+/** Word that somebody answered a question of this window's (githost#841). */
+const isAnswered = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && "kind" in v && v.kind === "answered";
+
 /** What the channel's hello says it holds back. */
 const withheldOf = (v: unknown): Inbox.Withheld =>
   typeof v === "object" &&
@@ -358,19 +411,20 @@ const MOVED_CODE = 4001;
  * What's ready, or the first to be within `ms`: one subrequest, `GET /channel` (the owner). The
  * Inbox sends what's ready as the channel opens, else when something settles, leased as a take's is,
  * and hibernates meanwhile, so the wait is held here and not in the object. Null when `ms` pass, or
- * the Inbox closes the channel (the agent's session went to sleep). `live`: the generation of the
+ * the Inbox closes the channel (the agent's session went to sleep). `waiter.live`: the generation of the
  * window waiting (githost#315); `moved` when the agent went on in a later one, before or during the wait.
+ * One that carries questions also ends, `answered`, when somebody answers one (githost#841).
  */
 async function waitForInboxDelivery(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   ms: number,
-  live?: number,
+  waiter: Inbox.Waiter = {},
 ): Promise<Inbox.TakeAnswer> {
   const stub = access.InboxDomain.getByName(objectName(ref));
   const response = await fetchDomain(
     stub,
-    "https://inbox.local/channel" + takeQuery(false, live),
+    "https://inbox.local/channel" + takeQuery(false, waiter),
     {
       headers: { ...formatAuthorization(access.token), Upgrade: "websocket" },
     },
@@ -385,19 +439,23 @@ async function waitForInboxDelivery(
   try {
     return await new Promise<Inbox.TakeAnswer>((resolve) => {
       let held: Inbox.Withheld = {};
-      const done = (delivery: Inbox.Taken | null, moved = false): void => {
+      const done = (
+        delivery: Inbox.Taken | null,
+        why: Pick<Inbox.TakeAnswer, "moved" | "answered"> = {},
+      ): void => {
         clearTimeout(timer);
-        resolve({ delivery, ...held, ...(moved ? { moved: true } : {}) });
+        resolve({ delivery, ...held, ...why });
       };
       const timer = setTimeout(() => done(null), ms);
       socket.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
         const frame: unknown = JSON.parse(event.data);
         if (isReady(frame)) done(frame.delivery);
+        else if (isAnswered(frame)) done(null, { answered: true });
         else held = { ...held, ...withheldOf(frame) };
       });
       socket.addEventListener("close", (event) =>
-        done(null, event.code === MOVED_CODE),
+        done(null, event.code === MOVED_CODE ? { moved: true } : {}),
       );
       socket.addEventListener("error", () => done(null));
       socket.accept();
@@ -454,6 +512,17 @@ async function inboxWakeLost(
   ref: Inbox.Ref,
 ): Promise<void> {
   await callInbox(access, ref, "POST", "/lost");
+}
+
+/** `POST /question-answered` (auth `question-answered`): whether the plugin that asked hears of it (githost#841). */
+async function inboxQuestionAnswered(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.QuestionAnsweredBody,
+): Promise<Inbox.QuestionAnsweredAnswer> {
+  return (
+    await callInbox(access, ref, "POST", "/question-answered", body)
+  ).json<Inbox.QuestionAnsweredAnswer>();
 }
 
 /** `POST /let-in` (auth `let-in`). */
@@ -829,6 +898,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,
   inboxStats as stats,
   listInboxDevices as devices,

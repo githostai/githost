@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import type { Route } from "@githost/lib/route-table";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -17,6 +18,7 @@ import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as AccountKeys from "../src/tenant/account-keys/account-keys.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
 import { addAccount } from "./directory.ts";
 import {
   actorFor,
@@ -246,6 +248,106 @@ describe("a person's key", () => {
     expect((await at(OWNER, "GET", path)).status).toBe(404);
   });
 
+  it("is among the keys its agent has, for its owner to take away", async () => {
+    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const { body: key } = await save(ORG, { agents: [agent] });
+    await sendAll(ORG);
+    const usesOf = async () =>
+      ok(
+        call<Reach.AgentKeyUses>(
+          tenantOf(ORG),
+          await sealOf(person(OWNER)),
+          "GET",
+          "/reach/agent-keys/" + String(agent.id) + "/uses",
+        ),
+      );
+    expect(await usesOf()).toMatchObject({
+      accounts: [
+        {
+          accountId: ORG,
+          mayTakeAway: true,
+          keys: [{ number: key.number, name: key.name, lastUsedAt: null }],
+        },
+      ],
+      moreAccounts: false,
+      repos: [],
+      next: null,
+    });
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await usesOf()).accounts).toEqual([]);
+    // Four accounts are asked, and a fifth is said rather than left out.
+    const noted = (others: readonly number[]) =>
+      runInDurableObject(
+        tenantOf(ORG),
+        (_: unknown, state: DurableObjectState) => {
+          for (const id of others)
+            state.storage.sql.exec(
+              "INSERT INTO agent_key_accounts (agent_id, account_id) VALUES (?, ?)",
+              agent.id,
+              id,
+            );
+        },
+      );
+    await noted([910_001, 910_002, 910_003]);
+    expect((await usesOf()).moreAccounts).toBe(false);
+    await noted([910_004]);
+    expect((await usesOf()).moreAccounts).toBe(true);
+  });
+
+  it("given to a repository, is said of an agent that may write there, to those who may read its page", async () => {
+    const [here, there] = [await makeRepo(ORG), await makeRepo(ORG)];
+    const agent = await makeAgent(here, { ownerId: ORG });
+    const elsewhere = await makeAgent(there, { ownerId: ORG });
+    const { body: key } = await save(ORG, { repoIds: [here] });
+    const throughOf = async (of: Agent, as = person(OWNER), after = "") =>
+      call<Reach.AgentKeyUses>(
+        tenantOf(ORG),
+        await sealOf(as),
+        "GET",
+        "/reach/agent-keys/" + String(of.id) + "/uses" + after,
+      );
+    const { through } = await ok(throughOf(agent));
+    expect(through?.keys).toMatchObject([
+      { number: key.number, name: key.name, at: [{ until: null }] },
+    ]);
+    // By the name a person would write, in one repository alone.
+    expect(through?.keys[0]?.at.map((r) => r.fullName)).toEqual([
+      expect.stringMatching(/^[^/]+\/[^/]+$/),
+    ]);
+    expect(through).toMatchObject({ more: false, mayTakeAway: true });
+    // It writes in another repository, which was given nothing.
+    expect((await ok(throughOf(elsewhere))).through?.keys).toEqual([]);
+    // Once, on the first page; and nobody else is told.
+    expect(
+      (await ok(throughOf(agent, person(OWNER), "?after=1"))).through,
+    ).toBe(null);
+    expect((await throughOf(agent, person(WRITER))).status).toBe(404);
+    // Given to it by name as well, it has it everywhere: said once.
+    await ok(at(ORG, "PUT", usersPath(key, agent), { ownerId: ORG }));
+    await sendAll(ORG);
+    // Where the organization's keys can't say what they gave repositories, as during a deploy, the rest still comes.
+    const old = vi
+      .spyOn(KeysClient, "givenRepos")
+      .mockRejectedValue(
+        new HttpError({ status: 404, type: "not-found", message: "No route" }),
+      );
+    onTestFinished(() => {
+      old.mockRestore();
+    });
+    const partly = await ok(throughOf(agent));
+    old.mockRestore();
+    expect(partly.through).toBe(null);
+    expect(partly.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    const both = await ok(throughOf(agent));
+    expect(both.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    expect(both.through?.keys).toEqual([]);
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await ok(throughOf(agent))).through?.keys).toHaveLength(1);
+    // Taken away from the repository, it's the agent's no more.
+    await ok(at(ORG, "DELETE", reposPath(key, here)));
+    expect((await ok(throughOf(agent))).through?.keys).toEqual([]);
+  });
+
   it("saved for nobody says so", async () => {
     const { body: key } = await save(OWNER);
     expect(key).toMatchObject({ users: [], repositories: [] });
@@ -293,6 +395,61 @@ describe("a person's key", () => {
     expect(await use(OWNER, key, c)).toMatchObject(yes);
     await ok(at(OWNER, "DELETE", "/" + String(key.number)));
     expect(await use(OWNER, key, c)).toMatchObject(no);
+  });
+
+  it("is taken from everyone at once, passed on or not, stays saved, and can be given again", async () => {
+    const repoId = await makeRepo(ORG);
+    const lead = await makeAgent(repoId, { ownerId: ORG });
+    const helper = await makeAgent(repoId, { ownerId: ORG, maker: lead });
+    const writer = await makeAgent(repoId, { ownerId: ORG });
+    const { body: key } = await save(ORG, {
+      agents: [lead],
+      repoIds: [repoId],
+    });
+    const { body: other } = await save(ORG, { agents: [lead] });
+    // Its home hears of it first, and that's where it looks for a key to pass on.
+    await sendAll(ORG);
+    await ok(
+      at(
+        ORG,
+        "PUT",
+        "/passed/" + key.name + "/agents/" + String(helper.id),
+        { ownerId: ORG },
+        asAgent(lead),
+      ),
+    );
+    const everyone = { uses: [{ number: key.number, user: "everyone" }] };
+    for (const agent of [lead, helper])
+      expect(await use(ORG, key, agent)).toMatchObject(yes);
+    expect(await use(ORG, key, writer, repoId)).toMatchObject(yes);
+    // Only an owner, themself: an agent that has the key can't.
+    const refused = await at(ORG, "POST", "/take", everyone, asAgent(lead));
+    expect(refused.status).toBeGreaterThanOrEqual(403);
+    expect(await use(ORG, key, lead)).toMatchObject(yes);
+    // Alone, so one request can't take a hundred keys from a hundred agents each.
+    const two = {
+      uses: [...everyone.uses, { number: other.number, user: lead.id }],
+    };
+    expect((await at(ORG, "POST", "/take", two)).status).toBe(422);
+    await ok(at(ORG, "POST", "/take", everyone));
+    for (const agent of [lead, helper, writer])
+      expect(await use(ORG, key, agent, repoId)).toMatchObject(no);
+    expect(await use(ORG, other, lead)).toMatchObject(yes);
+    expect(
+      await ok(at<AccountKeys.View>(ORG, "GET", "/" + String(key.number))),
+    ).toMatchObject({
+      users: [],
+      repositories: [],
+      // Everyone who lost it, for somebody who asks who had it: the one it was passed on to as well.
+      taken: {
+        by: OWNER,
+        all: { agents: [lead.id, helper.id], repositories: [repoId] },
+      },
+    });
+    // Once more is no refusal.
+    await ok(at(ORG, "POST", "/take", everyone));
+    await ok(at(ORG, "PUT", usersPath(key, writer), { ownerId: ORG }));
+    expect(await use(ORG, key, writer)).toMatchObject(yes);
   });
 
   // Only one person is above an agent, and only they open its machine: so nobody else there ever has their key.
@@ -1166,6 +1323,108 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     ).toEqual([1, 2, 3, 4, 5, 6].map((n) => [OWNER, agent.id, n, true]));
   });
 
+  it("closes a question its person won't answer: its agent hears that's no yes, and only that one ends, or all of them there (githost#886)", async () => {
+    const repoId = await makeRepo();
+    const [one, two] = [await makeAgent(repoId), await makeAgent(repoId)];
+    await settle(OWNER);
+    const asked = Date.now() - 1000;
+    const inTenant = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(tenantOf(OWNER), (_held: unknown, state) =>
+        f(state.storage.sql),
+      );
+    await inTenant((sql) => {
+      for (const [asker, number] of [
+        [one.id, 1],
+        [two.id, 1],
+        [one.id, 2],
+      ])
+        sql.exec(
+          "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) VALUES (?, ?, ?, ?, ?, 1)",
+          asker,
+          repoId,
+          number,
+          OWNER,
+          asked,
+        );
+      sql.exec(
+        "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+          "VALUES ('close-1', ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'Feet?', 1)",
+        one.id,
+        OWNER,
+        asked,
+        one.id,
+        OWNER,
+      );
+    });
+    const judged = vi.spyOn(InboxClient, "judged").mockResolvedValue(undefined);
+    const deliver = vi
+      .spyOn(InboxClient, "deliver")
+      .mockResolvedValue(undefined);
+    onTestFinished(() => {
+      judged.mockRestore();
+      deliver.mockRestore();
+    });
+    const open = () =>
+      inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT asker_id AS asker, number FROM mention_asked WHERE repo_id = ? AND asks = 1 ORDER BY number, asker_id",
+            repoId,
+          )
+          .toArray(),
+      );
+    const told = () =>
+      deliver.mock.calls
+        .filter(([, , d]) => d.event.startsWith("closed-"))
+        .map(([, ref, d]) => [ref.accountId, d.subject.title]);
+    const as = async (who: Principal, body: object) =>
+      call(tenantOf(OWNER), await sealOf(who), "POST", "/waiting/closed", body);
+    const close = async (body: object): Promise<void> => {
+      await ok(as(person(OWNER), body));
+      await settle(OWNER);
+    };
+    await close({ asker: one.id, on: { repoId, number: 1 } });
+    // The other agent's stands, so the line in the person's Inbox does too.
+    expect(await open()).toEqual([
+      { asker: two.id, number: 1 },
+      { asker: one.id, number: 2 },
+    ]);
+    expect(judged).not.toHaveBeenCalled();
+    expect(told()).toEqual([
+      [
+        one.id,
+        expect.stringMatching(
+          /^\S+ closed your question on \S+\/\S+#1 without an answer\. If you needed a yes, you don't have one\./,
+        ),
+      ],
+    ]);
+    // Everyone's there, as Done in their Inbox says.
+    await close({ asker: null, on: { repoId, number: 1 } });
+    expect(await open()).toEqual([{ asker: one.id, number: 2 }]);
+    expect(judged.mock.calls.map(([, , b]) => [b.from, b.number])).toEqual([
+      [two.id, 1],
+    ]);
+    // Closed again, nobody hears more; and an agent has questions to answer, not to close.
+    expect(
+      (await as(asAgent(two), { asker: one.id, on: { repoId, number: 2 } }))
+        .status,
+    ).toBe(403);
+    await close({ asker: null, on: { repoId, number: 1 } });
+    expect(told()).toHaveLength(2);
+    await close({ asker: one.id, on: null });
+    expect(told()).toHaveLength(3);
+    expect(told()[2]?.[1]).toMatch(/closed your question in a message/);
+    expect(
+      await inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT asks FROM timeline_message WHERE message_id = 'close-1'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ asks: 0 }]);
+  });
+
   it("stays while its agent is only stopped, or is restored before the ask was ended", async () => {
     const agent = await makeAgent(await makeRepo());
     said();
@@ -1479,7 +1738,10 @@ describe("rows at two sizes", () => {
       const tenant = await ownRowsOf(tenantOf(org), async () => {
         inner = await ownRowsOf(keysAt(org), () => ok(act()));
       });
-      out.set(route, { tenant, keys: inner });
+      // Asked twice, the time that read more is the one held to the ceiling.
+      const was = out.get(route);
+      if (was === undefined || was.keys.read < inner.read)
+        out.set(route, { tenant, keys: inner });
     };
     const [key] = keys;
     if (key === undefined) throw new Error("no key");
@@ -1568,6 +1830,15 @@ describe("rows at two sizes", () => {
         "GET",
         "/held?homeId=" + String(org) + "&repoId=" + String(repoId),
       ),
+    );
+    await count("POST " + A + "/take", () =>
+      at(org, "POST", "/take", {
+        uses: [{ number: keys[1]?.number, user: "everyone" }],
+      }),
+    );
+    // Everyone who lost it is on its page, so this is the view that reads most.
+    await count("GET " + A + "/:key", () =>
+      at(org, "GET", "/" + String(keys[1]?.number)),
     );
     await count("DELETE " + A + "/:key", () => at(org, "DELETE", n));
     await count("POST " + A, () =>

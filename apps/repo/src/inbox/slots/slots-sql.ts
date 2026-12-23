@@ -103,7 +103,7 @@ function askSet(
 ): { readonly sql: string; readonly args: (string | number | null)[] } {
   return ask === undefined
     ? { sql: "", args: [] }
-    : { sql: ", ask = ?, ask_at = ?", args: [ask, ask === null ? null : t] };
+    : { sql: ", ask = ?, ask_at = ?", args: [ask, t] };
 }
 
 /** The ask to write: `next` where it differs from what the slot holds, else undefined (askSet). One asked again is written whole (deliverSlot). */
@@ -178,7 +178,7 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
       w.reach,
       w.asked === null ? null : JSON.stringify(w.asked),
       w.ask ?? null,
-      (w.ask ?? null) === null ? null : w.at,
+      w.at,
       w.firstAt,
       w.due,
       w.at,
@@ -345,13 +345,16 @@ type DueRow = {
   readonly attempts: number;
   readonly reason: string;
   readonly firstAt: number | null;
+  /** The facets as its reader last saw them, and as they are. */
+  readonly seen: string;
+  readonly now: string;
 };
 
 /** The slots due by `t`, earliest first, at most `limit`. */
 function dueSlots(sql: SqlStorage, t: number, limit: number): DueRow[] {
   return sql
     .exec<DueRow>(
-      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?",
+      "SELECT key, repo, actor, admin, attempts, reason, first_at AS firstAt, seen_facets AS seen, now_facets AS now FROM slots WHERE due IS NOT NULL AND due <= ? ORDER BY due, key LIMIT ?",
       t,
       limit,
     )
@@ -895,17 +898,26 @@ function selectAsk(
     .toArray()[0];
 }
 
+/** A slot, as what was asked there is read from it. */
+type AskedRow = {
+  readonly seen: string;
+  readonly now: string;
+  readonly ask: string | null;
+  /** When `ask` last changed: since when it stands, or when it was over. */
+  readonly askAt: number | null;
+};
+
 /** What one subject's row holds, by its key, where the scope lets it be seen. One row. */
 function selectAsked(
   sql: SqlStorage,
   key: string,
   repoId: number,
   scope: Inbox.Scope | null,
-): { readonly seen: string; readonly now: string } | undefined {
+): AskedRow | undefined {
   const scoped = scopeTerm(scope, "", repoId);
   return sql
-    .exec<{ seen: string; now: string }>(
-      "SELECT seen_facets AS seen, now_facets AS now FROM slots WHERE key = ? AND held = 0 AND " +
+    .exec<AskedRow>(
+      "SELECT seen_facets AS seen, now_facets AS now, ask, ask_at AS askAt FROM slots WHERE key = ? AND held = 0 AND " +
         scoped.sql,
       key,
       ...scoped.args,

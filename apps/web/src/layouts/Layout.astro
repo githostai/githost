@@ -138,8 +138,12 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
     <script>
       import { landOnTab } from "../lib/tab-strip.ts";
       import { sayTyped } from "../lib/typed-fields.ts";
+      import { freshWhenBack } from "../lib/went-back.ts";
       // Every form says what was typed in it as it's sent, so a save that's refused can give it back.
-      sayTyped(document.body.dataset["answered"] !== undefined);
+      const answered = document.body.dataset["answered"] !== undefined;
+      sayTyped(answered);
+      // Gone back to after a change, a page is read again: the browser would show it as it was.
+      freshWhenBack(answered);
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so
@@ -164,6 +168,11 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
           const at = landing.getBoundingClientRect();
           if (made === null || made.contains(landing) || (at.top >= 0 && at.bottom <= innerHeight)) {
             landing.focus({ preventScroll: true });
+            // The fragment put the section's top in view. In a long section on a phone, a refused box and what it says
+            // beside it are further down: bring them in.
+            const said = landing.closest(".field") ?? landing;
+            const to = said.getBoundingClientRect();
+            if (made?.contains(landing) === true && (to.top < 0 || to.bottom > innerHeight)) said.scrollIntoView({ block: "center" });
             return;
           }
           if (landing.id === "") landing.id = "outcome";

@@ -6,6 +6,7 @@
 // Every call here is one subrequest, spent on the page's budget as it's made, and carries the
 // viewer's seal through services.withSeal.
 
+import { checksStateOf } from "../approved-words";
 import { agentWaits, type AgentWaits } from "@githost/lib/causes";
 import {
   MAX_LOOKUP,
@@ -18,7 +19,7 @@ import {
   isAgentId,
   reposByIds,
 } from "@githost/directory/read";
-import { bodiesHtml, candidates } from "@githost/rest/bodies";
+import { bodiesHtml, candidates, type Body } from "@githost/rest/bodies";
 import type { TeamNames } from "./asked-teams";
 import { NOBODY } from "@githost/repo/issues";
 import type * as Issues from "@githost/repo/issues";
@@ -59,7 +60,10 @@ import {
   type WaitingOn,
   teamsSaid,
 } from "../collab";
+import { authorIds, outsideName } from "@githost/github-shapes/people";
 import { alreadyFound } from "../already-found";
+import type * as Acted from "@githost/repo/acted";
+import { awayFrom, type Away } from "./away.ts";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
@@ -203,6 +207,15 @@ export function userOf(named: Names, id: number): User {
   };
 }
 
+/** Whoever something here is by, as a User: someone who wrote it on GitHub has no account here for it. */
+export const authorOf = (a: Repo.Author, who: People): User =>
+  a.outside === undefined
+    ? who(a.accountId)
+    : { login: outsideName(a.outside), type: "User", outside: a.outside.login };
+
+const viaOf = (a: Repo.Author): string | null =>
+  a.outside === undefined ? (a.via ?? null) : null;
+
 const iso = (ms: number): string => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null): string | null =>
   ms === null ? null : iso(ms);
@@ -236,17 +249,17 @@ export function milestoneOf(m: Issues.MilestoneVal): Milestone {
 /** The ids a pull names, for its page's one directory batch. */
 export function pullIds(p: Pulls.Stored): number[] {
   return [
-    p.issue.author.accountId,
+    ...authorIds(p.issue.author),
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
-    ...(p.merged === null ? [] : [p.merged.by.accountId]),
+    ...(p.merged === null ? [] : authorIds(p.merged.by)),
   ];
 }
 
 /** The ids an issue names. */
 export function issueIds(i: Issues.Val): number[] {
-  return [i.author.accountId, ...i.assignees];
+  return [...authorIds(i.author), ...i.assignees];
 }
 
 /** Whose move a pull request is, by login, with the agents among them that can't act. */
@@ -378,7 +391,10 @@ function groupCheckOf(c: MergeQueue.GroupCheck): GroupCheck {
 
 /** A pull as the pages draw it (lib/collab.ts Pull). `repo`: its repository, for a list's links. */
 export function pullOf(
-  p: Pulls.Stored | Pulls.Listed,
+  p:
+    | Pulls.Stored
+    | Pulls.Listed
+    | (Pulls.Stored & Partial<Pulls.ApprovedChecks>),
   who: People,
   repo: string | null = null,
   teams: TeamNames = new Map(),
@@ -393,8 +409,8 @@ export function pullOf(
     state: i.state,
     title: i.title,
     body: i.body,
-    user: who(i.author.accountId),
-    via: i.author.via ?? null,
+    user: authorOf(i.author, who),
+    via: viaOf(i.author),
     session: i.session,
     labels: i.labels.map(labelOf),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
@@ -410,13 +426,17 @@ export function pullOf(
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
     maintainer_can_modify: p.maintainerCanModify,
     head_not_copied: Pulls.headMissing(p),
+    commits_gone: p.commitsGone,
     draft: p.draft,
     merged: p.merged !== null,
     mergeable: p.mergeable === "unknown" ? null : p.mergeable === "clean",
     mergeable_state: mergeableStateOf(p),
     checks: listedChecksOf(p, repo),
+    approved_checks: checksStateOf(
+      "approvedChecks" in p ? p.approvedChecks : null,
+    ),
     merged_at: p.merged === null ? null : iso(p.merged.at),
-    merged_by: p.merged === null ? null : who(p.merged.by.accountId),
+    merged_by: p.merged === null ? null : authorOf(p.merged.by, who),
     merge_commit_sha: p.merged?.oid ?? null,
     comments: i.comments,
     review_comments: p.reviewComments,
@@ -459,6 +479,8 @@ export interface IssueRow {
   readonly comments: number;
   /** Whether an open issue blocks it, while it's open. */
   readonly blocked: boolean;
+  /** Those of its assignees that aren't at work on it now, while it's open. */
+  readonly away: readonly Away[];
 }
 
 /** Who opened an issue: an account, or nobody's ("ghost"), with no login. */
@@ -468,12 +490,18 @@ type Opener =
 
 /** Who opened an issue, as a row names them. Opened by nobody, it's "ghost", unlinked, never the account id 0. */
 function openerOf(i: Issues.Val, who: People): Opener {
+  if (i.author.outside !== undefined)
+    return { login: null, name: outsideName(i.author.outside) };
   if (i.author.accountId === NOBODY) return { login: null, name: "ghost" };
   const { login, type } = who(i.author.accountId);
   return { login, kind: type === "Bot" ? "agent" : "user" };
 }
 
-export function issueRowOf(i: Issues.Val, who: People): IssueRow {
+export function issueRowOf(
+  i: Issues.Val,
+  who: People,
+  quiet: readonly Acted.Quiet[],
+): IssueRow {
   return {
     number: i.number,
     title: i.title,
@@ -484,6 +512,7 @@ export function issueRowOf(i: Issues.Val, who: People): IssueRow {
     created: writtenAt(i.createdAt),
     comments: i.comments,
     blocked: i.state === "open" && i.dependencies.blockedBy > 0,
+    away: awayFrom(i, quiet, who),
   };
 }
 
@@ -515,14 +544,11 @@ export async function accountIds(
 export async function bodies(
   s: Services,
   repo: { readonly repoId: number; readonly full: string },
-  texts: readonly (string | null | undefined)[],
+  texts: readonly Body[],
 ): Promise<(string | undefined)[]> {
   const [code, directory] = await Promise.all([s.code(), s.directory()]);
   const named = texts.some(
-    (t) =>
-      t !== null &&
-      t !== undefined &&
-      candidates(t, repo.full).logins.length > 0,
+    (t) => typeof t === "string" && candidates(t, repo.full).logins.length > 0,
   );
   if (named) s.budget.spend("directory account kinds");
   return bodiesHtml(
@@ -548,14 +574,14 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     // A comment's author, and the agents it asked to look now or mentioned (named on the page).
     if (t.kind === "comment")
       return [
-        t.comment.author.accountId,
+        ...authorIds(t.comment.author),
         ...(t.comment.reach ?? []).map((m) => m.accountId),
         ...(t.comment.mentioned ?? []).map((m) => m.accountId),
       ];
     const e = t.event;
     const d = e.data;
     return [
-      ...(e.actor === null ? [] : [e.actor.accountId]),
+      ...authorIds(e.actor),
       ...(e.source == null || e.source.author === null
         ? []
         : [e.source.author]),
@@ -732,19 +758,20 @@ export function commentOf(
   html: string | undefined,
   mine: readonly Issues.Reaction[],
 ): Commented {
-  const user = who(c.author.accountId);
+  const user = authorOf(c.author, who);
   return {
     id: c.commentId,
     body: c.body,
     ...(html === undefined ? {} : { body_html: html }),
     user,
-    via: c.author.via ?? null,
+    via: viaOf(c.author),
     session: c.session,
     actor: user,
     created_at: writtenAt(c.createdAt),
     updated_at: writtenAt(c.updatedAt ?? c.createdAt),
     reactions: reactionsOf(c.reactions, mine),
     event: "commented",
+    ...(c.pin === undefined ? {} : { pinned: true }),
     ...(c.reach === undefined || c.reach.length === 0
       ? {}
       : {
@@ -821,8 +848,8 @@ export function eventOf(
   const d = e.data;
   const base = {
     id: e.eventId,
-    actor: e.actor === null ? null : who(e.actor.accountId),
-    via: e.actor?.via ?? null,
+    actor: e.actor === null ? null : authorOf(e.actor, who),
+    via: e.actor === null ? null : viaOf(e.actor),
     event: d.event,
     created_at: iso(e.at),
     commit_id: null,
@@ -862,6 +889,8 @@ export function eventOf(
     case "renamed":
       return { ...base, rename: { from: d.from, to: d.to } };
     case "comment_deleted":
+    case "comment_pinned":
+    case "comment_unpinned":
       return {
         ...base,
         comment: { id: d.comment, author: who(d.commentAuthor) },
@@ -907,6 +936,7 @@ export function eventOf(
           number: d.pull,
           url: `/${places.here.full}/pull/${d.pull}`,
         },
+        ...(d.approvals === undefined ? {} : { approvals: d.approvals }),
       };
     case "moved_columns_in_project":
       // A numbered issue moved on the board: EventRow's "moved".
@@ -1016,7 +1046,10 @@ export function windowOf(
       ? null
       : {
           slice: w.middle?.from ?? null,
-          sliceEnd: (w.middle?.from ?? 0) + (w.middle?.items.length ?? 0),
+          sliceEnd:
+            w.middle === null
+              ? w.head.length
+              : w.middle.from + w.middle.items.length,
           tail: w.tailFrom,
           headEnd: w.head.length,
           headNext: w.headNext,
@@ -1128,8 +1161,8 @@ export function issueOf(
     title: i.title,
     body: i.body,
     ...(html === undefined ? {} : { body_html: html }),
-    user: who(i.author.accountId),
-    via: i.author.via ?? null,
+    user: authorOf(i.author, who),
+    via: viaOf(i.author),
     session: i.session,
     labels: i.labels.map(labelOf),
     assignees: i.assignees.map(who),
@@ -1153,7 +1186,7 @@ export function issueOf(
     closed_at: isoOrNull(i.closedAt),
     created_at: writtenAt(i.createdAt),
     updated_at: iso(i.updatedAt),
-    closed_by: i.closedBy === null ? null : who(i.closedBy.accountId),
+    closed_by: i.closedBy === null ? null : authorOf(i.closedBy, who),
     reactions: reactionsOf(i.reactions, viewer.reactions),
     viewer: viewerOf(viewer),
   };
@@ -1343,7 +1376,8 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
   const headHere = p.head.repoId === p.repoId;
   const writer =
     v.role === "write" || v.role === "maintain" || v.role === "admin";
-  const author = v.account !== null && v.account === p.issue.author.accountId;
+  const author =
+    v.account !== null && authorIds(p.issue.author)[0] === v.account;
   out.can_apply_suggestion =
     open &&
     p.head.goneAt === null &&
@@ -1372,8 +1406,8 @@ export function reviewOf(r: Pulls.ReviewVal, who: People): PullReview | null {
   if (r.state === "PENDING" || r.submittedAt === null) return null;
   return {
     id: r.reviewId,
-    user: who(r.author.accountId),
-    via: r.author.via ?? null,
+    user: authorOf(r.author, who),
+    via: viaOf(r.author),
     session: r.session,
     body: r.body === "" ? null : r.body,
     state: r.state,
@@ -1412,8 +1446,8 @@ export function lineCommentOf(
     path: c.path,
     commit_id: c.commitOid,
     original_commit_id: c.originalCommitOid,
-    user: who(c.author.accountId),
-    via: c.author.via ?? null,
+    user: authorOf(c.author, who),
+    via: viaOf(c.author),
     session: c.session,
     body: c.body,
     created_at: iso(c.createdAt),
@@ -1469,7 +1503,7 @@ export function pendingOf(
       path: c.path,
       commit_id: c.commitOid,
       original_commit_id: c.commitOid,
-      user: who(r.author.accountId),
+      user: authorOf(r.author, who),
       body: c.body,
       created_at: at,
       updated_at: at,
@@ -1494,18 +1528,18 @@ export function reviewIds(
   return [
     // Each author, and the agents each asked to look now (named in its mark).
     ...reviews.flatMap((r) => [
-      r.author.accountId,
+      ...authorIds(r.author),
       ...(r.reach ?? []).map((m) => m.accountId),
     ]),
     ...threads.flatMap((t) => [
       ...t.comments.flatMap((c) => [
-        c.author.accountId,
+        ...authorIds(c.author),
         ...(c.reach ?? []).map((m) => m.accountId),
       ]),
       // Who resolved it, named on its fold.
       ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
     ]),
-    ...(pending === null ? [] : [pending.review.author.accountId]),
+    ...(pending === null ? [] : authorIds(pending.review.author)),
   ];
 }
 

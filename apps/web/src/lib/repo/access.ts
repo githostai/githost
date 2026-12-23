@@ -1,11 +1,11 @@
-// A repository's Access settings on its owner's Tenant with the viewer's seal: its direct grants
-// (people and agents, each with a role and, for writers, the refs and paths their pushes are limited to), the
+// A repository's Access settings on its owner's Tenant with the viewer's seal: everyone who can reach it, by role,
+// whatever way they came by it (each with the refs and paths a writer's pushes are limited to), the
 // invitations not yet accepted, and the teams granted it. The Tenant decides who may: a
 // repository admin reads and changes all of it. As platform's REST does, a person is invited (and
 // holds the role once they accept) and an agent is granted at once, since agents accept nothing.
 // Names come from the directory, in one call.
 //
-// Bounds, in subrequests: accessView 5 at most (the Tenant's direct grants, invitations, the
+// Bounds, in subrequests: accessView 5 at most (the Tenant's people by role, invitations, the
 // repository's teams and the org's teams, under one seal, then one directory naming); each action
 // 1 to 2 (the directory's id for a login, or the Tenant's for a team's slug, then the Tenant).
 
@@ -20,9 +20,11 @@ import {
 } from "../access";
 import { accountIdOf } from "../account/org-settings";
 import type { Services } from "../services/request";
+import { GROUP_TITLE, type GroupKey } from "../people";
 import type { FoundRepo } from "./page";
+import { sourceOf } from "./people";
 
-/** Direct grants a page lists; the Tenant's page. */
+/** People a page of one role lists; the Tenant's page. */
 export const ACCESS_PAGE = 100;
 
 /** Teams of the org the add-a-team menu suggests. */
@@ -64,9 +66,37 @@ export interface AccessInvite {
   readonly personRole: Tenant.Reach.Role | null | undefined;
 }
 
+/** Who has one role here, as they act: an agent at most as the person it acts for. */
+export interface AccessGroup {
+  readonly key: GroupKey;
+  readonly title: string;
+  readonly collaborators: readonly Collaborator[];
+  /** For more of this group, as `after` with its `key`; null when there are no more. */
+  readonly next: string | null;
+  /** How many have it; undefined where not everyone was read. */
+  readonly total: number | undefined;
+}
+
+/** Whom the page is asked for: everyone, each role's first; or one role a page after `after`; or those `find` or `everywhere` names. */
+export interface AccessAsk {
+  readonly role: GroupKey | undefined;
+  readonly after: string | null;
+  /** Part of a login; "" for everyone. */
+  readonly find: string;
+  /** Only agents with a role on every repository of the owner's. */
+  readonly everywhere: boolean;
+  /** Only those who can write to the default branch. */
+  readonly writesMain: boolean;
+}
+
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
 export interface AccessView {
-  readonly collaborators: Collaborator[];
+  /** Everyone who can reach it that was asked for, highest role first. */
+  readonly groups: readonly AccessGroup[];
+  /** Agents among them with a role on every repository of the owner's; null where not everyone was read. */
+  readonly everywhere: number | null;
+  /** Of those who can write here, how many can write to the default branch and how many only to others; undefined where not everyone was read. */
+  readonly writers: Tenant.Reach.PeopleByRoleAnswer["writers"];
   /** Agents given all of the owner's repositories, but shut out of this one. */
   readonly shutOut: readonly {
     readonly login: string;
@@ -76,8 +106,6 @@ export interface AccessView {
     };
     readonly person: Collaborator["person"];
   }[];
-  /** The Tenant's cursor the next page of direct grants starts after; null on the last. */
-  readonly next: string | null;
   readonly invites: AccessInvite[];
   /** The Tenant had more invitations than it lists at once (100). */
   readonly invitesMore: boolean;
@@ -114,11 +142,11 @@ const orNull = <T>(p: Promise<T>): Promise<T | null> =>
     throw e;
   });
 
-/** The page's reads: direct grants after account id `after`, invitations, and teams. */
+/** The page's reads: who can reach it, invitations, and teams. */
 export async function accessView(
   s: Services,
   r: FoundRepo,
-  after: string | null,
+  ask: AccessAsk,
 ): Promise<AccessView> {
   const ref = tenantOf(r);
   const repoId = r.repoId;
@@ -130,12 +158,22 @@ export async function accessView(
     s.budget.spend("tenant members which");
     const viewer = s.viewerId;
     return Promise.all([
-      // Direct grants and the owner, a page by login; the owner's row is the owner's, not a grant.
-      Tenant.people(t, ref, {
+      Tenant.peopleByRole(t, ref, {
         repoId,
-        affiliation: "direct",
-        after,
+        role:
+          ask.role === undefined
+            ? undefined
+            : ask.role === "none"
+              ? null
+              : ask.role,
+        after: ask.after,
         limit: ACCESS_PAGE,
+        find: ask.find === "" ? undefined : ask.find,
+        everywhere: ask.everywhere,
+        ref: r.view.empty
+          ? undefined
+          : `refs/heads/${r.view.repo.defaultBranch}`,
+        writesRef: ask.writesMain,
       }),
       orNull(Tenant.invitations(t, ref, { kind: "repo", repoId })),
       orNull(Tenant.repoTeams(t, ref, repoId)),
@@ -150,13 +188,11 @@ export async function accessView(
   });
   const [people, invitations, repoTeams, orgTeams, which] = read;
   const invites = invitations?.invitations ?? [];
-  const direct = people.people.filter((p) =>
-    p.sources.some((x) => x.kind === "direct"),
-  );
+  const everyone = people.groups.flatMap((g) => g.people);
   s.budget.spend("directory names by id");
   const n = await namedByIds(await s.directory(), [
     ...new Set([
-      ...direct.flatMap((p) => [
+      ...everyone.flatMap((p) => [
         p.accountId,
         ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
         ...(p.maker === undefined ? [] : [p.maker]),
@@ -194,47 +230,73 @@ export async function accessView(
   // A retired agent reaches nothing again, and its rows here go in pages: never shown.
   const retired = (id: number): boolean =>
     n.agents.get(id)?.retiredAt !== undefined;
+  const collaboratorOf = (p: Tenant.Reach.Person): Collaborator[] => {
+    const who = named(p.accountId);
+    const source = p.sources.find((x) => x.kind === "direct");
+    const maker = p.maker === undefined ? undefined : named(p.maker);
+    return who === undefined || retired(p.accountId)
+      ? []
+      : [
+          {
+            login: who.login,
+            type: who.type,
+            maker: maker ?? null,
+            person: personNamed(p.person),
+            broughtBy:
+              p.broughtBy === undefined
+                ? null
+                : (named(p.broughtBy)?.login ??
+                  `account ${String(p.broughtBy)}`),
+            permission:
+              PERMISSION[
+                source?.role ?? p.sources[0]?.role ?? p.role ?? "read"
+              ],
+            acts: p.role === null ? null : PERMISSION[p.role],
+            given: source !== undefined,
+            sources: p.sources.map(sourceOf),
+            refPatterns: p.refs === null ? null : [...p.refs],
+            paths: p.paths === null ? null : [...p.paths],
+            lifted: liftedBy(p.sources),
+            // An agent's owner ranking below its grant caps it (null: the owner has no role).
+            limitedBy:
+              p.limitedBy === null
+                ? null
+                : {
+                    login:
+                      named(p.limitedBy.accountId)?.login ??
+                      `account ${String(p.limitedBy.accountId)}`,
+                    type: isAgentId(p.limitedBy.accountId) ? "Bot" : "User",
+                    permission:
+                      p.limitedBy.role === null
+                        ? null
+                        : PERMISSION[p.limitedBy.role],
+                  },
+          },
+        ];
+  };
   const granted = new Set((repoTeams?.teams ?? []).map((t) => t.slug));
   return {
-    collaborators: direct.flatMap((p): Collaborator[] => {
-      const who = named(p.accountId);
-      const source = p.sources.find((x) => x.kind === "direct");
-      const maker = p.maker === undefined ? undefined : named(p.maker);
-      return who === undefined || retired(p.accountId)
+    groups: people.groups.flatMap((g): AccessGroup[] => {
+      const key: GroupKey = g.role ?? "none";
+      const collaborators = g.people.flatMap(collaboratorOf);
+      return collaborators.length === 0 && g.next === null
         ? []
         : [
             {
-              login: who.login,
-              type: who.type,
-              maker: maker ?? null,
-              person: personNamed(p.person),
-              broughtBy:
-                p.broughtBy === undefined
-                  ? null
-                  : (named(p.broughtBy)?.login ??
-                    `account ${String(p.broughtBy)}`),
-              // The direct grant's own role, which the row changes; the highest is People's.
-              permission: PERMISSION[source?.role ?? p.role ?? "read"],
-              refPatterns: p.refs === null ? null : [...p.refs],
-              paths: p.paths === null ? null : [...p.paths],
-              lifted: liftedBy(p.sources),
-              // An agent's owner ranking below its grant caps it (null: the owner has no role).
-              limitedBy:
-                p.limitedBy === null
-                  ? null
-                  : {
-                      login:
-                        named(p.limitedBy.accountId)?.login ??
-                        `account ${String(p.limitedBy.accountId)}`,
-                      type: isAgentId(p.limitedBy.accountId) ? "Bot" : "User",
-                      permission:
-                        p.limitedBy.role === null
-                          ? null
-                          : PERMISSION[p.limitedBy.role],
-                    },
+              key,
+              title: GROUP_TITLE[key],
+              collaborators,
+              next: g.next,
+              // Less any this page leaves out (collaboratorOf).
+              total:
+                g.total === null
+                  ? undefined
+                  : g.total - (g.people.length - collaborators.length),
             },
           ];
     }),
+    everywhere: people.everywhere,
+    writers: people.writers,
     shutOut: people.shutOut.flatMap((a) => {
       const who = named(a.accountId);
       return who === undefined || retired(a.accountId)
@@ -250,7 +312,6 @@ export async function accessView(
             },
           ];
     }),
-    next: people.next,
     invites: invites.flatMap((i): AccessInvite[] => {
       const who = named(i.inviteeId);
       return who === undefined || i.role === "member" || i.role === "owner"

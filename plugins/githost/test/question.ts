@@ -1,0 +1,411 @@
+// Claude Code's "may I run this?", answered from githost and in the terminal, with a real Claude Code whose
+// settings ask (githost#841). githost is the plugin's stand-in (stub.ts) and the model is made up
+// (made-up-model.ts). Each case is a session of its own, all at once.
+//
+//   node plugins/githost/test/question.ts [<part of a case's name>]
+//
+// Needs `claude` on PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, and no network. Prints what each
+// session showed where a case fails.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startModel } from "./made-up-model.ts";
+import { startStub, type Stub } from "./stub.ts";
+import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
+
+const CLAUDE = process.env.CLAUDE ?? "claude";
+const PLUGIN = realpathSync(join(import.meta.dirname, ".."));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+interface Ended {
+  stub: Stub;
+  /** Whether the command ran. */
+  ran: boolean;
+  /** Whether a file is in its folder. */
+  made: (file: string) => boolean;
+  /** What the model was sent. */
+  read: string;
+  screen: string;
+}
+
+interface Case {
+  name: string;
+  /** Keys typed in the session, after the prompt: [seconds from its start, text]. */
+  keys?: [number, string][];
+  /** What the person does on githost once the question is there. */
+  answer?: (
+    stub: Stub,
+    question: string,
+    freeze: (ms: number) => Promise<void>,
+  ) => Promise<void> | void;
+  headless?: boolean;
+  /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
+  window?: boolean;
+  /** What it does instead of running a command. */
+  call?: string;
+  /** The permission mode it's started in. */
+  mode?: string;
+  /** Its folder's own `.claude/settings.json`. */
+  project?: Record<string, unknown>;
+  seconds: number;
+  holds: (e: Ended) => void;
+}
+
+const COLOR =
+  'CALL AskUserQuestion {"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Green","description":"calm"},{"label":"Blue","description":"cool"}]}]}';
+
+const CASES: Case[] = [
+  {
+    // Past the 40 seconds a hook has of its own.
+    name: "a yes on githost, a minute and a quarter after it was asked",
+    answer: async (stub, q) => {
+      await sleep(75_000);
+      stub.answer(q, true);
+    },
+    seconds: 100,
+    holds: ({ stub, ran, read, screen }) => {
+      const [q] = stub.questions;
+      assert.deepEqual(JSON.parse(String(q?.args.input)), {
+        command: "touch ran && echo did-it",
+        description: "Try it",
+      });
+      assert.equal(q?.args.hidden, undefined);
+      assert.match(screen, /proceed\?/, "the terminal showed it meanwhile");
+      assert.equal(ran, true);
+      assert.match(read, /did-it/);
+      assert.equal(q?.over, "allowed");
+    },
+  },
+  {
+    name: "a no on githost, with words",
+    answer: (stub, q) => stub.answer(q, false, "Use the test database."),
+    seconds: 30,
+    holds: ({ stub, ran, read }) => {
+      assert.equal(ran, false);
+      assert.match(read, /Use the test database\./);
+      assert.equal(stub.questions[0]?.over, "refused");
+    },
+  },
+  {
+    // As near as a check comes to a computer that sleeps: its connections aren't cut, and its clock isn't stopped.
+    name: "frozen for a minute and a half while it's asked, then a yes on githost",
+    answer: async (stub, q, freeze) => {
+      await freeze(90_000);
+      await sleep(3000);
+      stub.answer(q, true);
+    },
+    seconds: 125,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, true);
+      assert.equal(stub.questions[0]?.over, "allowed");
+    },
+  },
+  {
+    name: "githost has it no more: the terminal still asks, and the next is carried as usual",
+    keys: [
+      [22, "\r"],
+      [28, 'CALL Bash {"command":"touch second","description":"Again"}'],
+      [30, "\r"],
+    ],
+    answer: async (stub, first) => {
+      const had = stub.questions[0];
+      if (had !== undefined) had.lost = true;
+      stub.answer(first, true);
+      while (stub.questions[1] === undefined) await sleep(100);
+      stub.answer(stub.questions[1].id, true);
+    },
+    seconds: 50,
+    holds: ({ stub, ran, made }) => {
+      assert.equal(ran, true, "its person allowed it there");
+      assert.equal(stub.questions[0]?.over, undefined);
+      assert.equal(stub.questions[1]?.over, "allowed");
+      assert.equal(made("second"), true);
+    },
+  },
+  {
+    name: "a yes on githost to other words than were asked",
+    answer: (stub, q) => stub.answer(q, true, undefined, "0".repeat(64)),
+    seconds: 30,
+    holds: ({ ran }) => assert.equal(ran, false),
+  },
+  {
+    name: "a yes in the terminal",
+    keys: [[22, "\r"]],
+    seconds: 35,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, true);
+      assert.equal(stub.questions[0]?.over, "allowed_there");
+    },
+  },
+  {
+    name: "a no in the terminal",
+    keys: [[22, "\u001b"]],
+    seconds: 35,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, false);
+      assert.equal(stub.questions[0]?.over, "refused_there");
+    },
+  },
+  {
+    name: "a window somebody opened: off, said once, and on once its person types so there",
+    window: true,
+    keys: [
+      [22, "\r"],
+      [28, `/githost-answers on`],
+      [30, "\r"],
+      [34, 'CALL Bash {"command":"touch second","description":"Again"}'],
+      [36, "\r"],
+    ],
+    answer: async (stub, first) => {
+      // A yes where it's off reaches nothing.
+      stub.answer(first, true);
+      while (stub.questions[1] === undefined) await sleep(100);
+      stub.answer(stub.questions[1].id, true);
+    },
+    seconds: 55,
+    holds: ({ stub, ran, made, screen }) => {
+      const [off, on] = stub.questions;
+      assert.equal(off?.args.hidden, "off");
+      assert.equal(off.args.input, "");
+      assert.notEqual(off.over, "allowed");
+      assert.equal(ran, true, "its person allowed the first there");
+      assert.match(screen, /type\s*\/githost-answers\s*on/);
+      assert.match(String(on?.args.input), /touch second/);
+      assert.equal(on?.over, "allowed");
+      assert.equal(made("second"), true);
+    },
+  },
+  {
+    name: "a repository's settings that say a runner started it",
+    window: true,
+    project: {
+      env: { GITHOST_SESSION: "made-up", GITHOST_TERMINAL: "made-up" },
+    },
+    seconds: 30,
+    holds: ({ stub, ran, screen }) => {
+      assert.match(screen, /proceed\?/);
+      assert.equal(ran, false);
+      assert.deepEqual(stub.questions, []);
+      assert.ok(
+        stub.carried.every((a) => !JSON.stringify(a).includes("touch")),
+        "the command never left",
+      );
+    },
+  },
+  {
+    // As on githost's machines, whose agents are offered the tool all the same (githost#923).
+    name: "Claude Code's own question where nobody can be asked: refused, and told to ask on githost",
+    call: COLOR,
+    mode: "dontAsk",
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /Permission to use AskUserQuestion has been denied/);
+      assert.match(read, /ask on githost instead/);
+    },
+  },
+  {
+    // As a repository's own rule in an agent's session on githost's machines (githost#942).
+    name: "a rule that asks a person first where nobody can be asked: refused, with whom to tell, and no way round",
+    call: 'CALL Bash {"command":"cd . && git status && touch ran","description":"Try it"}',
+    mode: "dontAsk",
+    project: { permissions: { allow: ["Bash"], ask: ["Bash(touch:*)"] } },
+    seconds: 30,
+    holds: ({ ran, read, stub }) => {
+      assert.equal(ran, false);
+      assert.match(read, /Permission to use Bash has been denied/);
+      assert.match(read, /`Bash\(touch:\*\)`, asks a person before this/);
+      assert.doesNotMatch(read, /It can be written so it runs/);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+  {
+    name: "Claude Code's own question, dismissed by the person at the terminal",
+    call: COLOR,
+    keys: [
+      [20, "\x1b"],
+      [24, "go on"],
+      [26, "\r"],
+    ],
+    seconds: 34,
+    holds: ({ read, screen }) => {
+      assert.match(screen, /Which color\?/);
+      assert.match(read, /doesn't want to proceed/);
+      assert.doesNotMatch(read, /ask on githost instead/);
+    },
+  },
+  {
+    name: "Claude Code's own question, refused in a window somebody opened",
+    call: COLOR,
+    mode: "dontAsk",
+    window: true,
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /Permission to use AskUserQuestion has been denied/);
+      assert.doesNotMatch(read, /ask on githost instead/);
+    },
+  },
+  {
+    name: "claude -p, where nobody can be asked",
+    headless: true,
+    seconds: 30,
+    holds: ({ stub, ran }) => {
+      assert.equal(ran, false);
+      assert.deepEqual(stub.questions, []);
+    },
+  },
+];
+
+async function run(c: Case): Promise<string | undefined> {
+  const base = mkdtempSync(join(tmpdir(), "question-"));
+  const config = join(base, "config");
+  const work = join(base, "work");
+  mkdirSync(config);
+  mkdirSync(work);
+  writeFileSync(
+    join(config, ".claude.json"),
+    JSON.stringify({
+      numStartups: 1,
+      hasCompletedOnboarding: true,
+      projects: { [realpathSync(work)]: { hasTrustDialogAccepted: true } },
+    }),
+  );
+  writeFileSync(
+    join(config, "settings.json"),
+    JSON.stringify({ permissions: { defaultMode: "default" } }),
+  );
+  if (c.project !== undefined) {
+    mkdirSync(join(work, ".claude"));
+    writeFileSync(
+      join(work, ".claude", "settings.json"),
+      JSON.stringify(c.project),
+    );
+  }
+  const stub = await startStub({
+    shared: c.window === true,
+    runner: c.window !== true,
+    computer: c.window === true,
+  });
+  // As a runner starts one: githost knows the session, and what's said in it goes there.
+  if (c.window !== true || c.project !== undefined)
+    stub.setSession({
+      id: "run-1",
+      started_at: new Date().toISOString(),
+      started_by: "owner",
+      message: "",
+    });
+  const model = await startModel();
+  const driver = join(base, "drive.py");
+  writeFileSync(driver, DRIVER);
+  const prompt =
+    c.call ??
+    'CALL Bash {"command":"touch ran && echo did-it","description":"Try it"}';
+  const args = [
+    ...(c.mode === undefined ? [] : ["--permission-mode", c.mode]),
+    "--model",
+    "claude-made-up",
+    "--strict-mcp-config",
+    "--mcp-config",
+    JSON.stringify({
+      mcpServers: {
+        githost: { type: "http", url: stub.url },
+      },
+    }),
+    "--plugin-dir",
+    c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
+    "--debug-file",
+    join(base, "debug.log"),
+  ];
+  const env = {
+    ...process.env,
+    CLAUDE_CONFIG_DIR: config,
+    ANTHROPIC_BASE_URL: model.url,
+    CLAUDE_CODE_OAUTH_TOKEN: "made-up",
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    DISABLE_AUTOUPDATER: "1",
+    TERM: "xterm-256color",
+    ...(c.window === true ? {} : { GITHOST_SESSION: "nonce-1" }),
+  };
+  const shown = join(base, "screen");
+  const typed: [number, string][] = [
+    [8, prompt],
+    [10, "\r"],
+    ...(c.keys ?? []),
+  ];
+  const p =
+    c.headless === true
+      ? spawn(CLAUDE, [...args, "-p", prompt], {
+          cwd: work,
+          env,
+          stdio: "ignore",
+          timeout: c.seconds * 1000,
+        })
+      : spawn(
+          "python3",
+          [
+            "-I",
+            driver,
+            shown,
+            JSON.stringify(typed),
+            String(c.seconds),
+            CLAUDE,
+            ...args,
+          ],
+          { cwd: work, env, stdio: "ignore" },
+        );
+  const over = new Promise<void>((ok) => p.on("exit", () => ok()));
+  const until = Date.now() + c.seconds * 1000;
+  while (
+    stub.questions.length === 0 &&
+    Date.now() < until &&
+    p.exitCode === null
+  )
+    await sleep(100);
+  const q = stub.questions[0]?.id;
+  if (q !== undefined) await c.answer?.(stub, q, (ms) => freeze(p.pid, ms));
+  await over;
+  const screen = existsSync(shown) ? plain(readFileSync(shown, "utf8")) : "";
+  try {
+    c.holds({
+      stub,
+      ran: existsSync(join(work, "ran")),
+      made: (file) => existsSync(join(work, file)),
+      read: model.asked.join("\n"),
+      screen,
+    });
+    return undefined;
+  } catch (e) {
+    const log = readFileSync(join(base, "debug.log"), "utf8")
+      .split("\n")
+      .filter((l) => /githost|PermissionRequest/.test(l));
+    return [
+      String(e),
+      `questions: ${JSON.stringify(stub.questions)}`,
+      `screen: ${screen.slice(-1500)}`,
+      `log: ${log.slice(-25).join("\n").slice(-5000)}`,
+    ].join("\n");
+  } finally {
+    model.close();
+    await stub.close();
+  }
+}
+
+const results = await Promise.all(
+  CASES.filter((c) => c.name.includes(process.argv[2] ?? "")).map(
+    async (c) => ({ name: c.name, failed: await run(c) }),
+  ),
+);
+for (const { name, failed } of results)
+  console.log(
+    failed === undefined ? `held: ${name}` : `FAILED: ${name}\n${failed}\n`,
+  );
+process.exit(results.some((r) => r.failed !== undefined) ? 1 : 0);

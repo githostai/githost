@@ -276,6 +276,34 @@ interface AgentKeyRepo {
   readonly keys: readonly AgentKey[];
 }
 
+/** A person's or an organization's keys an agent was given by name, to have wherever it works. */
+interface AgentKeyAccount {
+  readonly accountId: number;
+  /** Null for one the directory doesn't have now. */
+  readonly login: string | null;
+  readonly type: "User" | "Organization";
+  /** Whether they're the reader's own keys, or those of an organization the reader owns here: nobody else takes them away. */
+  readonly mayTakeAway: boolean;
+  readonly keys: readonly AgentKey[];
+}
+
+/** The keys an agent has through the repositories it may write in. */
+interface AgentKeysThrough {
+  readonly keys: readonly {
+    readonly number: number;
+    readonly name: string;
+    /** Where, as `rhea/ledger`, each with when it ends there; null: until it's taken away. */
+    readonly at: readonly {
+      readonly fullName: string;
+      readonly until: number | null;
+    }[];
+  }[];
+  /** Whether it may have others: the organization gave more than one answer holds. */
+  readonly more: boolean;
+  /** Whether the reader owns the organization, so may open its keys and take them away. */
+  readonly mayTakeAway: boolean;
+}
+
 /** A key an agent was given, with who gave it by name. */
 interface AgentKey extends Keys.Given {
   /** A person's login or an agent's `owner/name`; null for one the directory doesn't have now. */
@@ -283,11 +311,23 @@ interface AgentKey extends Keys.Given {
 }
 
 /**
- * `GET /reach/agent-keys/:accountId/uses`: the keys an agent has, read from each repository as it is now.
+ * `GET /reach/agent-keys/:accountId/uses`: the keys an agent has, read from each repository, and each person or
+ * organization that gave it one by name, as it is now; and those its organization gave to a repository it may write in
+ * (`through`), which it has only while working there.
  * It doesn't say whether the agent may use them this moment: a stopped one may not, and has them again
  * once it's started.
  */
 interface AgentKeyUses {
+  /** Those with any, all on the first page: empty on a later one. */
+  readonly accounts: readonly AgentKeyAccount[];
+  /** Whether it may have been given a key by more people or organizations than the page asks; false on a later one. */
+  readonly moreAccounts: boolean;
+  /**
+   * What the agent's organization gave the repositories the agent may write in, which it has only while it works
+   * there: those the reader may read, all on the first page. Null for a person's agent, on a later page, and where
+   * the organization's keys couldn't be asked.
+   */
+  readonly through: AgentKeysThrough | null;
   /** Those with any; a page may have none and still have a `next`. */
   readonly repos: readonly AgentKeyRepo[];
   /** The `after` of the next page; null: that's all. */
@@ -397,19 +437,21 @@ const MAX_BULK_GRANTS = 100;
  * organization whose it is): the repositories here to give it at `role`, or "all" of this owner's (githost#648).
  * `agentId` null asks which couldn't be, before the agent is made, and writes nothing. `making`: the agent is
  * being made with them, which tells it nothing; false for one that's made already, which hears of its new role.
- * At most MAX_BULK_GRANTS.
+ * At most MAX_BULK_GRANTS. `checkFor`, while only asking: the agent it's asked for, where that's made already, so
+ * what keeps that one out is said too (githost#898).
  */
 interface NamedBody {
   readonly repos: readonly number[] | "all";
   readonly role: Role;
   readonly agentId: number | null;
   readonly making: boolean;
+  readonly checkFor?: number | undefined;
 }
 
 /**
  * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
  * here at all; `not-admin` where they read it, on this credential, and neither administer it nor write there
- * (githost#648); `removed` where an administrator took this agent off it; `too-many` where they've brought as
+ * (githost#648); `removed` where an administrator took this agent off it, and `admin-set` where one set its role; `too-many` where they've brought as
  * many agents there as one person may; `org-no` where it's an organization's private repository and the
  * organization doesn't let people bring their own agents.
  */
@@ -418,6 +460,7 @@ type NamedRefusal =
   | "not-found"
   | "not-admin"
   | "removed"
+  | "admin-set"
   | "too-many"
   | "org-no";
 
@@ -659,6 +702,23 @@ interface Source {
   readonly role: Role;
 }
 
+/** The owner's agent that made a repository, and what it still is to that agent (githost#883). */
+interface MadeBy {
+  readonly agentId: number;
+  /**
+   * Still the agent's own: in a person's account, until a person gives anybody a role there. Meanwhile it isn't
+   * one of the person's private repositories to the others (it can't call their workflows).
+   */
+  readonly own: boolean;
+  /** Its maker may still delete it: while it's its own, and never again once it was revoked or it was deleted. */
+  readonly mayDelete: boolean;
+}
+
+/** `GET /reach/repos/:repoId/made`: the owner's agent that made it, or null. */
+interface MadeAnswer {
+  readonly made: MadeBy | null;
+}
+
 /**
  * Someone holding a role on a repository: the highest its sources give, at most what `limitedBy`
  * leaves an agent (null: none at all, as GET /reach/role and a write have it), and each source,
@@ -674,6 +734,8 @@ interface Person {
    * beside the agent, not for someone outside who only reads.
    */
   readonly maker?: number;
+  /** An agent of this owner's that made the repository. Absent otherwise, and on a trimmed page. */
+  readonly madeIt?: true;
   /**
    * For an agent: whose role here it's held to, the person at the top of its chain. Where no one here
    * knows the chain, its owner, which may be an organization: the directory says which. Absent for a
@@ -860,6 +922,14 @@ interface PeopleByRoleQuery {
   readonly after: string | null;
   /** 1–100: a group's page, when `role` is given. */
   readonly limit: number;
+  /** Only logins with this in them, in any case; absent: everyone. */
+  readonly find?: string | undefined;
+  /** Only agents with a role on every repository of the owner's (a source of kind `all`). */
+  readonly everywhere?: boolean | undefined;
+  /** A ref, whole (`refs/heads/main`): how many of those who can write here can write to it is said (`writers`). */
+  readonly ref?: string | undefined;
+  /** Only those who can write to `ref`. */
+  readonly writesRef?: boolean | undefined;
 }
 
 /** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
@@ -875,6 +945,16 @@ interface PeopleGroup {
 interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
+  /** How many of them are here by a role on every repository of the owner's; null where they weren't all read. */
+  readonly everywhere: number | null;
+  /**
+   * Of those who can write here, how many can write to `ref`, and how many only elsewhere: their limit on refs leaves it
+   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Absent
+   * without `ref`, where they weren't all read, and on a trimmed page.
+   */
+  readonly writers?:
+    | { readonly ref: number; readonly elsewhere: number }
+    | undefined;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
@@ -1092,8 +1172,12 @@ const countedAs = (
 ): number => countsAs?.accountId ?? accountId;
 
 export type {
+  MadeAnswer,
+  MadeBy,
   AgentKey,
+  AgentKeyAccount,
   AgentKeyUses,
+  AgentKeysThrough,
   AgentKeyRepo,
   KeysBy,
   KeysByRepo,

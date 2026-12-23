@@ -7,6 +7,14 @@ import {
   type SessionAsking,
   sessionAskingOfRow,
 } from "@githost/lib/session-asking";
+import {
+  type SessionFailedTurn,
+  sessionFailedTurnOfRow,
+} from "@githost/lib/session-failed-turn";
+import {
+  type SessionSetup,
+  sessionSetupOfRow,
+} from "@githost/lib/session-setup";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
@@ -47,6 +55,10 @@ interface MoveOptions {
   readonly ran?: RanOn | undefined;
   /** The question Claude Code has open in it, or null for none, as a report said: told only when it's new. */
   readonly asking?: SessionAsking | null | undefined;
+  /** How its machine's setup went, or null for nothing to say, as a report said: told only when it's new. */
+  readonly setup?: SessionSetup | null | undefined;
+  /** How its last turn ended, where Claude refused it and it's still up, or null, as a report said: told only when it's new. */
+  readonly failedTurn?: SessionFailedTurn | null | undefined;
   /** The cause it shares with other moves: one runner report ending several sessions. */
   readonly incident?: string | undefined;
   /** Asleep because its machine stopped under its turn, and how: its Account wakes it (cut-ops.ts). */
@@ -81,6 +93,8 @@ function tellOf(
       remoteControlLink: SessionsSql.linkOfRow(s.remoteControlLink),
       ran: SessionsSql.ranOfRow(s.ran),
       asking: sessionAskingOfRow(s.asking),
+      setup: sessionSetupOfRow(s.setup),
+      failedTurn: sessionFailedTurnOfRow(s.failedTurn),
       incident: o.incident ?? null,
       cut: o.cut,
       by: o.by,
@@ -153,7 +167,8 @@ function moveSession(
     o.remoteControlUrl === undefined
       ? undefined
       : SessionsSql.setRemoteControlUrl(sql, id, o.remoteControlUrl);
-  // So are whether the link is live, what it ran on and what it asks: the row read last has them all.
+  // So are whether the link is live, what it ran on, what it asks, how its setup went and how its last turn failed:
+  // the row read last has them all.
   const link =
     o.remoteControlLink === undefined
       ? undefined
@@ -164,7 +179,15 @@ function moveSession(
     o.asking === undefined
       ? undefined
       : SessionsSql.setAsking(sql, id, o.asking);
-  const noted = asked ?? ran ?? link ?? linked;
+  const setUp =
+    o.setup === undefined ? undefined : SessionsSql.setSetup(sql, id, o.setup);
+  // It's of the session as it was: asleep or up again, its runner says anew. Few have one, so most moves read no row for it.
+  const failed =
+    (o.failedTurn === undefined && before.state === state) ||
+    (before.failedTurn === null && (o.failedTurn ?? null) === null)
+      ? undefined
+      : SessionsSql.setFailedTurn(sql, id, o.failedTurn ?? null);
+  const noted = failed ?? setUp ?? asked ?? ran ?? link ?? linked;
   if (before.state === "stopping" && state !== "ended" && o.unstop !== true) {
     if (o.nativeId !== undefined) {
       const named = SessionsSql.setNativeId(sql, id, o.nativeId);
@@ -203,6 +226,7 @@ function saySleepsWhy(
   now: number,
   again = false,
   cause: Cause | null = null,
+  incident?: string,
 ): RunnerQueue.QueueSession | undefined {
   const s = SessionsSql.selectSession(context.sql, id);
   if (s?.state !== "asleep" || (s.why === why && !again)) return undefined;
@@ -216,7 +240,7 @@ function saySleepsWhy(
     cause,
   );
   if (after === undefined) return undefined;
-  tellOf(context, after, { why }, now);
+  tellOf(context, after, { why, incident }, now);
   return SessionsSql.view(after);
 }
 
@@ -508,6 +532,8 @@ function reconcile(
             remoteControlLink: s.remote_control_link,
             ran: s.ran,
             asking: s.asking ?? null,
+            setup: s.setup ?? null,
+            failedTurn: s.failed_turn ?? null,
           });
     if (m !== undefined) moved.push(m);
   }

@@ -275,7 +275,11 @@ interface Leaf {
   readonly now: number;
 }
 
-/** Where a repository's mods were before MODS_DIR (githost#573), and the name the one there is stored by. */
+/**
+ * Where a repository's mods were before MODS_DIR (githost#573), and the name the one there is stored by. It can go
+ * once no repository has one there, a deleted one that can still be restored among them: without `kept` below, the next
+ * push that changes `.githost/` would end that mod without a word.
+ */
 const OLD_FILE = "register.ts";
 
 /**

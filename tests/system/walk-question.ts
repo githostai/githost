@@ -1,0 +1,331 @@
+// A walk, not a test: a person allows and refuses what their agent asks to run, from its page on their phone, on a
+// deployed githost (githost#841). The agent works on a computer of the person's own: a container with the real
+// githost-runner, joined with a code as anybody joins one, and the real Claude Code, whose person's settings ask.
+// The person waits for githost's notice, opens what it links to, and presses the page's own buttons. Nobody touches
+// the computer after it's joined.
+//
+//   RUNNER=<githost-runner for Linux> CLAUDE=<folder with Claude Code's Linux `claude`> LOOK_PHONE=1 \
+//     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-question.ts
+//
+// With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits: its processes stop, and its
+// network goes; as it wakes, they run again first, and the network is back a few seconds later. Its person writes to
+// the agent meanwhile, and again as it wakes (githost#936).
+//
+// Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
+// that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
+// runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
+// The person has to be a test account: the walk makes an agent and a computer there, and removes both at the end.
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { stripVTControlCharacters } from "node:util";
+import { startModel } from "../../plugins/githost/test/made-up-model.ts";
+import { withoutRules } from "../../plugins/githost/test/terminal.ts";
+import type { LiveWalk } from "../../scripts/live.ts";
+import { arr, must, obj, str } from "../api/types.ts";
+import { makeCode } from "../runner/join.ts";
+
+/** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
+const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
+/** Room to join, wait out two notices and answer both. */
+export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 6);
+
+const BOX = "githost-walk-question";
+const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
+const COMPUTER = "studio";
+/** A computer that wakes runs again before its network is back. */
+const OFFLINE_S = 10;
+const ALLOWED = "touch allowed && echo it-ran";
+const REFUSED = "touch refused";
+const NO = "Leave the second file out.";
+const WHILE_ASLEEP = "Written while its computer slept.";
+const AS_IT_WAKES = "Written as its computer woke.";
+
+const docker = (...args: string[]): string =>
+  execFileSync("docker", args, { encoding: "utf8", stdio: "pipe" }).trim();
+/** In the computer, as its person. */
+const inside = (command: string): string =>
+  docker("exec", "-u", "node", BOX, "bash", "-lc", command);
+
+async function until(
+  what: string,
+  secs: number,
+  holds: () => boolean | Promise<boolean>,
+): Promise<void> {
+  for (const end = Date.now() + secs * 1000; !(await holds()); await sleep(500))
+    if (Date.now() > end) throw new Error(`never: ${what}`);
+}
+
+/** A command typed at the computer's terminal, and what it has said. */
+function types(command: string): { of: ChildProcess; said: () => string } {
+  const of = spawn("docker", [
+    ...["exec", "-i", "-u", "node", BOX, "bash", "-lc"],
+    `script -qec '${command}' /dev/null`,
+  ]);
+  let said = "";
+  for (const out of [of.stdout, of.stderr])
+    out.on("data", (d: Buffer) => {
+      said += stripVTControlCharacters(d.toString().replaceAll("\r", ""));
+    });
+  return { of, said: () => said };
+}
+
+export default async function walk(w: LiveWalk): Promise<void> {
+  const { page, context, base, step, check, shot, api } = w;
+  const runner = must(process.env["RUNNER"], "RUNNER");
+  const claude = must(process.env["CLAUDE"], "CLAUDE");
+  const name = `walk-${Date.now().toString(36)}`;
+  const plugin = withoutRules(
+    join(import.meta.dirname, "../../plugins/githost"),
+    mkdtempSync(join(tmpdir(), "walk-question-")),
+  );
+  const model = await startModel();
+  let computer: string | undefined;
+  let login: string | undefined;
+  try {
+    step("makes an agent");
+    const made = await api("POST", "/user/agents", { name });
+    const me = str(obj((await api("GET", "/user")).body)["login"], "a login");
+    check("the agent is made", made.status === 201, made.status);
+    login = `${me}/${name}`;
+    const at = `/users/${encodeURIComponent(login)}`;
+
+    step("sets up a computer");
+    // What this machine serves is on the computer's own loopback too: the model, and a githost served here.
+    const ports = [base, model.url]
+      .map((u) => new URL(u))
+      .filter((u) => u.hostname === "127.0.0.1")
+      .map((u) => Number(u.port));
+    const forward = `const n=require("net");for(const p of ${JSON.stringify(ports)})n.createServer(s=>{const u=n.connect(p,"host.docker.internal");s.pipe(u).pipe(s);for(const x of [s,u])x.on("error",()=>{s.destroy();u.destroy()})}).listen(p,"127.0.0.1")`;
+    try {
+      docker("rm", "-f", BOX);
+    } catch {
+      // There was none.
+    }
+    docker(
+      ...["run", "-d", "--init", "--name", BOX, "--hostname", COMPUTER],
+      ...["-v", `${runner}:/usr/local/bin/githost-runner:ro`],
+      ...["-v", `${claude}:/opt/claude:ro`],
+      ...["-v", `${plugin}:/opt/githost-plugin:ro`],
+      ...["-e", `ANTHROPIC_BASE_URL=${model.url}`],
+      ...["-e", "CLAUDE_CODE_OAUTH_TOKEN=made-up-for-this-walk"], // secrets-ok
+      ...["-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"],
+      ...["-e", "DISABLE_AUTOUPDATER=1"],
+      ...[IMAGE, "node", "-e", forward + ";setInterval(()=>{},1e9)"],
+    );
+    docker("exec", BOX, "ln", "-s", "/opt/claude/claude", "/usr/local/bin/");
+    inside(
+      `mkdir -p ~/.claude && echo '{"permissions":{"defaultMode":"default"}}' > ~/.claude/settings.json && echo '{"numStartups":1,"hasCompletedOnboarding":true}' > ~/.claude.json`,
+    );
+
+    step("joins it with a code");
+    const cookie = must(
+      (await context.cookies(base)).find((c) =>
+        c.name.endsWith("githost_session"),
+      ),
+      "a signed-in browser",
+    );
+    const code = await makeCode(base, { session: cookie.value });
+    const joining = types(code.command);
+    let [answered, added, skipped] = [false, false, false];
+    await until("the computer stands by", 180, async () => {
+      const said = joining.said();
+      if (!answered && said.includes("[y/N]")) {
+        answered = true;
+        joining.of.stdin?.write("y\n");
+      }
+      const words = said.includes("Waiting for the page")
+        ? /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1]
+        : undefined;
+      if (words !== undefined && !added) {
+        added = true;
+        check("the page adds it on the same words", await code.add(words));
+      }
+      // Nobody is signed in to Claude Code there, and a made-up sign-in can't finish.
+      if (
+        !skipped &&
+        said.split("Ctrl-C skips this.")[1]?.includes("http") === true
+      ) {
+        skipped = true;
+        await sleep(2000);
+        joining.of.stdin?.write("\u0003");
+      }
+      return said.includes("Standing by for your agents.");
+    });
+    // The made-up sign-in and model go on to its sessions; githost-runner reads that as it starts.
+    inside("pkill -INT -fx 'githost-runner join.*' || true");
+    await until("it stops", 60, () => joining.of.exitCode !== null);
+    inside(
+      `cd ~/.githost-runner && node -e 'const f=require("fs"),c=JSON.parse(f.readFileSync("config.json"));c.plugin_dir="/opt/githost-plugin";c.pass_env=["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_BASE_URL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","DISABLE_AUTOUPDATER"];f.writeFileSync("config.json",JSON.stringify(c))'`,
+    );
+    const running = types("githost-runner");
+    await until("githost-runner runs", 90, () =>
+      running.said().includes("Standing by for your agents."),
+    );
+    const { body } = await api("GET", "/user/runners");
+    const mine = arr(obj(body)["runners"]).map((r) => obj(r));
+    computer = String(must(mine[0], "the computer")["id"]);
+
+    step("starts the agent there");
+    const started = await api("POST", `${at}/sessions`, {
+      runner: computer,
+      message: [
+        "Two things to do.",
+        `CALL Bash ${JSON.stringify({ command: ALLOWED, description: "Make the first file" })}`,
+        `CALL Bash ${JSON.stringify({ command: REFUSED, description: "Make the second file" })}`,
+      ].join("\n"),
+    });
+    check("it's started", started.status === 202, started.status);
+
+    /** Waits for githost's own notice of this agent, and opens what it links to, as a phone's tap does. */
+    const told = async (command: string): Promise<void> => {
+      let url = "";
+      await until(`a notice that ${name} waits`, 180, async () => {
+        const seen = await api("GET", "/user/notices");
+        url =
+          /https?:[^"\\]*#question/.exec(JSON.stringify(seen.body))?.[0] ?? "";
+        return url.includes(encodeURIComponent(name));
+      });
+      check("a notice links to the question", url !== "", url);
+      await page.goto(url);
+      await until(`the page asks: ${command}`, 60, async () => {
+        const card = page.locator("#question");
+        if (await card.getByText(command, { exact: true }).isVisible())
+          return true;
+        await page.reload();
+        return false;
+      });
+    };
+    const card = page.locator("#question");
+    const says = async (what: string, words: RegExp): Promise<void> => {
+      await until(what, 60, async () => words.test(await card.innerText()));
+      check(what, true, (await card.innerText()).split("\n")[0]);
+    };
+    const files = (): string =>
+      inside("find ~ -name allowed -o -name refused 2>/dev/null || true");
+
+    step("reads the question on the phone");
+    await told(ALLOWED);
+    await shot("1-asks", true);
+    check("nothing has run", files() === "", files());
+
+    // Its computer asleep for this long: past five minutes, githost ends the question, and it's asked again.
+    if (ASLEEP_S > 0) {
+      const stands = async (when: string): Promise<string> => {
+        const { open, ended, there } = obj(
+          (await api("GET", `${at}/questions`)).body,
+        );
+        const ids = arr(open).map((q) => String(obj(q)["id"]));
+        console.log(
+          `  ${when}: open ${JSON.stringify(ids)}, ended ${JSON.stringify(arr(ended).map((q) => obj(q)["ended"]))}, there ${String(there)}`,
+        );
+        return ids[0] ?? "";
+      };
+      step(`sleeps for ${String(ASLEEP_S)} seconds`);
+      const before = await stands("before");
+      const write = async (body: string): Promise<void> => {
+        const sent = await api("POST", `${at}/messages`, { text: body });
+        console.log(
+          `  wrote "${body}": ${String(sent.status)} ${JSON.stringify(sent.body).slice(0, 300)}`,
+        );
+      };
+      let wrote = false;
+      docker("pause", BOX);
+      docker("network", "disconnect", "bridge", BOX);
+      const wakes = Date.now() + ASLEEP_S * 1000;
+      while (Date.now() < wakes) {
+        await sleep(Math.min(60_000, Math.max(0, wakes - Date.now())));
+        if ((await stands("asleep")) === "" && !wrote) {
+          // githost calls it asleep by now, so this asks for a wake.
+          wrote = true;
+          await write(WHILE_ASLEEP);
+        }
+      }
+      docker("unpause", BOX);
+      await sleep(OFFLINE_S * 1000);
+      docker("network", "connect", "bridge", BOX);
+      await write(AS_IT_WAKES);
+      let now = "";
+      await until("it's asked again", 180, async () => {
+        now = await stands("awake");
+        if (now === "") await sleep(4000);
+        return now !== "";
+      });
+      check("its question stands again", now !== "", `${before} → ${now}`);
+      check("nothing ran meanwhile", files() === "", files());
+      const copies = arr(JSON.parse(inside("claude agents --json"))).length;
+      check("one Claude Code is at work there", copies === 1, copies);
+      await told(ALLOWED);
+      await shot("1b-asks-again", true);
+    }
+
+    step("allows it");
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await until("the command ran", 60, () => files().includes("/allowed"));
+    check("the command ran on the computer", true);
+    await says("the page says so", /Allowed\./);
+    await shot("2-allowed", true);
+
+    if (ASLEEP_S > 0)
+      for (const text of [WHILE_ASLEEP, AS_IT_WAKES]) {
+        await until(`the agent hears "${text}"`, 120, () =>
+          model.asked.some((a) => a.includes(text)),
+        );
+        check(`the agent heard "${text}"`, true);
+      }
+
+    step("refuses the next");
+    await told(REFUSED);
+    await card.getByText("Don't allow…").tap();
+    await card.getByRole("textbox").fill(NO);
+    await card.getByRole("button", { name: "Don't allow", exact: true }).tap();
+    await until("the agent hears the words", 60, () =>
+      model.asked.some((a) => a.includes("tool_result") && a.includes(NO)),
+    );
+    check("the agent heard the person's words", true);
+    await says("the page says so", /Not allowed\./);
+    await shot("3-refused", true);
+    check("the second file isn't there", !files().includes("/refused"));
+  } catch (error) {
+    // What githost and the computer say is only this walk's, and made up.
+    for (const path of [
+      `/users/${encodeURIComponent(login ?? "")}/questions`,
+      "/user/notices",
+    ])
+      console.log(
+        path,
+        JSON.stringify((await api("GET", path)).body).slice(0, 3000),
+      );
+    try {
+      console.log(
+        inside(
+          "tail -c 2500 ~/.githost-runner/records.jsonl; claude agents --json; for f in ~/.claude/projects/*/*.jsonl; do tail -c 2500 $f; done",
+        ),
+      );
+    } catch {
+      // There's no computer to ask.
+    }
+    throw error;
+  } finally {
+    step("clears up");
+    model.close();
+    if (computer !== undefined) {
+      const gone = await api("DELETE", `/user/runners/${computer}`);
+      check("the computer is removed", gone.status === 204, gone.status);
+    }
+    if (login !== undefined) {
+      const gone = await api(
+        "DELETE",
+        `/user/agents/${encodeURIComponent(login)}`,
+      );
+      check("the agent is retired", gone.status === 204, gone.status);
+    }
+    try {
+      docker("rm", "-f", BOX);
+    } catch {
+      // It never started.
+    }
+  }
+}

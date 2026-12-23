@@ -43,7 +43,14 @@ async function world(): Promise<void> {
 const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
-async function startCloning(repos: string[]): Promise<{
+async function startCloning(
+  repos: string[] | undefined,
+  /** What the agent's home says of the one repository it works in, and whether it may read mona/site. */
+  home: { readonly only: number | null; readonly hidden?: boolean } = {
+    only: null,
+  },
+  goal: { readonly text: string } | null = { text: "Say who you are" },
+): Promise<{
   sent: unknown;
   made: Awaited<ReturnType<typeof devcontainerStart>>;
 }> {
@@ -63,7 +70,16 @@ async function startCloning(repos: string[]): Promise<{
   );
   await runInDurableObject(
     env.RepoDomain.getByName("r" + String(SITE)),
-    async (_instance, state) => state.storage.put("devcontainer", made),
+    async (_instance, state) =>
+      state.storage.put({
+        devcontainer: made,
+        hidden: home.hidden === true,
+      }),
+  );
+  await runInDurableObject(
+    env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+    async (_instance, state) =>
+      state.storage.put("writes", { only: home.only }),
   );
   await keeps(ACCOUNTS.person);
   const started = await call(
@@ -72,12 +88,12 @@ async function startCloning(repos: string[]): Promise<{
     "POST",
     "/session",
     {
-      goal: { text: "Say who you are" },
-      message: null,
+      goal,
+      message: goal === null ? "What does this code do?" : null,
       runner: null,
       fresh: false,
       resume: false,
-      repos,
+      ...(repos === undefined ? {} : { repos }),
     },
   );
   expect(started.status).toBe(202);
@@ -430,6 +446,14 @@ describe("a start's pick", () => {
         },
       },
     ]);
+    // What the codespaces API and the lists say its machine is (#945).
+    expect(
+      await runInDurableObject(stubOf("agent"), (_instance, state) =>
+        state.storage.sql
+          .exec("SELECT machineSize FROM SessionState")
+          .toArray(),
+      ),
+    ).toEqual([{ machineSize: "standard-3" }]);
     // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
@@ -446,6 +470,146 @@ describe("a start's pick", () => {
     expect(sent).toMatchObject({
       body: { spec: { devcontainer: made.devcontainer } },
     });
+  });
+
+  it.each([
+    ["only a message", null],
+    ["a goal in words", { text: "Say who you are" }],
+  ])(
+    "clones the one repository its agent works in, with its setup, for a start on %s (githost#938)",
+    async (_, goal) => {
+      const { sent, made } = await startCloning(undefined, { only: 902 }, goal);
+      expect(sent).toMatchObject({
+        body: {
+          spec: {
+            repos: [
+              { url: expect.stringMatching(/\/mona\/site\.git$/) as string },
+            ],
+            devcontainer: made.devcontainer,
+          },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["its home names no one repository", undefined, { only: null }],
+    ["it may not read it now", undefined, { only: 902, hidden: true }],
+    ["the repository is gone", undefined, { only: 999_902 }],
+    ["the start asked for none", [], { only: 902 }],
+  ])("clones nothing where %s", async (_, repos, home) => {
+    const { sent } = await startCloning(repos, home, null);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    const { spec } = (sent as { body: { spec: { repos?: unknown[] } } }).body;
+    expect(spec.repos ?? []).toEqual([]);
+    expect(spec).not.toHaveProperty("devcontainer");
+  });
+
+  /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */
+  async function startBesideWiki(
+    stored: Readonly<Record<string, unknown>> | null,
+    repos?: string[],
+  ): Promise<{ sent: unknown; ms: number }> {
+    await world();
+    const named: [number, string][] = [[902, "site"]];
+    if (stored !== null) named.push([903, "site.wiki"]);
+    for (const [id, name] of named)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+            "VALUES (?, ?, ?, ?, 0, 'ready', 0)",
+        )
+        .bind(id, ACCOUNTS.person, name, name)
+        .run();
+    if (stored === null)
+      await env.directory.prepare("DELETE FROM repos WHERE id = 903").run();
+    // What an earlier test stored there is still there.
+    await runInDurableObject(
+      env.RepoDomain.getByName("r903"),
+      async (_instance, state) => {
+        await state.storage.deleteAll();
+        await state.storage.put({ ...stored });
+      },
+    );
+    await keeps(ACCOUNTS.person);
+    const started = await call(
+      "agent",
+      await seal("person"),
+      "POST",
+      "/session",
+      {
+        goal: { repo: "mona/site", number: 1 },
+        message: null,
+        runner: null,
+        fresh: false,
+        resume: false,
+        ...(repos === undefined ? {} : { repos }),
+      },
+    );
+    expect(started.status).toBe(202);
+    const began = Date.now();
+    await runDurableObjectAlarm(stubOf("agent"));
+    const runnerId = String(field(started.body, "runner"));
+    return {
+      sent: (await sentTo(env.RunnerQueueDomain, "r" + runnerId)).at(-1),
+      ms: Date.now() - began,
+    };
+  }
+
+  const wikiOf = (sent: unknown): unknown =>
+    (sent as { body: { spec: { wiki?: unknown } } }).body.spec.wiki;
+
+  it("tells a start of its repository's wiki, read as the agent may, and its size", async () => {
+    const { sent } = await startBesideWiki({ wiki: { bytes: 4200 } });
+    expect(sent).toMatchObject({
+      body: {
+        spec: {
+          wiki: {
+            url: expect.stringMatching(/\/mona\/site\.wiki\.git$/) as string,
+            bytes: 4200,
+          },
+        },
+      },
+    });
+    // The code's own list is as it was: one repository.
+    expect(sent).toMatchObject({ body: { spec: { repos: [{}] } } });
+    await runInDurableObject(
+      env.RepoDomain.getByName("r903"),
+      async (_instance, state) =>
+        expect(await state.storage.get("wikiFor")).toEqual({
+          owner: String(ACCOUNTS.person),
+          chain: expect.any(String) as string,
+        }),
+    );
+  });
+
+  it.each([
+    ["there's no wiki", null],
+    ["it has no pages", {}],
+    ["the agent can't read it", { hidden: true, wiki: { bytes: 1 } }],
+    ["it can't be read now", { wikiDown: true, wiki: { bytes: 1 } }],
+  ])("starts and says nothing of a wiki where %s", async (_, stored) => {
+    const { sent } = await startBesideWiki(stored);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+  });
+
+  it("says nothing of a wiki whose code the start doesn't clone", async () => {
+    const { sent } = await startBesideWiki({ wiki: { bytes: 1 } }, [
+      "mona/other",
+    ]);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+  });
+
+  it("goes on without a wiki that doesn't answer", async () => {
+    const { sent, ms } = await startBesideWiki({
+      wikiSilent: true,
+      wiki: { bytes: 1 },
+    });
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(wikiOf(sent)).toBeUndefined();
+    expect(ms).toBeLessThan(15_000);
   });
 
   it("reads none when a start clones several and its goal names none", async () => {

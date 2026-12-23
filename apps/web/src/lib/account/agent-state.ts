@@ -49,7 +49,8 @@ export interface AgentState {
    */
   readonly limited?: true;
   /**
-   * githost couldn't start it, for a cause that may pass, and tries again by itself at `until` (githost#815): there's
+   * githost couldn't start it, for a cause that may pass, or it slept again without reading what it was woken for,
+   * and githost tries again by itself at `until` (githost#815): there's
    * nothing to press meanwhile.
    */
   readonly trying?: true;
@@ -84,6 +85,12 @@ export interface AgentState {
    * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
    */
   readonly windowEnded?: true;
+  /**
+   * Claude refused its last turn and its session is still up (githost#915), and what has it go on: `wake`, a press of
+   * Wake or a message, which begins another turn there; `restart`, where nothing takes its messages; `model`, a start
+   * on another model, since the one it has isn't there.
+   */
+  readonly refused?: "wake" | "restart" | "model";
 }
 
 /**
@@ -302,6 +309,10 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const needsAWay = (short: string): string =>
   `${short} needs a way to use Claude before it can start.`;
 
+/** Of an agent that came up for what waits for it, and went back to sleep first. */
+export const WOKE_UNREAD =
+  "It was woken, and went back to sleep before it read its messages";
+
 /** Of a message to an agent githost is going to try again to start. */
 export const TRYING_READS =
   "Not read yet. The agent reads this once githost has started it.";
@@ -479,6 +490,30 @@ export function agentState(f: AgentStateFacts): AgentState {
         next: "none",
         question,
       };
+    // Claude refused its last turn, and its session is still up: it isn't resting or at work, and whether anything
+    // takes its messages comes second (githost#915).
+    const refused =
+      !out &&
+      newest?.id === compact.session &&
+      (compact.state === "running" || compact.state === "unheard")
+        ? newest.refused
+        : null;
+    if (refused !== null)
+      return {
+        ...AGAINST[refused.next],
+        at: refused.at,
+        live: true,
+        by: null,
+        why: sentence(refused.why),
+        session: compact.session,
+        next: refused.next,
+        refused:
+          refused.cause === "no-model"
+            ? "model"
+            : compact.state === "unheard"
+              ? "restart"
+              : "wake",
+      };
     // Between turns with something it started still going (a background task, a wake it set): not resting,
     // since it goes on by itself when that finishes (githost#470).
     const started =
@@ -589,6 +624,24 @@ export function agentState(f: AgentStateFacts): AgentState {
         ...(against.cause === "sign-in-refused"
           ? { signInRefused: true as const }
           : {}),
+      };
+    // Woken for what waits, and asleep again without having read it: resting is what it would look like.
+    const unread =
+      !out && compact.state === "asleep" && newest?.id === compact.session
+        ? newest.wokeUnread
+        : null;
+    if (unread !== null)
+      return {
+        state: "asleep",
+        label: "Waiting",
+        at: compact.since,
+        live: true,
+        by: null,
+        why: WOKE_UNREAD,
+        until: unread,
+        session: compact.session,
+        next: "wait",
+        trying: true,
       };
     const closed =
       !out &&

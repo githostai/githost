@@ -3,7 +3,7 @@
 // are and lay out the page; this owns the reads, the POST and what it comes to. A refused save shows the form again
 // as it was typed, but for the key, which is never sent back.
 //
-// Calls, past the route's own, with each function's in keys.ts: the list 8, its asks among them; an ask 3, and 1 to answer it; the form 2, a save 1 (and 2 for the form
+// Calls, past the route's own, with each function's in keys.ts: the list 8, its asks among them, and a person's own 2 more (myOrgs); an ask 3, and 1 to answer it; the form 2, a save 1 (and 2 for the form
 // again, 1 when the name is taken); a key 3, with the form that gives it 2 more and 7 for who can have an agent use it,
 // or with the record 3 more; a change 2, then a redirect, or the page again.
 import type { AstroGlobal } from "astro";
@@ -48,10 +48,12 @@ import {
   repositoryChoices,
   saveAccountKey,
   takeFromAgent,
+  takeFromEveryone,
   takeFromRepository,
   type KeyChoices,
   type KeysPlace,
 } from "./keys";
+import { myOrgs } from "./orgs";
 import { ownedBy } from "../people-box/login-text";
 import { whoSteers, type Steerer } from "./who-steers";
 
@@ -78,6 +80,8 @@ export interface ListView {
   readonly keys: readonly AccountKeyRow[];
   readonly canSave: boolean;
   readonly claude: Awaited<ReturnType<typeof claudeKept>>;
+  /** The organizations whose keys the viewer keeps too, by login: on their own list alone. */
+  readonly owns: readonly string[];
   readonly did:
     | {
         readonly what: "removed" | "gone" | "ask-gone";
@@ -99,6 +103,7 @@ export interface NewView {
 
 type Asking =
   | "remove"
+  | "everyone"
   | { readonly agent: number }
   | { readonly repository: number }
   | undefined;
@@ -171,10 +176,11 @@ export async function keysPage(
 
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
-  const [{ keys, canSave }, asks, claude] = await Promise.all([
+  const [{ keys, canSave }, asks, claude, orgs] = await Promise.all([
     accountKeys(services, p),
     accountAsks(services, p),
     claudeKept(services, p, me?.admin === true),
+    p.kind === "user" ? myOrgs(services) : [],
   ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");
@@ -184,6 +190,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     keys,
     canSave,
     claude,
+    owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
     did:
       what === "removed" || what === "gone" || what === "ask-gone"
         ? { what, key: q.get("key") ?? undefined }
@@ -374,6 +381,11 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
         ? undefined
         : gave("Done.", agents.map(nameOf), repositories.map(placeOf));
     }
+    case "took-all":
+      return {
+        title: "Taken from everyone.",
+        text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too.",
+      };
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };
     case "moved":
@@ -392,6 +404,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
 
 function askingOf(q: URLSearchParams): Asking {
   if (q.get("confirm") === "remove") return "remove";
+  if (q.get("confirm") === "take-all") return "everyone";
   if (q.get("confirm") !== "take") return undefined;
   const agent = Number(q.get("agent"));
   if (agent > 0) return { agent };
@@ -431,9 +444,10 @@ async function keyView(
 
   if (posted !== undefined) {
     const held = key;
-    const done = (did: string, more: Record<string, string> = {}, at = "") =>
+    // At the top, where the page says what was done: at a heading further down, that would be off the screen (githost#902).
+    const done = (did: string, more: Record<string, string> = {}) =>
       Astro.redirect(
-        `${list}/${String(number)}?${new URLSearchParams({ did, ...more }).toString()}${at}`,
+        `${list}/${String(number)}?${new URLSearchParams({ did, ...more }).toString()}`,
         303,
       );
     const action = formText(posted, "action");
@@ -443,6 +457,10 @@ async function keyView(
         `${list}?${new URLSearchParams({ did: "removed", key: held.name }).toString()}`,
         303,
       );
+    }
+    if (action === "take-all") {
+      await takeFromEveryone(services, p, number);
+      return done("took-all");
     }
     if (action === "take") {
       const [agent] = idsIn(posted, "agent");
@@ -490,10 +508,10 @@ async function keyView(
                 to.slice(IN.length),
                 ends.until,
               );
-              return done("gave", { repo: String(id) }, "#who");
+              return done("gave", { repo: String(id) });
             }
             const id = await giveToAgent(services, p, number, to, ends.until);
-            return done("gave", { agent: String(id) }, "#who");
+            return done("gave", { agent: String(id) });
           }
           if (edit === "about")
             await changeAccountKey(services, p, number, { version, about });

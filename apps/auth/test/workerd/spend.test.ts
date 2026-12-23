@@ -268,6 +268,10 @@ const ledgerOf = async (id: number): Promise<readonly Budget.Line[]> =>
     return lines;
   });
 
+/** An agent's budget as its person reads it. */
+const budgetOf = async (id: number): Promise<unknown> =>
+  (await call(id, await seal("person"), "GET", "/budget", null)).body;
+
 /** An agent's own ledger, added up. */
 const stateOf = async (id: number): Promise<Budget.State> =>
   await inAgent(id, (context) => Ledger.stateOf(LedgerSql.booksOf(context)));
@@ -2141,6 +2145,14 @@ describe("a team spending one budget", () => {
         ["spend", 5e6, LEAF],
       ]),
     );
+    // Its own $2 beside them: a page says how much of the $8 was theirs.
+    await spends(ACCOUNTS.agent, 2);
+    expect(await budgetOf(ACCOUNTS.agent)).toMatchObject({
+      state: { spent: 8e6 },
+      spentBelow: 6e6,
+    });
+    // One that spends from another's has none under it to tell of.
+    expect(await budgetOf(LEAF)).toMatchObject({ spentBelow: 0 });
     // Nothing of it is kept at the agents that spent it.
     expect(await ledgerOf(MID)).toEqual([]);
     expect(await ledgerOf(LEAF)).toEqual([]);
@@ -4015,6 +4027,8 @@ describe("the agent's spend, as its home hears it", () => {
     expect((await told(agent)).at(-1)).toMatchObject({
       spent: 3_000,
       own: 3_000,
+      // What for, of what it hadn't told: the first was told before.
+      on: [{ goal: "", microUsd: 2_000 }],
     });
     expect(await told(agent)).toHaveLength(3);
     // The same again says nothing.

@@ -2,7 +2,8 @@
 /**
  * An agent's page header (docs/contributing/agent-pages.md): its name; its state in one
  * line; the one thing it needs or that is wrong; its spend against its budget; then the one act people take
- * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
+ * often (Change goal, or Start a session, where the page doesn't offer it itself; with a question open, its answer, and
+ * Change goal waits in More) and More for the rarer ones (Renew, Stop, Fund,
  * End session, Stop, its tokens, Revoke), with what it may use line by line at its foot: each key with Change
  * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
@@ -14,6 +15,7 @@
  */
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
+import { askShown } from "../../lib/account/ask-words.ts";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
@@ -22,9 +24,10 @@ import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-h
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import LostComputer from "./LostComputer.astro";
+import CloseQuestion from "./CloseQuestion.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
-import { agentPath, codespacesPath, dayOf, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
@@ -37,6 +40,7 @@ import Menu from "../Menu.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { filled } from "../../lib/slots";
+import { justClosed } from "../../lib/account/closed-question.ts";
 
 interface Props {
   /** `owner/name`. */
@@ -50,7 +54,7 @@ interface Props {
   creator: string | null;
   /** Its newest session, if it has had one. */
   newest?: Started | undefined;
-  /** What it may use; `keys: null` where the viewer may not see its keys. */
+  /** Whether it holds the viewer's Claude login. */
   uses?: AgentKeys | null | undefined;
   /** Its next start runs on the viewer's own Claude login, for Remote Control (auth's session list).
    * Undefined: not known. */
@@ -92,6 +96,8 @@ interface Props {
   resting?: RestShown | null | undefined;
   /** What it has asked somebody while it goes on working: said under its state, which still says that it works. */
   asksNow?: AgentHead["asksNow"] | undefined;
+  /** The words of a question it asked the viewer on an issue, by when it asked and the issue's page (work.ts askedAt); null where the page doesn't have them. */
+  wordsAsked?: ((href: string, since: number) => string | null) | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
@@ -104,6 +110,8 @@ interface Props {
   held?: HeldShown | null | undefined;
   /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
+  /** What it asks to run stands right under the header, with its answer: the header doesn't say it again. */
+  askedBelow?: boolean | undefined;
   /** Its goal says it's done, which waits for this viewer first (spoke-words.ts goalWaitsOn), since `at` (null: not known when): it waits on them. */
   goalWaits?: { readonly at: number | null } | null | undefined;
   /** Its open pull requests that ask for this viewer's review, not drafts: a wait on them as much as a goal's is. */
@@ -118,7 +126,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, limit, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -175,12 +183,27 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
+// Up with its last turn refused by Claude, Wake begins another; one that takes no messages is started again instead, and one
+// whose model isn't there, on another.
+const retries = state.refused === "wake";
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && state.trying !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
+/** What it asked the viewer and waits for, between turns: as `asksNow` has it in one. */
+const restAsks = resting !== null && resting.kind === "waiting" && resting.asking === viewer && resting.asked !== null && !gone ? { login: viewer, since: resting.asked.since, asked: resting.asked } : null;
+/** The question said under its state: one it asked on an issue is said between turns too, since nothing else here says where. */
+const asksLine = asksNow ?? (restAsks !== null && restAsks.asked.kind === "mention" && restAsks.asked.on !== null ? restAsks : null);
+/** The question the viewer may close without answering (githost#886), and the page it's on; undefined where there's none. */
+const closes = (() => {
+  const mine = asksNow?.login === viewer ? asksNow : restAsks;
+  return mine === null ? undefined : mine.asked.kind === "message" ? { on: null, since: mine.since } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href, since: mine.since } : undefined;
+})();
+const askedOn = closes === undefined ? null : closes.on;
+/** They've just closed it: nothing to answer, though its account hasn't heard yet. */
+const closedNow = closes !== undefined && justClosed(Astro.url, login, closes.on, closes.since, Date.now());
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
-const answers = asksNow?.login === viewer ? answerAt !== null : state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep);
+const answers = !closedNow && (asksNow?.login === viewer ? answerAt !== null : state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep));
 // All it asks of the viewer is a key: that's answered on the ask's own page, and never by writing to it.
 const timerToday = timer !== null && dayOf(timer.at) === dayOf(Date.now());
 const asksViewer = asksNow?.login === viewer ? [asksNow.asked] : resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
@@ -188,26 +211,20 @@ const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== n
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
-// What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
-const keys = uses?.keys ?? null;
+// Whether it holds the viewer's Claude login now. Its keys are under What it may do (MayDo.astro).
 const holds = uses?.claudeLogin?.holds === true;
 // Not holding it now, it runs on it when it next starts: said too, so whose login it is can turn that off before then.
 const willHold = !holds && nextOnYourLogin === true;
 // Taken back: githost gives it the login no more, and its lease goes once its machine next asks, or runs out (minutes).
 const givingBack = holds && nextOnYourLogin === false;
-// Where "Give it a key…" saves one: the repository its session's goal is in, else one a key it has came from. Keys are a
-// repository's, and that repository decides who may save one there and give it.
-const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
-const giveIn = goalRepo ?? keys?.find((k) => k.repository !== null)?.repository ?? null;
-const beyond = uses !== null && uses.next !== null;
 const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 0) - budget.spent - budget.allotted) : 0;
 // Running low, what's left has a line of its own, with about how long that is (githost/program#304).
 const low = budget !== null && !halted ? lowWords(budget, state.state === "running") : null;
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
-const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
-const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
+const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (holds || willHold));
+const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
   <div class="ah-top">
@@ -247,7 +264,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           <Button type="submit" size="sm" variant="primary" name="action" value="put-back">Put {heldHere.putBack.displayName} back</Button>
         </form>
       )}
-      {!waitsOnGoal && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
+      {!waitsOnGoal && !askedBelow && state.question !== undefined && <p class="ah-need">{questionWords(state.question, person, liveOn)}{claudeApp !== null && <>{" "}You can answer in <a href={claudeApp} target="_blank" rel="noopener noreferrer">the Claude app</a> too.</>}</p>}
       {steer && !halted && heldHere?.elsewhere !== undefined && <p class="ah-need">You can start it on githost instead. It begins a new conversation there.</p>}
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
       {org !== null && state.label === UNAVAILABLE && <p class="ah-need ink-links">An <a href={`/orgs/${org}/people`}>owner of {org}</a> can see why.</p>}
@@ -259,13 +276,15 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" || asksNow?.login === viewer ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
-      {asksNow !== null && (
+      {asksLine !== null && (
         <p class="ah-need ink-links">{(() => {
-          const mine = asksNow.login === viewer;
-          const { kind, answerAt: page, pre, on } = asksNow.asked;
-          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksNow.since} format="words" />.</>;
+          const mine = asksLine.login === viewer;
+          const { kind, answerAt: page, pre, on } = asksLine.asked;
+          const words = mine && on !== null && kind === "mention" ? (wordsAsked?.(on.href, asksLine.since) ?? null) : null;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{words === null ? "." : <>: <q>{askShown(words)}</q></>}</>;
         })()}</p>
       )}
+      {closedNow && <p class="ah-need">Closed without an answer.</p>}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
@@ -278,6 +297,8 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {budget !== null && (budget.spent > 0 || limited) && (
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
+          {/* Whose spending the amount holds besides its own: of this budget alone, not all that agents below it spent (githost#388). */}
+          {usd(budget.spentBelow) !== usd(0) && <p class="ah-below">{usd(budget.spentBelow)} of it by agents sharing its budget</p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
@@ -302,12 +323,15 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            ? !goalHere && !answers && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
-          {answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
+          {/* Asked on an issue, it's answered there, as on Home and the Agents list: a message to it would leave the question on the issue open (githost#886). */}
+          {answers && askedOn !== null ? <Button data-live-key="answer" href={askedOn} variant="primary" icon="comment">Answer there</Button>
+            : answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
+          {closes !== undefined && !closedNow && <CloseQuestion login={login} shown={short} on={closes.on} size="md" />}
           {/* On a phone the box can start below the first screen: one press is there. */}
-          {answerAt !== null && !answers && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
-          {steer && !halted && asleep && !answers && (
+          {answerAt !== null && (!answers || askedOn !== null) && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
+          {steer && !halted && (asleep || retries) && !answers && live !== undefined && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
@@ -318,8 +342,9 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
         </form>
       )}
+          {steer && !halted && state.refused === "model" && <Button data-live-key="model" href={sessionsPath(login, { start: "1" })} icon="play">Choose another model…</Button>}
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
-          {steer && !halted && state.unheard !== undefined && !inWindow && (
+          {steer && !halted && (state.unheard !== undefined || state.refused === "restart") && !inWindow && (
         <form method="post" action={here} class="ah-wake" data-live-key="restart">
           <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
         </form>
@@ -333,6 +358,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
+              {steer && !halted && running && !goalHere && answers && <li data-live-key="goal"><a href={goalAt ?? sessionsPath(login, { goal: "1" })}><Icon name="pencil" />Change goal</a></li>}
               {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a><p class="ah-end-note">Ends this conversation and starts a fresh one, on the same goal and in the same folder.</p></li>}
               {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="moon" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form><p class="ah-end-note">{inWindow ? "githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost." : "What's in its repositories is kept. Writing to it starts it again."}</p></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
@@ -341,9 +367,9 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
               {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a><p class="ah-end-note">If somebody else may have its token: all its tokens end at once. You can restore the agent.</p></li>}
               {mayRetire && !retired && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good: nobody can start it again. What it did stays.</p></li>}
             </ul>
-            {!gone && (keys !== null || holds || willHold) && (
+            {!gone && (holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
-                <p class="ah-uses-h" id="ah-uses-h">What it may use</p>
+                <p class="ah-uses-h" id="ah-uses-h">Your Claude login</p>
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
@@ -357,17 +383,6 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
                       {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
-                  {keys !== null && keys.map((k) => (
-                    <li class="ah-key">
-                      <span class="ah-key-what"><span class="mono">{k.name}</span>{k.repository !== null && <> in {k.repository}</>}{k.givenBy !== null && <>, given by {who(k.givenBy)}</>}<span class="ah-key-when"> · {k.lastUsedAt !== null ? <>last used <Time at={k.lastUsedAt} /></> : "never used"}</span></span>
-                      {k.href !== null && <a class="ah-key-act" href={k.href} aria-label={`Change ${k.name}${k.repository !== null ? ` in ${k.repository}` : ""}`}>Change</a>}
-                    </li>
-                  ))}
-                  {keys !== null && keys.length === 0 && <li class="ah-key ah-key-none">It has no saved keys.</li>}
-                  {keys !== null && (giveIn !== null
-                    ? <li class="ah-key"><a class="ah-key-act" href={`${repoSettingsPath(giveIn, "keys")}/new?${new URLSearchParams({ agent: login }).toString()}`}>Give it a key…</a><span class="ah-key-when"> in {giveIn}</span></li>
-                    : <li class="ah-key ah-key-none">To give it a key, save one in a repository's Keys settings.</li>)}
-                  {beyond && <li class="ah-key ah-key-none">More, in repositories past these, on each repository's Keys settings.</li>}
                 </ul>
               </div>
             )}
@@ -419,7 +434,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
   /* What's gone of its budget: a quiet bar under the figure that backs up the words. */
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
-  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  .ah-spend p.ah-below, .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
   /* In ink, as the next: each is there only when there's something to know. */
   .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */
@@ -438,7 +453,6 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
   .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
   .ah-key-what { min-width: 0; overflow-wrap: anywhere; }
   .ah-key-when { color: var(--fg-muted); }
-  .ah-key-none { color: var(--fg-muted); }
   .ah-key-act { flex-shrink: 0; }
   :global(.ah-more-panel) { max-width: min(24rem, calc(100vw - 2 * var(--space-4))); }
   @media (max-width: 47.99rem) {

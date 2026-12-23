@@ -13,6 +13,7 @@ import {
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
+import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
 import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import type * as Agents from "@githost/auth/agents";
@@ -205,6 +206,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
     keep_timers: { process: "p1", timers: [] },
+    carry_question: { take: "0123456789abcdef0123" },
+    questions: { agent: "scout" },
     watches: {},
     watch: { repo: "mona/kiosk", id: "agents", paths: ["**/AGENTS.md"] },
     unwatch: { repo: "mona/kiosk", id: "agents" },
@@ -285,6 +288,11 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       content: "# Kiosk",
       base: null,
     },
+    try_mod: {
+      repo: "mona/kiosk",
+      code: "export function register(on) {}",
+      on: { schedule: true },
+    },
     wiki_pages: { repo: "mona/kiosk" },
     ask_for_key: {
       repo: "mona/kiosk",
@@ -298,6 +306,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       repo: "mona/kiosk",
       archive: "refs/archive/heads/scratch/20261216T200000Z-7",
     },
+    delete_repository: { repo: "mona/kiosk" },
   };
 
 const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
@@ -528,6 +537,8 @@ const WHO: Account.WhoAmI = {
     remoteControlUrl: null,
     remoteControlLink: null,
     asking: null,
+    setup: null,
+    failedTurn: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -589,6 +600,8 @@ const SCOUT_SESSION: Session.View = {
   remoteControlUrl: null,
   remoteControlLink: null,
   asking: null,
+  setup: null,
+  failedTurn: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -637,6 +650,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             version: 2,
             claim: null,
             started: true,
+            heard: null,
           },
     lastCall: null,
     met: null,
@@ -702,6 +716,10 @@ function accountAnswer(s: Sent): Answer {
     };
   if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
     return { status: 204, body: null };
+  if (s.path === "/questions")
+    return { status: 200, body: { open: [ASKED], ended: [], there: true } };
+  if (s.path === "/questions/0123456789abcdef0123/take")
+    return { status: 200, body: { answer: null } };
   if (s.path === "/timers")
     return {
       status: 200,
@@ -769,6 +787,7 @@ function accountAnswer(s: Sent): Answer {
         waitsOn: null,
         held: null,
         lost: null,
+        offline: null,
       } satisfies Session.List,
     };
   if (s.path === "/session" && s.method === "DELETE")
@@ -923,6 +942,7 @@ function accountAnswer(s: Sent): Answer {
         ],
         next: null,
         funded: [{ by: 101, part: 5_000_000 }],
+        spentBelow: 0,
         spendsFrom: 101,
       } satisfies Budget.View,
     };
@@ -1050,6 +1070,7 @@ function issuePage(path: string): Issues.PageRead {
         close: ALLOWED,
         triage: ALLOWED,
         lock: ALLOWED,
+        pin: ALLOWED,
         react: ALLOWED,
       },
       reactions: [],
@@ -1067,10 +1088,13 @@ function issuePage(path: string): Issues.PageRead {
       tailFrom: 1,
       tail: [],
     },
+    fresh: null,
+    pinned: [],
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
     dependencies: { blockedBy: [], blocking: [] },
+    quiet: [{ agentId: SCOUT, days: 4 }],
   };
 }
 
@@ -1089,6 +1113,8 @@ function repoAnswer(s: Sent): Answer {
     return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
+  if (s.path === "/own" && s.method === "DELETE")
+    return { status: 204, body: null };
   if (s.path.startsWith("/refs/kept"))
     return s.method === "DELETE"
       ? { status: 202, body: { removed: 1 } satisfies Refs.KeptRemoved }
@@ -1159,6 +1185,43 @@ function repoAnswer(s: Sent): Answer {
         stopped: [],
         failed: [],
       } satisfies PushHooks.Listing,
+    };
+  if (s.path === "/push-hooks/try")
+    return {
+      status: 200,
+      body: {
+        file: { name: "mod.ts", from: "code", permissions: {} },
+        answers: "mona",
+        on: {
+          event: "schedule",
+          id: null,
+          from: "schedule",
+          at: 1_700_000_000_000,
+          by: null,
+          writes: null,
+          number: null,
+          title: null,
+        },
+        payload: { event: "schedule" },
+        hooks: [
+          {
+            hook: "mod/weekly",
+            event: "schedule",
+            ran: true,
+            why: null,
+            outcome: "pass",
+            message: null,
+            logs: [],
+            ms: 2,
+            comments: [
+              { on: { issue: 3 }, body: "Three are open.", refused: null },
+            ],
+            notices: [],
+            start: null,
+            calls: [],
+          },
+        ],
+      } satisfies PushHooks.Trial,
     };
   if (s.path.startsWith("/overlaps?"))
     return {
@@ -1262,7 +1325,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         number: 7,
         title: PULL.issue.title,
-        author: PULL.issue.author,
+        author: { accountId: 101, ownerId: null },
         base: "main",
         position: 2,
         state: "QUEUED",
@@ -1387,10 +1450,18 @@ function repoAnswer(s: Sent): Answer {
         items: [ISSUE],
         next: null,
         counts: { open: 1, closed: 0 },
-      } satisfies Issues.List<Issues.Val>,
+        quiet: [{ agentId: SCOUT, days: 4 }],
+      } satisfies Issues.Listed,
     };
   if (s.path.startsWith("/issues/7/page"))
     return { status: 200, body: issuePage(s.path) };
+  if (s.path === "/issues/comments/9/pin")
+    return s.method === "DELETE"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: { ...COMMENT, pin: { at: 1, by: 102 } },
+        };
   if (s.path.startsWith("/issues/comments/9"))
     return s.method === "DELETE"
       ? { status: 204, body: null }
@@ -1567,6 +1638,7 @@ function tenantAnswer(s: Sent): Answer {
       body: {
         waiting: [{ on: "check", person: false }],
         lapsed: null,
+        questions: [],
         elsewhere: [],
       },
     };
@@ -1933,6 +2005,7 @@ function callerOf(t: (typeof ALL_TOOLS)[number]) {
     t.name === "turn_end" ||
     t.name === "turn_rest" ||
     t.name === "keep_timers" ||
+    t.name === "carry_question" ||
     t.name === "goal_done"
     ? "agent"
     : "person";
@@ -2994,7 +3067,10 @@ describe("each tool", () => {
     expect(goalCalls(hers)).toEqual([
       {
         path: "/goal/answered",
-        body: { wrote: [{ by: PERSON.id, at: 9, on: null }] },
+        body: {
+          wrote: [{ by: PERSON.id, at: 9, on: null }],
+          goalAt: null,
+        },
       },
     ]);
     const none = fakeWorld({ inbox: answerFor });
@@ -3711,6 +3787,29 @@ describe("the issue tools", () => {
     expect(at(said, "similar_error")).toMatch(/couldn't be read just now/);
   });
 
+  it("an open issue names its agents that have been quiet for days, and issues lists just those (#907)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const quiet = [{ agent: "mona/scout", quiet_days: 4 }];
+    const list = await callTool(w, w.accounts.agent.token, "issues", {
+      repo: "mona/kiosk",
+      assignee: "quiet",
+    });
+    const listed = at(list.body, "result", "structuredContent");
+    expect(at(listed, "issues", 0, "not_at_work")).toEqual(quiet);
+    expect(
+      w
+        .repoCalls()
+        .flatMap((c) => (c.to === "directory" ? [] : [c.path]))
+        .some((p) => p.startsWith("/issues?") && p.includes("assignee=quiet")),
+    ).toBe(true);
+    const one = await callTool(w, w.accounts.agent.token, "issue", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    const read = at(one.body, "result", "structuredContent");
+    expect(at(read, "issue", "not_at_work")).toEqual(quiet);
+  });
+
   it("issues with similar answers the open issues like a title, in place of the list", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const r = await callTool(w, w.accounts.agent.token, "issues", {
@@ -4398,6 +4497,69 @@ describe("the issue tools", () => {
     expect(at(two.body, "result", "isError")).toBe(true);
     const none = await call("comment", at7);
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+
+  it("pins a comment as it's written, and pins, unpins or edits one there is (#901)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const call = (tool: string, args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, tool, {
+        repo: "mona/kiosk",
+        ...args,
+      });
+    await call("comment", { number: 7, markdown: "Decided.", pin: true });
+    const both = await call("edit_comment", {
+      comment: 9,
+      markdown: "Decided again.",
+      pin: true,
+    });
+    const down = await call("edit_comment", { comment: 9, pin: false });
+    const line = await call("comment", {
+      number: 7,
+      in_reply_to: 3,
+      markdown: "no",
+      pin: true,
+    });
+    const neither = await call("edit_comment", { comment: 9 });
+    expect(at(repoWork(w)[0]?.body, "pin")).toBe(true);
+    expect(repoWork(w).map((s) => s.method + " " + s.path)).toEqual([
+      "POST /issues/7/comments",
+      "PATCH /issues/comments/9",
+      "PUT /issues/comments/9/pin",
+      "DELETE /issues/comments/9/pin",
+    ]);
+    expect(at(both.body, "result", "structuredContent", "pinned")).toBe(true);
+    expect(at(down.body, "result", "structuredContent", "pinned")).toBe(false);
+    expect(at(line.body, "result", "isError")).toBe(true);
+    expect(at(neither.body, "result", "isError")).toBe(true);
+  });
+
+  it("says the text was saved when the pin after it is refused (#901)", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/issues/comments/9/pin"
+          ? {
+              status: 403,
+              body: {
+                error: { type: "forbidden", message: "Pinning needs triage." },
+              },
+            }
+          : repoAnswer(s),
+    });
+    const edit = (args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, "edit_comment", {
+        repo: "mona/kiosk",
+        comment: 9,
+        pin: true,
+        ...args,
+      });
+    const both = await edit({ markdown: "Decided." });
+    expect(at(both.body, "result", "isError")).not.toBe(true);
+    expect(JSON.stringify(both.body)).toContain("edited, but not pinned");
+    expect(
+      at(both.body, "result", "structuredContent", "not_pinned"),
+    ).toBeTypeOf("string");
+    const alone = await edit({});
+    expect(at(alone.body, "result", "isError")).toBe(true);
   });
 
   it("names a text in each item of a list too", () => {
@@ -5943,6 +6105,7 @@ describe("the supervisor tools", () => {
                 waitsOn: null,
                 held: null,
                 lost: null,
+                offline: null,
               } satisfies Session.List,
             };
           return accountAnswer(s);
@@ -6033,6 +6196,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held: null,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -6115,6 +6279,7 @@ describe("the supervisor tools", () => {
                   waitsOn: null,
                   held,
                   lost: null,
+                  offline: null,
                 } satisfies Session.List,
               }
             : accountAnswer(s),
@@ -6662,7 +6827,7 @@ describe("the supervisor tools", () => {
     expect(
       await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
     ).toContain(
-      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+      "worker is starting on walk-050, where Claude Code is missing, too old or won't start: the start waits",
     );
     expect(
       await said({ ...on("computer", "walk-050"), waits: "offline" }),
@@ -7949,7 +8114,11 @@ describe("turn_end and turn_rest", () => {
         at: until,
         // Words written there, which turn_end leaves out: it gives each ask's title.
         mentions: [
-          { by: 101, passages: ["@mona/scout is this the right one?"] },
+          {
+            by: 101,
+            passages: ["@mona/scout is this the right one?"],
+            wrote: { what: "comment", id: 13 },
+          },
         ],
       },
     ],
@@ -7960,7 +8129,7 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(goal, {
         status: 200,
-        body: { waiting: facts, lapsed: null, elsewhere: [] },
+        body: { waiting: facts, lapsed: null, questions: [], elsewhere: [] },
       }),
     );
     const r = await callTool(w, w.accounts.agent.token, "turn_end", {
@@ -8034,7 +8203,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         { groups: [], more: false },
         true,
@@ -8068,6 +8240,7 @@ describe("turn_end and turn_rest", () => {
                     status: 200,
                     body: {
                       waiting: home,
+                      questions: [],
                       lapsed: null,
                       elsewhere: [900, 901],
                     },
@@ -8076,7 +8249,12 @@ describe("turn_end and turn_rest", () => {
     };
     const there = {
       status: 200,
-      body: { waiting: facts.slice(0, 1), lapsed: null, elsewhere: [] },
+      body: {
+        waiting: facts.slice(0, 1),
+        lapsed: null,
+        questions: [],
+        elsewhere: [],
+      },
     };
     const asked = (w: ReturnType<typeof world>) =>
       w.repoCalls().filter((s) => s.path === "/waiting").length;
@@ -8110,7 +8288,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         {
           groups: [
@@ -8136,7 +8317,7 @@ describe("turn_end and turn_rest", () => {
     // Its goal's check doesn't rest on this read.
     const facts = answers(goal, {
       status: 200,
-      body: { waiting: [], lapsed: null, elsewhere: [] },
+      body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
     });
     const down = fakeWorld({
       ...facts,
@@ -8157,6 +8338,34 @@ describe("turn_end and turn_rest", () => {
     });
   });
 
+  it("names its open questions to people, with a goal or without, in one read (githost#886)", async () => {
+    const questions = [
+      { account: 101, repoId: 501, thing: "issue/7", at: until },
+      { account: 101, repoId: null, thing: null, at: until },
+      { account: 101, repoId: 404, thing: "issue/1", at: until },
+    ];
+    const said = [
+      { to: "mona", on: "mona/kiosk#7", at: "2026-12-18T09:00:00.000Z" },
+      { to: "mona", at: "2026-12-18T09:00:00.000Z" },
+    ];
+    for (const of of [goal, null]) {
+      const w = fakeWorld(
+        answers(
+          of,
+          {
+            status: 200,
+            body: { waiting: [], questions, lapsed: null, elsewhere: [] },
+          },
+          null,
+        ),
+      );
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      expect(at(r.body, "result", "structuredContent", "questions")).toEqual(
+        said,
+      );
+    }
+  });
+
   it("with nothing pending, says whose answer never came, by name", async () => {
     const person = { id: 101, login: "mona" };
     const world = (waiting: readonly object[]) => {
@@ -8164,7 +8373,10 @@ describe("turn_end and turn_rest", () => {
       const w = fakeWorld(
         answers(
           goal,
-          { status: 200, body: { waiting, lapsed, elsewhere: [] } },
+          {
+            status: 200,
+            body: { waiting, lapsed, questions: [], elsewhere: [] },
+          },
           null,
         ),
       );
@@ -8185,7 +8397,7 @@ describe("turn_end and turn_rest", () => {
   });
 
   it("with no goal, keeps what it waits on, its last word only where it asked in it, and ends the turn whatever becomes of that (githost#653)", async () => {
-    const nothing = { goal: null, waiting: [], ready: [] };
+    const nothing = { goal: null, waiting: [], ready: [], questions: [] };
     const end = async (waiting: { status: number; body: unknown }) => {
       const w = fakeWorld(answers(null, waiting));
       const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
@@ -8196,7 +8408,7 @@ describe("turn_end and turn_rest", () => {
     const kept = async (...waiting: unknown[]): Promise<unknown> => {
       const sent = await end({
         status: 200,
-        body: { waiting, lapsed: null, elsewhere: [] },
+        body: { waiting, lapsed: null, questions: [], elsewhere: [] },
       });
       expect(sent.map((s) => s.path)).toEqual([
         "/goal/turn",
@@ -8237,8 +8449,18 @@ describe("turn_end and turn_rest", () => {
         status: 200,
         body:
           s.name === "t9"
-            ? { waiting: [review, message], lapsed: null, elsewhere: [] }
-            : { waiting: [message], lapsed: null, elsewhere: [9] },
+            ? {
+                waiting: [review, message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [],
+              }
+            : {
+                waiting: [message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [9],
+              },
       }),
     });
     await callTool(away, away.accounts.agent.token, "turn_end", {});
@@ -8392,6 +8614,87 @@ describe("keep_timers", () => {
   });
 });
 
+describe("carry_question", () => {
+  const ID = "0123456789abcdef0123";
+  const question = {
+    step: "toolu_1",
+    tool: "Bash",
+    input: '{"command":"ls"}',
+    digest: "ab".repeat(32),
+  };
+
+  it("carries what Claude Code asks to the agent's Account, takes the answer, and says how it ended", async () => {
+    const answer = { answer: "no", words: "Not now.", digest: question.digest };
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/questions"
+          ? { status: 200, body: { moved: false, id: ID } }
+          : s.path.endsWith("/take")
+            ? { status: 200, body: { answer } }
+            : { status: 204, body: null },
+    });
+    const send = async (args: Record<string, unknown>): Promise<unknown> =>
+      at(
+        (await callTool(w, w.accounts.agent.token, "carry_question", args))
+          .body,
+        "result",
+      );
+    expect(
+      await send({ open: question, live: 7, no_data_rule: true }),
+    ).toMatchObject({ structuredContent: { moved: false, id: ID } });
+    expect(await send({ take: ID, live: 7 })).toMatchObject({
+      structuredContent: { answer },
+    });
+    expect(await send({ over: ID, how: "refused" })).toMatchObject({
+      structuredContent: { over: true },
+    });
+    expect(w.repoCalls().map((s) => [s.method, s.path, s.body])).toEqual([
+      [
+        "POST",
+        "/questions",
+        {
+          ...question,
+          hidden: null,
+          reason: null,
+          folder: null,
+          helper: null,
+          live: 7,
+          noRule: true,
+        },
+      ],
+      ["POST", "/questions/" + ID + "/take", { live: 7 }],
+      ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
+    ]);
+    for (const bad of [
+      {},
+      { take: ID, over: ID, how: "refused" },
+      { over: ID, how: "started" },
+      { open: { ...question, digest: "ab" } },
+      { open: { ...question, hidden: "some" } },
+    ])
+      expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says whether its token is a runner's session's, and asks nobody", async () => {
+    const w = fakeWorld();
+    for (const [who, runner] of [
+      ["agent", false],
+      ["running", true],
+    ] as const)
+      expect(
+        at(
+          (
+            await callTool(w, w.accounts[who].token, "carry_question", {
+              here: true,
+            })
+          ).body,
+          "result",
+        ),
+      ).toMatchObject({ structuredContent: { runner } });
+    expect(w.repoCalls()).toEqual([]);
+  });
+});
+
 describe("report_usage", () => {
   it("sends the plugin's turns in auth's terms with S(mcp, session), and says a spent budget", async () => {
     const w = fakeWorld({ account: accountAnswer });
@@ -8494,6 +8797,49 @@ describe("the code tools", () => {
       path: "/",
     });
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+
+  it("read_file says where a Git LFS pointer's contents are, or that they aren't here, and nothing of LFS for any other file", async () => {
+    const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
+    const read = async (text: string, is = "missing") => {
+      const w = fakeWorld({
+        reads: (s) =>
+          s.path === "/lfs/batch"
+            ? {
+                status: 200,
+                body: {
+                  most: 5e9,
+                  files: [{ oid: "a1".repeat(32), bytes: 4404019, is }],
+                },
+              }
+            : s.path === "/code/blob"
+              ? {
+                  status: 200,
+                  body: new TextEncoder().encode(text),
+                  headers: {
+                    "x-githost-oid": "c".repeat(40),
+                    "x-githost-size": String(text.length),
+                  },
+                }
+              : answerFor(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "read_file", {
+        repo: "mona/kiosk",
+        path: "film.mp4",
+      });
+      return at(r.body, "result", "structuredContent");
+    };
+    const out = await read(pointer);
+    expect(at(out, "content")).toBe(pointer);
+    expect(at(out, "git_lfs", "size")).toBe(4404019);
+    expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
+    expect(at(out, "git_lfs", "url")).toBeUndefined();
+    const here = await read(pointer, "here");
+    expect(at(here, "git_lfs", "url")).toMatch(
+      /\/mona\/kiosk\/raw\?path=film\.mp4$/,
+    );
+    expect(at(here, "git_lfs", "note")).toContain("are on githost");
+    expect(at(await read("# kiosk"), "git_lfs")).toBeUndefined();
   });
 
   it("read_file links a wiki's page to the page, and any other read to the file", async () => {
@@ -8729,6 +9075,33 @@ describe("the code tools", () => {
       path: "src",
     });
     expect(at(both.body, "result", "isError")).toBe(true);
+  });
+
+  it("try_mod says what a mod would do, as REST's route does, and passes on what was asked", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const asked = {
+      file: "weekly.ts",
+      code: "export function register(on) {}",
+      hook: "weekly",
+      on: { schedule: true },
+    };
+    const r = await callTool(w, w.accounts.agent.token, "try_mod", {
+      repo: "mona/kiosk",
+      ...asked,
+    });
+    const [call] = w.repoCalls().filter((c) => c.to === "repo");
+    expect([call?.method, call?.path]).toEqual(["POST", "/push-hooks/try"]);
+    expect(call?.body).toEqual(asked);
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      hooks: [
+        {
+          hook: "mod/weekly",
+          ran: true,
+          comments: [{ body: "Three are open.", refused: null }],
+        },
+      ],
+      payload: { event: "schedule" },
+    });
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {
@@ -9323,6 +9696,34 @@ describe("commit_files' replace", () => {
         true,
       );
     expect(w.repoCalls()).toEqual([]);
+  });
+});
+
+describe("delete_repository", () => {
+  it("asks for the delete of what the agent made itself, and says why not in the repository's words", async () => {
+    for (const refused of [false, true]) {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.method !== "DELETE"
+            ? repoAnswer(s)
+            : refused
+              ? {
+                  status: 403,
+                  body: { type: "forbidden", message: "Only what it made" },
+                }
+              : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "delete_repository", {
+        repo: "mona/kiosk",
+      });
+      expect(repoWork(w).map((s) => [s.method, s.path])).toEqual([
+        ["DELETE", "/own"],
+      ]);
+      expect(at(r.body, "result", "isError") === true).toBe(refused);
+      expect(JSON.stringify(r.body)).toContain(
+        refused ? "Only what it made" : "restore it for 90 days",
+      );
+    }
   });
 });
 

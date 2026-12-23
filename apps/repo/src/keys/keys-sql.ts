@@ -225,17 +225,23 @@ function updateKey(
   );
 }
 
-/** The key and everyone's use of it. False when there was none. */
-function deleteKey(sql: SqlStorage, ref: Keys.Ref): boolean {
-  sql
-    .exec(
-      "DELETE FROM keys_users WHERE number = ? RETURNING number",
-      ref.number,
-    )
-    .toArray();
+/** Everyone's use of the key: each agent's, however it came by it, its repositories', the workflows' and the mirror's. */
+function deleteUses(sql: SqlStorage, ref: Keys.Ref): void {
+  for (const table of ["keys_users", "keys_repos"])
+    sql
+      .exec(
+        "DELETE FROM " + table + " WHERE number = ? RETURNING number",
+        ref.number,
+      )
+      .toArray();
   deleteWorkflows(sql, ref);
   deleteMirror(sql, ref);
-  for (const table of ["keys_repos", "keys_used", "keys_used_in"])
+}
+
+/** The key and everyone's use of it. False when there was none. */
+function deleteKey(sql: SqlStorage, ref: Keys.Ref): boolean {
+  deleteUses(sql, ref);
+  for (const table of ["keys_used", "keys_used_in"])
     sql
       .exec(
         "DELETE FROM " + table + " WHERE number = ? RETURNING number",
@@ -404,6 +410,27 @@ function selectRepos(sql: SqlStorage, number?: number): readonly RepoRow[] {
         // In the table's own order: sorting by when each was given would read every row again.
         " ORDER BY number, repo_id",
       ...(number === undefined ? [] : [number]),
+    )
+    .toArray();
+}
+
+/** The keys given to repositories that haven't run out, by key then repository, at most `limit`. */
+function selectGivenRepos(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): readonly Keys.GivenRepo[] {
+  return sql
+    .exec<{
+      readonly repoId: number;
+      readonly number: number;
+      readonly name: string;
+      readonly until: number | null;
+    }>(
+      "SELECT g.repo_id AS repoId, g.number, k.name, g.until FROM keys_repos g JOIN keys_saved k ON k.number = g.number " +
+        "WHERE g.until IS NULL OR g.until > ? ORDER BY g.number, g.repo_id LIMIT ?",
+      now,
+      limit,
     )
     .toArray();
 }
@@ -1608,6 +1635,7 @@ export {
   putRepo,
   sayAsked,
   selectHomesOut,
+  selectGivenRepos,
   selectKeysAt,
   selectLastIn,
   selectLastUse,
@@ -1652,6 +1680,7 @@ export {
   deleteKey,
   selectGivenBy,
   deleteUser,
+  deleteUses,
   deleteUsers,
   hasName,
   insertKey,

@@ -9,6 +9,7 @@ import type {
   ConcatRequest,
   FlightPlan,
   GrantScope,
+  LfsTold,
   PathsOutside,
   ProtectCheck,
   ReceiveHead as EngineReceiveHead,
@@ -171,7 +172,7 @@ type ReceiveStarted =
         /** The push, as can() answered its writer: what the commit records. */
         readonly act: Acts.Def;
         /** What RepoService judges the push's updates by (pushhooks.ts). */
-        readonly hooks: PushHooks.Start;
+        readonly hooks: PushHooks.Start | PushHooks.OlderStart;
       };
     };
 
@@ -228,6 +229,8 @@ type ReceiveOutcome =
       readonly sessionsTruncated: boolean;
       /** Agent-Session trailers in the pack that aren't valid session URLs, so link nothing. */
       readonly sessionsIgnored: number;
+      /** The files its Git LFS pointers stand for, which didn't come with it (the engine's lfs.rs); null: none. */
+      readonly lfs: LfsTold | null;
       /** The default branch, when the push changes its `.githost/` (the engine's hooks.githost); else null. */
       readonly githost: string | null;
       /** githost's own tokens the refused push held (leaked.rs Found, never a token); [] for none. */

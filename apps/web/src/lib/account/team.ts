@@ -2,7 +2,9 @@
 // state, its newest words and its spend.
 import * as AgentsClient from "@githost/auth/agents-client";
 import { HttpError } from "@githost/lib/http-error";
+import { dayStart, zoneOf } from "@githost/rest/home";
 import * as Tenant from "@githost/repo/tenant";
+import { currentZone } from "../format";
 import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
@@ -10,11 +12,15 @@ import { goalsRead } from "./tree";
 import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
 import { askedHref } from "./asked-in";
+import { onOf, overOn, type On } from "./ask-words.ts";
+import { askedThere } from "./asked-there.ts";
 import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
 export const TEAM_READ = 100;
+/** The questions to the viewer that their Inbox is asked about: its most in one read. */
+const ASKED_READ = 50;
 /** An agent's newest words, and the issue they name. */
 export interface Said {
   readonly text: string;
@@ -57,6 +63,8 @@ export interface TeamAgent {
   readonly waits: TeamWait | null;
   /** Notional dollars spent, all told; null before it has a budget or spends. */
   readonly spent: number | null;
+  /** Dollars it spent itself in the days the page's total is of; null where the page has no total. */
+  readonly recent: number | null;
   /** Its budget in dollars; null for none. */
   readonly budget: number | null;
   readonly revoked: boolean;
@@ -118,7 +126,19 @@ export interface TreeAt {
 export interface Members {
   readonly agents: readonly TeamAgent[];
   readonly next: string | null;
+  /**
+   * Dollars that part of the team spent in the reader's last SPENT_DAYS days, as the Spend page counts them: those
+   * who have retired too, whom no row is of. Null where the reader doesn't answer for them all. `since`: when
+   * counting began, where that's later than those days.
+   */
+  readonly spent: {
+    readonly usd: number;
+    readonly since: number | null;
+  } | null;
 }
+
+/** The days the tree says a total for: the longest the Spend page does. */
+export const SPENT_DAYS = 30;
 
 /**
  * Whether `owner` has any agent the viewer may see: one read of a one-agent page. A person whose
@@ -159,6 +179,11 @@ export async function readMembers(
   at: TreeAt,
   viewer: string | null,
 ): Promise<Members | null> {
+  const from = dayStart(
+    zoneOf(currentZone() ?? null),
+    Date.now(),
+    SPENT_DAYS - 1,
+  );
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
       a,
@@ -167,6 +192,7 @@ export async function readMembers(
         sort: "tree",
         incident: null,
         below: at.under,
+        spentSince: from,
         ready: false,
         withMe: false,
         creator: null,
@@ -196,7 +222,11 @@ export async function readMembers(
   const repoIds = [
     ...new Set(asks.flatMap((x) => (x.repoId === null ? [] : [x.repoId]))),
   ];
-  const [people, places] = await Promise.all([
+  // Where they asked the viewer in a comment: their Inbox knows whether they've answered before the agent has read it.
+  const askedYou = asks.flatMap((x): On[] =>
+    x.account === s.viewerId ? [onOf(x.repoId, x.thing) ?? []].flat() : [],
+  );
+  const [people, places, there] = await Promise.all([
     accountIds.length === 0
       ? new Map<number, string>()
       : (async () => {
@@ -212,7 +242,15 @@ export async function readMembers(
     readableRepos(s, repoIds)
       .then((r) => r.names)
       .catch(() => new Map<number, string>()),
+    askedThere(s, askedYou.slice(0, ASKED_READ)).catch(() => []),
   ]);
+  /** The viewer has answered what it asked them, or put it away: it waits on nobody there (githost#388). */
+  const over = (
+    x: NonNullable<(typeof page.agents)[number]["asks"]>,
+  ): boolean => {
+    const on = x.account === s.viewerId ? onOf(x.repoId, x.thing) : null;
+    return on !== null && overOn(there, on, x.at) !== null;
+  };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
   ): TeamWait => {
@@ -244,8 +282,9 @@ export async function readMembers(
     };
   };
   const agents = page.agents
-    .filter((a) => a.revokedAt === null)
-    .map((a): TeamAgent => {
+    .map((a, i) => ({ a, own: page.spent?.own[i] }))
+    .filter(({ a }) => a.revokedAt === null)
+    .map(({ a, own }): TeamAgent => {
       const st = a.status;
       return {
         id: a.accountId,
@@ -266,8 +305,9 @@ export async function readMembers(
               },
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
-        waits: a.asks === null ? null : waitOf(a.asks),
+        waits: a.asks === null || over(a.asks) ? null : waitOf(a.asks),
         spent: a.spend === null ? null : micro(a.spend.spent),
+        recent: own === undefined ? null : micro(own),
         budget:
           a.spend === null || a.spend.budget === null
             ? null
@@ -275,5 +315,18 @@ export async function readMembers(
         revoked: false,
       };
     });
-  return { agents, next: page.next };
+  return {
+    agents,
+    next: page.next,
+    spent:
+      page.spent === undefined
+        ? null
+        : {
+            usd: micro(page.spent.microUsd),
+            since:
+              page.spent.since !== null && page.spent.since > from
+                ? page.spent.since
+                : null,
+          },
+  };
 }

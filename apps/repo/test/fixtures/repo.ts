@@ -74,6 +74,7 @@ const REPO_FIXTURES = {
       archivedAt: null,
       wikiOf: null,
       wikiId: null,
+      madeBy: null,
     },
     match: ["repoId", "ownerId", "tenantId", "name", "visibility", "state"],
   } satisfies Fixture<Repo.Def, Repo.Val>,
@@ -111,6 +112,7 @@ const REPO_FIXTURES = {
         tenantId: ACCOUNTS.person,
         name: "kiosk",
         visibility: "public",
+        madeBy: null,
       },
       permission: null,
     },
@@ -167,7 +169,11 @@ const REPO_FIXTURES = {
     caller: { kind: "seal", as: "agent" },
     body: { description: "Kiosk firmware" },
     status: 200,
-    answer: { repoId: REPOS.personRepo, description: "Kiosk firmware" },
+    answer: {
+      repoId: REPOS.personRepo,
+      description: "Kiosk firmware",
+      madeBy: null,
+    },
     match: ["repoId", "description"],
   } satisfies Fixture<Repo.Edit, unknown>,
   webEditsOnItsCallersSeal: {
@@ -182,6 +188,7 @@ const REPO_FIXTURES = {
     answer: {
       repoId: REPOS.personRepo,
       description: "Kiosk firmware, and its tools",
+      madeBy: null,
     },
     match: ["repoId", "description"],
   } satisfies Fixture<Repo.Edit, unknown>,
@@ -257,6 +264,7 @@ const REPO_FIXTURES = {
     answer: {
       repoId: REPOS.personRepo,
       state: "live",
+      madeBy: null,
     },
     match: ["repoId", "state"],
   } satisfies Fixture<null, unknown>,

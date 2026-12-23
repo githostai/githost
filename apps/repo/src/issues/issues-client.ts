@@ -73,7 +73,7 @@ async function listIssues(
   access: CollabAccess,
   repoId: number,
   q: Issues.Query,
-): Promise<Issues.List<Issues.Val>> {
+): Promise<Issues.Listed> {
   const path =
     "/issues" +
     query({
@@ -93,9 +93,7 @@ async function listIssues(
       limit: q.limit ?? null,
       skip: skipOf(q),
     });
-  return (await callRepo(access, repoId, "GET", path)).json<
-    Issues.List<Issues.Val>
-  >();
+  return (await callRepo(access, repoId, "GET", path)).json<Issues.Listed>();
 }
 
 /** `GET /issues/similar`: open issues with titles like `title`, but number `except`, best match first. */
@@ -187,6 +185,7 @@ async function readIssuePage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          since: params.since ?? null,
         }),
     )
   ).json<Issues.PageRead>();
@@ -823,6 +822,8 @@ async function commentOn(
       readonly reach?: { readonly [accountId: string]: Issues.ReachChoice };
       /** The author can't go on until whom it mentions answer (githost/githost#653), or takes back what it asked them here (false). */
       readonly asks?: boolean | undefined;
+      /** Pinned to the top as it's posted. */
+      readonly pin?: boolean | undefined;
     },
 ): Promise<Sends.Answered<Issues.CommentVal>> {
   return (
@@ -933,6 +934,26 @@ async function deleteComment(
   commentId: number,
 ): Promise<void> {
   await callRepo(access, repoId, "DELETE", commentPath(commentId));
+}
+
+/** `PUT /issues/comments/:id/pin`. */
+async function pinComment(
+  access: CollabAccess,
+  repoId: number,
+  commentId: number,
+): Promise<Issues.CommentVal> {
+  return (
+    await callRepo(access, repoId, "PUT", commentPath(commentId) + "/pin")
+  ).json<Issues.CommentVal>();
+}
+
+/** `DELETE /issues/comments/:id/pin`. */
+async function unpinComment(
+  access: CollabAccess,
+  repoId: number,
+  commentId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", commentPath(commentId) + "/pin");
 }
 
 // reactions
@@ -1395,6 +1416,8 @@ export {
   getComment,
   editComment,
   deleteComment,
+  pinComment,
+  unpinComment,
   listReactions,
   react,
   pickedUp,

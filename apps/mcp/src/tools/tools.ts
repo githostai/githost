@@ -32,7 +32,7 @@ import {
   updatePullRequest,
 } from "./pull-tools.ts";
 import { recordReads } from "./record-tool.ts";
-import { createRepository, repos } from "./repos-tool.ts";
+import { createRepository, deleteRepository, repos } from "./repos-tool.ts";
 import { timeline } from "./timeline-tool.ts";
 import { answerGoal, goalDone, setBio, setGoal } from "./goal-tools.ts";
 import { reportUsage, session, whoami } from "./session-tools.ts";
@@ -63,6 +63,7 @@ import {
 } from "./supervisor-tools.ts";
 import { removeStatus, status, statusSince, statuses } from "./status-tools.ts";
 import { turnEnd, turnRest } from "./goal-check-tools.ts";
+import { carryQuestion } from "./question-tools.ts";
 import { keepTimers } from "./timer-tools.ts";
 import type { Tool } from "./tool.ts";
 import {
@@ -78,6 +79,7 @@ import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
+import { tryMod } from "./mod-tool.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
@@ -95,6 +97,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
+import { questions } from "./questions-tool.ts";
 import { personSend, personStart, personStop } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
@@ -111,12 +114,14 @@ const AGENT_TOOLS: readonly Tool[] = [
   history,
   repos,
   createRepository,
+  deleteRepository,
   readFile,
   listTree,
   log,
   compare,
   search,
   commitFiles,
+  tryMod,
   saveWikiPage,
   wikiPages,
   archivedRefs,
@@ -166,6 +171,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   turnEnd,
   turnRest,
   keepTimers,
+  carryQuestion,
 ];
 
 /** A supervisor's tools, in the gateway's SUPERVISOR_TOOLS order (supervise.ts). */
@@ -212,12 +218,14 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   turnEnd,
   turnRest,
   keepTimers,
+  carryQuestion,
   takeDelivery,
   waitingDelivery,
   ackDelivery,
   recheckDeliveries,
   goalDone,
   askForKey,
+  deleteRepository,
 ]);
 
 /** A repository's reads, one tool for a chat (record-tool.ts): the agents' four, grouped. */
@@ -327,6 +335,7 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
     .map((t) => PERSON_VERSION.get(t) ?? t)
     .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
+  questions,
   proposeProgram,
 ];
 

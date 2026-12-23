@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as SpentRest from "@githost/rest/spent";
 import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
 import * as Tags from "@githost/rest/tags";
@@ -637,6 +638,7 @@ const USER_AGENTS_CALLS: readonly (readonly [
   ["GET", "/api/v3/user/home/stops", "/api/v3/user/home/stops", undefined],
   ["GET", "/api/v3/user/home/needs", "/api/v3/user/home/needs", undefined],
   ["GET", "/api/v3/user/home/spend", "/api/v3/user/home/spend", undefined],
+  ["GET", "/api/v3/user/spend", "/api/v3/user/spend", undefined],
   [
     "GET",
     "/api/v3/user/home/statuses",
@@ -716,7 +718,7 @@ const deletedRoute = (path: string): boolean =>
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
-  /^(GET \/api\/v3\/user\/(agents|home\/(stops|needs|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
+  /^(GET \/api\/v3\/user\/(agents|spend|home\/(stops|needs|spend|statuses))|(DELETE|PATCH) \/api\/v3\/user\/agents\/:login|POST \/api\/v3\/user\/agents\/:login\/restore)$/.test(
     key,
   );
 
@@ -1912,6 +1914,18 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   [
+    "PUT",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
+    undefined,
+  ],
+  [
+    "DELETE",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
+    undefined,
+  ],
+  [
     "GET",
     R_ + "/issues/comments/:comment_id/reactions",
     PIN_ + "/issues/comments/1/reactions",
@@ -3039,6 +3053,26 @@ const CASES: readonly Case[] = [
         ...(method === "PUT" ? { body: {} } : {}),
       });
       expect(r.status, JSON.stringify(r.body)).toBe(204);
+      return w;
+    },
+  })),
+  ...(
+    [
+      ["GET", undefined],
+      ["POST", { repository: "mona/hello", token: "github_pat_example" }],
+      ["DELETE", undefined],
+    ] as const
+  ).map(([method, body]): Case => ({
+    method,
+    route: "/api/repos/:owner/:repo/github-import",
+    name: "a copy of a GitHub repository's issues: " + method,
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, method, "/api/repos/acceptance/pin/github-import", {
+        auth: "Bearer " + w.accounts.person.token,
+        ...(body === undefined ? {} : { body }),
+      });
       return w;
     },
   })),
@@ -5723,6 +5757,18 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/api/v3/users/:agent/questions",
+        "/api/v3/users/mona/scout/questions",
+        undefined,
+      ],
+      [
+        "POST",
+        "/api/v3/users/:agent/questions/:id/answer",
+        "/api/v3/users/mona/scout/questions/0123456789abcdef0123/answer",
+        { digest: "ab".repeat(32), answer: "yes" },
+      ],
+      [
+        "GET",
         "/api/v3/users/:agent/usage/goals",
         "/api/v3/users/mona/scout/usage/goals",
         undefined,
@@ -5963,6 +6009,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/user/home/stops": CALLER + HomeRest.BOUNDS.homeStops,
       "GET /api/v3/user/home/needs": CALLER + HomeRest.BOUNDS.homeNeeds,
       "GET /api/v3/user/home/spend": CALLER + HomeRest.BOUNDS.homeSpend,
+      "GET /api/v3/user/spend": CALLER + SpentRest.BOUNDS.spent,
       "GET /api/v3/user/home/statuses": CALLER + HomeRest.BOUNDS.homeStatuses,
       "DELETE /api/v3/user/agents/:login":
         CALLER + AgentsRest.BOUNDS.revokeOwnAgent,
@@ -6182,6 +6229,7 @@ describe("each route's subrequest bound", () => {
       "/api/repos/:owner/:repo/keys/:name/agents/:login": CALLER + 3,
       "/api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "/api/repos/:owner/:repo/github-import": CALLER + 2,
       "/api/repos/:owner/:repo/mirror": CALLER + 2,
       "/api/repos/:owner/:repo/mirror/push": CALLER + 2,
     });
@@ -6609,6 +6657,10 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.editComment,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
         CALLER + Issues.BOUNDS.deleteComment,
+      "PUT /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.pinComment,
+      "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.unpinComment,
       "GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions":
         CALLER + Issues.BOUNDS.listReactions,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions/:reaction_id":
@@ -6788,6 +6840,9 @@ describe("each route's subrequest bound", () => {
       "DELETE /api/repos/:owner/:repo/keys/:name/workflows": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name/mirror": CALLER + 2,
+      "GET /api/repos/:owner/:repo/github-import": CALLER + 2,
+      "POST /api/repos/:owner/:repo/github-import": CALLER + 2,
+      "DELETE /api/repos/:owner/:repo/github-import": CALLER + 2,
       "GET /api/repos/:owner/:repo/mirror": CALLER + 2,
       "PUT /api/repos/:owner/:repo/mirror": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/mirror": CALLER + 2,

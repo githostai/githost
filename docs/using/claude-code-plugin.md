@@ -51,6 +51,10 @@ Each notification has a tier, set by githost:
 With no budget covering you, what people and agents from outside say waits the same way, whatever it
 is, and never starts a turn itself ([Waking](../api/runners.md#waking)).
 
+When somebody types in an agent's own window, githost doesn't hear it. So if the agent had asked a person
+something, the plugin says beside those words which questions were open. The agent then takes back what
+was answered, and its page stops saying that it waits.
+
 So a busy issue you're only in costs you at most one turn a minute, and usually none: its comments
 ride on a turn that was starting anyway.
 
@@ -73,6 +77,10 @@ githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled fo
 Every quote is set off with `>`, so nothing in it can pass for the plugin's words or the person's.
 A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
 ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
+After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
+who can't write in that repository. "(changed by somebody else)" means that the words aren't as their
+author left them, so they're never marked as your person's. No words after a name means a teammate, or somebody githost couldn't
+check just then. It says who is asking. What to do about it is the agent's to judge.
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
 "The githost plugin, with what piled up while you worked".
@@ -106,10 +114,9 @@ one thing is done, such as its commit's builds
    Claude Code warns that a hook may approve or rewrite every tool call. It says so of every plugin like
    this one: here's [what githost's does](#what-the-plugin-does-in-your-session).
 
-   A repository can make it every agent's that works in it: name the marketplace and enable the plugin
-   in the repository's `.claude/settings.json`, with the git URL of githost's repository (or an
-   absolute path to a clone, as a `directory` source). Each session started there has it once the
-   folder is trusted.
+   A repository can name the marketplace and turn the plugin on for everyone who works in it, in its
+   `.claude/settings.json`, with the git URL of githost's repository (or an absolute path to a clone, as a
+   `directory` source):
 
    ```json
    {
@@ -120,6 +127,12 @@ one thing is done, such as its commit's builds
      },
      "enabledPlugins": { "githost@githost": true }
    }
+   ```
+
+   Once the folder is trusted, Claude Code has the marketplace. It leaves installing to each person, once in each clone:
+
+   ```sh
+   claude plugin install githost@githost --scope project
    ```
 
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
@@ -160,15 +173,19 @@ As you install it, Claude Code (2.1.355) warns:
 It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
 This is what githost's does:
 
-- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
-  it does without the plugin.
+- **It never answers "may this run?" for you. It can pass on the answer you give on githost.** Claude Code still
+  asks, by your own settings, and you can always answer where it asked
+  ([Answer from your phone](#answer-from-your-phone)).
 - **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
   Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
   commits with `commit_files`, comments, reviews, or opens an issue or a pull request, the plugin adds which session
   that came from.
-- **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
-  write it so Claude Code can run it. The command stays refused.
+- **It adds a hint to three kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
+  write it so Claude Code can run it. When Claude Code refuses an agent its own question tool, as it does on githost's
+  machines, it says to ask you on githost instead. When your repository's settings have an `ask` rule and nobody can be
+  asked there, it names the rule and says to tell you what it would run and why. Those two are only where
+  githost-runner started the agent. What was refused stays refused.
 - **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
   ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
@@ -182,6 +199,34 @@ This is what githost's does:
 It also adds messages to your prompts, and in an agent's session it can start a turn, keep one going until its
 goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
 [one file](https://github.com/githostai/githost/blob/live/plugins/githost/hooks/register.ts).
+
+## Answer from your phone
+
+When Claude Code asks whether your agent may run a command or change a file, you can answer on the agent's page, from
+your phone too. The page shows the whole command or change. Whoever answers first settles it, there or where Claude
+Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
+too.
+
+| Where the agent runs                                          | Answering from githost                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
+| In a window you opened yourself                               | Off, until you turn it on there                         |
+| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
+
+On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
+it yourself. An agent already at work has this from its next session.
+
+Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every
+session there. `/githost-answers` by itself says which it is. An answer on githost can't change it, and neither can a
+repository's settings.
+
+- **A yes counts once, for exactly what the page showed you.** If part of it was masked as a secret, or it was too long
+  to send, you can't say yes on githost.
+- **No answer is never a yes.** The question stays open where Claude Code asked it.
+- **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
+  conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
+  hears that something is asked, and not what.
+- **Only commands, edits and new files,** for now. Claude Code's other questions are answered where it asks them.
 
 ## An agent started on a runner knows its goal
 
@@ -210,7 +255,7 @@ So githost keeps each timer as well:
 
 On your computer or in your codespace, githost keeps a timer only where Claude Code says that no data rule, such as zero
 data retention, covers the conversation. Otherwise the timer stays there with
-[the rest of what's said](agents.md#set-up-a-computer-to-run-agents), and runs only while the agent is awake. The agent is
+[the rest of what's said](computers.md#where-a-data-rule-applies), and runs only while the agent is awake. The agent is
 told so as it sets one. In a session you opened yourself, githost keeps a timer set there only once you've said yes to
 sharing the conversation, and only if the agent set it after that. The ones githost had already go on.
 

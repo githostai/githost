@@ -186,6 +186,8 @@ export interface ReceiveResult extends Forgotten {
   sessions_truncated?: boolean | undefined;
   /** Trailers that failed the session rule, ignored. */
   sessions_ignored?: number | undefined;
+  /** The files the pack's Git LFS pointers stand for, which a pack never holds (lfs.rs); absent: none. */
+  lfs?: LfsTold | undefined;
   /** Per update (not creations or deletions): force push and merge checks (protect.rs). */
   protected?: ProtectCheck[] | undefined;
   /** Per pushed branch (and refs/for into the default branch): the paths it changes (overlap.rs). */
@@ -204,6 +206,14 @@ export interface ReceiveResult extends Forgotten {
   /** Other services' keys that refused the push (outside.rs), at most 32, and whether there were more. */
   outside_found?: OutsideFound[] | undefined;
   outside_more?: boolean | undefined;
+}
+
+/** Files kept in Git LFS that a push named: how many distinct ones, and their bytes together, as their pointers say. */
+export interface LfsTold {
+  files: number;
+  bytes: number;
+  /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
+  named: (readonly [oid: string, size: number])[];
 }
 
 /** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */
@@ -265,6 +275,8 @@ export interface HookRefChanges {
   ref: string;
   changes: HookChange[];
   cut?: number[] | undefined;
+  /** A commit of the two isn't stored here any longer, as an old push's may not be: nothing was compared. */
+  gone?: true | undefined;
 }
 export interface HookChange {
   path: string;
@@ -478,6 +490,7 @@ export type CodeAction =
   | "mergeability"
   | "overlap-paths"
   | "base-moved"
+  | "same-change"
   | "hunks"
   | "lines"
   | "suggest"
@@ -1128,6 +1141,8 @@ export interface CodeActions {
   markdown: {
     params: {
       docs: string[];
+      /** Which docs, by index, were copied from github.com: the people and other repositories they name are there. */
+      github?: number[];
       /** Commit id prefixes (7 to 40 hex digits) the caller found in the docs. */
       shas?: string[];
       refs?: {
@@ -1307,6 +1322,18 @@ export interface CodeActions {
     };
   };
   /**
+   * For each of ≤ 20 `pairs`, whether merging `head` into `to` brings exactly the change it was on `from`, a tip
+   * of the branch it was written on (merge.rs same_change). Null where that can't be told: it conflicts, is too
+   * large to merge for a read, or a commit is gone.
+   */
+  "same-change": {
+    params: {
+      to: string;
+      pairs: { from: string; head: string }[];
+    };
+    answer: { same: (boolean | null)[] };
+  };
+  /**
    * GitHub's diff_hunk and position for each comment on the diff base..head, or from their merge
    * base with `mergeBase` (a pull's diff): null for a line that isn't in it. At most 300 comments
    * (api.rs hunks). 422 when the merge base is too far.
@@ -1451,6 +1478,8 @@ export interface CodeActions {
         key: string;
         objects: number;
         bytes: number;
+        /** The files its Git LFS pointers stand for; absent: none. */
+        lfs?: LfsTold | undefined;
       };
       /**
        * Rebase: each commit it wrote, as [original, new], in order (a commit dropped as already
@@ -2099,6 +2128,8 @@ export interface AdoptResult extends Forgotten {
   fastForward: boolean;
   tooLarge: boolean;
   headMissing: boolean;
+  /** The files the pack's Git LFS pointers stand for; absent: none. */
+  lfs?: LfsTold | undefined;
 }
 
 /**

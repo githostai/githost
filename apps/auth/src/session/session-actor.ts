@@ -235,6 +235,9 @@ type SessionMessage =
 /** A wake from the queue (wakeFromQueue): the budget it spends from, asked and passed on, and the wake. */
 const WAKE_COST = Budget.MAX_PASSES + 1;
 
+/** What a start asks once its guide is read, as session/prepare lists it. */
+const START_COST = 1 + 3 + 2 + 2 + 1 + 1;
+
 const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/resting": {
     kind: "may-be-dropped",
@@ -285,9 +288,10 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
-    // A role's guide read (2), then what follows it. For a start: what its maker runs on (1), its devcontainer (2) and
-    // its job (1), and its stop where it ended meanwhile (1). For a role changed as the agent sleeps, its wake, which is more.
-    cost: 2 + WAKE_COST,
+    // A role's guide read (2), then what follows it. For a start (START_COST): what its maker runs on (1), the repository
+    // chosen where it named none (3), its devcontainer (2), its wiki (2) and its job (1), and its stop where it ended
+    // meanwhile (1). For a role changed as the agent sleeps, its wake.
+    cost: 2 + Math.max(START_COST, WAKE_COST),
     rows: { read: 30, written: 7 },
   },
   "session/listed": {

@@ -1,21 +1,25 @@
 ---
 /**
  * What the agents the reader answers for spent, on Home (@githost/rest/home's spend): today so far,
- * beside what a usual day costs and the days before it, and what's left of their budgets. A usual
- * day needs seven whole ones: until then it says since when it has counted. It's a copy their own
+ * beside what a usual day costs and the days before it, and what's left of their budgets. Days that are high don't
+ * make the usual, so it says so for as long as they last. A usual day needs seven whole ones: until then it says since when it has counted. It's a copy their own
  * pages are ahead of by a few minutes, so it says as of when; and an estimate, since githost bills
  * nobody for model use. With nothing recorded for today it leaves today out: the copy may only be
  * behind, so $0.00 could be wrong.
  *
- * @example <Spend spend={totals.spend} />
+ * What githost's machines used is another kind of money, so it's a line of its own, and never in the amounts above it.
+ *
+ * @example <Spend spend={totals.spend} machines={totals.machines} />
  */
-import type { Spend } from "@githost/rest/home";
+import type { Machines, Spend } from "@githost/rest/home";
 import { timesWords, usualOf } from "../../lib/home/answer";
 import { agentPath, plural } from "../../lib/format";
 import { usd } from "../../lib/money";
 import Time from "../Time.astro";
 interface Props {
   spend: Spend;
+  /** What cloud machines used this month: the reader's own, and their organizations'. */
+  machines: Machines;
 }
 const { spend: s } = Astro.props;
 const usual = usualOf(s);
@@ -25,30 +29,37 @@ const top = Math.max(...week.map((d) => d.usd));
 /** Whether an amount shows: one that would read $0.00 doesn't, in words or as a bar. */
 const shows = (amount: number) => amount >= 0.005;
 // Nothing to show and no budgets: nothing to say, so no part for it.
-const any = shows(top) || s.left_usd !== null;
+const any = shows(top) || s.left_usd !== null || Astro.props.machines.some((m) => shows(m.usd));
+/** Each links to its own Usage page. More than three organizations are read there. */
+const machines = Astro.props.machines.filter((m) => shows(m.usd)).slice(0, 4);
 const today = shows(s.today_usd);
 /** When the budgets run out at the last hour's pace, said only within a week: past that it's no news. */
 const out = s.runs_out_at === null ? null : Date.parse(s.runs_out_at) - Date.now();
 const WEEK = 7 * 86_400_000;
+/** What's only about right, without cents from $10. */
+const roughly = (n: number) => (n < 10 ? usd(n) : `$${Math.round(n).toLocaleString("en-US")}`);
 const outWords = out === null || out > WEEK ? null : out < 3_600_000 ? "less than an hour" : out < 36 * 3_600_000 ? `about ${plural(Math.round(out / 3_600_000), "hour")}` : `about ${plural(Math.round(out / 86_400_000), "day")}`;
 // Who spent most of a costly day: the agent, with everyone below it.
 const lead = s.leads[0];
 const most = usual?.high === true && lead !== undefined && lead.today_usd * 2 >= s.today_usd ? lead : null;
 const day = (date: string, weekday: "narrow" | "long") => new Intl.DateTimeFormat("en-US", { weekday, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+const dateOf = (date: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const short = (login: string) => login.split("/").at(-1) ?? login;
 const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owner);
 ---
 {any && (
   <section class="sp" aria-labelledby="spend-h">
-    <div class="sec-head"><h2 id="spend-h">Spend</h2></div>
+    <div class="sec-head"><h2 id="spend-h">Spend</h2><a class="see-all" href="/agents/spend">Which agents, and on what</a></div>
     <div class="sheet padded sp-card">
       {(shows(top) || usual !== null) && (
         <div class="sp-top">
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
             {usual !== null && (usual.high
-              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {usd(usual.usd)} a day</p>
-              : <p>A usual day is about {usd(usual.usd)}</p>)}
+              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {roughly(usual.usd)} a day{usual.since !== null && `. High since ${dateOf(usual.since)}`}</p>
+              : usual.since !== null
+                ? <p class="sp-high">High since {dateOf(usual.since)}. A usual day was about {roughly(usual.usd)}</p>
+                : <p>A usual day is about {roughly(usual.usd)}</p>)}
           </div>
           {shows(top) && (
             <div class:list={["sp-bars", usual?.high === true && "high"]} role="img" aria-label={`Spend a day: ${week.flatMap((d, i) => (i < week.length - 1 ? `${day(d.date, "long")} ${usd(d.usd)}` : today ? `today ${usd(d.usd)}` : [])).join(", ")}`}>
@@ -60,6 +71,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
       {most !== null && <p class="ink-links"><a href={agentPath(most.agent.login)}>{short(most.agent.login)}</a> and any agents under it spent {usd(most.today_usd)} of it.</p>}
       {s.left_usd !== null && <p>{usd(s.left_usd)} left in your agents' budgets{outWords !== null && <>, {outWords} at the last hour's pace</>}.</p>}
       {s.unlimited_agents_count > 0 && <p class="ink-links">{plural(s.unlimited_agents_count, "agent")} {s.unlimited_agents_count === 1 ? "has" : "have"} no limit.</p>}
+      {machines.length > 0 && <p class="ink-links">On cloud machines this month: {machines.map((m, i) => <>{i === 0 ? "" : i === machines.length - 1 ? " and " : ", "}<a href={m.yours ? "/settings/billing#machines" : `/orgs/${m.owner}/settings/billing#machines`}>{usd(m.usd)}{!m.yours ? ` for ${m.owner}` : machines.length > 1 && " of your own"}</a></>)}.</p>}
       {unread.length > 0 && <p>Without {unread.join(", ")}, which couldn't be read just now.</p>}
       <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usual === null && s.since !== null && <>{" "}Counted since <Time at={Date.parse(s.since)} format="date" />.</>}</p>
     </div>

@@ -4,6 +4,8 @@
 // statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
 // to the past (SessionPast).
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
   ModelChoice,
@@ -24,6 +26,8 @@ import overflowed0003 from "../../migrations/session-overflowed/0003-cannot-star
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
 import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
+import question0001 from "../../migrations/session-question/0001-since.sql";
+import repos0001 from "../../migrations/session-repos/0001-repos.sql";
 import deletedWith0001 from "../../migrations/session-deleted-with/0001-deleted-with.sql";
 import left0001 from "../../migrations/session-left/0001-left.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -49,6 +53,8 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import failedTurn0001 from "../../migrations/session-failed-turn/0001-failed-turn.sql";
+import setup0001 from "../../migrations/session-setup/0001-setup.sql";
 import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
 import * as Ending from "./ending.ts";
@@ -179,6 +185,15 @@ const fromMigrations: readonly Migration[] = [
     name: "wake-again",
     sql: wakeAgain0001,
   },
+  // How its machine's setup went (githost#569, githost#314): columns of Session, after session-wake-again.
+  { aspect: "session-setup", version: 1, name: "setup", sql: setup0001 },
+  // How its last turn failed while it's still up (githost#915): a column of Session, after session-wake-again.
+  {
+    aspect: "session-failed-turn",
+    version: 1,
+    name: "failed-turn",
+    sql: failedTurn0001,
+  },
   // What went with its codespace when that was deleted (githost#860): a column of Session, after session-wake-again.
   {
     aspect: "session-deleted-with",
@@ -186,6 +201,10 @@ const fromMigrations: readonly Migration[] = [
     name: "deleted-with",
     sql: deletedWith0001,
   },
+  // Since when a question its plugin sent waits (githost#841): a column of Session, after session-deleted-with.
+  { aspect: "session-question", version: 1, name: "since", sql: question0001 },
+  // Which repositories its start had cloned (githost#237): a column of Session, after session-question.
+  { aspect: "session-repos", version: 1, name: "repos", sql: repos0001 },
 ];
 
 /**
@@ -222,7 +241,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -436,6 +455,39 @@ function isSaving(sql: SqlStorage, accountId: number): boolean {
         accountId,
       )
       .toArray().length > 0
+  );
+}
+
+/** The repositories its start had cloned, `owner/name` each; undefined where it named none. */
+function selectRepos(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): readonly string[] | undefined {
+  const [row] = sql
+    .exec<{ repos: string | null }>(
+      "SELECT repos FROM Session WHERE accountId = ? AND id = ?",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+  if (row === undefined || row.repos === null) return undefined;
+  const repos: unknown = JSON.parse(row.repos);
+  return Array.isArray(repos)
+    ? repos.filter((r) => typeof r === "string")
+    : undefined;
+}
+
+/** Named as it's started, or taken from the session it goes on from. */
+function setRepos(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  repos: readonly string[],
+): void {
+  sql.exec(
+    "UPDATE Session SET repos = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(repos),
+    ref.accountId,
+    ref.id,
   );
 }
 
@@ -792,7 +844,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1002,6 +1054,8 @@ function moveSession(
           ? "stoppingAt = coalesce(stoppingAt, ?), stopsBy = coalesce(stopsBy, ?), "
           : "") +
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
+        // How its last turn failed is of the session while it's up: asleep, wakeRefused says it.
+        (to === before.state ? "" : "failedTurn = NULL, ") +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
@@ -1812,6 +1866,72 @@ function setRemoteControlLink(
   );
 }
 
+/** Note how a running session's last turn failed, or that it's past that: whether that's new to it. */
+function setFailedTurn(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  failed: SessionFailedTurn | null,
+): boolean {
+  const said = failed === null ? null : JSON.stringify(failed);
+  return (
+    sql.exec(
+      "UPDATE Session SET failedTurn = ? WHERE accountId = ? AND id = ? AND failedTurn IS NOT ?",
+      said,
+      ref.accountId,
+      ref.id,
+      said,
+    ).rowsWritten > 0
+  );
+}
+
+/** Note how its machine's setup went, or that there's nothing to say. */
+function setSetup(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  setup: SessionSetup | null,
+): void {
+  sql.exec(
+    "UPDATE Session SET setup = ? WHERE accountId = ? AND id = ?",
+    setup === null ? null : JSON.stringify(setup),
+    ref.accountId,
+    ref.id,
+  );
+}
+
+/** Note that its agent is told its setup stopped at `failed`: whether that's not what it was last told. */
+function setSetupTold(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  failed: string,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Session SET setupTold = ? WHERE accountId = ? AND id = ? AND setupTold IS NOT ?",
+      failed,
+      ref.accountId,
+      ref.id,
+      failed,
+    ).rowsWritten > 0
+  );
+}
+
+/** Since when a question its plugin sent waits for somebody in a session, or null: whether that's new to it. */
+function setQuestionSince(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  since: number | null,
+): boolean {
+  return (
+    sql.exec(
+      "UPDATE Session SET questionSince = ? WHERE accountId = ? AND id = ? AND questionSince IS NOT ?",
+      since,
+      ref.accountId,
+      ref.id,
+      since,
+    ).rowsWritten > 0
+  );
+}
+
 /** Note the question Claude Code has open in a session, or that none is: whether that's new to it. */
 function setAsking(
   sql: SqlStorage,
@@ -2446,6 +2566,10 @@ function setMachineState(
 export {
   everRan,
   setAsking,
+  setSetup,
+  setFailedTurn,
+  setSetupTold,
+  setQuestionSince,
   machineAskIn,
   selectMachineAsk,
   setMachineAsk,
@@ -2519,6 +2643,8 @@ export {
   isSaving,
   markLeft,
   clearLeft,
+  selectRepos,
+  setRepos,
   selectLastGoal,
   selectLastRan,
   everBegan,

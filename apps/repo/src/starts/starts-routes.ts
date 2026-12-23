@@ -52,10 +52,21 @@ const STARTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/starts/devcontainer",
     accepts: [service(["auth"], "session")],
-    subrequests: 8,
+    subrequests: 9,
     summary:
-      "?owner=&chain=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file that came from somebody the agent's owner isn't with, since its commands would run with the agent's access: the repository's account, and for a fork those of its parent and of the first of them all, are each the agent's owner or an organization its owner is in now (the directory's primary, 1, for a fork; each such organization's members/which, ≤3). null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
+      "?owner=&chain=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file that came from somebody the agent's owner isn't with, since its commands would run with the agent's access: the repository's account, and for a fork those of its parent and of the first of them all, are each the agent's owner or an organization its owner is in now (the directory's primary, 1, for a fork; each such organization's members/which, ≤3). So does one another agent made, while it's still that agent's own (the owner's Tenant, 1). null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
     // Rows: 1 R / 0 W beside one branch and beside 300, and at most 4 for a named config's three engine calls (each grant reads the live packs, which pack upkeep bounds) (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "starts",
+    method: "GET",
+    path: "/starts/wiki",
+    accepts: [service(["auth"], "session")],
+    subrequests: 2,
+    summary:
+      "?owner=&chain=: in a wiki, what a start is told of it, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1; the wiki asks its repository what it is now, 1): {bytes}, what its packs come to, or null when it has no pages. Never the engine's to answer: a start waits on it. 422 in a repository that isn't a wiki. Starts.WikiThere.",
+    // Rows: its branch, what its index is whole at, one page, and the live packs, which pack upkeep bounds (starts.test.ts), with room.
     rows: { read: 10, written: 0 },
   },
   {

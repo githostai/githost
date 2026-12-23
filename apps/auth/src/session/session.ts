@@ -7,6 +7,14 @@ import {
   type SessionAsking,
   sessionAskingOfRow,
 } from "@githost/lib/session-asking";
+import {
+  type SessionFailedTurn,
+  sessionFailedTurnOfRow,
+} from "@githost/lib/session-failed-turn";
+import {
+  type SessionSetup,
+  sessionSetupOfRow,
+} from "@githost/lib/session-setup";
 import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
@@ -295,6 +303,13 @@ interface SessionView {
    * withLink). Asleep, it's what nobody had answered as it fell asleep, gone once it's woken.
    */
   readonly asking: SessionAskingSeen | null;
+  /** How the setup its repository asks for went on its machine (devcontainer.json); null for nothing to say. */
+  readonly setup: SessionSetup | null;
+  /**
+   * Running, and Claude refused its last turn (githost#915): it does nothing until another begins. Null for no such
+   * thing, or where its runner doesn't say.
+   */
+  readonly failedTurn: SessionFailedTurn | null;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -644,6 +659,13 @@ interface SessionReach {
    * the viewer may not read its sessions.
    */
   readonly limitedUntil: number | null;
+  /**
+   * Since when (ms) it runs with nothing taking what's sent to it (Session.unheardAt); null: it takes messages, or
+   * the viewer may not read its sessions.
+   */
+  readonly unheardAt: number | null;
+  /** It waits for an answer to a question of its own, and reads nothing before; false too where the viewer may not read its sessions. */
+  readonly asks: boolean;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */
@@ -803,7 +825,20 @@ interface SessionTasks {
   }[];
 }
 
+/** The computer a sleeping agent runs on, while it's offline (githost#926). */
+interface SessionOffline {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** Since when, in ms. */
+  readonly since: number;
+}
+
 interface SessionList {
+  /**
+   * It sleeps on a computer that's offline now, as that computer's queue says. Null: it doesn't, or githost couldn't
+   * ask. `lost` is for one the computer's going stopped, or something has woken since.
+   */
+  readonly offline: SessionOffline | null;
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
@@ -1474,6 +1509,9 @@ type SessionRow = {
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
+  readonly setup: string | null;
+  readonly failedTurn: string | null;
+  readonly questionSince: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1683,6 +1721,16 @@ function guideOfRow(row: SessionRow): SessionGuide | null {
 }
 
 /** A row as a session; one that doesn't decode throws rather than pass for one. */
+/**
+ * The question open in it: its plugin's (githost#841), else its runner's word (githost#760). Two sources and one
+ * answer, so neither ends the other's. The plugin's goes first, as it's told sooner and keeps its own time.
+ */
+function askingOfRow(row: SessionRow): SessionAsking | null {
+  return row.questionSince === null
+    ? sessionAskingOfRow(row.asking)
+    : { for: "permission prompt", since: row.questionSince };
+}
+
 function fromSessionRow(row: SessionRow): SessionVal {
   if (!isSessionState(row.state)) throw new Error("session row: bad state");
   const goal = row.goal === null ? null : readGoal(JSON.parse(row.goal));
@@ -1719,7 +1767,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
         ? null
         : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
-    asking: row.state === "ended" ? null : sessionAskingOfRow(row.asking),
+    asking: row.state === "ended" ? null : askingOfRow(row),
+    setup: row.state === "ended" ? null : sessionSetupOfRow(row.setup),
+    failedTurn:
+      row.state === "running" ? sessionFailedTurnOfRow(row.failedTurn) : null,
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1829,6 +1880,8 @@ function viewOfSession(session: SessionVal): SessionView {
       session.asking === null
         ? null
         : { for: null, since: session.asking.since },
+    setup: session.setup,
+    failedTurn: session.failedTurn,
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,
@@ -2244,6 +2297,7 @@ export type {
   SessionReach as Reach,
   SessionList as List,
   SessionLost as Lost,
+  SessionOffline as Offline,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,

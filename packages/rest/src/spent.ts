@@ -1,0 +1,199 @@
+// Where the money went (githost/githost#388): what the agents the signed-in person answers for spent over a
+// period of their days, by agent and by what for. An estimate at list prices, as Home's spend is, and
+// the same sums: each owner's Tenant keeps both together. Read as home.ts's totals are, a call an owner.
+import { iso } from "@githost/github-shapes/time";
+import * as Tenant from "@githost/repo/tenant";
+import { invalid } from "./body.ts";
+import type { Deps } from "./deps.ts";
+import {
+  dateOf,
+  dayStart,
+  eachOwner,
+  loginIn,
+  onlyOwner,
+  ownersOf,
+  usd,
+  whenOf,
+  zoneOf,
+} from "./home.ts";
+import { MAX_OWNERS } from "./owners.ts";
+
+/** Each function's subrequests at most. */
+export const BOUNDS = {
+  // The person's organizations (1), each owner's Tenant (MAX_OWNERS), the owners' names (1).
+  spent: 2 + MAX_OWNERS,
+} as const;
+
+/** The reader's days one read answers, today included: a whole month's; and as many where nobody says. */
+const MAX_DAYS = 31;
+const DAYS = 7;
+/** Agents, and things most was spent on, over every owner. */
+const SHOWN = 25;
+
+/** What was spent on, as the answer says it. */
+export type SpentOn =
+  | {
+      readonly kind: "issue";
+      readonly repository: string;
+      readonly number: number;
+    }
+  /** A goal in words: its first 200 characters on one line. */
+  | { readonly kind: "words"; readonly text: string }
+  /** The agent had no goal then. */
+  | { readonly kind: "none" }
+  /** Nobody said what for: it's from before githost kept that, or one of too many goals at once to name. */
+  | { readonly kind: "unknown" };
+
+/** A goal's key (Tenant.Spent.On) as the answer says it. */
+export function spentOnOf(goal: string): SpentOn {
+  if (goal === "") return { kind: "none" };
+  if (goal.startsWith('"') && goal.endsWith('"') && goal.length > 2)
+    return { kind: "words", text: goal.slice(1, -1) };
+  const issue = /^([^/#\s]+\/[^/#\s]+)#(\d+)$/.exec(goal);
+  return issue === null
+    ? { kind: "unknown" }
+    : {
+        kind: "issue",
+        repository: issue[1] ?? "",
+        number: Number(issue[2]),
+      };
+}
+
+/** `?days=`: how many of the reader's days, today the last. */
+export function daysAsked(raw: string | null): number {
+  if (raw === null || raw === "") return DAYS;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS)
+    throw invalid("days must be 1 to " + String(MAX_DAYS));
+  return days;
+}
+
+/** `?day=`: one of the days answered, as 2026-12-21; the lists are of all of them without it. */
+export function dayAsked(raw: string | null): string | undefined {
+  if (raw === null || raw === "") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw))
+    throw invalid("day must be a date, as 2026-12-21");
+  return raw;
+}
+
+/** What `spent` answers. */
+export type Spent = Awaited<ReturnType<typeof spent>>;
+
+/**
+ * `GET /user/spend?time_zone=&days=`: what they spent in each of the reader's last `days` days, today
+ * included; the agents that spent most themselves, each with its days and what it spent most on; and
+ * what most was spent on over them all. What isn't named is `agents_rest_usd` and `goals_rest_usd`, so
+ * each list adds up to `total_usd`. With `day`, one of those days, the total and both lists are of it
+ * alone, and `days` still has them all. With `only`, one owner's by its id, past the last included. Calls:
+ * the person's organizations (1), each owner's GET /agents/spent (≤ MAX_OWNERS, at once), the owners'
+ * names (1).
+ */
+export async function spent(
+  deps: Deps,
+  {
+    timeZone,
+    days,
+    day,
+    only,
+  }: {
+    readonly timeZone: string | null;
+    readonly days: number;
+    readonly day?: string | undefined;
+    readonly only?: number | undefined;
+  },
+) {
+  const zone = zoneOf(timeZone);
+  const now = Date.now();
+  const bounds = Array.from({ length: days + 1 }, (_, i) =>
+    dayStart(zone, now, days - 1 - i),
+  );
+  const dates = bounds.slice(0, -1).map((b) => dateOf(zone, b));
+  const of = day === undefined ? undefined : dates.indexOf(day);
+  if (of === -1) throw invalid("day must be one of the days asked for");
+  const all = await ownersOf(deps);
+  const r = await eachOwner(
+    deps,
+    "spent",
+    only === undefined ? all : onlyOwner(all, only),
+    (tenantId) => Tenant.spent(deps.tenant, { tenantId }, bounds, of),
+  );
+  const login = loginIn(r);
+  const total = r.read.reduce(
+    (n, { a }) =>
+      n + (of === undefined ? a.team.microUsd : (a.team.days[of] ?? 0)),
+    0,
+  );
+  const agents = r.read
+    .flatMap(({ owner, a }) => a.agents.map((agent) => ({ owner, agent })))
+    .toSorted((x, y) => y.agent.microUsd - x.agent.microUsd)
+    .slice(0, SHOWN);
+  // One issue may be what agents of several owners were on.
+  const goals = new Map<string, number[]>();
+  for (const { a } of r.read)
+    for (const g of a.goals) {
+      const held = goals.get(g.goal);
+      goals.set(
+        g.goal,
+        g.days.map((n, i) => n + (held?.[i] ?? 0)),
+      );
+    }
+  const mostOn = [...goals]
+    .map(([goal, on]) => ({
+      goal,
+      days: on,
+      microUsd: on.reduce((n, d) => n + d, 0),
+    }))
+    .toSorted((x, y) => y.microUsd - x.microUsd)
+    .slice(0, SHOWN);
+  const since = r.read.reduce<number | null>(
+    (latest, { a }) =>
+      a.since === null || latest === null
+        ? (latest ?? a.since)
+        : Math.max(latest, a.since),
+    null,
+  );
+  const goalShape = (g: Tenant.Spent.Goal) => ({
+    on: spentOnOf(g.goal),
+    usd: usd(g.microUsd),
+    days: g.days.map(usd),
+  });
+  const rest = (named: readonly { readonly microUsd: number }[]) =>
+    usd(Math.max(0, total - named.reduce((n, x) => n + x.microUsd, 0)));
+  return {
+    as_of: whenOf(now),
+    time_zone: zone,
+    // When counting began: spend before it isn't here. Null before anything was heard.
+    since: iso(since),
+    basis: "estimate" as const,
+    // The day the total and the lists are of; null where that's every day.
+    day: day ?? null,
+    total_usd: usd(total),
+    days: dates.map((date, i) => ({
+      date,
+      usd: usd(r.read.reduce((n, { a }) => n + (a.team.days[i] ?? 0), 0)),
+    })),
+    agents: agents.map(({ owner, agent }) => {
+      const name =
+        agent.login === null ? null : login(owner) + "/" + agent.login;
+      return {
+        // Null once it's deleted.
+        agent: {
+          login: name,
+          id: agent.accountId,
+          type: "Bot" as const,
+          html_url: name === null ? null : deps.origin + "/" + name,
+        },
+        retired: agent.retired,
+        usd: usd(agent.microUsd),
+        // What the agents it started spent in the same days, all the way down: not in its own `usd`.
+        below_usd: usd(agent.below),
+        days: agent.days.map(usd),
+        goals: agent.on.map(goalShape),
+      };
+    }),
+    agents_rest_usd: rest(agents.map((a) => a.agent)),
+    goals: mostOn.map(goalShape),
+    goals_rest_usd: rest(mostOn),
+    left_out: r.leftOut,
+  };
+}

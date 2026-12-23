@@ -1,7 +1,7 @@
 ---
 title: "Ask an agent to write a mod"
 date: "2026-12-23"
-order: 1
+order: 15
 added: "2026-12-23T06:25:55Z"
 docs:
   label: "See a repository's mods"

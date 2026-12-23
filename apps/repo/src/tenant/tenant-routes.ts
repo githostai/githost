@@ -29,6 +29,8 @@ import {
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
+/** And how many people's and organizations' keys its first page asks: the agent's owner, and whoever it has answered to. */
+const KEY_ACCOUNTS = 4;
 
 /** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
 const MAX_DELIVER_EVENTS = 100;
@@ -125,10 +127,14 @@ const TENANT_ROUTES: readonly Route[] = [
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
-    // each agent from the owner's down to it, so 10 and 1 for one three down.
+    // each agent from the owner's down to it, so 10 and 1 for one three down. And what it had spent that
+    // waited for the next step is added up then (SpendOps.addUp): to it and up to 7 agents above it, the
+    // team, and up to 6 goals of its and of the team's, 74 and 116 at most. One telling what it spent after it
+    // retired is the same: 59 and 76 measured, and 102 and 83 for its retirement (spent.test.ts). It
+    // tells only while its session ends, so one is in the floor and none in each event's.
     rows: {
-      read: 97,
-      written: 45,
+      read: 171,
+      written: 161,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -158,7 +164,7 @@ const TENANT_ROUTES: readonly Route[] = [
       "{stream: {kind, id}, seq}: a refused event applied again, as delivered now (an authority event that throws denies its agent, as on delivery). {applied: true} forgets it; {applied: false, why} keeps it. 404 not-refused. A site administrator's, through api.",
     // One event applied as /replication/deliver applies it (its floor and one event's), with the
     // refusal read and forgotten: 22 read and 6 written for a rename.
-    rows: { read: 100, written: 60 },
+    rows: { read: 174, written: 176 },
   },
   // directory
   {
@@ -234,10 +240,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?, key?}]}, `signIn` the email of the way to sign in an entry is about, `key` what the key it's on is called. One that's here already changes nothing. A Claude secret saved or given queues a word to the agents asleep for want of one (claude/saved). auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 7 written: the row, its five indexes and the sequence) and the
     // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
-    // the emails of how a person signs in, the same.
+    // the emails of how a person signs in and the names of keys, the same: an entry has
+    // one of those two, never both.
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts), and the word that a Claude
@@ -253,11 +260,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["api"], "admin")],
     // The agent's read, and the directory once for the names the page lacks (audit-read.ts).
     subrequests: 2,
-    // Reads at most 1000 rows a page, as its summary says; measured at 116 past the floor in repo's
-    // own tests (rows-from-units.ts), on a short log.
-    rows: { read: 1020, written: 0 },
+    // At most 1,000 entries looked at (a row each), and the names of the 100 it answers: about 11 rows for a key's use,
+    // which names a giver, an agent, a key and its repository (1,207 for a page of 100, tenant-domain.test.ts).
+    rows: { read: 2_200, written: 0 },
     summary:
-      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Reads at most 1000 rows a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
+      "The audit log, the latest to happen first (?before=<seq of the last entry read>&limit=≤100&what=&why=): this Tenant's own entries and the copies its objects sent, each with where it was written and the names it needs as they were then. Looks at 1000 entries at most a page, so a narrow filter answers a short page and `next`. The person whose Tenant it is or an org owner (administration:read on a token and grant for every repository), or a site administrator; 404 outside, 403 for a member.",
   },
   {
     aspect: "directory",
@@ -420,13 +427,15 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/agent-keys/:accountId/uses",
     accepts: [principal],
-    subrequests: KEY_REPOS + 1,
+    subrequests: KEY_REPOS + KEY_ACCOUNTS + 2,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), each key with when the agent last used it; the repositories and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others) and what the agent's organization gave the repositories it may write in (`through`, 1), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out, save what the organization gave its repositories: `through` is null where that can't be asked.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
-    rows: { read: 100, written: 0 },
+    // What its organization gave repositories is the most of it: each of up to 300 is ranked for the agent and for the
+    // reader, and named (30 rows each: 9,000 read for 300, by an agent with a role on every repository). A quarter more.
+    rows: { read: 11_400, written: 0 },
   },
   {
     aspect: "reach",
@@ -877,6 +886,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/repos/:repoId/made",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "The owner's agent that made a repository, for the repository deciding whether it may delete it, and for one asked to lend it workflows: {made: {agentId, own, mayDelete}}, or {made: null}.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/repos/:repoId/makers",
     accepts: [service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
@@ -913,7 +932,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100 or \"all\", role, agentId, making} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100 or \"all\", role, agentId, making, checkFor?} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing, and checkFor is the agent it asks for, where that is made already. 200 {refused: [{repoId, why: not-found|not-admin|removed|admin-set|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 65 R / 25 W for one, 5,510 R / 2,203 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -1108,10 +1127,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/reach/people/by-role",
     accepts: [principal],
     subrequests: 1,
-    // 16,279 with ROLE_WINDOW agents.
-    rows: { read: 20_000, written: 0 },
+    // 29,027 for a page of ROLE_WINDOW agents past the people, each with a limit of its own, asked who can write to a
+    // ref while somebody is blocked; 26,525 without the ref (reach-rows.test.ts).
+    rows: { read: 35_000, written: 0 },
     summary:
-      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
+      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&find=&everywhere=1&ref=&writesRef=1&after=&limit=): highest role first, people before agents, each by login, `find` only logins it's in, `everywhere` only agents with a role on every repository of the owner's, whose number is said; with `ref`, how many can write to it and how many only elsewhere, and with `writesRef` those alone; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (up to about 60 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },
   {
     aspect: "reach",
@@ -1189,7 +1209,9 @@ const TENANT_ROUTES: readonly Route[] = [
       "Hold bytes (and a repository's slot) before a push or an upload, in one transaction. 403 over-limit with the readable refusal.",
     // What's reserved is a row however many are in flight; up to RELEASE (10) expired ones are
     // released first, and past them usage/expired is queued for the rest.
-    rows: { read: 40 + 20, written: 6 + 20 },
+    // An agent's create also counts what its tree has of its own and made today (20 of each, placeMade), names some
+    // of them in a refusal, and clears up to 10 that never came to be.
+    rows: { read: 40 + 20 + 160, written: 6 + 20 + 65 },
   },
   {
     aspect: "usage",
@@ -1219,10 +1241,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "admit")],
     subrequests: 0,
     summary:
-      "May a new CI dispatch start: 403 over-limit past the period's minutes. A running one is never stopped.",
+      "May a new CI dispatch start: 403 over-limit past the period's minutes, or once the month's limit on what cloud machines cost is reached. A running job is never stopped.",
     // The limits and the meters, what's reserved as one row once up to RELEASE (10) expired
-    // reservations are released (usage/expired queued past them).
-    rows: { read: 10 + 20, written: 20 },
+    // reservations are released (usage/expired queued past them). Then as /usage/minutes/admit's, whose
+    // refusal it is, without the wait.
+    rows: { read: 10 + 20 + 25 + 70, written: 20 + 70 },
   },
   {
     aspect: "usage",
@@ -1275,7 +1298,7 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The most the payer lets its own cloud machines cost a month, {limitMicros}, micro-dollars; null for none. The lower of this and the site's holds. The person's, or an org owner's, never an agent's. Answers as GET /usage/machines/most.",
     // The limit and its look-again written, then the month as GET /usage/machines/most's.
-    rows: { read: 230 + 70, written: 5 + 70 },
+    rows: { read: 430 + 70, written: 5 + 70 },
   },
   {
     aspect: "usage",
@@ -1284,10 +1307,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "The state, as GET /usage/machines, with who used the most of it this month: {most: [{agentId, micros} or {codespace, micros}], more}, at most 100, most first. For the owner (an org's owners).",
-    // 101 agents and 101 codespaces by index, the month, and what runs now by size: 213 R measured
-    // beside 120 and 480 that used some. Up to LAPSE places that ran out taken out first (7 R, 7 W each).
-    rows: { read: 230 + 70, written: 70 },
+      "The state, as GET /usage/machines, with who used the most of it this month: {most: [{agentId, micros}, {codespace, micros} or {repoId, repo, path, name, jobs, ms, micros}, a workflow's], more}, at most 100, most first. For the owner (an org's owners).",
+    // 101 agents, 101 codespaces and 101 workflows by index, the name of each of the 100 shown that's a
+    // workflow's repository, the month, and what runs now by size. Up to LAPSE places that ran out taken out first (7 R, 7 W each).
+    rows: { read: 430 + 70, written: 70 },
   },
   {
     aspect: "usage",
@@ -1296,7 +1319,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "usage")],
     subrequests: 0,
     summary:
-      "Charge CI seconds once per key, in their period. The 80% and 100% notices go out through notify, once a period each.",
+      "Charge CI seconds once per key, in their period, and in money the machine they ran on: an agent's or a codespace's stretch (`machine`), or a workflow's finished job (`workflow`, {repoId, path, name, size, ms}). The 80% and 100% notices go out through notify, once a period each.",
     // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
     // at most two a period, also read the meters: what's reserved is a row however many uploads are
     // in flight, after up to RELEASE (10) expired ones are released and usage/expired queued past
@@ -1690,6 +1713,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/take",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take several uses away at once: {uses: [{number, user}]}, `user` an agent's id, or everyone, alone: every agent and repository that has the key. One that's gone already is no refusal. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],
@@ -1806,7 +1839,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespace-use")],
     subrequests: 7,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), and it isn't still the own of an agent of theirs that made it, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -1918,7 +1951,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free. An ask looks at most 100 waits ahead in line: one further back waits until those ahead are granted, or are told of a place and don't come for it within 90 seconds, even while places are free.",
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. Jobs that want one while the payer is at a limit for the month are granted none and don't wait: `refused` says why, {message, limit}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free. An ask looks at most 100 waits ahead in line: one further back waits until those ahead are granted, or are told of a place and don't come for it within 90 seconds, even while places are free.",
     // Each name sent (at most MAX_NAMES, 2,000), read, held and kept, and the holder's own places
     // counted. The payer's counts, a row a kind (place_counts), however many run or wait; the line
     // ahead read at most AHEAD (100) deep, past which it waits its turn. What it takes out is written:
@@ -2016,7 +2049,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine|stopped&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine|stopped&below=<id or name>&spent_since=&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'. spent_since=<a quarter hour's start, tree order>: also what they all spent since, retired ones included, for whoever answers for them all (`spent`).",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
@@ -2032,10 +2065,12 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
-    rows: { read: 69, written: 0 },
+    // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
+    // what was charged and what runs now by size, at most 8.
+    rows: { read: 178, written: 0 },
     summary:
-      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2075,6 +2110,17 @@ const TENANT_ROUTES: readonly Route[] = [
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
+    aspect: "spent",
+    method: "GET",
+    path: "/agents/spent",
+    accepts: [principal],
+    subrequests: 1,
+    // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
+    rows: { read: 745, written: 0 },
+    summary:
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on and what those below it spent, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. &of=<which of those days, the first 0>: the agents and the things are of that day alone. The Tenant's owners.",
+  },
+  {
     aspect: "listing",
     method: "POST",
     path: "/agents/startable",
@@ -2094,7 +2140,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 2, // As /agents/listing.
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there. &retired=1: those that have retired too, with their last words, where they said anything.",
     // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
     // conversation, its chain and two index seeks more.
     rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
@@ -2195,8 +2241,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
-    rows: { read: 20, written: 0 },
+      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted, each with whether it's public and whether the reader changes that role there; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
+    // Up to 1,000 of the home's looked through (about 3 rows each: 3,126 for an agent with a role in a few of 1,000), and
+    // each of the page's ranked for the agent and for the reader (887 for a page of 50 of 60).
+    rows: { read: 4_500, written: 0 },
   },
   {
     aspect: "views",
@@ -2205,10 +2253,11 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [
       service(["api"], "codespaces-start"),
       service(["auth"], "repo-stands"),
+      service(["auth"], "session"),
     ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628); and as it starts with no repository named, which one to clone (githost#938).",
     rows: { read: 2000, written: 0 },
   },
   {
@@ -2448,7 +2497,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. `questions`: its newest open questions to people, at most 3, in repositories it reads now. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
     // At its home, 32 at most, and a row for each agent it wrote to or mentioned. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
@@ -2464,6 +2513,16 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 4, written: 3 },
   },
   {
+    aspect: "waiting",
+    method: "POST",
+    path: "/waiting/closed",
+    accepts: [principal, service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked by message, at its home. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
+    rows: { read: 4, written: 3 },
+  },
+  {
     aspect: "status",
     method: "GET",
     path: "/statuses/beside",
@@ -2476,4 +2535,10 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };
+export {
+  KEY_ACCOUNTS,
+  KEY_REPOS,
+  MAX_DELIVER_EVENTS,
+  MAX_RECEIVE_ITEMS,
+  TENANT_ROUTES,
+};

@@ -37,6 +37,7 @@ import {
 } from "@githost/lib/shed";
 import { isSeal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import { LFS_NOT_KEPT } from "@githost/lib/lfs";
 import type { Fetcher } from "@cloudflare/workers-types";
 
 /** RepoService calls per request at most: the first, then grant-pending's waits and one retry with a fresh seal (grant-stale, or repo refusing a cached seal). */
@@ -51,6 +52,9 @@ export const MAX_UPLOAD_REQUEST = 16 * 1024 * 1024;
 /** `/<name>.git/…` (the acceptance org's) or `/<owner>/<name>.git/…`; `.git` optional. */
 const GIT_PATH =
   /^\/([^/]+?)\/([^/]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+
+/** git-lfs's calls, all under `info/lfs/` beside git's own. */
+const LFS_PATH = /^\/[^/]+(?:\/[^/]+)?\/info\/lfs\/./;
 
 /** What auth's verify answered for a credential: a seal, or a refusal (bad credential, its agent ended, or rate). */
 export type Verified =
@@ -366,6 +370,19 @@ function isSealRefusal(e: unknown): e is HttpError {
   );
 }
 
+/**
+ * git-lfs's answer: githost keeps none of its files, in words it prints. The same for every path, so
+ * it says nothing of whether a repository is there. A 404 to its question about locks lets a push go
+ * on without them.
+ */
+async function lfsNotKept(req: Request): Promise<Response> {
+  await req.body?.cancel();
+  return new Response(JSON.stringify({ message: LFS_NOT_KEPT }), {
+    status: 404,
+    headers: { "content-type": "application/vnd.git-lfs+json", ...NO_CACHE },
+  });
+}
+
 /** Handle one git request. `rid` names it in logs and claims. */
 export async function serveGit(
   req: Request,
@@ -373,6 +390,7 @@ export async function serveGit(
   rid: string,
 ): Promise<Response> {
   const url = new URL(req.url);
+  if (LFS_PATH.test(url.pathname)) return await lfsNotKept(req);
   const route = gitRoute(url);
   if (route === null) return text(404, "not found");
   let service: Service;
@@ -922,7 +940,7 @@ function isRefusedLine(v: Refused | { rest: Framed }): v is Refused {
 export const MAX_PUSH_BODY = 100_000_000;
 
 /** Why a push was refused for its size, as git prints it ("remote unpack failed: …"). */
-export const PUSH_TOO_LARGE = `this host takes at most ${String(MAX_PUSH_BODY / 1e6)} MB in one push, and nothing was stored. Bring a history this large as an import`;
+export const PUSH_TOO_LARGE = `this host takes at most ${String(MAX_PUSH_BODY / 1e6)} MB in one push, and nothing was stored. If your change is small, run git fetch and push again. If the history really is this large, bring it as an import`;
 
 /** What git prints beside each ref of a push refused for its size. */
 export const PUSH_TOO_LARGE_REF = `push over ${String(MAX_PUSH_BODY / 1e6)} MB`;

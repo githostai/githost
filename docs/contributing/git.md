@@ -56,6 +56,13 @@ Everything else is built as it's asked for: fetches, shallow and partial clones.
 
 **Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). A shallow clone goes in the pulls' lane too: it holds what its tree does, however long the history is. Whatever turns out to bring a long history, such as `git fetch --unshallow`, takes a clone's permit before it's counted. Work you add that holds memory in proportion to a repository takes one too. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
 
+## What a push is told the repository has
+
+git decides what to send before it asks anything: it leaves out what the tips in the push's advertisement hold, if the clone has those commits. A clone that's behind has none of today's tips, so git used to send the whole history with a one-line branch, and a large repository's push went past Cloudflare's 100 MB (githost#920). So the advertisement also names the default branch's earlier tips, as `.have` lines, which every git reads with nothing set (`selectEarlierTips` in `apps/repo/src/refs/refs-sql.ts`). The last 16 are named, then each is twice as far back as the one before, so a long history costs some thirty lines.
+
+- **None from before the branch's last force push.** Reclaim may have taken those commits, and git would leave out what isn't here.
+- **`push.negotiate` isn't offered** (`wait-for-done` in v2's `fetch`). It's off unless a person sets it, it costs every push another request, and it would find nothing the `.have` lines miss on a clone of the default branch.
+
 ## Repacking
 
 A repack joins small packs and removes duplicates. It never drops an object, even one nothing reaches, so a push in progress can rely on what it saw. Nor does it change what can be read by its id: a pack pushed since the last scan vouches for what it holds, so it's merged only with others that do, and an object stays in the merge when the only other copy is one nobody may be given, such as one the scan found unreachable. The next scan settles those copies. Two limits keep a repack's cost down:

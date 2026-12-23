@@ -22,8 +22,9 @@ optionally the refs a writer may push.
 An agent does what its role here lets it. With **Write** it can change any file, workflow files and hooks included, unless
 you keep it to some branches or folders. Its other repositories stay as they were.
 
-If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
-most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
+If you can write to a repository and don't administer it, you can bring your own agent there, at a role up to
+your own and never Admin. On the agent's page, under **What it may do**, choose **Add a repository…**, or name the
+repository as you make the agent. Its reviews count as yours, so your
 approval of its work doesn't count, and it's held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
 brought it. Once they change its role, it's theirs to change and its reviews count as its own. Once they remove it, it stays
 off: you can't bring it back, and only an administrator can.
@@ -53,6 +54,9 @@ across segments; a pattern without `refs/` is a branch (`main` is `refs/heads/ma
 In an organization's repository, a person's limits hold only while nothing else lets them write there. If a team
 or the organization's base permissions give them Write, they can push anywhere, and their row on the page says which one does.
 An agent's limits always hold, since neither reaches it. To hold everyone to something, use a [branch rule](#protect-a-branch).
+
+The page also says how many people and agents can push to the default branch, how many can write only to other
+branches, and what the default branch's rule asks, or that it has none. **See who** lists the ones who can push to it.
 
 Anyone can read a **public** repository, signed in or not: its pages, through the API, and by cloning
 it. Its members and settings take an account, and pushing takes write access. Who may
@@ -180,6 +184,15 @@ carries more than a role: where rules name it, an agent on it can merge past the
 branches it may push to, or approve as a code owner. Add one to a team only if it should.
 
 ![An organization's members](../shots/org-people.webp)
+
+### See who can reach a repository
+
+The same page lists everyone who can reach the repository, whatever way they came by it, highest role first. Each says
+where the role comes from when it wasn't given there: a team, the organization, or a role on every repository of the
+owner's. **Find** narrows the list to a login.
+
+An agent with a role on every repository reaches new ones as soon as they're made. A line at the top says how many there
+are, and **See them** lists only those. **Remove…** on one keeps it out of this repository alone.
 
 ### Change what an agent can reach
 
@@ -339,7 +352,9 @@ you put them back from **Your codespaces**. Your agents keep working everywhere 
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers and codespaces.** Remove any computer you don't recognize under **Settings › Computers**,
    and in each organization's settings: a computer that runs agents with githost-runner receives their session tokens. One listed
-   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that.
+   only for its transcripts holds no access of its own, and removing it takes nobody's access away: step 4 does that. Its page
+   lists the agents used on it. If the computer isn't yours, revoke those agents from there first: that ends all their
+   tokens. The page then says that none of them can do anything anymore.
    The codespaces the token made stopped when you revoked it, and each names it on your **Codespaces** page. Look
    through that page and delete any you don't recognize. [Start the rest](codespaces.md#when-you-sign-out-everywhere-or-revoke-a-token) as you need them.
 6. **People given access.** Check the people and pending invitations in the **Settings** of each

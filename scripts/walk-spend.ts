@@ -1,0 +1,163 @@
+// `SEED_SPEND_DAYS=26 node scripts/look.ts --walk scripts/walk-spend.ts`: from Home, somebody finds which of their
+// agents spent the most, since when, and on what, and the rows add up to what they were told in all (githost#388).
+import type { Walk } from "./look.ts";
+
+export default async function walk({ page, base, shot, check }: Walk) {
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(base);
+      await shot(`home-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(base);
+  // The seed's last days cost several times the ones before: a usual day is one from before they rose.
+  const card = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  check(
+    "Home says since when spending is high, or what a usual day was",
+    /high since|usual/i.test(card),
+    /.{0,120}(?:high since|usual).{0,120}/i.exec(card)?.[0] ?? card.slice(-600),
+  );
+  // What cloud machines used is a line of its own, and each amount opens the Usage page it's from (githost#919).
+  const line = page
+    .locator("#spend-h")
+    .locator("xpath=ancestor::section[1]//p[contains(., 'On cloud machines')]");
+  check(
+    "Home says what cloud machines used this month",
+    (await line.count()) === 1,
+    card.slice(-600),
+  );
+  for (let i = 0, n = await line.locator("a").count(); i < n; i++) {
+    const amount = await line.locator("a").nth(i).innerText();
+    await line.locator("a").nth(i).click();
+    await page.waitForURL("**/settings/billing**");
+    const said = (await page.locator("#machines").innerText()).replace(
+      /\s+/g,
+      " ",
+    );
+    const usd = /\$[\d,.]+/.exec(amount)?.[0] ?? "none";
+    check(
+      `its Usage page says ${usd} too`,
+      said.includes(usd),
+      said.slice(0, 200),
+    );
+    await shot(`machines-${String(i)}`, true);
+    await page.goto(base);
+  }
+  const high = page.locator("h1 a", { hasText: "the usual" });
+  check("the heading's words on spending are a link", (await high.count()) > 0);
+  if ((await high.count()) > 0) {
+    await high.click();
+    await page.waitForURL("**/agents/spend");
+    await page.goto(base);
+  }
+  await page.getByRole("link", { name: "Which agents, and on what" }).click();
+  await page.waitForURL("**/agents/spend");
+  const dollars = (text: string): number =>
+    Number(/\$([\d,.]+)/.exec(text)?.[1]?.replaceAll(",", "") ?? 0);
+  for (const [name, link] of [
+    ["week", "7 days"],
+    ["30-days", "30 days"],
+    ["month", "This month"],
+    ["day", "This month"],
+    ["today", "Today"],
+  ] as const) {
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await page.waitForLoadState();
+    if (name === "day") {
+      // The day that cost most, by its bar; then the day before it and back, and the page is of the same day.
+      const most = page.locator(".sd-day.said a");
+      const cost = dollars(await most.locator(".sr-only").innerText());
+      await most.click();
+      await page.waitForURL("**day=**");
+      const at = page.url();
+      const big = await page.locator(".sp-big").innerText();
+      check(
+        "day: what its bar said is what the page says",
+        Math.abs(dollars(big) - cost) < 1,
+        { big, cost },
+      );
+      const beside = page.getByRole("navigation", { name: "Another day" });
+      // The days beside it are those something was spent in: the made-up team may have only the one.
+      const back = beside.getByRole("link", { name: /^The day before/ });
+      if ((await back.count()) > 0) {
+        await back.click();
+        await page.waitForURL((u) => u.href !== at);
+        await beside.getByRole("link", { name: /^The day after/ }).click();
+        await page.waitForURL(at);
+      }
+      // A day nothing was spent in, as a link kept from before may name: it says so, and leads on.
+      const none = page.locator(".sd-day:not(:has(a))").last();
+      const date = await none.locator(".sr-only").innerText();
+      const empty = new URL(at);
+      empty.searchParams.set(
+        "day",
+        `${(empty.searchParams.get("day") ?? "").slice(0, 8)}${(/ (\d+):/.exec(date)?.[1] ?? "").padStart(2, "0")}`,
+      );
+      await page.goto(empty.href);
+      const says = await page.locator(".sp-big").innerText();
+      check(
+        "day: one with nothing spent says so, and leads on to the others",
+        says.startsWith("Nothing spent on ") &&
+          (await beside.getByRole("link").count()) > 1,
+        says,
+      );
+      await shot("spend-day-empty", true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await shot("spend-day-empty-phone-dark", true);
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(at);
+    }
+    const total = dollars(await page.locator(".sp-big").innerText());
+    check(`${name}: something was spent`, total > 0, total);
+    for (const list of ["Which agents", "What it went to"]) {
+      const rows = await page
+        .getByRole("list", { name: list, exact: true })
+        .locator('xpath=ancestor::*[contains(@class,"sp-rows")]')
+        .locator(".sp-amt")
+        .allTextContents();
+      const sum = rows.reduce((n, r) => n + dollars(r), 0);
+      // Each row is rounded for itself to a cent, and the total to a dollar from $1,000.
+      check(
+        `${name}, ${list}: the rows add up to the total`,
+        Math.abs(sum - total) <= rows.length * 0.01 + 1,
+        { sum, total },
+      );
+    }
+    await shot(`spend-${name}`, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const wide = Number(
+      await page.evaluate("document.documentElement.scrollWidth"),
+    );
+    check(`${name}: fits a phone`, wide <= 390, wide);
+    if (name !== "today") {
+      const days = await page.locator(".sd-day").all();
+      const bars = await Promise.all(
+        days.map(async (d) => ({
+          usd: dollars(await d.locator(".sr-only").innerText()),
+          high: (await d.locator("i").boundingBox())?.height ?? 0,
+        })),
+      );
+      const top = bars.reduce((a, b) => (b.usd > a.usd ? b : a));
+      check(
+        `${name}: a bar is as tall as its day's share of the most`,
+        bars.every(
+          (b) =>
+            b.usd < top.usd * 0.05 ||
+            Math.abs(b.high / top.high - b.usd / top.usd) < 0.03,
+        ),
+        bars.filter((b) => b.usd > top.usd / 3),
+      );
+    }
+    await shot(`spend-${name}-phone`, true);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await shot(`spend-${name}-phone-dark`, true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await shot(`spend-${name}-dark`, true);
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+}

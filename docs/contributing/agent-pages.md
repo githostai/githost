@@ -77,6 +77,25 @@ have open; a part with a form they're filling in waits. A list's rows and a cont
 `data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
 to what the page drew listens for `githost:page-written` and adds to it again.
 
+## What it asks to run is answered on its page
+
+`AskToRun.astro` draws the question Claude Code has open in the agent's session, and `lib/account/asked-to-run.ts` decides
+which one and what to say became of it. auth has the question, says what may be answered to it now (`can`), and judges the
+answer again when it's sent, so the page never offers what would be refused. What keeps a press from meaning something its reader didn't:
+
+- **All of it is read first.** Everything the step was given comes before the buttons, each field nobody drew by its name
+  and value, and each character nobody sees as its code (`@githost/lib/unseen`). The answer carries the digest of what was shown.
+- **A question stays where it is.** `AskedHere.astro` puts its id in the address, and the open page keeps asking for that
+  one. The next one comes by a press of its own, where neither answer was.
+- **A tap on its way lands on nothing.** Presses are held back for 0.7 seconds after a page with a question on it has opened, and
+  each time one appears, changes or moves by itself, and the card keeps its height.
+- **No buttons where nobody would hear.** With the agent's computer not connected, or nothing on it listening, the card says so
+  in place of them, and looks again every 15 seconds.
+- **Nothing is said before it's known.** An answer is "sending" until the agent's side takes it, and "Allowed" once the step has
+  started. While it's on its way the page looks again after 2 seconds, and then less and less often.
+
+`ASK=run node apps/web/test/review-serve.ts` serves a page with one open. The file says what else `ASK` takes.
+
 ## An answer goes under the message it answers
 
 An agent answers in its session, where it read the message, so the page asks auth what it said there (`GET /answers`, one call for
@@ -150,6 +169,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
+- **Whether the agent has read its goal** is on a line under it while it hasn't, in the words a message waits with
+  (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
+  page of their own (`goals.astro`, `lib/account/goals-of.ts`), since reading them is a call the agent's page has no room for.
 - **What it needs from you is the header's second line.** A goal that says it's done, to whoever set it or
   whom the agent answers to directly (`spoke-words.ts` `goalWaitsOn`; one an agent above it set is that agent's to
   answer first, and anyone above may still answer it at the goal), puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
@@ -203,6 +225,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   - Whoever manages it (auth's `may.manages`) adds a repository there, which gives it write, and takes one away after a
     confirmation in place. Another role, or a limit to some branches or folders, is chosen on the repository's
     Collaborators page.
+  - Its saved keys are listed here and nowhere else on the page, those a person or an organization gave it by name first
+    (`agent-keys.ts`, one call that asks each keys object). Taking one away is asked on the key's own page. A key given to
+    a repository isn't its own, so the section says in words that it has those too.
   - Its switch is offered to whoever may turn it (`may.startSwitch`), who isn't always the same person.
   - Taking a repository away takes it from the agents below too, so the confirmation says so when there are any.
     Adding it again gives it back to this agent alone.

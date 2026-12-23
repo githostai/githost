@@ -4,7 +4,7 @@
 // administrator to grant one), checks the origins and keeps the audit; a value is never here, since it
 // stays the Actions secret's.
 //
-// Subrequests: the caller (CALLER_CALLS), the directory's row (1), the Repo (1).
+// Subrequests: the caller (CALLER_CALLS), the directory's row (1), the Repo (1, and 2 to grant one).
 import { repoByName } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";

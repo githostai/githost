@@ -642,7 +642,7 @@ async function engine<T>(
   const answer =
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
-    // hot read reaches the engine once a day, or after a repack drops packs (code-cache.ts).
+    // hot read reaches the engine once a day, or after a rewrite lets objects go (code-cache.ts).
     (await cachedRead<T>(
       context.env.reads,
       {
@@ -1151,8 +1151,7 @@ const PULL_PER_PAGE = 30;
 /**
  * The pull request `call` names, as its files, commits and text compare it: its head, and its base
  * branch's tip while it's open (the recorded base once it's merged or closed, as GitHub shows a
- * closed pull's diff). 404 when there's no such pull request; 410 once a removal let go of its
- * commits.
+ * closed pull's diff). 404 when there's no such pull request; 410 when its commits aren't here.
  */
 function pullSides(call: CodeCall): {
   readonly base: { readonly ref: string; readonly oid: string };
@@ -1162,11 +1161,13 @@ function pullSides(call: CodeCall): {
   const n = call.pull ?? fail(400, "pull is required");
   const row = PullsSql.selectRow(sql, n);
   if (row === undefined) return fail(404, "pull request not found");
-  // Its commits went with a commit removed for good (packs/removal-ops.ts): nothing to compare.
-  if (PullsSql.isLetGo(sql, n))
+  const gone = PullsSql.letGoWhy(sql, n);
+  if (gone !== undefined)
     return fail(
       410,
-      "this pull request's commits were removed from the repository for good, so its changes can't be shown",
+      gone === "copied"
+        ? "this pull request was copied from GitHub without its commits, so its changes can't be shown here"
+        : "this pull request's commits were removed from the repository for good, so its changes can't be shown",
     );
   const open =
     row.mergedAt === null && IssuesSql.selectRow(sql, n)?.state === "open";
@@ -1532,6 +1533,10 @@ async function markdown(call: CodeCall, p: Params): Answer<"markdown"> {
   if (shas !== undefined && shas !== null)
     if (!Array.isArray(shas) || !shas.every((s) => typeof s === "string"))
       return fail(400, "shas must be strings");
+  const github = p.github;
+  if (github !== undefined && github !== null)
+    if (!Array.isArray(github) || !github.every((i) => Number.isInteger(i)))
+      return fail(400, "github must be the numbers of docs");
   const refs = p.refs;
   if (
     refs !== undefined &&
@@ -1550,6 +1555,7 @@ async function markdown(call: CodeCall, p: Params): Answer<"markdown"> {
   return engine<CodeActions["markdown"]["answer"]>(call, "markdown", {
     ...(readable === undefined ? {} : { readable }),
     docs,
+    ...(github === undefined || github === null ? {} : { github }),
     shas: shas ?? [],
     refs: {
       issues: given.issues ?? {},

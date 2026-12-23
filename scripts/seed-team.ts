@@ -23,6 +23,8 @@
 //               harbor/program's main fails with nobody on it; runner-pool's budget ran out under runner-cloud;
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
 //   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
+//   a night     four agents pushing to harbor/host until morning, with SEED_NIGHT=1 (scripts/seed-night.ts)
+//   access      with SEED_ACCESS=1: people beside mara, different roles, a dozen keys, and names that look alike (below)
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
 // afterwards, from the `clock` this writes (demo-team runs it). Commit dates and reported turns say their own hours. Each step that fails
@@ -32,13 +34,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
-import { claimFirstAdminSession } from "../tests/signin/claim.ts";
+import { claimFirstAdminSession, signInByLink } from "../tests/signin/claim.ts";
 import {
   before as saidBefore,
   body as longBody,
+  decided,
+  linked,
   since as saidSince,
   title as longTitle,
 } from "./seed-long-issue.ts";
+import { minutesSinceTwo, NIGHT_AGENTS, nightActs } from "./seed-night.ts";
 import { longTranscript } from "./seed-transcript.ts";
 import { stated } from "../tests/runner/stated.ts";
 
@@ -56,8 +61,13 @@ const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
 /** Five messages and their answers in one morning, one to an agent eight deep (below). */
 const MORNING = process.env.SEED_MORNING === "1";
+/** Four agents at work in harbor/host all night, and what they did between two and three (scripts/seed-night.ts). */
+const NIGHT = process.env.SEED_NIGHT === "1";
+/** Who can change what, and who has which key, at the size of a real program (below). */
+const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
-const LONG_ISSUE = process.env.SEED_LONG_ISSUE === "1";
+const PINNED = process.env.SEED_LONG_ISSUE === "pinned";
+const LONG_ISSUE = PINNED || process.env.SEED_LONG_ISSUE === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -1218,14 +1228,23 @@ if (LONG_ISSUE) longIssue();
 function longIssue(): void {
   const from = 995;
   const opened = 560;
-  const comment = async (by: string, text: string): Promise<void> => {
-    await call(
+  const comment = async (by: string, text: string): Promise<number> => {
+    const made = await call(
       "POST",
       `/api/v3/repos/${HOST}/issues/${String(issueNumbers.get("deleted"))}/comments`,
       tok(by === "mara" ? P : by),
       { body: text },
     );
+    return Number(made.id);
   };
+  const pin = async (id: number): Promise<void> => {
+    await call(
+      "PUT",
+      `/api/v3/repos/${HOST}/issues/comments/${String(id)}/pin`,
+      tok("lead"),
+    );
+  };
+  let first = 0;
   at(from, "issue deleted", async () => {
     const made = await call(
       "POST",
@@ -1236,33 +1255,51 @@ function longIssue(): void {
     issueNumbers.set("deleted", Number(made.number));
   });
   saidBefore.forEach(([by, text], i) =>
-    at(from - 5 - i * 4.5, `issue deleted, comment ${String(i + 1)}`, () =>
-      comment(by, text),
+    at(
+      from - 5 - i * 4.5,
+      `issue deleted, comment ${String(i + 1)}`,
+      async () => {
+        const changes = PINNED && i + 1 === decided.changed;
+        const id = await comment(by, changes ? linked(text, first) : text);
+        if (!PINNED) return;
+        if (i + 1 === decided.first) first = id;
+        if (i + 1 === decided.first || changes) await pin(id);
+      },
     ),
   );
-  // What the page itself posts once it's in view (components/collab/Opened.astro).
-  at(opened, "mara opens issue deleted", async () => {
-    const { id } = await call("GET", `/api/v3/repos/${HOST}`, maraToken);
-    const r = await fetch(`${BASE}/-/read/opened`, {
-      method: "POST",
-      headers: {
-        cookie: `githost_session=${maraSession}`,
-        origin: BASE,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        repoId: id,
-        type: "Issue",
-        number: issueNumbers.get("deleted"),
-        at: Date.now(),
-      }),
-    });
-    if (!r.ok) throw new Error(`opened -> ${String(r.status)}`);
+  // What the page itself posts: once it's in view (components/collab/Opened.astro), and how far she got as she leaves
+  // it (components/collab/LeftOff.astro), which is all of it.
+  at(opened, "mara reads issue deleted", async () => {
+    const { id: repoId } = await call(
+      "GET",
+      `/api/v3/repos/${HOST}`,
+      maraToken,
+    );
+    const page = {
+      repoId,
+      number: issueNumbers.get("deleted"),
+      at: Date.now(),
+    };
+    for (const [path, body] of [
+      ["/-/read/opened", { ...page, type: "Issue" }],
+      ["/-/read/reached", page],
+    ] as const) {
+      const r = await fetch(`${BASE}${path}`, {
+        method: "POST",
+        headers: {
+          cookie: `githost_session=${maraSession}`,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`${path} -> ${String(r.status)}`);
+    }
   });
   saidSince.forEach(([by, text], i) =>
-    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, () =>
-      comment(by, text),
-    ),
+    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, async () => {
+      await comment(by, text);
+    }),
   );
 }
 
@@ -1983,6 +2020,8 @@ const crewSpend = async (name: string, usd: number, m: number) => {
   );
 };
 const crewLive: Member[] = [];
+/** Those of the crews that were retired, which nothing can be given to. */
+const crewRetired = new Set<string>();
 if (tailSize > 0) {
   const scale = tailSize / 170;
   const size = (c: Crew): number => Math.round(c.size * scale);
@@ -2013,6 +2052,8 @@ if (tailSize > 0) {
         if (n % 16 === 5) at(m - 6, `status ${name}`, () => crewSays(name));
         continue;
       }
+      const retires = n % 6 === 1 && c.kind !== "trial-runner";
+      if (retires) crewRetired.add(name);
       const member = mate(name, c.lead, "ended");
       const s = () => String(sessions.get(name));
       at(m - 2, `start ${name}`, () => start(member));
@@ -2024,7 +2065,7 @@ if (tailSize > 0) {
       });
       at(m - 24, `end ${name}`, async () => {
         // One in six was retired when it finished.
-        if (n % 6 === 1 && c.kind !== "trial-runner")
+        if (retires)
           await call(
             "POST",
             `/api/v3/users/${login(name)}/retire`,
@@ -2354,6 +2395,64 @@ function coming(): void {
 
 if (MORNING) morning();
 
+// ---- SEED_NIGHT=1: a busy night in harbor/host (scripts/seed-night.ts).
+function night(): void {
+  const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
+  // The day this seeds ends now and is about 17 hours long, so the whole night has to fit in it.
+  if (two < 215 || two > 680)
+    throw new Error(
+      "SEED_NIGHT=1 needs it to be between 5:35 AM and 1:20 PM where the browser is: set LOOK_ZONE to a zone where it is",
+    );
+  for (const [i, name] of NIGHT_AGENTS.entries()) {
+    const member = mate(name, "lead", "ended");
+    at(two + 285 - i, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    at(two + 280 - i, `start ${name}`, () => start(member));
+    at(two - 211 - i, `end ${name}`, async () => {
+      const s = String(sessions.get(name));
+      await crewSpend(name, 1.6 + i * 0.3, two - 211 - i);
+      await call(
+        "POST",
+        `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+        tok("lead"),
+      );
+      await take(s, { ok: true, kept: [] });
+    });
+  }
+  for (const act of nightActs()) {
+    const m = two - act.after;
+    at(m, `${act.who} at ${String(act.after)} past two`, async () => {
+      if ("issue" in act) {
+        await call(
+          "POST",
+          `/api/v3/repos/${HOST}/issues`,
+          await asAgent(act.who),
+          { title: act.issue, body: act.body },
+        );
+        return;
+      }
+      const author = { login: login(act.who), token: tok(act.who) };
+      const own = `agents/${act.who}`;
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      const there = git("branch", "-r").includes(`origin/${own}`);
+      git(
+        "checkout",
+        "-q",
+        "-B",
+        `seed/${act.who}`,
+        act.push === "own" && there ? `origin/${own}` : "origin/main",
+      );
+      commit(author, act.title, act.files, ago(m));
+      push(author, act.push === "main" ? "main" : own);
+    });
+    // The clock spreads what an act recorded up to the next act, so each has one a minute on to hold its time.
+    at(m - 1, "a minute goes by", async () => undefined);
+  }
+}
+if (NIGHT) night();
+
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
 // one of mara's was started on her own laptop, which is off.
@@ -2424,6 +2523,273 @@ function held(): void {
   });
 }
 if (MORNING) held();
+
+// ---- SEED_ACCESS=1: who can change what, and who has which key, once nobody remembers handing it out, for trying the
+// pages that show it and take it away (githost/githost#388):
+//
+//   people      tomas administers harbor/host, ines writes there and has an agent of her own, noor and ruth read it
+//   roles       of the crews in harbor/host, some only read or triage, the docs agents write under docs/ on their own
+//               branches, and box-trial-9 has Admin, which nobody meant it to keep; release-notes-old has Admin on
+//               every repository of harbor's, new ones included, and no-budget Write on them all
+//   repository  harbor/charts, where two agents work; harbor/books still has none
+//   keys        eight of harbor's and four of harbor/host's: one that sixteen agents have by name, one a whole
+//               repository has, one a lead passed on, one with an end, one nobody has, and one name saved twice
+//   computers   three where mara's agents worked in a Claude Code window: her laptop, her old one, last used three weeks
+//               ago, and one nobody knows
+//   names       two agents called reviewer (harbor's and ines's), four that start with release-notes, and one as long
+//               as a name can be, whose status is as long as people write them; one has no budget, and one no status
+const CHARTS = `${ORG}/charts`;
+/** 39 characters, the most a name can have. */
+const LONGEST = "checks-every-chart-against-last-years-1";
+function access(): void {
+  // Three computers of mara's, as githost's plugin names one when an agent begins there (githost/githost#916): the laptop
+  // she uses, the one she used three weeks ago, and one nobody here knows, where two agents worked.
+  const works = async (token: string, id: string, name: string) => {
+    await mcpTool(token, "begin_session", {
+      native_id: `on-${id}`,
+      machine_id: id,
+      machine_name: name,
+    });
+  };
+  const DAY = 24 * 60;
+  at(20 * DAY, "first-try works on mara's old laptop", async () => {
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "first-try",
+    });
+    who.set("first-try", {
+      login: `${P}/first-try`,
+      token: String(made.token),
+    });
+    await works(String(made.token), "maras-old-laptop", "Maras-MacBook-Air");
+  });
+  // The story's time runs evenly between two acts, so this one ends that day there.
+  at(20 * DAY - 1, "the old laptop's day ends", () => Promise.resolve());
+  at(9, "first-try works on mara's laptop", () =>
+    works(tok("first-try"), "maras-new-laptop", "Maras-MacBook-Pro"),
+  );
+  at(8, "two agents work on a computer nobody knows", async () => {
+    await works(tok("reviewer"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+    await works(tok("release-notes-old"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+  });
+  const collaborator = (repo: string, who: string, body: J) =>
+    call("PUT", `/api/v3/repos/${repo}/collaborators/${who}`, maraToken, body);
+  at(30, "make harbor/charts", async () => {
+    await call("POST", `/api/v3/orgs/${ORG}/repos`, maraToken, {
+      name: "charts",
+      private: true,
+      auto_init: true,
+      description: "The charts themselves.",
+    });
+  });
+  const people: readonly (readonly [string, string | null])[] = [
+    ["tomas", "admin"],
+    ["ines", "push"],
+    ["noor", "pull"],
+    ["ruth", null],
+  ];
+  for (const [name, role] of people)
+    at(29, `${name} joins harbor`, async () => {
+      await call("PUT", `/api/admin/accounts/${name}`, maraToken, {
+        token: false,
+      });
+      const link = await call("POST", "/api/admin/signin/links", maraSession, {
+        login: name,
+      });
+      const { token } = await signInByLink(BASE, String(link.url), name, name);
+      await call("PUT", `/api/admin/orgs/${ORG}/members/${name}`, maraToken, {
+        role: "member",
+      });
+      if (role !== null) await collaborator(HOST, name, { permission: role });
+      if (name !== "ines") return;
+      const made = await call("POST", "/api/v3/user/agents", token, {
+        name: "reviewer",
+        display_name: "Ines's reviewer",
+        repositories: [HOST],
+        role: "write",
+      });
+      agentIds.set("ines/reviewer", idOf(made));
+      who.set("ines/reviewer", {
+        login: "ines/reviewer",
+        token: String(made.token),
+      });
+      await call("POST", "/api/v3/user/statuses", String(made.token), {
+        text: "Reading what ines asked for before she does.",
+      });
+    });
+
+  // Look-alikes, and the ones a list finds hard to draw.
+  const named: readonly (readonly [string, string, string | undefined])[] = [
+    ["reviewer", "lead", "Reviewing whatever waits longest."],
+    ["release-notes", "lead", "Writing up this week's release."],
+    [
+      "release-notes-2",
+      "lead",
+      "- the changelog is written\n- two pictures are still to take\n- nobody has read it through",
+    ],
+    [
+      "release-notes-check",
+      "lead",
+      "`pnpm docs:check` fails on one link, and I'm finding out which page moved.",
+    ],
+    [
+      LONGEST,
+      "lead",
+      Array.from(
+        { length: 9 },
+        (_, i) =>
+          `Chart ${String(i + 1)} of 9 agrees with last year's, but for one sounding near the breakwater that moved by half a meter, and I've asked the harbor office which is right.`,
+      ).join(" "),
+    ],
+  ];
+  for (const [name, by, says] of named) {
+    at(28, `make ${name}`, () => makeCrewmate(name, by, 2, false));
+    if (says !== undefined)
+      at(26, `status ${name}`, async () => {
+        await call("POST", "/api/v3/user/statuses", tok(name), { text: says });
+      });
+  }
+  // mara's own two, on every repository harbor has or makes later: neither was added to harbor/host.
+  for (const [name, role] of [
+    ["release-notes-old", "admin"],
+    ["no-budget", "write"],
+  ] as const)
+    at(28, `make ${name}`, async () => {
+      const made = await call("POST", `/api/v3/orgs/${ORG}/agents`, maraToken, {
+        name,
+        repositories: "all",
+        role,
+      });
+      agentIds.set(login(name), idOf(made));
+      who.set(name, { login: login(name), token: String(made.token) });
+    });
+  for (const name of ["reviewer", "release-notes"])
+    at(27, `${name} works in harbor/charts`, async () => {
+      await collaborator(CHARTS, login(name), { permission: "push" });
+    });
+
+  // The crews' roles in harbor/host, those still there.
+  const crewOf = (kind: string): string[] =>
+    CREWS.filter((c) => c.kind === kind).flatMap((c) =>
+      Array.from(
+        { length: Math.round((c.size * tailSize) / 170) },
+        (_, i) => `${kind}-${String(i + 1)}`,
+      ).filter((name) => !crewRetired.has(name)),
+    );
+  const roles: readonly (readonly [string, J])[] = [
+    ["git-row", { permission: "pull" }],
+    ["rev", { permission: "triage" }],
+    [
+      "docs-pass",
+      { permission: "push", refs: ["refs/heads/docs/*"], paths: ["docs/"] },
+    ],
+  ];
+  at(24, "the crews' roles in harbor/host", async () => {
+    for (const [kind, body] of roles)
+      for (const name of crewOf(kind))
+        await collaborator(HOST, login(name), body);
+    await collaborator(HOST, login("review-lead"), { permission: "maintain" });
+    if (crewOf("box-trial").includes("box-trial-9"))
+      await collaborator(HOST, login("box-trial-9"), { permission: "admin" });
+  });
+
+  // Every key is made up, and its address answers nobody.
+  const key = (host: string, path: string) => ({
+    value: "not-a-real-key",
+    where: {
+      hosts: [host],
+      headers: [{ header: "authorization", how: "bearer" }],
+      calls: [{ name: "its work", method: "POST", path }],
+    },
+  });
+  const agents = (names: readonly string[]) => names.map(login);
+  const day = 24 * 60 * 60_000;
+  const ours: readonly (readonly [string, string, readonly string[]])[] = [
+    [
+      "CLOUDFLARE_API_TOKEN",
+      "Puts the harbor's sites live.",
+      [
+        "lead",
+        "platform-head",
+        "pack-upkeep",
+        "release-notes",
+        "box-trial-9",
+        LONGEST,
+        ...crewOf("shots").slice(0, 10),
+      ],
+    ],
+    ["NPM_TOKEN", "Publishes the harbor's packages.", ["release-notes"]],
+    [
+      "TIDE_TABLES_KEY",
+      "Reads the tide tables.",
+      ["lead", ...crewOf("bench").slice(0, 3)],
+    ],
+    ["DEPLOY_TOKEN", "Puts the host live.", ["platform-head"]],
+    ["ERRORS_READ_KEY", "", ["review-lead", "architect"]],
+    ["CHART_PRINTER_KEY", "Sends a chart to the printer in the office.", []],
+    ["WEATHER_API_KEY", "The forecast on the front page.", ["design-chief"]],
+    ["MAIL_SENDING_KEY", "Sends the harbor's letters.", ["docs-lead"]],
+  ];
+  const at20 = `/api/accounts/${ORG}/keys`;
+  for (const [name, about, given] of ours)
+    at(20, `save ${name}`, async () => {
+      await call("POST", at20, maraToken, {
+        name,
+        about,
+        ...key("api.example.com", "/v1/**"),
+        agents: agents(given),
+      });
+    });
+  at(19, "TIDE_TABLES_KEY for whoever works in harbor/host", async () => {
+    await call(
+      "PUT",
+      `${at20}/TIDE_TABLES_KEY/repositories/${encodeURIComponent(HOST)}`,
+      maraToken,
+      {},
+    );
+  });
+  at(19, "WEATHER_API_KEY until next week", async () => {
+    await call(
+      "PUT",
+      `${at20}/WEATHER_API_KEY/agents/${encodeURIComponent(login("design-chief"))}`,
+      maraToken,
+      { until: Date.now() + 7 * day },
+    );
+  });
+  for (const name of ["reviewer", "release-notes-2", "release-notes-check"])
+    at(18, `lead passes CLOUDFLARE_API_TOKEN to ${name}`, async () => {
+      await call(
+        "PUT",
+        `/api/keys/CLOUDFLARE_API_TOKEN/agents/${encodeURIComponent(login(name))}`,
+        tok("lead"),
+        {},
+      );
+    });
+  const hosts: readonly (readonly [string, string, readonly string[]])[] = [
+    [
+      "DEPLOY_TOKEN",
+      "Puts the host live, from its own repository.",
+      ["platform-head", "runner-cloud"],
+    ],
+    ["REGISTRY_TOKEN", "Pulls the engine's image.", crewOf("suite")],
+    ["COVERAGE_KEY", "", []],
+    ["BROWSER_FARM_KEY", "Runs the pages in old browsers.", ["team-pages"]],
+  ];
+  for (const [name, about, given] of hosts)
+    at(17, `save ${name} in harbor/host`, async () => {
+      await call("PUT", `/api/repos/${HOST}/keys/${name}`, maraToken, {
+        about,
+        ...key("build.example.com", "/v2/**"),
+      });
+      for (const g of given)
+        await call(
+          "PUT",
+          `/api/repos/${HOST}/keys/${name}/agents/${encodeURIComponent(login(g))}`,
+          maraToken,
+          {},
+        );
+    });
+}
+if (ACCESS) access();
 
 // runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
 // lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's

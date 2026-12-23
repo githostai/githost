@@ -286,10 +286,11 @@ const KEYS_ROUTES: readonly Route[] = [
     path: "/keys/take",
     accepts: [MANAGE],
     subrequests: 0,
-    // Rows: MAX_TAKEN of one agent's, each a giving and its entry: 1,208 read and 1,002 written. A quarter more. (keys-domain.test.ts "rows at two sizes")
-    rows: { read: 1_510, written: 1_255 },
+    // Rows: everyone's of a key as many agents and repositories have as may: 1,901 read and 1,786 written; MAX_TAKEN of
+    // one agent's take fewer. A quarter more. (account-keys.test.ts and keys-domain.test.ts "rows at two sizes")
+    rows: { read: 2_376, written: 2_232 },
     summary:
-      "Take several uses away at once: Keys.TakeBody, at most Keys.MAX_TAKEN. One that's gone already is no refusal. 204.",
+      "Take several uses away at once: Keys.TakeBody, at most Keys.MAX_TAKEN, or everyone's of one key. One that's gone already is no refusal. 204.",
   },
   {
     aspect: "keys",
@@ -311,6 +312,17 @@ const KEYS_ROUTES: readonly Route[] = [
     rows: { read: 380, written: 0 },
     summary:
       "What one agent was given here and hasn't run out: Keys.Given[], at most one a key. Not whether it may use them now. For its home's list of all it has.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/given-repos",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Two rows each, at most Keys.MAX_GIVEN_REPOS and one more; those that have run out are read past.
+    rows: { read: 1_000, written: 0 },
+    summary:
+      "An organization's keys given to repositories, which whoever writes there has while they work there: Keys.GivenRepos, at most 300 with `more` past them. For its Tenant, which keeps those one agent has.",
   },
   {
     aspect: "keys",
@@ -599,7 +611,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary:
-      "Take several uses away at once (secrets:write): {uses: [{number, user}]}, `user` an agent's id, workflows or mirror. One that's gone already is no refusal. 204.",
+      "Take several uses away at once (secrets:write): {uses: [{number, user}]}, `user` an agent's id, workflows or mirror, or everyone, alone. One that's gone already is no refusal. 204.",
   },
   {
     aspect: "keys",

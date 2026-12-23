@@ -45,6 +45,7 @@ import * as ContentsOps from "./rest/contents-ops.ts";
 import * as ProvenanceOps from "./rest/provenance-ops.ts";
 import * as AccountKeysOps from "./rest/account-keys-ops.ts";
 import * as RepoKeysOps from "./rest/repo-keys-ops.ts";
+import { routeGithubImport } from "./rest/github-import-ops.ts";
 import * as RepoMirrorOps from "./rest/repo-mirror-ops.ts";
 import { exportRoute } from "./rest/export-ops.ts";
 import { importsRoute } from "./rest/imports-ops.ts";
@@ -76,6 +77,7 @@ import * as OrgVariablesOps from "./rest/org-variables-ops.ts";
 import * as RunnersOps from "./rest/runners-ops.ts";
 import * as MessagesOps from "./rest/messages-ops.ts";
 import * as GoalOps from "./rest/goal-ops.ts";
+import * as QuestionsOps from "./rest/questions-ops.ts";
 import * as SessionsOps from "./rest/sessions-ops.ts";
 import * as RepoAgentsOps from "./rest/repo-agents-ops.ts";
 import * as StatusesOps from "./rest/statuses-ops.ts";
@@ -492,6 +494,7 @@ const UNDER_USER = new Set([
   "budget",
   "usage",
   "messages",
+  "questions",
 ]);
 
 /**
@@ -619,6 +622,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => UserAgents.getHomeSpend(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "statuses")
     return await get(() => UserAgents.getHomeStatuses(call));
+  if (s.length === 2 && a === "user" && b === "spend")
+    return await get(() => UserAgents.getSpend(call));
   // Deleted Projects, the same way, and restored by number too (githost#885).
   if (s.length === 2 && a === "user" && b === "deleted-projects")
     return await get(() => DeletedProjects.getUserDeletedProjects(call));
@@ -875,6 +880,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return await SessionsOps.sessionsRoute(call, login, rest);
     if (what === "goal" && login.includes("/") && rest.length <= 1)
       return await GoalOps.goalRoute(call, login, rest);
+    if (what === "questions" && login.includes("/") && rest.length <= 2)
+      return await QuestionsOps.questionsRoute(call, login, rest);
     if (what === "statuses" && rest.length === 0)
       return await get(() => StatusesOps.getStatuses(call, login));
     if (what === "received_events" && rest.length === 0)
@@ -2517,6 +2524,10 @@ async function routeIssues(
       return await among(["GET", "PATCH", "DELETE"], () =>
         IssuesOps.commentRoute(call, method, owner, name, c),
       );
+    if (s.length === 4 && d === "pin")
+      return await among(["PUT", "DELETE"], () =>
+        IssuesOps.pinRoute(call, method, owner, name, c),
+      );
     if (s.length === 4 && d === "reactions") {
       if (method === "GET")
         return await IssuesOps.listReactions(
@@ -2643,6 +2654,15 @@ async function routeRepos(routing: ApiRouting): Promise<Response> {
   // Imports: /api/repos/:owner/:repo/imports/….
   if (owner !== undefined && name !== undefined && area === "imports")
     return await importsRoute(call, owner, name, s.slice(3));
+  // Its issues, copied from GitHub: /api/repos/:owner/:repo/github-import.
+  if (owner !== undefined && name !== undefined && area === "github-import")
+    return await routeGithubImport(
+      call,
+      routing.request.method,
+      owner,
+      name,
+      s.slice(3),
+    );
   // A repository's mirror: /api/repos/:owner/:repo/mirror, and /push below it.
   if (owner !== undefined && name !== undefined && area === "mirror")
     return await RepoMirrorOps.routeRepoMirror(

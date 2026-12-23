@@ -1,0 +1,207 @@
+// The words of where the money went (pages/agents/spend.astro): the days it was, and what for.
+import type { Spent, SpentOn } from "@githost/rest/spent";
+import { issuePath, plural } from "../format.ts";
+import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
+
+/** A period the page offers: `?days=` names it by `key`, and it's `days` long, today included. */
+export interface Period {
+  readonly key: "1" | "7" | "30" | "month";
+  readonly days: number;
+  readonly label: string;
+}
+
+/** The periods the page offers on `today`, the reader's date as 2026-12-23. */
+export const periodsOn = (
+  today: string,
+): readonly [Period, Period, ...Period[]] => [
+  { key: "1", days: 1, label: "Today" },
+  { key: "7", days: 7, label: "7 days" },
+  { key: "30", days: 30, label: "30 days" },
+  { key: "month", days: Number(today.slice(8)), label: "This month" },
+];
+
+/** The period `?days=` names; a week where it names none of them. */
+export const periodOf = (raw: string | null, today: string): Period => {
+  const periods = periodsOn(today);
+  return periods.find((p) => p.key === raw) ?? periods[1];
+};
+
+/** When a period was, after its amount: "in the last 7 days, Dec 17 to today", "in December so far". */
+export function overWords(period: Period, today: string, from: string): string {
+  switch (period.key) {
+    case "1":
+      return "today so far";
+    case "7":
+    case "30":
+      return `in the last ${String(period.days)} days, ${dateWords(from)} to today`;
+    case "month":
+      return `in ${monthWords(today)} so far`;
+  }
+}
+
+/** "December", from 2026-12-17. */
+export const monthWords = (date: string): string =>
+  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
+    new Date(date + "T00:00:00Z"),
+  );
+
+/** The nearest days something was spent in before and after `day`; undefined where there's none. */
+export function besideDay(
+  days: readonly { readonly date: string; readonly usd: number }[],
+  day: string,
+): { readonly before: string | undefined; readonly after: string | undefined } {
+  const spent = days.filter((d) => shows(d.usd));
+  return {
+    before: spent.findLast((d) => d.date < day)?.date,
+    after: spent.find((d) => d.date > day)?.date,
+  };
+}
+
+/** An amount that would read $0.00 isn't worth a row or a bar. */
+export const shows = (usd: number): boolean => usd >= 0.005;
+
+/** "Dec 17", from 2026-12-17. */
+export const dateWords = (date: string): string =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(date + "T00:00:00Z"));
+
+/**
+ * The days something was spent in, where they aren't the whole period: "today", "Dec 18", "since Dec 18",
+ * "until Dec 19" or "Dec 18 to Dec 20". Null where it was spent from the period's first day on to today, since
+ * nobody said here when it began.
+ */
+export function whenWords(
+  dates: readonly string[],
+  days: readonly number[],
+): string | null {
+  const first = days.findIndex((d) => d > 0);
+  const last = days.findLastIndex((d) => d > 0);
+  if (first < 0) return null;
+  const word = (i: number) => dateWords(dates[i] ?? "");
+  const toToday = last === dates.length - 1;
+  if (first === last) return toToday ? "today" : word(first);
+  if (first === 0) return toToday ? null : `until ${word(last)}`;
+  return toToday ? `since ${word(first)}` : `${word(first)} to ${word(last)}`;
+}
+
+/** How much of the whole, as "42%"; "<1%" for less. */
+export function shareWords(usd: number, total: number): string {
+  const share = total > 0 ? (usd / total) * 100 : 0;
+  return share < 1 ? "<1%" : `${Math.round(share)}%`;
+}
+
+/** What it was spent on, to show: an issue with its title where the viewer may see it. */
+export interface OnWords {
+  readonly text: string;
+  readonly href?: string | undefined;
+  /** `owner/name#12`, beside a title. */
+  readonly short?: string | undefined;
+  /** Whether what it paid for is done. */
+  readonly state?: "open" | "closed" | "merged" | undefined;
+  /** A goal's own words, quoted. */
+  readonly quoted?: boolean | undefined;
+}
+
+export function onWords(on: SpentOn, links: RefsNow): OnWords {
+  switch (on.kind) {
+    case "none":
+      return { text: "No goal set" };
+    case "unknown":
+      return { text: "Goal not recorded" };
+    case "words":
+      return { text: on.text, quoted: true };
+    case "issue": {
+      const ref = { repo: on.repository, number: on.number };
+      const now = links.get(refKey(ref));
+      const short = `${on.repository}#${String(on.number)}`;
+      // Nothing the viewer can see there: a name that leads nowhere stays words.
+      if (now === null) return { text: short };
+      const href = issuePath(now?.repo ?? on.repository, on.number);
+      return now === undefined
+        ? { text: short, href }
+        : { text: now.title, href, short, state: now.state };
+    }
+  }
+}
+
+/**
+ * What landed for an issue in the days asked, to judge the amount beside it by: "3 pull requests merged, 12 commits on
+ * the default branch". Where nothing did it says so, as a costly goal with nothing to show is what somebody most needs to
+ * see. In those words, since work in another repository, or that never named the issue, isn't counted: it's no verdict
+ * on research. Undefined where githost didn't ask, or looked at only some.
+ */
+export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
+  if (on.kind !== "issue") return undefined;
+  const now = links.get(refKey({ repo: on.repository, number: on.number }));
+  if (now?.landed === undefined) return undefined;
+  const { pulls, commits, more } = now.landed;
+  const parts = [
+    pulls > 0 ? `${plural(pulls, "pull request")} merged` : undefined,
+    commits > 0
+      ? `${plural(commits, "commit")} on the default branch`
+      : undefined,
+  ].filter((p) => p !== undefined);
+  return parts.length === 0
+    ? more
+      ? undefined
+      : `Nothing merged in ${now.repo.slice(now.repo.indexOf("/") + 1)} mentions it`
+    : (more ? "At least " : "") + parts.join(", ");
+}
+
+/** Names shown of who spent an amount. */
+const BY_SHOWN = 3;
+
+/**
+ * Who spent what went to `goal`, the most first, as far as the agents' own rows say. `more`: where others spent
+ * some of it too, whether that's "some" or "most" of it.
+ */
+export function spentBy(
+  goal: Spent["goals"][number],
+  agents: Spent["agents"],
+): {
+  readonly logins: readonly string[];
+  readonly more: "none" | "some" | "most";
+} {
+  const key = JSON.stringify(goal.on);
+  const by = agents
+    .flatMap((a) =>
+      a.goals.flatMap((g) =>
+        a.agent.login !== null && JSON.stringify(g.on) === key
+          ? [{ login: a.agent.login, usd: g.usd }]
+          : [],
+      ),
+    )
+    .toSorted((a, b) => b.usd - a.usd)
+    .slice(0, BY_SHOWN);
+  const rest = goal.usd - by.reduce((n, b) => n + b.usd, 0);
+  return {
+    logins: by.map((b) => b.login),
+    more: !shows(rest) ? "none" : rest > goal.usd / 2 ? "most" : "some",
+  };
+}
+
+/** The one owner every agent named belongs to, whose name then goes without saying; undefined where there are several. */
+export function ownerOf(agents: Spent["agents"]): string | undefined {
+  const owners = new Set(
+    agents.flatMap(({ agent }) =>
+      agent.login === null ? [] : [agent.login.split("/")[0]],
+    ),
+  );
+  const [one] = owners;
+  return owners.size === 1 ? one : undefined;
+}
+
+/** The issues an answer names, the most spent on first. */
+export function refsIn(
+  spent: Pick<Spent, "agents" | "goals">,
+): readonly StatusRef[] {
+  const all = [...spent.goals, ...spent.agents.flatMap((a) => a.goals)];
+  return all
+    .toSorted((a, b) => b.usd - a.usd)
+    .flatMap(({ on }) =>
+      on.kind === "issue" ? [{ repo: on.repository, number: on.number }] : [],
+    );
+}

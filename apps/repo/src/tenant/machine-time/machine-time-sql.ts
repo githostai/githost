@@ -8,6 +8,7 @@ import migration0002 from "../../../migrations/machine-time/0002-reached.sql";
 import migration0003 from "../../../migrations/machine-time/0003-own.sql";
 import migration0004 from "../../../migrations/machine-time/0004-running.sql";
 import migration0005 from "../../../migrations/machine-time/0005-agent.sql";
+import migration0006 from "../../../migrations/machine-time/0006-workflows.sql";
 import type * as MachineTime from "./machine-time.ts";
 
 const migrations: readonly Migration[] = [
@@ -21,6 +22,7 @@ const migrations: readonly Migration[] = [
   { aspect: "machine-time", version: 3, name: "own", sql: migration0003 },
   { aspect: "machine-time", version: 4, name: "running", sql: migration0004 },
   { aspect: "machine-time", version: 5, name: "agent", sql: migration0005 },
+  { aspect: "machine-time", version: 6, name: "workflows", sql: migration0006 },
 ];
 
 type RunningMachine = MachineTime.Machine & {
@@ -67,18 +69,22 @@ function selectSpent(sql: SqlStorage, period: string): number {
   );
 }
 
-function addSpent(
-  sql: SqlStorage,
-  period: string,
-  machine: MachineTime.Machine,
-  micros: number,
-): void {
+function addMonth(sql: SqlStorage, period: string, micros: number): void {
   sql.exec(
     "INSERT INTO machine_months (period, micros) VALUES (?, ?) " +
       "ON CONFLICT (period) DO UPDATE SET micros = micros + excluded.micros",
     period,
     micros,
   );
+}
+
+function addSpent(
+  sql: SqlStorage,
+  period: string,
+  machine: MachineTime.Machine,
+  micros: number,
+): void {
+  addMonth(sql, period, micros);
   if ("agentId" in machine)
     sql.exec(
       "INSERT INTO machine_spend (period, agent_id, micros) VALUES (?, ?, ?) " +
@@ -95,6 +101,27 @@ function addSpent(
       machine.codespace,
       micros,
     );
+}
+
+/** A workflow's job, in the month and in what its workflow used of it. */
+function addJob(
+  sql: SqlStorage,
+  period: string,
+  job: MachineTime.Job,
+  micros: number,
+): void {
+  addMonth(sql, period, micros);
+  sql.exec(
+    "INSERT INTO machine_workflows (period, repo_id, path, name, jobs, ms, micros) VALUES (?, ?, ?, ?, 1, ?, ?) " +
+      "ON CONFLICT (period, repo_id, path) DO UPDATE SET name = excluded.name, jobs = jobs + 1, " +
+      "ms = ms + excluded.ms, micros = micros + excluded.micros",
+    period,
+    job.repoId,
+    job.path,
+    job.name,
+    job.ms,
+    micros,
+  );
 }
 
 /** When `period`'s limit was first seen reached; null while it isn't. */
@@ -155,12 +182,22 @@ function clearNoticed(sql: SqlStorage, period: string): boolean {
   );
 }
 
-/** The `limit` agents, and the `limit` codespaces, charged the most in `period`. */
-function selectMost(
-  sql: SqlStorage,
-  period: string,
-  limit: number,
-): MachineTime.Used[] {
+type WorkflowRow = {
+  readonly repoId: number;
+  readonly path: string;
+  readonly name: string;
+  readonly jobs: number;
+  readonly ms: number;
+  readonly micros: number;
+};
+
+/** As the contract's, but a workflow's repository by its id alone. */
+type Used = (MachineTime.User | Omit<WorkflowRow, "micros">) & {
+  readonly micros: number;
+};
+
+/** The `limit` agents, the `limit` codespaces and the `limit` workflows charged the most in `period`. */
+function selectMost(sql: SqlStorage, period: string, limit: number): Used[] {
   return [
     ...sql.exec<{ agentId: number; micros: number }>(
       "SELECT agent_id AS agentId, micros FROM machine_spend WHERE period = ? " +
@@ -170,6 +207,12 @@ function selectMost(
     ),
     ...sql.exec<{ codespace: string; micros: number }>(
       "SELECT name AS codespace, micros FROM machine_codespaces WHERE period = ? " +
+        "ORDER BY micros DESC LIMIT ?",
+      period,
+      limit,
+    ),
+    ...sql.exec<WorkflowRow>(
+      "SELECT repo_id AS repoId, path, name, jobs, ms, micros FROM machine_workflows WHERE period = ? " +
         "ORDER BY micros DESC LIMIT ?",
       period,
       limit,
@@ -337,6 +380,7 @@ function deleteMachine(sql: SqlStorage, runnerId: string, start: number): void {
 
 export type { Running, RunningMachine, Whose };
 export {
+  addJob,
   addSpent,
   clearNoticed,
   deleteMachine,

@@ -156,7 +156,7 @@ const viewOf = (
     lastUse: KeysSql.selectLastUse(context.sql, key.number),
     workflows,
     mirror,
-    taken: takenOf(context, key.number),
+    taken: takenOf(context, key.number, users.length === 0),
     restored: key.sealedAs !== undefined,
   };
 };
@@ -164,13 +164,42 @@ const viewOf = (
 const saverKind = (key: Keys.Def): Keys.SaverKind =>
   isAgentId(key.savedBy) ? "agent" : "person";
 
-/** The last use of key `number` that ended, as its audit log has it. */
-function takenOf(context: Keys.Context, number: number): Keys.TakenView | null {
-  const entry = AuditSql.lastEnded(
+/** A key's entries its view reads for one act: everyone's use of it at the most it allows, its workflows' and its mirror's. */
+const MAX_TAKEN_TOGETHER = Keys.MAX_USERS + Keys.MAX_REPOS + 2;
+
+/** Everyone whose use of a key the `ended` entries, newest first, took: each once, in the order they lost it. */
+function takenWith(
+  ended: readonly Audit.Entry[],
+): NonNullable<Keys.TakenView["all"]> {
+  // An agent's kind there is the log's own word for any account; a repository's, the workflows' and the mirror's are theirs.
+  const ids = (repositories: boolean): readonly number[] => [
+    ...new Set(
+      ended
+        .toReversed()
+        .flatMap(({ who }) =>
+          typeof who?.id === "number" &&
+          (who.kind === "repository") === repositories
+            ? [who.id]
+            : [],
+        ),
+    ),
+  ];
+  return { agents: ids(false), repositories: ids(true) };
+}
+
+/** The last use of key `number` that ended, as its audit log has it, and once no agent has the key, those that ended with it. */
+function takenOf(
+  context: Keys.Context,
+  number: number,
+  nobody: boolean,
+): Keys.TakenView | null {
+  const ended = AuditSql.endedTogether(
     context.sql,
     { kind: "key", id: idOf(context, number) },
     "key-use",
+    nobody ? MAX_TAKEN_TOGETHER : 1,
   );
+  const [entry] = ended;
   if (entry?.who == null) return null;
   const who: Keys.TakenView["who"] | null =
     entry.who.kind === "workflows"
@@ -186,6 +215,7 @@ function takenOf(context: Keys.Context, number: number): Keys.TakenView | null {
   if (who === null) return null;
   return {
     who,
+    all: nobody ? takenWith(ended) : undefined,
     by: entry.by?.id ?? null,
     at: entry.at,
     why: entry.from?.why === "repository-transferred" ? entry.from.why : null,
@@ -1454,7 +1484,7 @@ function by(
 
 /**
  * POST /keys/take: several uses taken away at once, where a person looks over what an agent or somebody leaving
- * has. One that's gone already is as asked, so it's no refusal.
+ * has, or everyone's use of one key, whoever has it by then. One that's gone already is as asked, so it's no refusal.
  */
 function takeUses(
   access: Keys.ContextAccess,
@@ -1466,8 +1496,22 @@ function takeUses(
     for (const { number, user } of body.uses)
       if (user === "workflows") KeysSql.deleteWorkflows(sql, { number });
       else if (user === "mirror") KeysSql.deleteMirror(sql, { number });
+      else if (user === "everyone") KeysSql.deleteUses(sql, { number });
       else KeysSql.deleteUser(sql, { number, agentId: user });
   });
+}
+
+/** GET /given-repos, from the organization's Tenant, which says who may read which of them. */
+function givenRepos(access: Keys.ContextAccess, now: number): Keys.GivenRepos {
+  const given = KeysSql.selectGivenRepos(
+    access.context.sql,
+    now,
+    Keys.MAX_GIVEN_REPOS + 1,
+  );
+  return {
+    given: given.slice(0, Keys.MAX_GIVEN_REPOS),
+    more: given.length > Keys.MAX_GIVEN_REPOS,
+  };
 }
 
 /** GET /agents/:agentId, from its home: what it was given here, whether or not it may use it now. */
@@ -2277,6 +2321,7 @@ export {
   give,
   giveMirror,
   giveRepo,
+  givenRepos,
   givenTo,
   giveWorkflows,
   held,

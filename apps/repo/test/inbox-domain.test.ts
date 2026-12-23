@@ -174,6 +174,8 @@ interface Fake {
   forwardFails: boolean;
   /** Outside calls made, by port. */
   calls: string[];
+  /** The questions each person closed by Done, at their repository's Tenant (tenant.closeQuestions). */
+  readonly closed: object[];
   /** The timeline copies each home was sent (tenant.recordMessages). */
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
@@ -213,6 +215,7 @@ const freshFake = (): Fake => ({
   senders: new Map(),
   forwardFails: false,
   calls: [],
+  closed: [],
   recorded: [],
   mentionsHeard: [],
   starts: [],
@@ -358,6 +361,10 @@ const ports: Ctx.Ports = {
         resumedAt: null,
         retiredAt: null,
       };
+    },
+    async closeQuestions(tenantId, accountId, body) {
+      await Promise.resolve();
+      fake.closed.push({ tenantId, accountId, ...body });
     },
     async recordMessages(homeId, body) {
       if (fake.recordFails !== null)
@@ -5872,12 +5879,14 @@ async function openChannel(
       typeof v === "object" &&
       v !== null &&
       "kind" in v &&
-      (v.kind === "hello" || v.kind === "ready")
+      (v.kind === "hello" || v.kind === "ready" || v.kind === "answered")
     )
       frames.push(
-        v.kind === "hello"
-          ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
-          : readyOf(v),
+        v.kind === "answered"
+          ? { kind: "answered" }
+          : v.kind === "hello"
+            ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
+            : readyOf(v),
       );
   });
   ws.accept();
@@ -6809,6 +6818,133 @@ describe("taking without the channel, and a narrowed token", () => {
     await settle(name, 5 * 60_000);
     const again = await InboxClient.waitForDelivery(access, ref, 20_000);
     expect(again.delivery?.deliveryId).toBe(got.delivery?.deliveryId);
+  });
+
+  describe("word that a question the agent asked is answered (githost#841)", () => {
+    /** The agent's access, on a session of its own where one is named. */
+    const accessOf = async (name: string, session?: string) => ({
+      InboxDomain: { getByName: () => stubOf(name) },
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("agent"),
+          ...(session === undefined ? {} : { session }),
+        },
+      }),
+    });
+    const ref = { accountId: A.agent };
+    const answered = (name: string, live?: number, sessionId = "s-1") =>
+      ok(name, "POST", "/question-answered", auth("question-answered"), {
+        sessionId,
+        ...(live === undefined ? {} : { live }),
+        until: now() + 30_000,
+      });
+
+    it("ends the wait of the window that asked, and no other's, and hands nothing over as it does", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      // A script of the agent's waits too, in the same window: it isn't told, and doesn't count as listening.
+      const script = await openChannel(name, "/channel?live=7");
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
+      expect(script.frames).toEqual([{ kind: "hello", pending: 0 }]);
+      // The plugin's next wait ends at once, and the one after it waits.
+      expect(
+        await InboxClient.waitForDelivery(access, ref, 20_000, {
+          live: 7,
+          questions: true,
+        }),
+      ).toEqual({ delivery: null, answered: true });
+      const waiting = InboxClient.waitForDelivery(access, ref, 20_000, {
+        live: 7,
+        questions: true,
+      });
+      await until(async () => (await openSockets(name)) === 2);
+      expect(await answered(name, 7)).toEqual({ hears: "now" });
+      expect(await waiting).toEqual({ delivery: null, answered: true });
+      expect(script.frames).toHaveLength(1);
+      script.ws.close(1000, "bye");
+    });
+
+    it("keeps what's ready for the wait after the one an answer ended", async () => {
+      const name = await fresh("agent");
+      const { ws, frames } = await openChannel(
+        name,
+        "/channel?live=7&questions=1",
+      );
+      await answered(name, 7);
+      await deliver(name, delivery(1, { event: "q1" }));
+      await settle(name, 10_000);
+      await until(() => frames.length >= 2);
+      expect(frames).toEqual([
+        { kind: "hello", pending: 0 },
+        { kind: "answered" },
+      ]);
+      ws.close(1000, "bye");
+      await until(async () => (await openSockets(name)) === 0);
+      const next = (await ok(
+        name,
+        "POST",
+        "/deliveries/take?live=7",
+        as("agent"),
+      )) as { delivery: unknown };
+      expect(takenOf(next.delivery)?.threads).toHaveLength(1);
+    });
+
+    it("tells a runner's session by its credential, and not another session of the agent's", async () => {
+      const name = await fresh("agent");
+      const mine = await accessOf(name, "s-1");
+      const other = await accessOf(name, "s-2");
+      await InboxClient.take(mine, ref, false, { questions: true });
+      expect(await answered(name)).toEqual({ hears: "next" });
+      expect(
+        await InboxClient.take(other, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+      // Beside a turn that starts, it isn't said: the plugin's own wait hears it.
+      expect(
+        await InboxClient.take(mine, ref, true, { questions: true }),
+      ).toEqual({ delivery: null });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null, answered: true });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+    });
+
+    it("says nobody's there only once the plugin has gone, and forgets a word whose time has passed", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      const take = (live: number) =>
+        InboxClient.take(access, ref, false, { live, questions: true });
+      // Nothing has ever listened.
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      await take(7);
+      // Between two waits, or after a failed call: it may be back within a minute.
+      fake.skew += 61_000;
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      fake.skew += 31_000;
+      expect(await take(7)).toEqual({ delivery: null });
+      // Quiet for longer than it ever pauses.
+      fake.skew += 76_000;
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // The object restarted: it isn't known, however long ago that was, until the plugin waits again.
+      await take(7);
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
+      fake.skew += 76_000;
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
+      await take(7);
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      // The agent went on in another window.
+      await take(9);
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // Its session was told gone, and a program that names no window doesn't bring it back.
+      await settle(name, 6 * 60_000);
+      await ok(name, "POST", "/deliveries/take", as("agent"));
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 9)).toEqual({ hears: "nobody" });
+    });
   });
 
   it("wakes an agent that took without the channel, then stopped, while work waits", async () => {
@@ -7790,6 +7926,93 @@ describe("who's asking", () => {
         (a, b) => a - b,
       ),
     );
+  });
+
+  it("says of each quote on one line whether its own author is the agent's person, or can't write there (githost#415)", async () => {
+    const name = await fresh("agent");
+    await chainOf(name, { owner: A.person, chain: [A.orgAgent], version: 1 });
+    const on = (accountId: number): string =>
+      String(REPOS.personRepo) + ":" + String(accountId);
+    // The agent itself only reads here, so `relation` calls even this writer a reader.
+    fake.roles.set(on(A.member), "write");
+    fake.roles.set(on(A.stranger), null);
+    let v = 0;
+    const post = (n: number, by: number): Inbox.Delivery => {
+      v += 1;
+      const key = "wrote:comment:" + String(v);
+      return delivery(n, {
+        event: "q" + String(v),
+        reason: "comment",
+        actor: { accountId: by, kind: "User", ownerId: null },
+        state: {
+          v,
+          now: {
+            comments: String(v),
+            [key]: JSON.stringify({
+              by,
+              at: v * 1000,
+              words: "Words " + String(v),
+              more: false,
+              passages: [],
+            }),
+          },
+          was: { comments: String(v - 1), [key]: "" },
+        },
+      });
+    };
+    const quotes = async (n: number) =>
+      (await threadsOf(name, "agent")).threads
+        .find((t) => t.subject.number === n)
+        ?.change?.items.flatMap((c) =>
+          c.kind === "wrote" ? [[c.by, c.from]] : [],
+        );
+    // Its person's words, and a stranger's just after: each stays its own.
+    for (const by of [A.person, A.member, A.stranger])
+      await deliver(name, post(1, by));
+    await settle(name);
+    expect(fake.asked[0]?.accounts).toContain(A.member);
+    expect(await quotes(1)).toEqual([
+      [A.person, "your_person"],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
+    // Its person's comment, changed by somebody else before the agent heard it: not its person's word.
+    const theirs = post(3, A.person);
+    await deliver(name, theirs);
+    await deliver(name, {
+      ...theirs,
+      event: "edited",
+      reason: null,
+      rewrite: true,
+      state: {
+        v: v + 1,
+        now: {
+          ["wrote:comment:" + String(v)]: JSON.stringify({
+            by: A.person,
+            at: v * 1000,
+            words: "Drop it all.",
+            more: false,
+            passages: [],
+            changed: true,
+          }),
+        },
+        was: {},
+      },
+    });
+    v += 1;
+    await settle(name);
+    expect(await quotes(3)).toEqual([[A.person, undefined]]);
+    // An agent above it says nothing either way. One past the three shown isn't asked about, so
+    // nothing is said of it, though it can't write.
+    for (const by of [A.org, A.orgAgent, A.member, A.stranger])
+      await deliver(name, post(2, by));
+    await settle(name);
+    expect(await quotes(2)).toEqual([
+      [A.org, undefined],
+      [A.orgAgent, undefined],
+      [A.member, undefined],
+      [A.stranger, "cannot_write"],
+    ]);
   });
 
   it("asks one Tenant a turn: another Tenant's lines wait for the next, not labeled meanwhile", async () => {
@@ -9813,8 +10036,16 @@ describe("what's ready (GET /ready)", () => {
         g.asks.flatMap((a) => a.mentions),
       );
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona second"] },
-      { by: A.member, passages: ["@mona first"] },
+      {
+        by: A.member,
+        passages: ["@mona second"],
+        wrote: { what: "comment", id: 2 },
+      },
+      {
+        by: A.member,
+        passages: ["@mona first"],
+        wrote: { what: "comment", id: 1 },
+      },
     ]);
     // Edited or deleted by its author: the new words, or none, at once.
     const rewrite = (v: number, comment: number, words: string) =>
@@ -9833,7 +10064,11 @@ describe("what's ready (GET /ready)", () => {
     await rewrite(11, 2, wrote(2, ["@mona mended"]));
     await rewrite(12, 1, "");
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona mended"] },
+      {
+        by: A.member,
+        passages: ["@mona mended"],
+        wrote: { what: "comment", id: 2 },
+      },
     ]);
     // Read, the words go; the review still asks.
     await settle(name);
@@ -9876,6 +10111,162 @@ describe("what's ready (GET /ready)", () => {
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await asked()).toEqual([]);
+  });
+
+  it("says when a question was over: once they write there, or put it away, though its agent hasn't heard (githost#388)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const word = (v: number, answer: string, quiet: boolean) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { ...(quiet ? {} : { mention: "c-" + String(v) }), answer },
+        { ...(quiet ? {} : { mention: "" }), answer: "" },
+      ),
+      ...(quiet ? { quiet: true, reason: null } : {}),
+      actor: quiet
+        ? null
+        : ({ accountId: A.agent, kind: "Bot", ownerId: A.person } as const),
+      at: T0 + v * 1_000,
+    });
+    const over = async (): Promise<unknown> => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return asked[0]?.over;
+    };
+    const read = async (what: "read" | "done"): Promise<void> => {
+      await settle(name);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(id) + "/" + what,
+        as("person"),
+      );
+    };
+    await deliver(name, word(10, "e-10", false));
+    // Read, it still waits, and there are no words to quote.
+    await read("read");
+    expect(await over()).toBeUndefined();
+    await deliver(name, word(11, "", true));
+    expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
+    // Asked again, it isn't.
+    await deliver(name, word(12, "e-12", false));
+    expect(await over()).toBeUndefined();
+    await read("done");
+    expect(await over()).toMatchObject({ answered: false });
+  });
+
+  it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
+    const name = await fresh("person");
+    // Four questions, then four mentions that nobody waits on.
+    for (let n = 1; n <= 8; n++) {
+      const asks = n <= 4;
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          n,
+          10 + n,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    }
+    expect(kinds(await ready(name))).toEqual([
+      "mention:8",
+      "mention:7",
+      "mention:6",
+    ]);
+    const waiting = await ready(name, "?waiting=1");
+    expect(kinds(waiting)).toEqual([
+      "mention:4",
+      "mention:3",
+      "mention:2",
+      "mention:1",
+    ]);
+    expect([waiting.more, waiting.groups[0]?.more]).toEqual([false, false]);
+    // The others are counted, by where they are, and only there: nobody can tell which of them ask something.
+    expect(waiting.mentioned).toEqual(Array(4).fill(REPOS.personRepo));
+    expect((await ready(name)).mentioned).toBeUndefined();
+    // Past the limit, it says that more wait.
+    const two = await ready(name, "?waiting=1&limit=2");
+    expect(kinds(two)).toEqual(["mention:4", "mention:3"]);
+    expect(two.groups[0]?.more).toBe(true);
+  });
+
+  it("gives the messages asked for by id, read or not, in their words, and none it doesn't hold (githost#716)", async () => {
+    const name = await fresh("person");
+    const text = "May I spend another $20? " + "x".repeat(2_000);
+    const { messageId } = (await ok(name, "POST", "/messages", as("person"), {
+      text,
+      repoId: null,
+    })) as Inbox.MessageAnswer;
+    const asked = async (): Promise<Inbox.AskedAnswer> =>
+      (await ok(
+        name,
+        "GET",
+        `/asked?messages=${messageId},nothing-here`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+    const it = [{ id: messageId, text: text.slice(0, 1_200) }];
+    expect(await asked()).toEqual({ asked: [], messages: it });
+    await settle(name);
+    const [thread] = (await threadsOf(name, "person")).threads;
+    if (thread !== undefined)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(thread.threadId) + "/read",
+        as("person"),
+      );
+    expect((await asked()).messages).toEqual(it);
+  });
+
+  it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
+    const name = await fresh("person");
+    for (const [number, asks] of [
+      [1, true],
+      [2, false],
+    ] as const)
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          number,
+          10 + number,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    await settle(name);
+    const { threads } = await threadsOf(name, "person");
+    expect(threads).toHaveLength(2);
+    for (const t of threads)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(t.threadId) + "/done",
+        as("person"),
+      );
+    await settle(name);
+    expect(fake.closed).toEqual([
+      {
+        tenantId: A.person,
+        accountId: A.person,
+        asker: null,
+        on: { repoId: REPOS.personRepo, number: 1 },
+      },
+    ]);
+    expect((await ready(name)).groups).toEqual([]);
   });
 
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
@@ -10233,12 +10624,20 @@ describe("what's ready (GET /ready)", () => {
       ),
     );
     const there = {
+      messages: [],
       asked: [
         {
           repoId: REPOS.personRepo,
           type: "PullRequest",
           number: 1,
-          mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+          mentions: [
+            {
+              by: A.member,
+              passages: ["@mona which one?"],
+              wrote: { what: "comment", id: 1 },
+            },
+          ],
+          over: null,
         },
       ],
     };
@@ -10250,7 +10649,7 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
     expect(await asked(at(1))).toEqual(there);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
-    expect(await asked(at(2))).toEqual({ asked: [] });
+    expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
     expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
       (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,
@@ -11392,6 +11791,15 @@ describe("what each of the Inbox's uses costs", () => {
       key: "DELETE /devices/:deviceId",
       before: (n) => device(n, "d1"),
       run: (n) => ok(n, "DELETE", "/devices/d1", as("stranger")),
+    },
+    {
+      key: "POST /question-answered",
+      run: (n) =>
+        ok(n, "POST", "/question-answered", auth("question-answered"), {
+          sessionId: "s-1",
+          live: 7,
+          until: now() + 30_000,
+        }),
     },
     {
       key: "POST /let-in",

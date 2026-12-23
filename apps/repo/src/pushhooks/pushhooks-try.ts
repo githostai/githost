@@ -509,6 +509,9 @@ const nothingOf = (hook: string, event: string): TriedHook => ({
   calls: [],
 });
 
+/** A push of the past whose commits aren't stored here any longer, as one replaced by force: nothing can judge it now. */
+class PushGone extends Error {}
+
 /** A ref no push that's judged moves. */
 const NO_REF = "refs/none";
 
@@ -541,6 +544,7 @@ async function judged(
     if (t.past) throw new Error(`githost couldn't read the push (${answer})`);
     return invalid(`on: githost couldn't read this push (${answer})`);
   }
+  if (answer.refs?.some((r) => r.gone === true) === true) throw new PushGone();
   const { runs, lines } = await PushHooksJudge.judge({
     leaf: { hooks: b.leaf, key: b.key, now: Date.now() },
     mods,
@@ -948,6 +952,7 @@ async function onEvent(
                 "on.payload: githost couldn't read what this push changed; before and after are commits that are here",
               ),
         );
+  if (changed?.gone === true) throw new PushGone();
   const { run, cut } = coveredBy(mod, hearing, changed);
   chosen = atOnce(
     mod,
@@ -1097,7 +1102,14 @@ async function onPast(
       gone++;
       continue;
     }
-    const got = await onEvent(b, t, only, true);
+    const got = await onEvent(b, t, only, true).catch((error: unknown) => {
+      if (error instanceof PushGone) return undefined;
+      throw error;
+    });
+    if (got === undefined) {
+      gone++;
+      continue;
+    }
     const ran = got.hooks.filter((h) => h.ran);
     if (ran.length > 0) events.push({ on: got.on, hooks: ran });
   }
@@ -1198,6 +1210,12 @@ async function tryMod(
           b,
           await eventFor(access, ask.on, { accountId, ownerId }, mayRead),
           ask.hook,
+        ).catch((error: unknown) =>
+          error instanceof PushGone
+            ? invalid(
+                "on: this push's commits aren't kept here any longer, so githost can't say what it changed",
+              )
+            : Promise.reject(error),
         );
   return { ...head, ...got };
 }

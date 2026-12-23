@@ -31,6 +31,8 @@ export const BOUNDS = {
 const MAX_LEADS = 20;
 /** The reader's days answered, today included. */
 const DAYS = 8;
+/** The days a usual one is judged by, today included: as many as are kept (the Tenant's spent-ops.ts). */
+const MONTH = 30;
 
 /** An owner left out of the totals, and why. */
 export interface LeftOut {
@@ -81,7 +83,7 @@ export function ownersIn(
 }
 
 /** One of them alone, however many the person answers for; 404 where it isn't theirs to answer for. */
-function onlyOwner({ ids, past }: Owners, owner: number): Owners {
+export function onlyOwner({ ids, past }: Owners, owner: number): Owners {
   if (!ids.includes(owner) && !past.includes(owner))
     throw new HttpError({
       status: 404,
@@ -162,7 +164,7 @@ function aboutShape(
 }
 
 /** A time that's always there, as the answer writes it. */
-const whenOf = (ms: number): string => iso(ms) ?? "";
+export const whenOf = (ms: number): string => iso(ms) ?? "";
 
 /** The one act beside a cause, and whether githost takes it by itself. */
 function nextShape(cause: string, until: number | null) {
@@ -184,7 +186,7 @@ interface OwnersRead<T> {
  * One call to each owner's Tenant, at once, with the owners' names beside them. An owner whose call
  * fails is left out by name; if every one fails, so does the read.
  */
-async function eachOwner<T>(
+export async function eachOwner<T>(
   deps: Deps,
   what: string,
   { ids, past }: Owners,
@@ -201,7 +203,7 @@ async function eachOwner<T>(
 }
 
 /** An owner's login as an answer says it; its id where the directory no longer has it. */
-const loginIn =
+export const loginIn =
   (r: OwnersRead<unknown>) =>
   (id: number): string =>
     r.names.get(id)?.login ?? String(id);
@@ -228,12 +230,32 @@ export async function homeStops(
   );
 }
 
+/** An issue or a pull request an agent asked on, from the Tenant's `issue/12` or `pull/7`; null for anything else. */
+function askedOn({ repoId, thing }: NonNullable<Tenant.Needs.Agent["on"]>): {
+  readonly repository_id: number;
+  readonly type: "Issue" | "PullRequest";
+  readonly number: number;
+} | null {
+  const m = /^(issue|pull)\/(\d+)$/.exec(thing);
+  return m === null
+    ? null
+    : {
+        repository_id: repoId,
+        type: m[1] === "pull" ? "PullRequest" : "Issue",
+        number: Number(m[2]),
+      };
+}
+
 /**
  * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
  * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
- * this is two calls however many there are: the person's Tenant (1) and the names (1).
+ * this is two calls however many there are: the person's Tenant (1) and the names (1). The agents named are the first of
+ * all of them, or with `of`, of those with that need and cause alone; what's counted stays the same.
  */
-export async function homeNeeds(deps: Deps) {
+export async function homeNeeds(
+  deps: Deps,
+  of?: { readonly need: string; readonly why: string | null },
+) {
   const now = Date.now();
   const viewer = personOf(deps);
   const { standings } = await Tenant.viewNeeds(deps.tenant, {
@@ -289,6 +311,11 @@ export async function homeNeeds(deps: Deps) {
   const rank = (a: (typeof all)[number]): number =>
     Tenant.Needs.NEEDS.indexOf(a.need);
   const agents = all
+    .filter(
+      (a) =>
+        of === undefined ||
+        (a.need === of.need && (of.why === null || a.why === of.why)),
+    )
     .toSorted((a, b) =>
       a.need === b.need ? a.since - b.since : rank(a) - rank(b),
     )
@@ -296,7 +323,7 @@ export async function homeNeeds(deps: Deps) {
   const { agents: named, accounts } = await namedByIds(deps.directory, [
     ...new Set(told.map((t) => t.owner)),
     ...[
-      ...agents.flatMap((a) => [a.agentId, a.lead]),
+      ...agents.flatMap((a) => [a.agentId, a.lead, a.startedBy]),
       ...groups.flatMap((g) => [g.lead, g.about]),
     ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
   ]);
@@ -308,6 +335,13 @@ export async function homeNeeds(deps: Deps) {
       type: "Bot" as const,
       html_url: login === null ? null : deps.origin + "/" + login,
     };
+  };
+  /** A computer as its page's address wants it: nothing where the organization's name isn't known. */
+  const machineOf = (runner: Tenant.Needs.Group["runner"]) => {
+    if (runner === null) return null;
+    if (runner.of === viewer) return { id: runner.id, owner: null };
+    const owner = accounts.get(runner.of)?.login;
+    return owner === undefined ? null : { id: runner.id, owner };
   };
   return {
     as_of: whenOf(now),
@@ -334,6 +368,9 @@ export async function homeNeeds(deps: Deps) {
         // The agent that can, where it's one that made them.
         about: g.about === null || g.about === viewer ? null : bot(g.about),
         lead: g.lead === null ? null : bot(g.lead),
+        // The computer that has to be put right, by id, where it's one for all of them: the reader's own (`owner`
+        // null), or the organization's they belong to.
+        machine: machineOf(g.runner),
         // The person or organization they belong to, where it's one for all of them.
         owner: owner === null ? null : (accounts.get(owner)?.login ?? null),
       };
@@ -346,6 +383,14 @@ export async function homeNeeds(deps: Deps) {
       until: iso(a.until),
       // The agent whose move it would be, if it could act.
       lead: a.lead === null ? null : bot(a.lead),
+      // For one that asked: whether it goes on meanwhile, or has stopped until it's answered.
+      working: a.working,
+      // The agent that started it, where it wasn't a person.
+      started_by: a.startedBy === null ? null : bot(a.startedBy),
+      // Where it asked, in a repository that may not be the reader's to read: by id, never by name.
+      asked_on: a.on === null ? null : askedOn(a.on),
+      // Or the message it asked in, by its id in the reader's own Inbox.
+      message_id: a.message,
     })),
   };
 }
@@ -440,8 +485,14 @@ export function dayStart(zone: string, at: number, back: number): number {
   return midnight - offsetAt(zone, midnight - offsetAt(zone, midnight));
 }
 
+/** The date of the reader's day that starts at `start`, as 2026-12-01. */
+export const dateOf = (zone: string, start: number): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
+    new Date(start + 1),
+  );
+
 /** The reader's IANA time zone, or 422. */
-function zoneOf(zone: string | null): string {
+export function zoneOf(zone: string | null): string {
   if (zone === null || zone === "") return "UTC";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
@@ -455,7 +506,7 @@ function zoneOf(zone: string | null): string {
   }
 }
 
-const usd = (micro: number): number => Math.round(micro) / 1_000_000;
+export const usd = (micro: number): number => Math.round(micro) / 1_000_000;
 
 /**
  * `GET /user/home/spend?time_zone=`: what the agents the person answers for spent today and on each of
@@ -476,7 +527,7 @@ export async function homeSpend(deps: Deps, timeZone: string | null) {
 }
 
 /**
- * homeSpend, and what a merge got done
+ * homeSpend, what a merge got done and what there is to try (githost#716), both
  * since `since` (ms; 0 for as far back as it's kept), for githost's own Home. Calls: those of one of
  * them (BOUNDS.home), or one fewer with the `owners` already read.
  */
@@ -487,17 +538,43 @@ export async function home(
   since = 0,
 ) {
   const days = daysIn(timeZone);
+  const month = daysIn(timeZone, MONTH);
   const r = await eachOwner(
     deps,
     "home",
     owners ?? (await ownersOf(deps)),
-    (tenantId) => Tenant.home(deps.tenant, { tenantId }, days.bounds, since),
+    (tenantId) =>
+      Tenant.home(deps.tenant, { tenantId }, days.bounds, month.bounds, since),
   );
+  const me = signedIn(deps).accountId;
   // Each owner's newest the caller may read, newest first over all of them; more where any owner has more.
   const closed = r.read
     .flatMap(({ a }) => a.done.closed)
     .toSorted((x, y) => y.closedAt - x.closedAt);
+  // Of each owner's, those the person opened first, then the newest over all.
+  const offers = r.read
+    .flatMap(({ a }) => a.toTry.offers)
+    .toSorted((x, y) => y.closedAt - x.closedAt);
+  const own = offers.filter((o) => o.openedBy === me);
+  const login = loginIn(r);
   return {
+    // What each owner's cloud machines used this month, the person's own first, then the most. Never a bill: nobody is
+    // charged by it.
+    machines: r.read
+      .flatMap(({ owner, a }) =>
+        a.machines.usedMicros === 0
+          ? []
+          : [
+              {
+                owner: login(owner),
+                yours: owner === me,
+                usd: a.machines.usedMicros / 1e6,
+              },
+            ],
+      )
+      .toSorted((x, y) =>
+        x.yours === y.yours ? y.usd - x.usd : x.yours ? -1 : 1,
+      ),
     done: {
       closed: closed.map((o) => ({
         repository_id: o.repoId,
@@ -508,10 +585,31 @@ export async function home(
       more: r.read.some(({ a }) => a.done.more),
       left_out: r.leftOut,
     },
-    spend: spendShape(deps.origin, days, {
-      ...r,
-      read: r.read.map(({ owner, a }) => ({ owner, a: a.spend })),
-    }),
+    to_try: {
+      offers: [...own, ...offers.filter((o) => o.openedBy !== me)].map((o) => ({
+        repository_id: o.repoId,
+        issue: { number: o.issue, title: o.title },
+        words: o.words,
+        href: o.href,
+        image: o.image,
+        author_id: o.authorId,
+        opened_by_you: o.openedBy === me,
+        closed_at: whenOf(o.closedAt),
+      })),
+      more: r.read.some(({ a }) => a.toTry.more),
+      left_out: r.leftOut,
+    },
+    spend: {
+      ...spendShape(deps.origin, days, {
+        ...r,
+        read: r.read.map(({ owner, a }) => ({ owner, a: a.spend })),
+      }),
+      /** Every day kept, today's last: a usual day is judged by these. */
+      month: month.bounds.slice(0, -1).map((b, i) => ({
+        date: dateOf(month.zone, b),
+        usd: usd(r.read.reduce((n, { a }) => n + (a.month[i] ?? 0), 0)),
+      })),
+    },
   };
 }
 
@@ -522,14 +620,14 @@ interface Days {
   readonly bounds: readonly number[];
 }
 
-function daysIn(timeZone: string | null): Days {
+function daysIn(timeZone: string | null, count = DAYS): Days {
   const zone = zoneOf(timeZone);
   const now = Date.now();
   return {
     zone,
     now,
-    bounds: Array.from({ length: DAYS + 1 }, (_, i) =>
-      dayStart(zone, now, DAYS - 1 - i),
+    bounds: Array.from({ length: count + 1 }, (_, i) =>
+      dayStart(zone, now, count - 1 - i),
     ),
   };
 }
@@ -541,13 +639,7 @@ function spendShape(
 ) {
   const { read, leftOut } = r;
   const login = loginIn(r);
-  const dates = bounds
-    .slice(0, -1)
-    .map((b) =>
-      new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
-        new Date(b + 1),
-      ),
-    );
+  const dates = bounds.slice(0, -1).map((b) => dateOf(zone, b));
   const daysOf = (list: readonly number[]) =>
     dates.map((date, i) => ({ date, usd: usd(list[i] ?? 0) }));
   const days = dates.map((_, i) =>
@@ -683,3 +775,4 @@ export async function homeStatuses(
 /** What `home` answers. */
 export type Home = Awaited<ReturnType<typeof home>>;
 export type Spend = Home["spend"];
+export type Machines = Home["machines"];

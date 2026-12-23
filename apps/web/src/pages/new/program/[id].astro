@@ -4,6 +4,7 @@
 // boards here, and nothing to set up: it can be closed.
 import Button from "../../../components/Button.astro";
 import Confirm from "../../../components/Confirm.astro";
+import SendId from "../../../components/SendId.astro";
 import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
@@ -15,10 +16,12 @@ import Layout from "../../../layouts/Layout.astro";
 import { giveUp, goOn, keepAnswer, renamed, startedPage, tellLead } from "../../../lib/account/program-started";
 import { goalAnswer } from "../../../lib/account/goal-row";
 import { amountWords } from "../../../lib/amounts";
+import { ApiError } from "../../../lib/api-error";
 import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } from "../../../lib/format";
 import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
+import { SENT_ON, sendIdOf } from "../../../lib/sent";
 import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
@@ -67,10 +70,11 @@ if (form !== null && form.get("action") === "give-up") {
   const text = String(form.get("body") ?? "").trim();
   if (text === "") return Astro.redirect(here, 303);
   try {
-    await tellLead(services, now, proposal.made.repoId!, text);
-    return Astro.redirect(here, 303);
+    await tellLead(services, now, proposal.made.repoId!, text, sendIdOf(form));
+    // `done` lets go of the words this browser kept as they were typed (lib/box-keep.ts).
+    return Astro.redirect(`${here}?done=said`, 303);
   } catch (e) {
-    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (!(e instanceof HttpError || e instanceof ApiError) || e.status >= 500) throw e;
     unsent = { text, why: `${e.message.replace(/\.$/, "")}.` };
     Astro.response.status = 422;
   }
@@ -262,6 +266,8 @@ const progress =
 
     {now !== null && now.is !== "unread" && (
       <div data-live-part="tell" class="fm-tell">{telling && <form method="post" action={here} class="set-sheet"><div class="set-body">
+        <SendId />
+        <input type="hidden" name={SENT_ON} value={issuePath(full, now.issue)} />
         {unsent !== null && <p class="fm-why" id="fm-why" role="status">Your lead didn't get this: {unsent.why}</p>}
         <div class="field">
           <label for="fm-body"><span data-live-part="asking">{asking}</span></label>

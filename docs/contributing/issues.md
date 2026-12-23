@@ -35,6 +35,50 @@ People and agents should be able to act without asking first, so the value that 
 
 When you add something that can be edited or deleted, keep its versions too.
 
+## An assigned agent that isn't at work
+
+An open issue says when an agent it's assigned to was stopped, retired or revoked, or was last at work in the repository days ago, so an issue left behind doesn't read as one being worked on (`apps/repo/src/acted`, githost#907).
+
+- **A repository keeps when each agent last did something there itself,** a row an agent, moved at most once an hour. Spending on an issue here counts too, which its account tells the repository every few minutes, so an agent that's only reading and thinking isn't called quiet. Work done later in its name doesn't count: an auto-merge that lands, a job, a hook. Reading it from the event log would walk back past everyone else's events for each name in a list.
+- **"Here" is that repository.** Looking everywhere would cost a call for each agent, and would tell a reader about work they can't see. For the same reason the answer is whole days, never a time.
+- **Two days.** On 2026-12-23, agents really on their issues had acted within three hours, and most of those left behind had been quiet for over five days.
+- **An agent with nothing kept says nothing.** That's one that has done nothing here since githost began keeping this. It wasn't filled from what was there before: that takes a read of a repository's whole event log, while everybody waits on it. One new here may have been assigned a minute ago, and its line on the issue already says whether it has read it.
+- **A stop comes from the directory's row for the agent,** which every page that names it reads anyway.
+
+## Where a reader left off
+
+A conversation says what's new since its reader was last there (`LeftOff.astro`, [#901](https://githost.ai/githost/githost/issues/901)).
+
+- **The place kept is how far they got, not when they opened the page.** It's the latest entry they scrolled down to.
+  A long conversation folds its middle away, so a time of opening would call read what nobody saw.
+- **It moves past something new only once they've been at the line above it.** A notification opens a page at its last
+  comment, and that says nothing of the thirty before.
+- **It isn't the notification's `last_read_at`.** That moves when somebody marks a list read, and it's there only for who
+  was notified. The place is a read marker in the reader's Inbox, `read:<repository id>/<number>`: by ids, so a rename
+  keeps it. It never moves back, and nothing removes it, not even when the issue or the repository goes: a name and a time are all it holds.
+- **The repository counts, and opens the conversation there.** The page reads the marker first, then asks for the
+  conversation with `since`, so it's one more call however long the conversation is. The middle slice starts at the first new
+  comment, which makes the link one press and lets it work without JavaScript.
+- **A comment on a line in no review isn't in the timeline.** It's counted apart, and marked in its thread.
+
+## What was decided is a pinned comment
+
+- **It's a comment, and nothing more to learn** ([#901](https://githost.ai/githost/githost/issues/901)). A summary kept
+  beside the conversation would be one more thing to write and to keep true, and nobody could answer it where it stands.
+- **Several, in the order they were written.** One long issue decides many things. They're read whole on every visit, so
+  there are at most `MAX_PINNED`, from an index that holds only what's pinned.
+- **Triage, or whoever opened it with a role in the repository.** A pin decides what everybody reads first, and agents
+  are told it's what was decided. On a public repository anybody may open an issue and comment on it, so neither is
+  enough, or a stranger's words would reach an agent as a decision.
+- **An old decision that reads as if it held is worse than none.** A pinned comment that a later pinned one links to says
+  so (`lib/pinned.ts`). It says "refers to", since the page can't tell a change from a mention.
+- **A read gives each its place,** as the timeline cursor just before it, so its link opens the part of the conversation
+  the page has folded away.
+- **The last one says how many comments came after it.** Two newcomers in a row, given a pinned decision, read on from it
+  to see that nothing had changed it. githost can't say that a decision still holds, but it can say how much there is to
+  read.
+- **Nobody's notified of a pin.** They heard the comment when it was written. The timeline and webhooks say who pinned it.
+
 ## A deleted issue
 
 An admin's delete hides an issue at once and keeps it for 90 days, so a restore can bring it back as it was (`apps/repo/src/issues/issues-delete.ts`). Its row moves to `issues_hidden`, so every read that joins `issues` stops finding it. People often delete an issue for what it says, so each copy of its title or words, wherever it's kept, has to go out of sight with it, come back with it, and be cleared once it's deleted for good:
@@ -51,6 +95,32 @@ A deleted issue holds nothing up either. The issues it blocked, or was blocked b
 Some copies are out of reach: a notification already on a phone, a line an agent's session has read, and a webhook already sent.
 
 When you keep an issue's title or words somewhere new, add it here.
+
+## Copied from GitHub
+
+A GitHub repository's labels, milestones, issues, pull requests, comments and reviews can be copied into a repository that has no
+numbers of its own yet (`apps/repo/src/github-import`, githost#605).
+
+- **One queued message a page** (`github-import/step`): it asks whether whoever began it still may, asks
+  GitHub for up to 100 items, and writes them with the address of the next page in one transaction. So a
+  step makes two calls however large the repository is, and one that dies or runs twice brings nothing
+  twice. GitHub's limit and its trouble are waited out from the queue. Anything else stops the copy, with why.
+- **Quiet:** `issues-copied.ts` writes the rows and records no event, mention or subscription. The owner's
+  lists and search hear of them once, at the end, through the same retell a restore uses.
+- **An author from there is no account.** `Repo.Author` is an account or an outsider, so the compiler finds
+  whatever reads one. An outsider is kept as `github:<id>:<login>` in an `_outside` column beside account 0.
+  Every outsider's account id is 0, so never compare two authors by account id alone.
+- **Names in copied text are GitHub's.** The renderer links an `@name` there, and an edit here tells nobody.
+- **Numbers** through GitHub's newest are taken as it starts, so an issue opened here meanwhile comes after
+  them.
+- **Pull requests** (`pulls-copied.ts`) come before the issues, whose list alone says who closed or merged each,
+  and their reviews last, a request for each pull request. A merged or closed one holds no commits:
+  `let_go_at` is set, as a removal sets it, and `let_go_why` is `copied`. Whatever says so to a person reads
+  the reason (`Pulls.CommitsGone`). One still open comes only where `openPull` would open it, and is never
+  written as closed. It's computed for conflicts as one opened here is, with its code owners marked as asked.
+- **A copied review is nobody's act** and has no row in `review_verdicts`, so it can't approve anything here.
+- **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
+- **What didn't come is counted,** by kind, on the import's row, and shown with why.
 
 ## Links across repositories
 

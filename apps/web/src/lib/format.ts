@@ -116,8 +116,8 @@ export function longDate(ms: number): string {
   }).format(ms);
 }
 /** The day a moment fell on, short, in the reader's zone: "Dec 7, 2026" (a day's heading). */
-export function dayOf(ms: number): string {
-  return dayFormat(currentZone(), {
+export function dayOf(ms: number, zone = currentZone()): string {
+  return dayFormat(zone, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -134,11 +134,34 @@ export function momentDay(ms: number, now = Date.now()): string {
   }).format(ms);
 }
 
+/**
+ * The heading of the day a moment fell on, over what happened then: "Today", "Yesterday", "Dec 20". Each row under it
+ * says its time alone (timeOfDay). Of two moments, dayOf says whether they share one.
+ */
+export function dayHeading(ms: number, now = Date.now()): string {
+  const today = dateValue(now);
+  const day = dateValue(ms);
+  if (day === today) return "Today";
+  // The calendar's day before, not 24 hours ago: a day the clocks change on is an hour shorter or longer.
+  const yesterday = new Date(Date.parse(today) - 86_400_000);
+  return day === yesterday.toISOString().slice(0, 10)
+    ? "Yesterday"
+    : momentDay(ms, now);
+}
+
 /** A moment to the minute, its day first ("Dec 31 at 4:00 PM"), in the reader's zone; the day alone where the zone isn't known. */
 export const dayAndTime = (ms: number, now = Date.now()): string =>
   currentZone() === undefined
     ? momentDay(ms, now)
     : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
+
+/** When a limit lifts, after "lifts": "at 5:00 AM", "on Dec 24 at 5:00 AM", or "in 3 hr" where their zone isn't known. */
+export function soonAt(ms: number, now = Date.now()): string {
+  if (currentZone() === undefined) return timeOfDay(ms, now);
+  return ms - now < 86_400_000
+    ? `at ${timeOfDay(ms, now)}`
+    : `on ${dayAndTime(ms, now)}`;
+}
 
 /** From one moment to another, in the reader's zone: "Dec 17, 9:43 AM to 9:55 AM"; the days alone where the zone isn't known. */
 export function between(from: number, to: number, now = Date.now()): string {
@@ -235,12 +258,13 @@ export function relativeWords(ms: number, now = Date.now()): string {
   return `on ${longDate(ms)}`;
 }
 
+/** A size for people, in thousands, as pushes, plans and what storage counts say it: 4,200,000 bytes are 4.2 MB. */
 export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n < 1e3) return `${n} B`;
+  if (n < 999_950) return `${(n / 1e3).toFixed(1)} KB`;
+  if (n < 999_950_000) return `${(n / 1e6).toFixed(1)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
 }
 
 export function hue(name: string): number {
@@ -266,6 +290,9 @@ export function pick<T>(xs: readonly T[], i: number): T {
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
+/** 1st, 2nd, 3rd, 4th… */
+export const ordinal = (k: number) =>
+  `${k}${k % 100 >= 11 && k % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][k % 10] ?? "th")}`;
 /** `plural` with the count grouped for reading: "1,319 commits". */
 export const counted = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -335,6 +362,8 @@ export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 /** An agent's Sessions tab, with an optional form or confirmation (`start`, `goal`, `confirm=renew`). Target: `/agents/<name>?tab=sessions…`. */
 /** Everything the reader and it have written to each other. */
 export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
+/** The goals it has had. */
+export const goalsPath = (login: string) => `${agentPath(login)}/goals`;
 export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
   `${agentPath(login)}?${new URLSearchParams({ tab: "sessions", ...q })}`;
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
@@ -451,6 +480,12 @@ export function searchPath(q?: string, type?: string): string {
   const s = p.toString();
   return `/search${s !== "" ? `?${s}` : ""}`;
 }
+/** Agents with `name` in their name (pages/agents/find.astro). */
+export const findAgentsPath = (name: string): string =>
+  `/agents/find?${new URLSearchParams({ name }).toString()}`;
+/** Just the agents that need one thing, for one cause: GET /user/home/needs' own `need` and `why` (pages/agents/needs.astro). */
+export const needsPath = (need: string, why: string | null): string =>
+  `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
@@ -813,6 +848,11 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
+/** A GitHub repository's issues and pull requests copied here: beginning it, how far it is, what didn't come (pages/[owner]/[repo]/import.astro). */
+export function githubImportPath(repo: string): string {
+  return `${repoPath(repo)}/import`;
+}
+
 /** A repository's mods: what each does, and when (pages/[owner]/[repo]/mods.astro). */
 export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;

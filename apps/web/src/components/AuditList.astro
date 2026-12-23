@@ -11,28 +11,25 @@
 import Time from "./Time.astro";
 import Value from "./AuditValue.astro";
 import type { AuditRow } from "../lib/account/audit";
-import { dayOf, momentDay } from "../lib/format";
+import { dayHeading } from "../lib/format";
 
 interface Props {
   rows: readonly AuditRow[];
 }
 const { rows } = Astro.props;
 const now = Date.now();
-const today = dayOf(now);
-const yesterday = dayOf(now - 86_400_000);
-const days: { name: string; rows: AuditRow[] }[] = [];
+const days: { name: string; at: number; rows: AuditRow[] }[] = [];
 for (const r of rows) {
-  const d = dayOf(r.at);
-  const name = d === today ? "Today" : d === yesterday ? "Yesterday" : momentDay(r.at, now);
+  const name = dayHeading(r.at, now);
   const last = days.at(-1);
   if (last?.name === name) last.rows.push(r);
-  else days.push({ name, rows: [r] });
+  else days.push({ name, at: r.at, rows: [r] });
 }
 ---
 <div class="stack-lg">
 {days.map((day, i) => (
 <section class="set-sec" aria-labelledby={`al-day-${String(i)}`}>
-<h2 id={`al-day-${String(i)}`} class="al-day">{day.name}</h2>
+<h2 id={`al-day-${String(i)}`} class="al-day"><Time at={day.at} format="day" /></h2>
 <div class="set-sheet">
 <ol class="set-rows">
   {day.rows.map((r) => (

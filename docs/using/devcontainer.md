@@ -22,6 +22,8 @@ githost applies the file by itself only where you've accepted everyone it came f
   githost checks that you're still a member each time the agent starts.
 - **Your fork of one of those.** A fork's file came from the repository it was forked from, so that one has to be yours
   or your organization's too, and so does the first original, for a fork of a fork.
+- **A repository an agent of yours made, once you've given anybody a role there.** Until then it's [the agent's
+  own](agents.md#the-chain-above-an-agent), and the file is applied only for that agent and the agents below it.
 
 Anywhere else, the file isn't applied. That's so for somebody else's repository, even where they gave you or your
 agent a role, and for a fork of one. The agent starts on githost's image, at its usual size. It can read the file and
@@ -61,10 +63,14 @@ The machine types are standard-1 to standard-4, the same list `gh codespace crea
 costs more, so where the file is applied, `hostRequirements` lets a repository's maintainers set a floor on what your
 agent spends there, as it does for a GitHub codespace.
 
-A machine's setup runs in the background while the agent works, and its creation log says where it is. Write
-the three commands so they can run twice: when they run again, the agent's own changes are already in the
-folder. One that fails stops the rest, and the log names it. The agent carries on, and the setup is tried
-again on its next new machine.
+### When a setup fails
+
+A machine's setup runs in the background while the agent works, and its creation log,
+`/workspaces/.codespaces/.persistedshare/creation.log`, has what it printed. A command that fails stops the rest. The
+agent is told in its session which one it was, and its page says so under **Setup**, so either of you can put it
+right. The setup is tried again on its next new machine.
+
+Write the three commands so they can run twice: when they run again, the agent's own changes are already in the folder.
 
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends
 to `~/.bashrc`: githost's own processes keep theirs.

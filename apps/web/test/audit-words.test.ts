@@ -26,6 +26,7 @@ const listed = (
   projects: [],
   repository: null,
   signIn: null,
+  key: null,
   reason: null,
   ...l,
   entry: {
@@ -745,16 +746,102 @@ void test("money moved says so in words, and never that githost did it where nob
 
 void test("a key's entries say what was done with it", () => {
   const key = { on: { kind: "key", id: "r7.4" } } as const;
-  const said = (e: Partial<Audit.Entry>) =>
-    rowOf("geo", listed({ ...key, ...e })).sentence;
+  const said = (
+    e: Partial<Audit.Entry>,
+    l: Partial<Audit.Listed> = { key: "NPM_TOKEN", repository: "orbit" },
+  ) => rowOf("geo", listed({ ...key, ...e }, l)).sentence;
   const who = { kind: "account", id: AGENT } as const;
-  strictEqual(said({ what: "key", before: {} }), "mona removed key r7.4");
+  strictEqual(
+    said({ what: "key", before: {} }),
+    "mona removed key NPM_TOKEN in geo/orbit",
+  );
   strictEqual(
     said({ what: "key-use", who, after: {} }),
-    "mona let geo/atlas use key r7.4",
+    "mona let geo/atlas use key NPM_TOKEN in geo/orbit",
   );
   strictEqual(
     said({ what: "key-use", who, before: {} }),
-    "mona stopped geo/atlas using key r7.4",
+    "mona stopped geo/atlas using key NPM_TOKEN in geo/orbit",
+  );
+  // The repository is said once.
+  for (const kind of ["workflows", "mirror"] as const)
+    strictEqual(
+      said({ what: "key-use", who: { kind, id: "r7" }, after: {} }),
+      `mona let geo/orbit's ${kind} use key NPM_TOKEN`,
+    );
+  // An organization's key given to a repository isn't saved in it.
+  strictEqual(
+    said({
+      what: "key-use",
+      on: { kind: "key", id: "a5.3" },
+      who: { kind: "repository", id: 7 },
+      after: {},
+    }),
+    "mona let geo/orbit use key NPM_TOKEN",
+  );
+  // The organization's own is in no repository, and one nothing kept a name for still has its id.
+  strictEqual(
+    said({ what: "key", after: {} }, { key: "NPM_TOKEN" }),
+    "mona saved key NPM_TOKEN",
+  );
+  strictEqual(
+    said({ what: "key", after: {} }, { repository: "orbit" }),
+    "mona saved a key in geo/orbit (r7.4)",
+  );
+});
+
+void test("a skipped branch rule says which branch, what was skipped and the commits, in words", () => {
+  const changes = (after: Record<string, unknown>, before = {}) =>
+    rowOf(
+      "geo",
+      listed(
+        {
+          ...ORBIT,
+          what: "bypass",
+          before: { ref: "refs/heads/main", oid: "a".repeat(40), ...before },
+          after: {
+            ref: "refs/heads/main",
+            oid: "b".repeat(40),
+            pull: null,
+            pattern: null,
+            blockers: null,
+            checks: null,
+            ...after,
+          },
+        },
+        { repository: "orbit" },
+      ),
+    ).changes.map((c) => [c.name, c.before, c.after]);
+  // A merge: the merge gate's own words, a check by its name.
+  deepStrictEqual(
+    changes({
+      skipped: ["required_pull_request_reviews", "required_status_checks"],
+      pull: 12,
+      pattern: "refs/heads/main",
+      blockers: [
+        {
+          rule: "required_pull_request_reviews",
+          reason: "1 approving review required",
+        },
+        { rule: "required_status_checks", reason: "checks haven't passed" },
+      ],
+      checks: [{ context: "test", state: "failure" }],
+    }),
+    [
+      ["Branch", "—", "main"],
+      ["Skipped", "—", "failing check test, 1 approving review required"],
+      ["Pull request", "—", "#12"],
+      ["Commit", "aaaaaaa", "bbbbbbb"],
+    ],
+  );
+  // A push, and a branch it made: nothing to come from.
+  deepStrictEqual(changes({ skipped: ["pull_request", "non_fast_forward"] }), [
+    ["Branch", "—", "main"],
+    ["Skipped", "—", "changes only through a pull request, no force pushes"],
+    ["Commit", "aaaaaaa", "bbbbbbb"],
+  ]);
+  deepStrictEqual(
+    changes({ skipped: ["creation"] }, { oid: "0".repeat(40) }).at(-1),
+    ["Commit", "—", "bbbbbbb"],
   );
 });

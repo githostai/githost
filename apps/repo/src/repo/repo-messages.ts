@@ -19,6 +19,7 @@ import * as ProtectionActor from "../protection/protection-actor.ts";
 import * as ProvenanceActor from "../provenance/provenance-actor.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
+import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as ImagesActor from "../images/images-actor.ts";
 import * as RefsActor from "../refs/refs-actor.ts";
 import * as ObjectsActor from "../objects/objects-actor.ts";
@@ -33,6 +34,7 @@ import * as TemplatesParse from "../templates/templates-parse.ts";
 import type * as Templates from "../templates/templates.ts";
 import * as WikiActor from "../wiki/wiki-actor.ts";
 import * as ExportActor from "../export/export-actor.ts";
+import * as GithubImportActor from "../github-import/github-import-actor.ts";
 import * as ImportsActor from "../imports/imports-actor.ts";
 import * as WebhooksActor from "../webhooks/webhooks-actor.ts";
 import * as PushHooksActor from "../pushhooks/pushhooks-actor.ts";
@@ -62,6 +64,7 @@ type RepoDomainMessage =
   | ProtectionActor.Message
   | ReleasesActor.Message
   | ImagesActor.Message
+  | LfsActor.Message
   | WatchesActor.Message
   | OverlapsActor.Message
   | ProvenanceActor.Message
@@ -71,6 +74,7 @@ type RepoDomainMessage =
   | CodeActor.Message
   | WikiActor.Message
   | ImportsActor.Message
+  | GithubImportActor.Message
   | WebhooksActor.Message
   | PushHooksActor.Message
   | ExportActor.Message
@@ -138,6 +142,8 @@ async function receiveRepoDomainMessage(
       return CiActor.receive(access, message as CiActor.Message);
     case "releases":
       return ReleasesActor.receive(access, message as ReleasesActor.Message);
+    case "lfs":
+      return LfsActor.receive(access, message as LfsActor.Message);
     case "images":
       return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
@@ -150,6 +156,11 @@ async function receiveRepoDomainMessage(
       return WikiActor.receive(access, message as WikiActor.Message);
     case "imports":
       return ImportsActor.receive(access, message as ImportsActor.Message);
+    case "github-import":
+      return GithubImportActor.receive(
+        access,
+        message as GithubImportActor.Message,
+      );
     case "webhooks":
       return WebhooksActor.receive(access, message as WebhooksActor.Message);
     case "pushhooks":
@@ -185,6 +196,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...ProtectionActor.policies,
   ...ReleasesActor.policies,
   ...ImagesActor.policies,
+  ...LfsActor.policies,
   ...WatchesActor.policies,
   ...OverlapsActor.policies,
   ...ProvenanceActor.policies,
@@ -194,6 +206,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...CodeActor.policies,
   ...WikiActor.policies,
   ...ImportsActor.policies,
+  ...GithubImportActor.policies,
   ...WebhooksActor.policies,
   ...PushHooksActor.policies,
   ...ExportActor.policies,

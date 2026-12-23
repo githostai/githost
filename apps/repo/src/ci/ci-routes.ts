@@ -1231,9 +1231,9 @@ const CI_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/ci/lend",
     accepts: [service(["repo"], "workflows")],
-    subrequests: MAX_COMMITS + 1,
+    subrequests: 1 + MAX_COMMITS + 1,
     summary:
-      "In a repository whose workflows a run of another of its owner's calls (its object, planning the run): {from: {repoId, ownerId, visibility}, uses}, at most 20. {files}: each at the commit its ref names now, or why not. Only for the same owner's, no more widely read than this one, and, unless it's public, while its setting (PUT /ci/lends) says so; the same words whether that or no such repository. One a branch or tag names is lent while whoever moved that ref last may change workflows, or it's the default branch's own. The engine's read of each commit (at most 4) and of the default branch's.",
+      "In a repository whose workflows a run of another of its owner's calls (its object, planning the run): {from: {repoId, ownerId, visibility}, uses}, at most 20. {files}: each at the commit its ref names now, or why not. Only for the same owner's, no more widely read than this one, and, unless it's public, while its setting (PUT /ci/lends) says so, and never to one that's still its agent's own, which the owner's Tenant says (1); the same words whether that or no such repository. One a branch or tag names is lent while whoever moved that ref last may change workflows, or it's the default branch's own. The engine's read of each commit (at most 4) and of the default branch's.",
     // Each call's ref, its last move and its act, and the grant's live packs at each read (kept few by repacking).
     rows: { read: 10 + 20 * 6, written: 0 },
   },

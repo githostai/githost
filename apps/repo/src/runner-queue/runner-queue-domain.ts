@@ -107,6 +107,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.stopMigrations,
   ...OutboxSql.causeMigrations,
   ...SessionsSql.askingMigrations,
+  ...SessionsSql.setupMigrations,
+  ...SessionsSql.failedTurnMigrations,
   ...OutboxSql.workMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
@@ -497,6 +499,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);
+          if (enqueued.spec.kind === "wake")
+            LinkActor.sayGone(context, enqueued.spec.session, now);
           CodespaceOps.asked(context, enqueued, queued.jobId);
           BootActor.queueAsk(context, now);
           if (["start", "resume", "fresh"].includes(enqueued.spec.kind))
@@ -572,10 +576,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "GET /channel":
         return this.channel(request, context);
       case "GET /placement": {
+        // A codespace is always within reach: asleep, a start wakes it.
+        const online =
+          context.entity.kind === "codespace" || LinkOps.online(context);
+        // Read after it: a silent socket found there is closed, and its leaving written.
+        const { name, leftAt } = context.entity;
         const placement: RunnerQueue.Placement = {
-          // A codespace is always within reach: asleep, a start wakes it.
-          online:
-            context.entity.kind === "codespace" || LinkOps.online(context),
+          online,
+          gone: online || leftAt === null ? null : { name, at: leftAt },
           room: Math.max(
             0,
             context.entity.capacity -
@@ -633,9 +641,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
             )
               CodespaceOps.ready(context, now);
             const standing = StandingBy.standing(context);
-            return standing === undefined
-              ? taken
-              : { ...taken, standing_by: standing };
+            return {
+              ...taken,
+              ...(standing === undefined ? {} : { standing_by: standing }),
+              ...(HeldOps.waitsForRoom(context, true)
+                ? { wants_room: true }
+                : {}),
+            };
           }),
         );
       }
@@ -729,6 +741,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json({
           ...out.answer,
           ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
+          ...(HeldOps.waitsForRoom(context, true) ? { wants_room: true } : {}),
           ...(standing === undefined
             ? {}
             : {

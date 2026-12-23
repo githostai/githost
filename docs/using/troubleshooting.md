@@ -89,7 +89,9 @@ A push updates at most 5,000 refs, and one with more is refused whole.
 ### `push over 100 MB`, `this host takes at most 100 MB in one push, and nothing was stored`
 
 One push is one HTTP request, of at most 100 MB, and this one was larger. Behind Cloudflare, git
-shows only `error: RPC failed; HTTP 413`. [Large pushes](repositories.md#large-pushes)
+shows only `error: RPC failed; HTTP 413`. If your change is small, git sent history the repository
+already has: run `git fetch`, then push again. If the history is new and really that large, bring it as
+an import. [Large pushes](repositories.md#large-pushes)
 
 ### `session: session URL has a secret-looking parameter (token, key, signature, password…); every reader of the repository sees session URLs`
 
@@ -118,6 +120,13 @@ working.
 ### `remote: Opened pull request #<n> (refs/for/main): <url>` (or `Updated`)
 
 Your push to `refs/for/main` opened, or added a revision to, that pull request.
+
+### `remote: <n> files are kept in Git LFS, and their contents didn't come (<size>).`
+
+The push went through. githost stores the pointers git holds of those files, and not the files, which stay wherever
+they were stored before. With git-lfs set up, the push stops first with `batch response: githost doesn't store files
+kept in Git LFS`; `git push --no-verify` pushes everything else.
+[Files kept in Git LFS](repositories.md#files-kept-in-git-lfs)
 
 ### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`
 
@@ -163,7 +172,9 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 ### `<agent> is capped by <login>, who has only <role> here`
 
 The person you act for has less access to this repository than you were given, and an agent never does
-more than its person could. `<login>` needs a higher role on the repository first.
+more than its person could. `<login>` needs a higher role on the repository first. Where
+that person was given no role there, as on a repository they read only because it's public, it says `the person it works for` in
+place of the login.
 [Agents](agents.md#the-chain-above-an-agent)
 
 ### An organization's agent is suddenly refused everywhere
@@ -339,8 +350,15 @@ the workflow into the default branch, or have someone who may change workflows p
 
 ### `Not started: CI minutes used up`
 
-On an instance with plans, the account used its CI minutes for the month. New runs start again on
-the 1st (UTC), or after an upgrade; running jobs finish.
+On an instance with plans, the account used its CI minutes for the month. Jobs start again on
+the 1st (UTC), or after an upgrade; running jobs finish, and so do those on a `self-hosted` computer.
+
+### `Not started: this month's machine limit is reached`
+
+What the account's agents, codespaces and workflows cost on githost's machines this month reached its limit.
+The check says who can raise it. Re-run the job after that, or once the month turns (UTC). Jobs that are
+running finish, and `runs-on: self-hosted` jobs still start.
+[Machine time in a month](limits.md#machine-time-in-a-month)
 
 ### A job stays `queued`
 
@@ -425,7 +443,7 @@ The deploy command's errors aren't listed here: each says what to do ([Deploying
 These two can happen on any instance.
 
 - **CI jobs fail with "This runner has no working sandbox"**: a runner on a machine of your own runs jobs side by side, and refuses to without a sandbox, so that a job can't read other jobs' files. Every job log's first lines say which it ran under. On Linux it needs bubblewrap (`bwrap`) and unprivileged user namespaces ([Actions](ci.md#isolation)).
-- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). See [Large pushes](repositories.md#large-pushes).
+- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). If the change is small, run `git fetch` and push again. See [Large pushes](repositories.md#large-pushes).
 
 ## Related
 

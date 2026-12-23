@@ -48,6 +48,7 @@ import {
   held,
   keysBy,
   keysOf,
+  listedAt,
   makeAgent,
   makeRepo,
   nameOf,
@@ -356,7 +357,8 @@ describe("the next use is refused once", () => {
     expect((await take({ uses })).status).toBe(204);
     for (const body of [
       {},
-      { uses: [{ number: key.number, user: "everyone" }] },
+      { uses: [{ number: key.number, user: "anyone" }] },
+      { uses: [...uses, { number: key.number, user: "everyone" }] },
       { uses: Array.from({ length: Keys.MAX_TAKEN + 1 }, () => uses[0]) },
     ])
       expect([400, 422]).toContain((await take(body)).status);
@@ -1241,6 +1243,8 @@ describe("every key an agent has", () => {
     const all = {
       status: 200,
       body: {
+        accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: here,
@@ -1272,7 +1276,14 @@ describe("every key an agent has", () => {
     // Revoked and restored, it has none.
     await stands(agent, "ended");
     await stands(agent, "live");
-    expect((await usesOf(agent)).body).toEqual({ repos: [], next: null });
+    expect((await usesOf(agent)).body).toEqual({
+      accounts: [],
+      moreAccounts: false,
+      // A person's: no organization's keys to have through a repository.
+      through: null,
+      repos: [],
+      next: null,
+    });
   });
 
   it("is read by those who may read the agent's pages, on a full credential", async () => {
@@ -1495,6 +1506,18 @@ describe("what's written down", () => {
     // The old owner has all of it; the new one, what the transfer ended.
     expect(await copiesAt(OWNER, repoId)).toContainEqual(last);
     expect(await copiesAt(ORG, repoId)).toEqual(log.slice(-2));
+    // Each log says what the key was called, though the key is gone.
+    const { name } = await runInDurableObject(keysOf(repoId), (_o, state) =>
+      state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM audit_names WHERE kind = 'key'",
+        )
+        .one(),
+    );
+    for (const owner of [OWNER, ORG])
+      expect((await listedAt(owner, repoId)).map((l) => l.key)).toEqual(
+        (await copiesAt(owner, repoId)).map(() => name),
+      );
   });
 
   it("outlives a purge: the owner has every entry before the keys go, and the purge's own say who", async () => {
@@ -2691,6 +2714,7 @@ describe("a use that ended", () => {
       who: { kind: "agent", id: agent.id },
       by: OWNER,
       why: null,
+      all: { agents: [agent.id], repositories: [] },
     });
     expect(taken?.at).toBeTypeOf("number");
     // The workflows' use, given and taken: the latest is theirs.
@@ -2704,6 +2728,62 @@ describe("a use that ended", () => {
     await transfer(repoId, OWNER, ORG);
     // A move to a new payer removes the key itself; the audit log keeps what it was given and lost.
     expect((await asPerson(repoId, "GET", path)).status).toBe(404);
+  });
+
+  it("names everyone who lost one key in an act that ended every key's, reading no other key's entries", async () => {
+    const repoId = await makeRepo();
+    await save(repoId);
+    const on = (number: number): Audit.On => ({
+      kind: "key",
+      id: "r" + String(repoId) + "." + String(number),
+    });
+    const act = (
+      state: DurableObjectState,
+      now: number,
+      entries: readonly Audit.Def[],
+    ) => {
+      AuditSql.act(
+        state.storage,
+        { actor: { by: null, through: null, login: null }, now },
+        () => {
+          for (const e of entries) AuditSql.entry(state.storage.sql, e);
+        },
+      );
+    };
+    const agents = Array.from({ length: 100 }, (_, i) => 2 ** 40 + i);
+    await runInDurableObject(
+      keysOf(repoId) as DurableObjectStub<KeysDomain>,
+      (_: KeysDomain, state: DurableObjectState) => {
+        const use = (number: number, id: number, gone: boolean): Audit.Def => ({
+          what: "key-use",
+          who: { kind: "account", id },
+          on: on(number),
+          before: gone ? { givenBy: OWNER } : null,
+          after: gone ? null : { givenBy: OWNER },
+        });
+        // One agent had lost the last key before, on its own.
+        act(state, 1, [use(13, 7, true)]);
+        act(
+          state,
+          2,
+          [11, 12, 13].flatMap((n) => agents.map((id) => use(n, id, true))),
+        );
+        // Given to somebody since, which isn't a use that ended.
+        act(state, 3, [use(13, 8, false)]);
+        for (const number of [11, 12, 13]) {
+          const ended = AuditSql.endedTogether(
+            state.storage.sql,
+            on(number),
+            "key-use",
+            202,
+          );
+          expect(ended.map((e) => e.who?.id)).toEqual([...agents].reverse());
+        }
+        expect(
+          AuditSql.endedTogether(state.storage.sql, on(14), "key-use", 202),
+        ).toEqual([]);
+      },
+    );
   });
 });
 

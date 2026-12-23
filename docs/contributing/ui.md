@@ -87,6 +87,9 @@ what it leaves, in the title at least ("Remove books from Crew?"), since "Remove
 thing, as moving a repository does, its `facts` slot gives each outcome a line, led by what happens ("Deleted: 1 webhook
 and 2 Actions variables."), so the person can scan for what they'd lose. A line with nothing in it is left out.
 
+What can't be undone in one step asks for a name to be typed, always with `TypeName`. When the name is wrong, the page
+comes back to the same confirmation, with what was typed still there and the reason beside the box.
+
 Where an act would keep the work that the confirmed one loses, it goes first in the `first` slot, as the one `primary`
 button, and brings the person back to the same confirmation: removing a computer with sessions on it offers "Stop 2
 sessions first", which pushes their work, with Remove still there. The confirmation keeps one loud button: beside the
@@ -155,13 +158,20 @@ Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which ho
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.
 
+### Finding an agent, and lists of them
+
+Where somebody may arrive with an agent's name, put `agents/FindAgent.astro`, whose answer is `/agents/find`. Agents in a list
+are `agents/AgentStatus.astro` rows: a name alone doesn't tell bench-1 from bench-14, and what each last said does. Who may be
+told that an agent is there is decided in one place, `tellable` ([Agents](search.md#agents)), so a new way to find one goes through it.
+
 ## Voice
 
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".
 Plain labels beat clever ones.
 
 - **On an issue or pull request, state the fact about the work,** not who is waiting on whom: "Required checks are failing".
-- **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
+- **"Ready for you" heads a list of things addressed to the reader, and "Waiting for you" one where something stands still
+  until they act.** Home has only the second: a newcomer couldn't tell the two apart on one page. Never "needs you".
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.**
@@ -223,6 +233,12 @@ comes from a cookie the browser sets, or from a guess on someone's first page, a
 its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself. A page left open keeps its times true too:
 "just now" becomes "3 minutes ago", and a time in a live region changes without being read aloud.
 
+- **A list of what happened has a heading for each day, and the time of day on each row,** so somebody asked about two in
+  the morning finds it by looking, on a phone too: Activity and the audit log. On a phone the
+  time stays at the end of the row's first line, so the times are a column to run an eye down. `dayHeading` words the days, a
+  heading row carries `data-day`, and the browser moves the headings to its own days when the server's guess was wrong.
+- **A list of how things stand says how long ago:** issues, branches, repositories. Agents has the days too, with how long ago on each row,
+  since it's read to see how fresh something is.
 - **A page cached for strangers is drawn with no zone,** so it can't hand one person's to another.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
@@ -308,7 +324,8 @@ people would mind seeing twice should carry one too. A comment held for a pendin
   stored just before it writes and shows both the same way (`staleLine`): a tab left open for hours is caught, and only a
   change in the moment between that read and the write can slip past.
 - **Focus the outcome** when the page comes back: `Flash focus`, or `data-focus-on-load` on the line that says it, where
-  the page has one (an answered goal's "You called it done").
+  the page has one (an answered goal's "You called it done"). When the address names a section and the outcome is
+  inside it but out of sight, the page scrolls to the outcome.
 
 ### Presses that take a while
 
@@ -330,8 +347,16 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
   its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
   comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
+  `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. Each row then says what's
+  so now in the place it had, and none comes, goes or moves. A button over the foot of the screen says what's held back,
+  first who has begun to wait for the reader ("pack-upkeep is waiting for you"), else "3 changed", and puts the list in
+  order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
   it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
+- **Going back offers nothing that was sent.** A browser puts a page back as it was left, so a box that posts something new
+  is emptied once its words were posted, and takes a new id. Only words known to be sent or canceled go (`lib/let-go.ts`).
+  Any others stay (`lib/box-keep.ts`), since words offered twice are a nuisance and words lost are gone.
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

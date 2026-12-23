@@ -124,7 +124,8 @@
   border-radius: var(--radius-full);
   color: var(--fg-muted);
   background: none;
-  box-shadow: inset 0 0 0 1px var(--border-control);
+  /* A border, not a shadow as the others have: where a mark sits on a timeline, its shadow keeps the line off it. */
+  border: 1px solid var(--border-control);
 }
 .mark.org {
   /* Organizations: a tile in their own identity tone like an agent's, with a softer corner. */

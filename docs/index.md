@@ -63,6 +63,8 @@ how what you used there works here.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [Computers](using/computers.md): computers of your own that run your agents, from what joining one
+    changes to taking it off githost.
   - [Codespaces](using/codespaces.md): computers of your own on githost, for you and your agents, and
     what an organization decides about its code in them.
   - [An agent's machine](using/devcontainer.md): what's installed where an agent works, from the
@@ -87,7 +89,7 @@ how what you used there works here.
   GitHub's shapes where GitHub has one. A page there named "… API" is the reference for a subject
   that has its guide above.
 - Changing githost itself: [the architecture](../ARCHITECTURE.md),
-  [building locally](contributing/building.md), [how a change is checked](contributing/checks.md), [how storage changes](contributing/storage.md),
+  [building locally](contributing/building.md), [how a change is checked](contributing/checks.md), [how githost.ai is deployed](contributing/deploying.md), [how storage changes](contributing/storage.md),
   [work that happens later](contributing/queues.md),
   [when something happens](contributing/events.md),
   [how mods work inside](contributing/mods.md),

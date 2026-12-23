@@ -183,6 +183,68 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("says when the agent read it, once for each time it's set", async () => {
+    const heard = async (as: As = "person") =>
+      (
+        (await call(as, "GET", "/goal")).body as {
+          goal: { heard: { at: number | null } | null; setAt: number };
+        }
+      ).goal;
+    const handed = (goalAt: number | null) =>
+      call("agent", "POST", "/goal/answered", { wrote: [], goalAt });
+    await set();
+    expect((await heard()).heard).toEqual({ at: null });
+    // Set before it began, it was in what it began on: read at its first turn, with no line to take.
+    await start(null);
+    expect((await heard()).heard).toEqual({ at: null });
+    await inAgent((c) =>
+      c.sql
+        .exec(
+          "UPDATE Session SET activity = 'working', activitySince = startedAt + 1, activityAt = startedAt + 1",
+        )
+        .toArray(),
+    );
+    const begun = (await heard()).heard?.at;
+    expect(begun).toBeGreaterThan(0);
+    // Kept as its turn ends, so its session's end doesn't take it away.
+    await turn(null);
+    expect(await inAgent((c) => GoalSql.select(c.sql, AGENT)?.heardAt)).toBe(
+      begun,
+    );
+    // Set anew while it runs: read when a delivery tells it of this one, and not of one before.
+    await set({ ...WORDS, sentence: "Harbors have names" });
+    const { setAt } = await heard();
+    expect((await handed(setAt - 1)).status).toBe(204);
+    expect((await handed(null)).status).toBe(204);
+    expect((await heard()).heard).toEqual({ at: null });
+    expect((await handed(setAt)).status).toBe(204);
+    const first = (await heard()).heard?.at;
+    expect(first).toBeGreaterThanOrEqual(setAt);
+    expect((await handed(setAt + 5)).status).toBe(204);
+    expect((await heard()).heard?.at).toBe(first);
+    // Only the agent says so.
+    expect(
+      (
+        await call("person", "POST", "/goal/answered", {
+          wrote: [],
+          goalAt: setAt,
+        })
+      ).status,
+    ).not.toBe(204);
+    // Set again, it isn't read again until it is; calling it done is reading it.
+    await set({ ...WORDS, sentence: "Harbors have maps" });
+    expect((await heard()).heard).toEqual({ at: null });
+    await claim();
+    expect((await heard()).heard?.at).toBeGreaterThan(0);
+    // One set before githost kept this: nobody can say.
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Goal SET heardAt = NULL").toArray(),
+    );
+    expect((await heard()).heard).toBeNull();
+    await handed(Date.now());
+    expect((await heard()).heard).toBeNull();
+  });
+
   it("gives its brief to whoever reads the agent's transcript: its owner's fine-grained token gets the goal without it", async () => {
     await set();
     const narrow = await principalSeal("person", "fine-grained");
@@ -818,6 +880,34 @@ describe("an agent's goal", () => {
     expect(ids).toHaveLength(1);
     expect(String(ids[0]) >= goalMessageId(AGENT, 0)).toBe(true);
     expect(String(ids[0]) <= goalMessageId(AGENT, at)).toBe(true);
+  });
+
+  it("retired while it says its goal is done, what its person was told of it is read (githost#730)", async () => {
+    const judged = async () => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((s) => s.path.endsWith("/subjects/judged"))
+        .map((s) => s.body);
+    };
+    await set({ ...WORDS, issue: { repository: "mona/done-here", number: 7 } });
+    await claim();
+    expect(await judged()).toEqual([]);
+    expect((await call("person", "POST", "/retire", {})).status).toBe(202);
+    // Not the issue's words: those are still theirs to read.
+    expect(await judged()).toMatchObject([
+      { repoId: null, number: null, from: AGENT, done: false },
+    ]);
+  });
+
+  it("retired with a goal it's still working on, nothing of the goal's is read", async () => {
+    await set();
+    expect((await call("person", "POST", "/retire", {})).status).toBe(202);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => s.path.endsWith("/subjects/judged"),
+      ),
+    ).toEqual([]);
   });
 
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {

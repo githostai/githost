@@ -11,8 +11,10 @@ import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
 import type * as Listing from "../listing/listing.ts";
 import type { Given } from "@githost/lib/agent-roles";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
+import type * as Spent from "../spent/spent.ts";
 import type * as Usage from "../usage/usage.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
@@ -211,7 +213,14 @@ interface AccountRunEvent extends StreamEventBase {
 interface AgentStopped {
   readonly cause: string;
   /** The one thing that would put it right: an account (an agent or its owner), or a machine. */
-  readonly about: { readonly kind: "account" | "runner"; readonly id: string };
+  readonly about:
+    | { readonly kind: "account"; readonly id: string }
+    /** `of` is whose the machine is, by account id; null in one said before that was told. */
+    | {
+        readonly kind: "runner";
+        readonly id: string;
+        readonly of: number | null;
+      };
   readonly since: number;
   /** When githost starts it again by itself, when that's known. */
   readonly until: number | null;
@@ -236,6 +245,11 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /**
+   * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
+   * words in double quotes, "" for no goal, or Spent.UNNAMED.
+   */
+  readonly on: readonly Spent.On[];
 }
 
 /**
@@ -442,6 +456,16 @@ interface RepoTagsReplacedEvent extends StreamEventBase {
   readonly repoId: number;
 }
 
+/**
+ * A commit of the repository was removed for good: what its pushes so far were titled goes from the feed and from
+ * agents' activity, since any may be that commit's words (feed-titles.ts). Received from release 59 on, and sent from
+ * the one after: an account stops at a kind of event it doesn't know.
+ */
+interface RepoTitlesClearedEvent extends StreamEventBase {
+  readonly type: "repo/titles-cleared";
+  readonly repoId: number;
+}
+
 /** Something that happened in a repository, for the feed: its kind and payload are the Repo's. */
 interface FeedEvent extends StreamEventBase {
   readonly type: "feed/event";
@@ -492,6 +516,11 @@ interface ReviewUpsertEvent extends StreamEventBase {
    * SEARCH_TEXT characters together.
    */
   readonly text: Reviews.Text;
+  /**
+   * What a closed issue's last comments offer to try, newest first and one an author; empty takes away
+   * what it offered, and absent says nothing of it (outcomes-ops.ts offered).
+   */
+  readonly offers?: readonly Outcomes.Offered[] | undefined;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */
@@ -559,6 +588,7 @@ type RepoEvent =
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
+  | RepoTitlesClearedEvent
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
@@ -645,6 +675,7 @@ export type {
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,
+  RepoTitlesClearedEvent,
   FeedEvent,
   FeedRewordedEvent,
   FeedSubject as Subject,

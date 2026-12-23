@@ -144,7 +144,7 @@ function planWarnings(u: NonNullable<Repo.View["usage"]>): PlanWarning[] {
         ` at ${String(w.level)}% of the ${l.label} plan; past ${String(Math.round(l.grace * 100))}%, ` +
         (storage
           ? "pushes and uploads are refused."
-          : "new CI runs are refused."),
+          : "no workflow job starts on githost's machines."),
     });
   }
   return out;
@@ -202,6 +202,8 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
     createdAt: view.repo.createdAt,
     protected: [...view.protectedRefs],
     inside: view.inside,
+    // Said to those with a role in it: who made it is about who works in it.
+    madeBy: view.inside ? view.repo.madeBy : null,
     starting: view.starting,
     is_template: view.repo.settings.isTemplate,
     has_wiki: view.repo.settings.hasWiki,

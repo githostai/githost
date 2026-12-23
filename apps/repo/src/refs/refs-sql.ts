@@ -9,6 +9,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0018 from "../../migrations/refs/0018-tables.sql";
 import migration0019 from "../../migrations/refs/0019-roots-log.sql";
 import migration0020 from "../../migrations/refs/0020-one-target-index.sql";
+import migration0021 from "../../migrations/refs/0021-title.sql";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -21,6 +22,7 @@ const refsMigrations: readonly Migration[] = [
   { aspect: "refs", version: 18, name: "tables", sql: migration0018 },
   { aspect: "refs", version: 19, name: "roots-log", sql: migration0019 },
   { aspect: "refs", version: 20, name: "one-target-index", sql: migration0020 },
+  { aspect: "refs", version: 21, name: "title", sql: migration0021 },
 ];
 
 /** The merge queue's own branches: rebuilt as the queue moves, never anyone's work to restore. */
@@ -600,8 +602,8 @@ function applyRefCommands(
     noteMoved(sql, c.name);
     const { seq } = sql
       .exec<{ seq: number }>(
-        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, reason, session, at, replaced, title) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
         c.name,
         c.old,
         c.new,
@@ -612,6 +614,7 @@ function applyRefCommands(
         write.session,
         now,
         keeps(c) ? 1 : 0,
+        c.title ?? null,
       )
       .one();
     if (keeps(c)) {
@@ -650,12 +653,13 @@ type RefLogRow = {
   readonly kept: number;
   /** 1 when it replaced its old tip, kept still or not. */
   readonly replaced: number;
+  readonly title: string | null;
 };
 
 const LOG_COLUMNS =
   "l.seq AS seq, l.ref AS ref, l.old AS old, l.new AS new, l.agent_id AS agentId, " +
   "l.agent_owner_id AS agentOwnerId, l.act AS act, l.reason AS reason, l.session AS session, " +
-  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced";
+  "l.at AS at, EXISTS (SELECT 1 FROM kept_tips k WHERE k.seq = l.seq) AS kept, l.replaced AS replaced, l.title AS title";
 /** Branches and tags, as ranges on ref_log_ref's leading column (`0` follows `/`). */
 const WORK_REFS =
   "((l.ref >= 'refs/heads/' AND l.ref < 'refs/heads0') OR (l.ref >= 'refs/tags/' AND l.ref < 'refs/tags0'))";
@@ -681,6 +685,7 @@ function fromRefLogRow(
     at: r.at,
     kept: r.kept !== 0,
     replaced: r.replaced !== 0,
+    ...(r.title === null ? {} : { title: r.title }),
     ...Acts.throughIn(act.credential),
   };
 }
@@ -833,6 +838,63 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
   );
 }
 
+/** How many of the default branch's latest earlier tips a push is told of, before they thin out. */
+const EARLIER_LATEST = 16;
+
+/**
+ * Earlier tips of `ref` that its tip still holds, newest first, for a push to be told of (`.have`).
+ * git sends whatever it can't tell the server has, and it can tell only from the tips it's told: a
+ * clone a few pushes behind holds none of today's, so without these a small new branch went up with
+ * the repository's whole history (githost#920). The latest are all named. Past them each is twice as
+ * far back as the one before, so a clone however far behind finds one at most about as far again
+ * behind its own, and a long log answers some thirty. None from before the ref's last replacement
+ * (selectHeldTips' rule): those commits may be gone, and git would leave out what isn't here.
+ */
+function selectEarlierTips(sql: SqlStorage, ref: string): string[] {
+  const from = selectLastReplaced(sql, ref);
+  const latest = sql
+    .exec<{ seq: number; oid: string }>(
+      "SELECT seq, new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq DESC LIMIT ?",
+      ref,
+      from,
+      EARLIER_LATEST + 1,
+    )
+    .toArray();
+  const top = latest[0];
+  const last = latest.at(-1);
+  if (top === undefined || last === undefined) return [];
+  const oids = new Set(latest.map((r) => r.oid));
+  if (latest.length > EARLIER_LATEST) {
+    for (
+      let back = 2 * (top.seq - last.seq);
+      top.seq - back > from;
+      back *= 2
+    ) {
+      const older = sql
+        .exec<{ oid: string }>(
+          "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? AND seq <= ? ORDER BY seq DESC LIMIT 1",
+          ref,
+          from,
+          top.seq - back,
+        )
+        .toArray()[0];
+      if (older === undefined) break;
+      oids.add(older.oid);
+    }
+    const first = sql
+      .exec<{ oid: string }>(
+        "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq LIMIT 1",
+        ref,
+        from,
+      )
+      .toArray()[0];
+    if (first !== undefined) oids.add(first.oid);
+  }
+  oids.delete(top.oid);
+  oids.delete(ZERO_OID);
+  return [...oids];
+}
+
 /** The most updates `hasHeld` reads: the first that set the commit, which a branch cut from it follows. */
 const HELD_READ = 50;
 
@@ -962,6 +1024,19 @@ function selectPushAct(
     .toArray()[0];
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
+
+/** When `ref` was last made, as its log says, and by whom (null: no account); null: never logged. Its moves since, by ref_log_ref. */
+const made = (
+  sql: SqlStorage,
+  ref: string,
+): { readonly at: number; readonly agentId: number | null } | null =>
+  sql
+    .exec<{ at: number; agentId: number | null }>(
+      "SELECT at, agent_id AS agentId FROM ref_log WHERE ref = ? AND +old = ? ORDER BY seq DESC LIMIT 1",
+      ref,
+      ZERO_OID,
+    )
+    .toArray()[0] ?? null;
 
 /** `ref`'s last move, as its log says: when, and by whom (null: no account). One seek of ref_log_ref; null: never logged. */
 function lastMove(
@@ -1217,6 +1292,28 @@ function askExpireKept(
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
   return sql.exec<{ n: number }>("SELECT count(*) AS n FROM kept_tips").one().n;
+}
+
+/**
+ * A page of the log below seq `before`, newest first: its titles go. The seq the page ended at, or undefined once the
+ * log is through. Only rows with a title are written.
+ */
+function clearTitles(
+  sql: SqlStorage,
+  before: number,
+  limit: number,
+): number | undefined {
+  const rows = sql
+    .exec<{ seq: number; titled: number }>(
+      "SELECT seq, title IS NOT NULL AS titled FROM ref_log WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+      before,
+      limit,
+    )
+    .toArray();
+  for (const r of rows)
+    if (r.titled !== 0)
+      sql.exec("UPDATE ref_log SET title = NULL WHERE seq = ?", r.seq);
+  return rows.length < limit ? undefined : rows.at(-1)?.seq;
 }
 
 /** ref_log's last seq: 0 when nothing was ever logged. */
@@ -1479,6 +1576,7 @@ export type {
   RefLogRow as LogRow,
   KeptRow,
   AcceptanceLogRow,
+  Move,
   LastMove,
   MovedAway,
 };
@@ -1539,6 +1637,25 @@ interface LastMove {
   readonly old: Repo.Oid;
 }
 
+/** A move of a ref: when, from where to where, and whether it took back what was there (1) or only added to it. */
+type Move = {
+  readonly at: Repo.Millis;
+  readonly old: Repo.Oid;
+  readonly new: Repo.Oid;
+  readonly replaced: number;
+};
+
+/** `ref`'s last `limit` moves, the newest first. */
+function selectMoves(sql: SqlStorage, ref: string, limit: number): Move[] {
+  return sql
+    .exec<Move>(
+      "SELECT at, old, new, replaced FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?",
+      ref,
+      limit,
+    )
+    .toArray();
+}
+
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
 function selectLastMove(
   sql: SqlStorage,
@@ -1576,6 +1693,7 @@ function selectLastMove(
 }
 
 export {
+  clearTitles,
   selectForPush,
   forgetKeptRefs as forget,
   selectHeldTips,
@@ -1591,6 +1709,7 @@ export {
   SHOWN_ROOTS,
   PUBLIC_ROOTS,
   KEPT_ROOTS,
+  selectMoves,
   selectKeptAt,
   selectRefsAt,
   countKept,
@@ -1623,6 +1742,7 @@ export {
   insertKeptRemoval,
   selectKeptRemovals,
   hasHeld,
+  selectEarlierTips,
   selectLastReplaced,
   isTip,
   selectLastTip,
@@ -1634,6 +1754,7 @@ export {
   lastLogSeq,
   lastMover,
   lastMove,
+  made,
   movedFromAt,
   selectKept,
   selectKeptMany,

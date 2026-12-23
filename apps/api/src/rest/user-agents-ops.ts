@@ -10,6 +10,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
+import * as Spent from "@githost/rest/spent";
 import {
   READ_METER,
   WRITE_METER,
@@ -78,7 +79,15 @@ async function getHomeStops(call: RestCall): Promise<Response> {
 
 /** @route GET /api/v3/user/home/needs */
 async function getHomeNeeds(call: RestCall): Promise<Response> {
-  return json(await Home.homeNeeds(await depsOf(call, READ_METER)));
+  const need = call.url.searchParams.get("need");
+  return json(
+    await Home.homeNeeds(
+      await depsOf(call, READ_METER),
+      need === null
+        ? undefined
+        : { need, why: call.url.searchParams.get("why") },
+    ),
+  );
 }
 
 /** @route GET /api/v3/user/home/spend */
@@ -88,6 +97,18 @@ async function getHomeSpend(call: RestCall): Promise<Response> {
       await depsOf(call, READ_METER),
       call.url.searchParams.get("time_zone"),
     ),
+  );
+}
+
+/** @route GET /api/v3/user/spend */
+async function getSpend(call: RestCall): Promise<Response> {
+  const { searchParams } = call.url;
+  return json(
+    await Spent.spent(await depsOf(call, READ_METER), {
+      timeZone: searchParams.get("time_zone"),
+      days: Spent.daysAsked(searchParams.get("days")),
+      day: Spent.dayAsked(searchParams.get("day")),
+    }),
   );
 }
 
@@ -105,6 +126,7 @@ export {
   deleteAgent,
   getAgents,
   getHomeSpend,
+  getSpend,
   getHomeStatuses,
   getHomeStops,
   getHomeNeeds,

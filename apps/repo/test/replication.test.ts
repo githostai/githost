@@ -135,6 +135,7 @@ async function withRepo<T>(
             teamMembers: () => Promise.reject(new Error("unused")),
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,
+            madeBy: () => Promise.resolve(null),
             hasMember: async () => false,
             issueTypes: async () => [],
             deliver: async (to, body) => {
@@ -227,6 +228,113 @@ function sentToTenant(sent: readonly Sent[]): Ingest.StreamEvent[] {
 }
 
 describe("replication: recording", () => {
+  it("sends what a closed issue's agents offer to try, and again as those comments change (githost#716)", async () => {
+    const YOU_CAN = "You can [open the tide table](/tides)";
+    const offersIn = (sent: Sent[]) =>
+      sentToTenant(sent).flatMap((e) =>
+        e.type === "review/upsert" && e.offers !== undefined ? [e] : [],
+      );
+    const WRITER = 2 ** 40 + 1;
+    const out = await withRepo(async (access, sent) => {
+      RecordEvent.event(access.context, created, T0, byOf(access.context.sql));
+      const owner = acting(OWNER, "admin");
+      const agent = acting(WRITER, "admin", OWNER);
+      let now = T0;
+      const at = () => (now += 1);
+      const open = (title: string) =>
+        IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title, body: "", labels: [] }, mentions: [] },
+          at(),
+        ).number;
+      const say = (who: typeof owner, number: number, body: string) =>
+        IssuesOps.commentOn(access, who, { number, body, mentions: [] }, at())
+          .commentId;
+      const set = (
+        number: number,
+        state: "open" | "closed",
+        stateReason: "completed" | "not_planned" | null = null,
+      ) =>
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number, patch: { state, stateReason }, mentions: [] },
+          at(),
+        );
+      /** What one step sends of offers. */
+      const after = async (step: () => unknown): Promise<unknown[]> => {
+        await flush(access);
+        const before = offersIn(sent).length;
+        step();
+        await flush(access);
+        const news = offersIn(sent).slice(before);
+        // Each is one the Tenant reads, offers and all.
+        expect(news.map((e) => parseEvent(e))).toEqual(news);
+        return news.map((e) => e.offers);
+      };
+      const n = open("Tides");
+      const offer = say(agent, n, YOU_CAN);
+      // A person's Done comes after the agent's words, and is never read as an offer itself.
+      say(owner, n, "You can [stop now](/stop)");
+      const steps = {
+        closed: await after(() => set(n, "closed", "completed")),
+        said: await after(() => say(owner, n, "Thank you")),
+        edited: await after(() =>
+          IssuesOps.editComment(
+            access,
+            agent,
+            {
+              commentId: offer,
+              body: "You can [read the tides](/tides/today)",
+              mentions: [],
+            },
+            at(),
+          ),
+        ),
+        deleted: await after(() =>
+          IssuesOps.deleteComment(access, agent, offer, at()),
+        ),
+      };
+      const late = open("Said after");
+      const whole = offersIn(sent).length;
+      set(late, "closed", "completed");
+      const saidAfter = await after(() => say(agent, late, YOU_CAN));
+      const old = await after(() => {
+        now += 11 * 60_000;
+        say(agent, late, "You can [try something else](/else)");
+      });
+      const dropped = open("Not planned");
+      say(agent, dropped, YOU_CAN);
+      const notPlanned = await after(() =>
+        set(dropped, "closed", "not_planned"),
+      );
+      const buried = open("Buried");
+      say(agent, buried, YOU_CAN);
+      for (let i = 0; i < 5; i++) say(owner, buried, "Word " + String(i));
+      const pastFive = await after(() => set(buried, "closed", "completed"));
+      return { steps, whole, saidAfter, old, notPlanned, pastFive };
+    });
+    const offered = (words: string, href: string) => [
+      { authorId: WRITER, words, href, image: null },
+    ];
+    expect(out).toEqual({
+      steps: {
+        closed: [offered("You can open the tide table", "/tides")],
+        said: [offered("You can open the tide table", "/tides")],
+        edited: [offered("You can read the tides", "/tides/today")],
+        // Taken back: the Tenant hears that there's none.
+        deleted: [[]],
+      },
+      whole: 4,
+      saidAfter: [offered("You can open the tide table", "/tides")],
+      // Eleven minutes on, it's no longer what the close was about.
+      old: [offered("You can open the tide table", "/tides")],
+      notPlanned: [],
+      pastFive: [],
+    });
+  });
+
   it("sends nothing from a wiki: its Tenant doesn't list it, and its edits are its parent's to tell", async () => {
     const out = await withRepo(async (access, sent) => {
       const { sql } = access.context;
@@ -463,9 +571,10 @@ describe("replication: recording", () => {
       type: "repo.edited",
       payload,
     });
+    const AT = { now: T0, origin: "https://githost.test" };
     const [restored, plain] = await withRepo(({ context: { sql } }) => [
-      translate(sql, kept, edited({ name: repo.name, restore: true })),
-      translate(sql, kept, edited({ name: repo.name })),
+      translate(sql, kept, edited({ name: repo.name, restore: true }), AT),
+      translate(sql, kept, edited({ name: repo.name }), AT),
     ]);
     expect(restored).toMatchObject([
       { type: "repo/created", createdAt: 1000 },

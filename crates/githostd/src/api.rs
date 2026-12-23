@@ -69,9 +69,23 @@ pub struct MovedFrom {
     /// `next-start`.
     #[serde(default)]
     pub saves: Option<String>,
+    /// The branches it was saved on as that session ended.
+    #[serde(default)]
+    pub saved: Vec<SavedOn>,
+    /// Some of it couldn't be saved then, and is still in the agent's folder there.
+    #[serde(default)]
+    pub unsaved: bool,
     /// It was a codespace, which was deleted.
     #[serde(default)]
     pub deleted: Option<DeletedWith>,
+}
+
+/// A branch an agent's work was saved on, and the repository it's in.
+#[derive(Deserialize, Clone, Debug)]
+pub struct SavedOn {
+    pub repo: String,
+    #[serde(rename = "ref")]
+    pub branch: String,
 }
 
 /// What went with a deleted codespace (codespace-deleted.ts's DeletedWith, githost#860).
@@ -93,6 +107,13 @@ pub struct FoundThere {
     pub loose: Option<u64>,
     /// It looked everywhere there.
     pub whole: bool,
+}
+
+/// A repository's wiki: where it's cloned from, and about what a clone of it brings.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Wiki {
+    pub url: String,
+    pub bytes: u64,
 }
 
 /// Who an agent that was taken over answers to now, by login, and since when (an ISO time).
@@ -143,6 +164,9 @@ pub struct Job {
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
+    /// For `stop`: nobody asked for it. The agent went on somewhere else while this computer was offline (githost#237).
+    #[serde(default)]
+    pub moved: bool,
     #[serde(default)]
     pub repos: Vec<Repo>,
     /// `false` when the goal repository's `.githost/config` turns transcripts off. Absent, the
@@ -174,6 +198,9 @@ pub struct Job {
     /// later jobs, which don't carry it.
     #[serde(default)]
     pub devcontainer: Option<crate::devcontainer::Devcontainer>,
+    /// On a start, fresh or resume: the repository's wiki, where it has pages (githost/program#477).
+    #[serde(default)]
+    pub wiki: Option<Wiki>,
     /// On a start, fresh, resume or wake: the machine's idle timeout, GitHub's codespace field, as
     /// githost sets it from its one rule (liveness.md). Absent or null, githostd's configured
     /// default; 0, never put to sleep for idleness (something reaches the session that githost can't
@@ -228,6 +255,9 @@ pub struct Take {
     /// In a person's codespace, whether it stands by, as githost has it.
     #[serde(default)]
     pub standing_by: Option<crate::choice::Stands>,
+    /// An agent waits for a place here, and every one is taken.
+    #[serde(default)]
+    pub wants_room: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -279,6 +309,9 @@ pub struct ReportAnswer {
     /// In a person's codespace, the agents their Stop cut off, which wait until they're let go on: logins.
     #[serde(default)]
     pub held: Vec<String>,
+    /// An agent waits for a place here, and every one is taken.
+    #[serde(default)]
+    pub wants_room: bool,
 }
 
 /// A session as githost has it (`GET /api/runner`).
