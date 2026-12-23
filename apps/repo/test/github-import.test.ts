@@ -924,6 +924,23 @@ describe("copying a GitHub repository's pull requests", () => {
     });
   });
 
+  it("won't reopen one whose commits never came, and says why", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      const access = { context, claims: undefined, iss: undefined };
+      const before = pullAt(context, 2);
+      expect(() =>
+        IssuesOps.editIssue(
+          access,
+          acting(OWNER, "admin"),
+          { number: 2, patch: { state: "open" }, mentions: [] },
+          Date.now(),
+        ),
+      ).toThrow(/copied from GitHub without its commits/);
+      expect(pullAt(context, 2)).toEqual(before);
+    });
+  });
+
   it("opens one still open there at its branches' tips here", async () => {
     await inNew(async (context) => {
       await copied(context);
