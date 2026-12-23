@@ -3770,6 +3770,59 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
     assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
 }
 
+/// githost#956: what a repository keeps in Git LFS never holds a start up, or fails one. The agent hears that pointers
+/// aren't broken files, and the clone says which files didn't come and why. git-lfs is on the machine.
+#[test]
+fn a_session_begins_though_its_large_files_didnt_come() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let bare = fake.bare("work");
+    let seed = support::tmp("large");
+    git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
+    std::fs::write(
+        seed.join("film.png"),
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 12000000000\n",
+            "ab".repeat(32)
+        ),
+    )
+    .unwrap();
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "a film"]);
+    std::fs::write(
+        seed.join(".gitattributes"),
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    )
+    .unwrap();
+    git(&seed, &["add", ".gitattributes"]);
+    git(&seed, &["commit", "-qm", "kept in Git LFS"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "l1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "l1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    assert!(told.contains("You begin in "), "{told}");
+    assert!(told.contains("keeps large files in Git LFS"), "{told}");
+    let note = c.folder("wren").join("work/.git/githost-large-files");
+    let until = Instant::now() + Duration::from_secs(60);
+    loop {
+        let said = std::fs::read_to_string(&note).unwrap();
+        if said.contains("1 file, 12.0 GB") && said.contains("git lfs pull --include") {
+            break;
+        }
+        assert!(Instant::now() < until, "{said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(&seed);
+}
+
 /// Somebody who left an organization since: githost says no at the resume, and the conversation goes on outside (#942).
 #[test]
 fn a_resume_hears_that_the_settings_are_a_strangers_now() {
