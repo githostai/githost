@@ -14,6 +14,7 @@ import { Schema } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
 import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
 import { contract, readObject } from "../tenant/tenant-parse.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import type * as Keys from "./keys.ts";
 import * as Audit from "@githost/lib/audit";
 import * as AsksTell from "./keys-asks-tell.ts";
@@ -173,20 +174,13 @@ class KeysDomain extends DurableObject<Env> {
     const ref = this.home();
     const empties =
       matched.route.method === "DELETE" && matched.route.path === "/";
+    if (matched.route.path === "/org-removed")
+      return await this.goWithOrg(ref, await readObject(request), opened);
     // An organization's Actions secrets have no saved keys beside them: that object is only ever emptied here.
     if ("accountId" in ref && !empties)
       requireAccountRoute(ref, matched, opened);
     this.build(true);
-    const access: Keys.ContextAccess = {
-      context: {
-        env: this.env,
-        storage: this.ctx.storage,
-        sql: this.ctx.storage.sql,
-        ref,
-        standings: this.standings,
-      },
-      opened,
-    };
+    const access = this.accessTo(ref, opened);
     if (empties) return await this.purge(access, await readObject(request));
     try {
       return await this.answer(request, matched, access);
@@ -276,7 +270,6 @@ class KeysDomain extends DurableObject<Env> {
     access: Keys.ContextAccess,
     body: Record<string, unknown>,
   ): Promise<Response> {
-    const { storage } = this.ctx;
     if (!KeysOps.purged(access, KeysParse.parsePurge(body), Date.now())) {
       await this.ensureSending();
       throw new HttpError({
@@ -285,12 +278,68 @@ class KeysDomain extends DurableObject<Env> {
         message: "The keys' audit log is still being copied to its owner",
       });
     }
+    await this.empty();
+    return noContent();
+  }
+
+  private accessTo(
+    ref: Keys.Home,
+    opened: Keys.ContextAccess["opened"],
+  ): Keys.ContextAccess {
+    return {
+      context: {
+        env: this.env,
+        storage: this.ctx.storage,
+        sql: this.ctx.storage.sql,
+        ref,
+        standings: this.standings,
+      },
+      opened,
+    };
+  }
+
+  /** Nothing left here, its alarm too. */
+  private async empty(): Promise<void> {
+    const { storage } = this.ctx;
     await storage.deleteAlarm();
     await storage.deleteAll();
     this.keysSchema.forget();
     this.codespacesSchema.forget();
     this.kept = false;
-    return noContent();
+  }
+
+  /**
+   * POST /org-removed: the organization whose these are is removed for good (githost/githost#862). The first call
+   * takes every key and secret away; the object stays until who has to hear of it has, and is empty at the next.
+   */
+  private async goWithOrg(
+    ref: Keys.Home,
+    body: Record<string, unknown>,
+    opened: Keys.ContextAccess["opened"],
+  ): Promise<Response> {
+    const told = OrgRemoved.read(body);
+    if (!("accountId" in ref) || ref.accountId !== told.org)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
+    const mark = await OrgRemoved.markOf(this.env, told.org);
+    OrgRemoved.requireOver(this.name(), told, mark, Date.now());
+    if (!this.keysSchema.built() && !this.codespacesSchema.built())
+      return json({ answer: "gone" } satisfies Keys.OrgRemovedAnswer);
+    this.build(true);
+    const over = KeysOps.purged(
+      this.accessTo(ref, opened),
+      { tenantId: told.org, cause: null },
+      Date.now(),
+      "organization-over",
+    );
+    if (over) await this.empty();
+    else await this.ensureSending();
+    return json({
+      answer: over ? "gone" : "copying",
+    } satisfies Keys.OrgRemovedAnswer);
   }
 
   /**

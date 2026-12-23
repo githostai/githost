@@ -40,6 +40,11 @@ type RunnerKind = (typeof RUNNER_KINDS)[number];
 /** Whether githost runs the machine: it boots it, counts its minutes and hears of its end from the engine. */
 const isCloud = (kind: RunnerKind): boolean => kind !== "local";
 
+/** `gone`: nothing of it is left. `going`: its disk's end or a session's last word hasn't been taken yet. */
+interface OrgRemovedAnswer {
+  readonly answer: "gone" | "going" | "not-its";
+}
+
 /** `PUT /codespace`: a person's own codespace as they have it now; with `start`, they want it up. */
 interface CodespaceBody extends RunnerQueueRef {
   readonly ownerId: number;
@@ -901,6 +906,7 @@ export type {
   RunnerQueueDef as Def,
   RunnerQueueVal as Val,
   CodespaceBody,
+  OrgRemovedAnswer,
   StandingBy,
   Wait,
   RunnerKind,

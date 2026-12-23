@@ -2440,6 +2440,16 @@ async function deleteBlock(
   await callTenant(access, ref, "DELETE", "/blocks/" + seg(accountId));
 }
 
+/** `GET /removal` (S(auth or repo, org-removed)): its deletion mark, and repositories it still lists. */
+async function removalOf(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Tenant.Removal> {
+  return (
+    await callTenant(access, ref, "GET", "/removal")
+  ).json<Tenant.Removal>();
+}
+
 /** `GET /issue-types`: the organization's issue types, oldest first; [] for a person. */
 async function listIssueTypes(
   access: Tenant.DomainAccess,
@@ -2875,6 +2885,7 @@ export {
   postStanding as standingWith,
   createProject,
   listIssueTypes as issueTypes,
+  removalOf as removal,
   createIssueType,
   putIssueType,
   deleteIssueType,

@@ -57,6 +57,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 15000, written: 3700 },
   },
   {
+    aspect: "runner-queue",
+    method: "POST",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    // The Tenant; and for an agent's container, the engine, its last minutes and its place.
+    subrequests: 4,
+    summary:
+      "From the Account of the organization whose computer it is, once nobody can restore that organization ({org, at} → {answer: gone | going | not-its}): emptied. Its Tenant has to say that the deletion at `at` stands and is over (1), or it's 409 and nothing changes; 409 too for a computer that isn't removed. An agent's container ends first, and its disk with everything on it (3). `going` until the engine has taken that and every move is sent. not-its: another account's. 404 once it's gone.",
+    rows: { read: 20 + PLACES_READ, written: 10 },
+  },
+  {
     aspect: "codespace",
     method: "PUT",
     path: "/codespace",

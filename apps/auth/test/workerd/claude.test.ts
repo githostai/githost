@@ -640,7 +640,7 @@ describe("a start's pick", () => {
 
   it("says what to do when there's neither", async () => {
     await world();
-    const refused = await call(
+    const waits = await call(
       "agent",
       await seal("person"),
       "POST",
@@ -653,10 +653,13 @@ describe("a start's pick", () => {
         resume: false,
       },
     );
-    expect(refused.status).toBe(422);
-    expect(field(refused.body, "type")).toBe("no-runner");
-    expect(refused.text).toContain("ANTHROPIC_API_KEY");
-    expect(refused.text).toContain("Add a computer");
+    // The start waits for one of them (githost#870).
+    expect(waits.status).toBe(202);
+    expect(waits.body).toMatchObject({ id: null, type: "no-runner" });
+    const why = String(field(waits.body, "why"));
+    expect(why).toContain("needs a way to use Claude");
+    for (const way of ["your own computer", "a codespace", "Anthropic API key"])
+      expect(why).toContain(way);
   });
 });
 

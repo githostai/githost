@@ -21,7 +21,7 @@ import AgentHeader from "../../components/agents/AgentHeader.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { fundedRecently, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -64,9 +64,10 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
+import { beganBeside } from "../../lib/started";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -76,7 +77,8 @@ import { expiresSoon } from "../../lib/tokens";
 import { firstStart } from "../../lib/first-start";
 import { firstWithRoles, rolesIn } from "../../lib/account/roles";
 import { repoTyped } from "../../lib/roles";
-import { claudeHere, claudeKeyPath, startPost, type StartOutcome } from "../../lib/account/start";
+import { claudeKeyPath, nowhereToRun } from "../../lib/ways";
+import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
 import { choiceOf, markedIn, noComputerWords, placeWords, stillThere, whereChoices } from "../../lib/where";
@@ -391,8 +393,11 @@ if (Astro.request.method === "POST") {
     const left = leftRaw === "" ? null : Number(leftRaw);
     // A form with no budget in it was filled in before there was one: none is what it saw.
     const was = Number(field("was"));
-    const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was }, form);
+    const to = { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was };
+    const r = await startPost(s, to, form);
     if (r.started) {
+      // The form again, with the ways and nothing left to press.
+      if (r.later) return Astro.redirect(sessionsPath(name, { start: "1", waits: "1" }), 303);
       // Waiting on its computer, the session's page says so with the computer's name, and what happened as its title.
       return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams(r.waits !== null ? { held: r.waits } : { done: r.said })}`, 303);
     }
@@ -627,12 +632,17 @@ const newCodespace =
   startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
     ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
     : null;
-const startClaude = (sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
-const maySet = startOwner !== null && asPerson && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
+// One that has never started, with nothing of its owner's to run it on: whether githost could, asked once, so its page
+// says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
+const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && !runners.some((r) => r.kind !== "container") && codespaces.length === 0;
+const startClaude = (mayLack || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 // Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
 const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
+const noWay = mayLack && nowhereToRun({ runners, codespaces, inCodespaces, claude: startClaude });
+// Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
+const maySet = (sessionForm !== null || noWay) && startOwner !== null && asPerson && startClaude !== null && startClaude.credential?.state !== "kept" && startClaude.credential?.state !== "unsure" && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
@@ -808,7 +818,7 @@ const wrote = (() => {
   return last?.kind === "said" && last.at > back ? { id: last.id, at: last.at, text: last.text } : null;
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
-const st: AgentState = head?.state ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+const st: AgentState = (noWay && head !== null ? { ...head.state, noWay } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
 // stopped one reads what its stop put down instead, never both).
 const waitingFor = st.waiting === true && a !== null && halt === null && confirm !== "stop" ? {
@@ -820,7 +830,7 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
-const waits = head === null ? null : waitsFor(head);
+const waits = head === null ? null : waitsFor({ ...head, state: st });
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
 // Its pull requests, open then merged (lib/account/agent-pulls.ts). What it did, below, leaves out what
 // these say.
@@ -1007,7 +1017,13 @@ const haltRunner = live === undefined ? null : (() => {
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
     </Flash>
   )}
-  {idleNew && (
+  {noWay && (
+    <Flash title={needsAWay(short)} class="profile-flash">
+      {startOwner?.org !== true ? "A codespace, your own computer or an Anthropic API key will do." : maySet ? `A computer of ${startOwner.login}'s or an Anthropic API key will do.` : <>An <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> can connect a computer or add an Anthropic API key.</>}{sess !== null && sess.waitsToStart !== null && <>{" "}Then it starts by itself, on what it was asked.</>}
+      <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>{startOwner?.org === true && !maySet ? "What should it do?" : "Set one up"}</Button>
+    </Flash>
+  )}
+  {idleNew && !noWay && (
     <Flash title={`${short} has nothing to do yet.`} class="profile-flash">
       Say what it should do, and githost starts it.
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>What should it do?</Button>
@@ -1307,7 +1323,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
@@ -1368,7 +1384,7 @@ const haltRunner = live === undefined ? null : (() => {
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} />)}
+          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
         </ul>
       )}
     </section>

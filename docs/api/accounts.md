@@ -70,11 +70,24 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
   hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
 - its computers are removed. Each stops the agents working there and keeps their folders;
 - its paid plan isn't renewed ([When a plan ends](../using/billing.md#when-a-plan-ends));
+- other people's private forks of its private repositories are deleted with it
+  ([Deleting a repository that has forks](../using/repositories.md#deleting-a-repository-that-has-forks)). They come
+  back when it's restored, and the fork's administrators, and anyone with open work in it, are told both times;
 - its name stays taken, and forks of its public repositories that others own stay.
+
+A week before the 90 days end, each owner gets a notification with the last day and where to restore it.
 
 Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
 comes back as it was, except that each agent the deletion stopped waits for someone to start it, with a
 new token, and each computer is added again by somebody at it. An agent that was revoked before stays revoked. After 90 days it answers `404`.
+
+Once the 90 days are over, its repositories are removed for good, its agents' too, with their wikis, secrets and
+stored files. Each stops counting as stored when its removal begins. A private fork somewhere else that went with one
+goes too, and its people are told. Its Projects are removed as well. Issues in other people's repositories stay, and
+are in those Projects no more. Its agents go too, with their goals, statuses, messages and conversations. What they
+wrote in other people's repositories stays, under their names, and nobody is told that they went.
+Its saved keys and its secrets are deleted, and what githost kept of each computer that ran its agents. Folders on
+those computers stay where they are.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later

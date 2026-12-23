@@ -66,29 +66,6 @@ export async function claudeHere(
   }
 }
 
-/**
- * Where an account's Claude API key is set: its Codespaces secret ANTHROPIC_API_KEY, the form filled in but for the key.
- * githost holds it back to Anthropic, so no agent sees it. `elsewhere`: the secret already kept for other hosts or
- * calls, if any. When that's the key itself, a key for Claude goes in its place, on its own page.
- */
-export function claudeKeyPath(
-  owner: { readonly login: string; readonly org: boolean },
-  elsewhere?: string,
-): string {
-  if (elsewhere === "ANTHROPIC_API_KEY")
-    return owner.org
-      ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/${elsewhere}`
-      : secretPath(elsewhere);
-  const at = owner.org
-    ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/new`
-    : "/settings/codespaces/secrets/new";
-  return `${at}?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com`;
-}
-
-/** One secret's page, where which agents use it is chosen. */
-export const secretPath = (name: string): string =>
-  `/settings/codespaces/secrets/${encodeURIComponent(name)}/edit`;
-
 /** What the form was sent with, as it's shown again after a refusal. */
 export interface StartValues {
   readonly what: string;
@@ -128,6 +105,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** It waits for somewhere to run, and starts by itself then. */
+      readonly later: boolean;
       /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
       readonly waits: ComputerWaits | null;
     }
@@ -146,8 +125,13 @@ export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
   agent: string,
-  r: Pick<Acted, "place" | "overflowed" | "waits" | "on" | "filesIn">,
+  r: Pick<
+    Acted,
+    "place" | "overflowed" | "waits" | "startWaits" | "on" | "filesIn"
+  >,
 ): string {
+  if (r.startWaits !== null)
+    return `${agent} hasn't started yet: ${r.startWaits.why.replace(/\.$/, "")}. It starts by itself, on what you asked, once that's done.`;
   const began = beganWords(agent, r);
   return r.filesIn === null
     ? began
@@ -236,9 +220,11 @@ export async function startPost(
   const runsOn = postedRunsOn(form);
   if (runsOn.wrong !== null)
     return refuse({ why: `${runsOn.wrong}.`, at: "form" });
+  // Pressed with nothing to run it on: no place is named, so it starts wherever there's a way first (githost#870).
+  const anywhere = field("anywhere") !== "";
   const where = values.where === "" ? ON_GITHOST : values.where;
-  const choice = choiceOf(where);
-  if (choice === null)
+  const choice = anywhere ? null : choiceOf(where);
+  if (choice === null && !anywhere)
     return refuse({ why: "Choose where it runs.", at: "form" });
   // The role is read before anything is done, so one that isn't there is said here rather than by a
   // start that failed; the start reads it again.
@@ -259,14 +245,14 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
-  // The money goes first, so whatever refuses after it says that it went.
+  // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
   const didnt = (why: string): StartOutcome =>
     refuse({
       why:
         added === null
           ? `${to.agent} didn't start: ${why}.`
-          : `${amountWords(added)} was added to ${to.agent}'s budget, but it didn't start: ${why}.`,
+          : `${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
       at: "form",
     });
   try {
@@ -286,8 +272,11 @@ export async function startPost(
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
     const kept =
-      field("choose") !== "" && (await choosePlace(s, to.agent, choice));
+      choice !== null &&
+      field("choose") !== "" &&
+      (await choosePlace(s, to.agent, choice));
     if (
+      choice !== null &&
       !kept &&
       choice.runner === null &&
       choice.place !== "githost" &&
@@ -299,11 +288,13 @@ export async function startPost(
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
     const named =
-      choice.place === "githost"
-        ? ON_GITHOST
-        : choice.place === "codespaces"
-          ? IN_CODESPACES
-          : choice.runner;
+      choice === null
+        ? null
+        : choice.place === "githost"
+          ? ON_GITHOST
+          : choice.place === "codespaces"
+            ? IN_CODESPACES
+            : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,
@@ -324,6 +315,7 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      later: r.startWaits !== null,
       waits:
         r.on?.kind !== "codespace" && isComputerWaits(r.waits) ? r.waits : null,
     };

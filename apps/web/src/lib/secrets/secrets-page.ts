@@ -4,7 +4,7 @@
 // never with the value: the browser sealed it, and it's asked for again beside its field.
 //
 // Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
-// at a person's, 6 at an organization's; a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
+// at a person's, 6 at an organization's (2 more for a Claude key: who starts once it's there); a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
 // repository: the list 1, the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
 import type { AstroGlobal } from "astro";
 import {
@@ -21,6 +21,7 @@ import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import { onRepo } from "../repo/collab";
+import { waitingAt, type Waiting } from "../account/waiting";
 import type { Services } from "../services/request";
 import { heldToSend } from "./held";
 import {
@@ -95,6 +96,8 @@ export interface FormView {
   /** How many more are chosen than the form shows (the API lists them all). */
   readonly moreRepos: number;
   readonly moreAgents: number;
+  /** The agents that start once there's a Claude key for them; null for any other secret. */
+  readonly waiting: Waiting | null;
   /** An agent passed it on to one it made, which keeps it here until it's unticked too. */
   readonly passedOn: boolean;
   /** A link asked for a new secret of this name, and there is one: this is its form. */
@@ -167,6 +170,25 @@ export const holdsBack = (p: Place, name: string) =>
   p.kind === "codespaces" &&
   p.level.kind !== "repository" &&
   STANDARD_NAMES.has(name);
+
+/**
+ * Whether the form asks only for the key: a new Claude API key with every other answer as githost starts it, so there's
+ * nothing else to ask, and the form says those answers with a way to change them (githost#870). A link that asks for
+ * anything else, an answer already changed and one that's refused each get the whole form.
+ */
+export const asksOnlyForKey = (p: Place, v: FormView): boolean =>
+  v.typed.was === undefined &&
+  v.typed.name === "ANTHROPIC_API_KEY" &&
+  holdsBack(p, v.typed.name) &&
+  v.typed.held &&
+  v.typed.hosts === MODEL_LOGIN_HOSTS.join("\n") &&
+  v.typed.thread === "" &&
+  v.typed.repoIds.length === 0 &&
+  (v.typed.repoNames ?? []).length === 0 &&
+  (choosesAgents(p)
+    ? v.typed.agents === "all"
+    : v.typed.visibility === "private") &&
+  Object.keys(v.problems).every((k) => k === "value" || k === "form");
 
 /** A conversation's address as a link gives it: `owner/repo#N`. */
 const THREAD = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/;
@@ -242,10 +264,17 @@ async function formView(
   chosen: Chosen = NONE_CHOSEN,
 ): Promise<FormView> {
   const s = astro.locals.services;
-  const [key, repos, agents] = await Promise.all([
+  const startsAgents =
+    p.kind === "codespaces" &&
+    p.level.kind !== "repository" &&
+    MODEL_LOGIN_NAMES.has(typed.name);
+  const [key, repos, agents, waiting] = await Promise.all([
     publicKey(s, p),
     choosesRepos(p) ? repoChoices(s, p.level) : Promise.resolve([]),
     choosesAgents(p) ? agentChoices(s, p.level) : Promise.resolve([]),
+    startsAgents
+      ? waitingAt(s, p.level.id, astro.locals.me?.name ?? "")
+      : Promise.resolve(null),
   ]);
   const merge = (first: readonly Choice[], rest: readonly Choice[]) => {
     const seen = new Set(first.map((c) => c.id));
@@ -274,6 +303,7 @@ async function formView(
     moreRepos: Math.max(0, chosen.repos.total - pickedRepos.length),
     moreAgents: Math.max(0, chosen.agents.total - pickedAgents.length),
     passedOn: chosen.passedOn,
+    waiting,
   };
 }
 

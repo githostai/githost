@@ -10,6 +10,7 @@ import * as Caps from "../caps/caps.ts";
 import type * as Codespace from "../codespace/codespace.ts";
 import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Place from "../place/place.ts";
+import type * as WaitingStart from "../waiting-start/waiting-start.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
 const RUNNER_KINDS = ["local", "container", "codespace"] as const;
@@ -439,6 +440,8 @@ interface RunnerPickBody {
    * for the agent still allows it, and is refused as `live` otherwise (githost#821). Absent: not.
    */
   readonly stays?: boolean;
+  /** What asked for this start, which waits here when there's nowhere for it to go (githost#870). Absent: it doesn't. */
+  readonly start?: WaitingStart.Start | undefined;
 }
 
 /**
@@ -602,10 +605,23 @@ type RunnerPick =
     };
 
 /** Where a start would go, apart from whether the session it leaves may be left (`live`). */
+/** What POST /runners/pick answers: `startWaits`, refused, with what asked for the start waiting here (githost#870). */
+type RunnerPicked = RunnerPick & { readonly startWaits?: true };
+
 type RunnerPlaced = Exclude<RunnerPick, { readonly why: "live" }>;
 
 /** A pick that found nowhere for the start. */
 type RunnerRefused = Extract<RunnerPlaced, { readonly picked: false }>;
+
+/**
+ * Whether a refusal is for want of anywhere to run, which a key, a computer or a codespace would put right
+ * (githost#870). A computer that doesn't take whoever asked isn't: somebody decided that.
+ */
+const isNowhere = (pick: RunnerRefused): boolean =>
+  pick.why === "none" ||
+  pick.why === "no-computer" ||
+  pick.why === "no-codespace" ||
+  (pick.why === "no-container" && pick.because !== "off");
 
 /** Another place a start could go: a computer, or a person's own codespace (told to them alone). */
 interface RunnerOther {
@@ -691,6 +707,7 @@ export type {
   RunnerOther as Other,
   RunnerPick as Pick,
   RunnerPlaced as Placed,
+  RunnerPicked as Picked,
   RunnerRefused as Refused,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
@@ -698,6 +715,7 @@ export type {
   RunnerAllowedChange as AllowedChange,
 };
 export {
+  isNowhere,
   REMOVED_SHOWN_MS,
   ENDED_PAGE,
   MAX_ALLOWED,

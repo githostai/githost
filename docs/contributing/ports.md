@@ -84,6 +84,17 @@ when it started. It adds each port's own address where this githost serves apps,
 forward` line to copy where there's none. A person's own codespace (`?codespace=`) gets the same answer, with its own
 name and its own addresses. The workspace (#489) shows them.
 
+**Where there's no address, a codespace's page shows the app as pictures** (`GET /-/machine/view`, a WebSocket). githostd
+has the image's Chrome open `http://localhost:<port>` in the machine and sends what it draws, and does there what the
+person does on the picture. `crates/githostd/src/app_view.rs` says each message, and
+`apps/web/src/islands/workspace/AppView.tsx` is the page's half. What holds it together:
+
+- Chrome sends the next picture only once the page has drawn the last, so a slow line gets fewer pictures and no old ones.
+- A picture is no use of the machine. Only what a person does in the app is.
+- Each thing a person does says when it was done, by the machine's clock, and one over 5 seconds old isn't done, nor
+  anything after it until the page has heard. A line that stalls would otherwise press a button minutes late.
+- A Chrome waits three minutes for its page to join again, and each machine has two at most.
+
 ## What a page there can't do
 
 - **Reach githost as the person.** It's another site: githost's cookies aren't sent with its requests, and it can't read
@@ -134,8 +145,8 @@ They still open by number, since signing in can wait on one.
 ## Switching it on
 
 It runs in tests and on your own computer. No deployed githost serves apps yet, githost.ai included: `pnpm selfhost`
-refuses a config that sets `APPS_DOMAIN` (`scripts/selfhost-system.ts`). Until one does, a page offers
-`gh codespace ports forward`, and asking the agent for a picture. It needs these, in this order:
+refuses a config that sets `APPS_DOMAIN` (`scripts/selfhost-system.ts`). Until one does, a codespace's page shows the
+app as pictures, and an agent's own machine offers `gh codespace ports forward`, and asking the agent for a picture. It needs these, in this order:
 
 1. **A domain used for nothing else,** as a zone in the Cloudflare account githost deploys to, and never one of
    githost's own names. Buying it is the owner's. Three years at once is worth it: the Public Suffix List takes only a

@@ -133,6 +133,7 @@ import * as PitrOps from "./pitr-ops.ts";
 import type * as Pitr from "./pitr.ts";
 import { runNamed } from "./run.ts";
 import * as RepoOps from "./repo-ops.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import type * as Repo from "./repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
@@ -585,6 +586,8 @@ class RepoDomain extends DurableObject<Env> {
       return this.routeRoot(routing, opened, directory);
     if ((segment === "restore" || segment === "purge") && isPathEnd(rest))
       return this.routeDeleted(routing, opened, segment, directory);
+    if (segment === "org-removed" && isPathEnd(rest))
+      return this.goWithOrg(routing, opened, directory);
     // Point-in-time recovery (S(api, admin)): before the object reads its own state, which may be
     // what went wrong.
     if (segment === "pitr" && rest !== "/ended") {
@@ -940,6 +943,26 @@ class RepoDomain extends DurableObject<Env> {
       typeof named === "string" ? named : undefined,
     );
     return new Response(null, { status: 202 });
+  }
+
+  /** `/org-removed`: whatever its state, it goes with the organization that pays for it. */
+  async goWithOrg(
+    routing: Routing<Env>,
+    opened: OpenedClaims | undefined,
+    directory: Reads,
+  ): Promise<Response> {
+    requireAccepted(
+      matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+        .route,
+      opened,
+    );
+    const told = OrgRemoved.read(await readJson(routing.request));
+    // A wiki goes with its repository.
+    if (this.initContext(directory)?.entity.wikiOf !== null) return notFound();
+    const mark = await OrgRemoved.markOf(this.env, told.org);
+    const context = this.initContext(directory);
+    if (context === undefined) return notFound();
+    return json(RepoOps.goWithOrg(context, told, mark, Date.now()));
   }
 
   /** `/transfer`: what a move would leave behind (GET), and a person's move, on their seal, or auth's retire hand-back (POST). */

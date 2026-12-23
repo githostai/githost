@@ -292,6 +292,32 @@ function listLiveIds(
     .map((row) => row.id);
 }
 
+/** What was registered here or made for an agent, removed ones too, from `after` on, in the order kept. */
+function selectEvery(
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+  limit: number,
+): readonly { readonly place: number; readonly id: string }[] {
+  return sql
+    .exec<{ place: number; id: string }>(
+      "SELECT rowid AS place, id FROM Runner WHERE rowid > ? AND accountId = ? ORDER BY rowid LIMIT ?",
+      after,
+      accountId,
+      limit,
+    )
+    .toArray();
+}
+
+/** One whose queue is gone for good, with its organization. */
+function deleteRunner(sql: SqlStorage, ref: Runner.Ref): void {
+  sql.exec(
+    "DELETE FROM Runner WHERE accountId = ? AND id = ?",
+    ref.accountId,
+    ref.id,
+  );
+}
+
 /** Its socket opened or closed at `link.at`: kept unless what's kept is as new. Whether it was. */
 function linkRunner(
   sql: SqlStorage,
@@ -654,6 +680,8 @@ export {
   setRunnerEnd as setEnd,
   listAddedBy,
   listLiveIds,
+  selectEvery,
+  deleteRunner as delete,
   revokeRunner as revoke,
   linkRunner as link,
   saidRunner as said,

@@ -2,6 +2,7 @@
 // again until it holds (deletion-ops.ts told).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as DeletionEnd from "./deletion-end.ts";
 import * as DeletionOps from "./deletion-ops.ts";
 
 /** Write the directory's copy of the mark as it stands when this runs. */
@@ -14,7 +15,19 @@ interface DeletionAgentsMessage {
   readonly type: "deletion/agents";
 }
 
-type DeletionMessage = DeletionToldMessage | DeletionAgentsMessage;
+/** Its owners reminded that nobody can restore it soon. */
+interface DeletionRemindMessage {
+  readonly type: "deletion/remind";
+  /** The mark it was queued with. */
+  readonly at: number;
+}
+
+type DeletionMessage =
+  | DeletionToldMessage
+  | DeletionAgentsMessage
+  | DeletionRemindMessage
+  | DeletionEnd.EndMessage
+  | DeletionEnd.PartMessage;
 
 const deletionPolicies: Queue.Policies<DeletionMessage> = {
   "deletion/told": {
@@ -33,6 +46,29 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     // Measured on a full page (deletion.test.ts): 20 read and 9 written at most, a restore's.
     rows: { read: 30, written: 15 },
   },
+  "deletion/remind": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Queued with the act, for a week before nobody can restore the organization: its owners were told the day once, 90 days before, and once it's past nothing brings it back.",
+    cost: 0,
+    // The mark, and the notice with its delivery.
+    rows: { read: 15, written: 10 },
+  },
+  "deletion/end": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "Queued with the act, for when nobody can restore the organization any more: nothing else removes what it held or stops counting it as stored.",
+    cost: 0,
+    rows: { read: 10, written: 10 },
+  },
+  "deletion/part": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "A page of what's removed for good. OrgRemovalPart keeps how far each part is; the receiver never throws, and queues its own successor until nothing of the part is left.",
+    cost: DeletionEnd.PART_COST,
+    // The most is a page of agents, each with its machine looked up, and each that's gone taken off the list.
+    rows: { read: 60, written: 40 },
+  },
 };
 
 async function receiveDeletionMessage(
@@ -45,6 +81,15 @@ async function receiveDeletionMessage(
       return;
     case "deletion/agents":
       await DeletionOps.step(access.context);
+      return;
+    case "deletion/remind":
+      DeletionOps.remind(access.context, message.at, Date.now());
+      return;
+    case "deletion/end":
+      DeletionEnd.end(access.context, message.at, Date.now());
+      return;
+    case "deletion/part":
+      await DeletionEnd.step(access.context, message.part, Date.now());
       return;
     default:
       return Queue.unknownMessage(message);

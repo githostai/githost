@@ -9,10 +9,12 @@ import Icon from "../../components/Icon.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import WhereFields from "../../components/agents/WhereFields.astro";
 import Layout from "../../layouts/Layout.astro";
-import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
-import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
+import WaysToRun from "../../components/sessions/WaysToRun.astro";
+import { FIRST_WAY, programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
+import { amountWords, dollars } from "../../lib/account/start";
+import { claudeKeyPath, secretPath } from "../../lib/ways";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
+import { IN_CODESPACES, ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -32,11 +34,15 @@ const wrong = (at: RefusedAt, id: string, hint?: string) => ({
   "aria-invalid": why(at) === undefined ? undefined : ("true" as const),
   "data-focus-on-load": why(at) === undefined ? undefined : "",
 });
-const state = p.claude?.containers === true ? (p.claude.credential ?? null) : null;
+// With nothing to run on, the ways to change that take the place of every choice.
+const { ways } = p;
+const state = ways === null && p.claude?.containers === true ? (p.claude.credential ?? null) : null;
 const whose = owner.org ? `${owner.login}'s` : "your";
 const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
+// Somebody with a Claude plan and no computer at hand can make a codespace: offered until they have one, which is then a choice.
+const newCodespace = !owner.org && !p.choices.some((c) => c.value === IN_CODESPACES) ? "/codespaces/new?agents=1" : null;
 const nowhere = p.choices.length === 0;
-const canStart = !nowhere;
+const canStart = !nowhere || ways !== null;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
 const elsewhere = state?.state === "none" ? state.elsewhere : undefined;
 const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
@@ -171,8 +177,9 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
           </div>
         )}
         {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
-        {(p.choices.length > 1 || (p.choices[0]?.link ?? null) !== null) && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
-        {p.choices.length === 1 && p.choices[0]!.link === null && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `Your lead runs on githost once ${whose} Claude API key is added, which pays for the work.` : <>Your lead runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
+        {ways !== null && <><input type="hidden" name="where" value={FIRST_WAY} /><WaysToRun ways={ways} short="Your lead" within="your lead" waits={false} /></>}
+        {ways === null && (p.choices.length > 1 || (p.choices[0]?.link ?? null) !== null) && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
+        {ways === null && p.choices.length === 1 && p.choices[0]!.link === null && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `Your lead runs on githost once ${whose} Claude API key is added, which pays for the work.` : <>Your lead runs {p.choices[0]!.label.replace(/^[OI]n /, (on) => on.toLowerCase())}. <span class="sp-quiet">{p.choices[0]!.value === ON_GITHOST && state?.state === "kept" ? "No computer to keep on." : p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set" data-sp-key data-first={KEY_FIRST} hidden={keyAside}>
@@ -183,15 +190,15 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             )}
             <div class="sp-acts">
               <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner, elsewhere) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
-              <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
+              {newCodespace === null ? <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a> : <span>Or use your Claude plan, <a href={computers} target="_blank" rel="noopener">on your own computer</a> or <a href={newCodespace} target="_blank" rel="noopener">in a codespace</a></span>}
             </div>
             <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
         )}
-        {nowhere && state === null && (
+        {nowhere && ways === null && state === null && (
           <div class="sp-set">
             <p class="sp-plain"><strong>There's nowhere for your lead to run yet.</strong> Connect a computer that has Claude Code signed in, and your lead runs there.</p>
-            <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a></div>
+            <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a>{newCodespace !== null && <a href={newCodespace} target="_blank" rel="noopener">Or make a codespace</a>}</div>
             <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
         )}
@@ -217,7 +224,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><span class="sp-mark"><Icon name="globe" /></span> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span></p>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{ways !== null ? "Start makes all of this now. Your lead begins by itself once it can use Claude." : needsKey ? KEY_FIRST : chosen?.spend ?? STOPS}</span></p>
         <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} block aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>

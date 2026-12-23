@@ -56,8 +56,9 @@ function parseLead(body: unknown, person: number): Proposal.LeadBody {
   if (!AccountOps.isId(repoId)) throw invalid("repoId: an id");
   if (!AccountOps.isId(since))
     throw invalid("since: when it was first asked, in epoch ms");
+  if (body["place"] === undefined)
+    throw invalid("place: where the lead runs, or null");
   const place = PlaceOps.parseChoice(body["place"]);
-  if (place === null) throw invalid("place: where the lead runs");
   return {
     name,
     budget,
@@ -100,7 +101,8 @@ async function makeLead(
   // What's written here joins the press's act (AuditActs.byCaller).
   const access: Account.ContextAccess = { ...sent, press: lead.cause };
   await requireOwning(access, person);
-  PlaceOps.requirePlaceable(access, lead.place, person);
+  if (lead.place !== null)
+    PlaceOps.requirePlaceable(access, lead.place, person);
   const { sql, entity } = access.context;
   const asked = {
     name: lead.name,
@@ -142,7 +144,8 @@ async function makeLead(
     );
     agentId = made.agent.accountId;
   }
-  PlaceOps.choose(access.context, agentId, lead.place, person, now);
+  if (lead.place !== null)
+    PlaceOps.choose(access.context, agentId, lead.place, person, now);
   return { agentId };
 }
 

@@ -29,6 +29,7 @@ import type { MachineSetup } from "@githost/lib/machine-setup";
 import { type AgentFolders, agentFoldersOf } from "@githost/lib/agent-folders";
 import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { Maker } from "../audit/audit-acts.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
@@ -407,12 +408,15 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
 /** The same as they pressed it, before its queue has it: the number is its queue's to give. */
 function pressStandingBy(sql: SqlStorage, id: string, on: boolean): void {
   const standing = on ? 1 : 0;
-  sql.exec(
-    "UPDATE Codespace SET standingBy = ? WHERE id = ? AND standingBy <> ?",
-    standing,
-    id,
-    standing,
-  );
+  const changed = sql
+    .exec(
+      "UPDATE Codespace SET standingBy = ? WHERE id = ? AND standingBy <> ? RETURNING id",
+      standing,
+      id,
+      standing,
+    )
+    .toArray();
+  if (on && changed.length > 0) WaitingStartQueue.look(sql);
 }
 
 /**
@@ -424,6 +428,18 @@ function setStandingBy(
   id: string,
   told: { readonly standingBy: boolean; readonly choice: number },
 ): void {
+  // Agents may work there now, where they couldn't: one that has nowhere to run may start (githost#870).
+  if (
+    told.standingBy &&
+    sql
+      .exec(
+        "SELECT 1 FROM Codespace WHERE id = ? AND choice < ? AND standingBy = 0",
+        id,
+        told.choice,
+      )
+      .toArray().length > 0
+  )
+    WaitingStartQueue.look(sql);
   sql.exec(
     "UPDATE Codespace SET standingBy = ?, choice = ? WHERE id = ? AND choice < ?",
     told.standingBy ? 1 : 0,

@@ -62,7 +62,8 @@ void describe("where the next start goes", () => {
     holds: Place.Choice | null,
     ran: Place.Ran | null,
     computers: boolean,
-  ) => Place.nextOf({ holds, ran, computers });
+    besideGithost = false,
+  ) => Place.nextOf({ holds, ran, besideGithost, computers });
 
   void it("is where it last ran, else its owner's computers, else githost", () => {
     assert.deepEqual(next(null, "githost", true), of("githost"));
@@ -72,6 +73,12 @@ void describe("where the next start goes", () => {
     assert.deepEqual(next(null, "githost", false), of("githost"));
     // Its computer removed, with none left: back where it could have started (githost#237).
     assert.deepEqual(next(null, "computer", false), of("githost"));
+  });
+
+  void it("is beside a starter at work on githost, for one that never ran and nobody chose for", () => {
+    assert.deepEqual(next(null, null, true, true), of("githost"));
+    assert.deepEqual(next(null, "computer", true, true), of("computer"));
+    assert.deepEqual(next(of("computer"), null, true, true), of("computer"));
   });
 
   void it("is what a person chose, whatever it ran on", () => {
@@ -89,7 +96,7 @@ void describe("where the next start goes", () => {
   });
 
   // It spends its owner's money: every other way there is a fault.
-  void it("is githost unasked only where it ran there, or there's no computer and nobody chose one", () => {
+  void it("is githost unasked, with no starter there, only where it ran there, or there's no computer and nobody chose one", () => {
     for (const ran of ["githost", "computer", null] as const)
       for (const computers of [true, false])
         for (const holds of [

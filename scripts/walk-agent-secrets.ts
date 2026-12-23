@@ -52,6 +52,7 @@ export default async function walk({
   await page.goto(
     `${base}/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY`,
   );
+  await page.getByText("Change who can use it").click();
   check(
     "a model login, which goes by its own rule, doesn't",
     !(await page.locator(".secret-agents").innerText()).includes(
@@ -145,6 +146,8 @@ export default async function walk({
     ],
   ] as const) {
     await page.goto(`${base}${path}`);
+    if (name === "yours-login")
+      await page.getByText("Change who can use it").click();
     const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(`${name} says who gets it`, says.test(text), text.slice(0, 1200));
     for (const [width, colorScheme] of [

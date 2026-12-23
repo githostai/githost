@@ -7,6 +7,7 @@ import Confirm from "../../../components/Confirm.astro";
 import FileNames from "../../../components/FileNames.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
+import WaysToRun from "../../../components/sessions/WaysToRun.astro";
 import GoalForms from "../../../components/agents/GoalForms.astro";
 import Said from "../../../components/program/Said.astro";
 import Layout from "../../../layouts/Layout.astro";
@@ -100,6 +101,7 @@ const limit = amountWords(given);
 const spent = now?.spent == null ? null : `${usd(now.spent.itself)} of ${limit} spent${now.spent.given > 0 ? `, and ${usd(now.spent.given)} given to the agents it started` : ""}`;
 /** How it stands, and what that means for whoever reads it. */
 const heading: Partial<Record<Stands, readonly [string, string | null]>> = {
+  needs: ["Everything is made", now?.ways == null ? "Your lead starts by itself as soon as it can use Claude." : null],
   starting: ["Your lead is starting", "That takes a minute or so."],
   waiting: ["Your lead is next", "As many of your agents are running as can at once. Your lead starts when one of them finishes."],
   reading: ["Your lead is reading what you said", "Your lead writes here what it understood, and what it's doing first."],
@@ -210,7 +212,7 @@ const progress =
         <>
           {(now.is === "failed" || now.is === "ended") && (
             <Flash variant="attention" title={newest === -1 ? "Your lead hasn't started on what you asked for." : "Your lead has stopped."}>
-              {now.ended}. What you asked for is kept. <a href={again}>Start your lead again</a>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a>.
+              {now.ended}. What you asked for is kept. <a href={again}>Start your lead again</a>{now.session !== null && <>, or <a href={sessionPath(now.lead, now.session)}>see what happened</a></>}.
             </Flash>
           )}
           {now.is === "spent" && <Flash variant="attention" title={`Your lead has spent its ${limit}.`}>The work is saved. <a href={agentPath(now.lead)}>Give your lead more</a>, and it goes on from there.</Flash>}
@@ -221,10 +223,11 @@ const progress =
                 <div class="fm-stands">
                   <h2>{standing[0]}</h2>
                   {standing[1] !== null && <p>{standing[1]}</p>}
-                  {spent !== null && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
+                  {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                 </div>
               )}
-              {now.question !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
+              {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
+              {now.question !== null && now.session !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
               {made !== undefined && (
                 <div class="fm-open"><Button href={made.href}>Open what your lead made</Button> <span class="fm-by">{shownRef(made.ref)}</span></div>

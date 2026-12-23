@@ -22,6 +22,7 @@ import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
 import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
+import * as EventsSql from "../events/events-sql.ts";
 import * as PullsApplied from "../pulls/pulls-applied.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { isStray } from "../packs/plan.ts";
@@ -1137,24 +1138,79 @@ interface ForksTellForksMessage {
   readonly attempt?: number | undefined;
   readonly seq: number;
   readonly until: number;
+  /** Its organization, when that's what was deleted or restored. */
+  readonly org?: Forks.ParentOrg | undefined;
 }
 
 /**
- * This repository is being deleted, restored or purged by event `seq`, in the caller's transaction: its
- * private forks go with it (forks-with-parent.ts), so each fork is told. Every one is, whatever its row
+ * This repository is being deleted, restored or purged by event `seq`, or its organization is (`org`,
+ * ownerStands), in the caller's transaction: its private forks go with it (forks-with-parent.ts), so each fork is told. Every one is, whatever its row
  * here says: that's its visibility when it was made. A public repository's forks stay as they are, as on GitHub.
  */
 function tellForks(
   context: Repo.Context,
-  told: Pick<ForksTellForksMessage, "stands" | "seq" | "until">,
+  told: Pick<ForksTellForksMessage, "stands" | "seq" | "until" | "org">,
 ): void {
-  if (context.entity.visibility === "public") return;
-  if (ForksSql.selectForksAfter(context.sql, 0, 1).length === 0) return;
+  const { sql, entity } = context;
+  if (entity.visibility === "public") return;
+  if (ForksSql.selectForksAfter(sql, 0, 1).length === 0) return;
+  // An organization's deletion is no event here, so a telling's number can be ahead of the log's.
+  const last = ForksSql.selectTelling(sql);
+  const seq = Math.max(told.seq, last.seq + 1);
+  ForksSql.putTelling(sql, {
+    ...last,
+    seq,
+    // Back by itself, as with the fork it was made from: its organization is back too, or it couldn't be.
+    orgBy: told.stands === "restored" ? null : last.orgBy,
+  });
+  // Gone for good while its organization is deleted: that's why, and what its forks' people hear.
+  const org =
+    told.org ??
+    (told.stands === "purged" && last.orgBy !== null
+      ? // Its payer: an agent's repository is the agent's, and the organization pays for it.
+        { id: entity.tenantId, by: last.orgBy }
+      : undefined);
   QueueSql.enqueue<ForksTellForksMessage>(
-    context.sql,
-    { type: "forks/tell-forks", cursor: 0, ...told },
+    sql,
+    {
+      type: "forks/tell-forks",
+      cursor: 0,
+      ...told,
+      seq,
+      ...(org === undefined ? {} : { org }),
+    },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
+}
+
+/**
+ * POST /forks/owner-stands: this repository's organization was deleted, or restored (githost/githost#862).
+ * The repository itself stays as it is, since its Tenant answers nobody meanwhile, but its private forks are
+ * others': they go with it and come back with it, as they do with it alone. No calls.
+ */
+function ownerStands(
+  context: Repo.Context,
+  owner: Forks.OwnerStands,
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    const { sql } = context;
+    const last = ForksSql.selectTelling(sql);
+    if (last.orgAt >= owner.at) return;
+    const { deletion } = owner;
+    ForksSql.putTelling(sql, {
+      seq: last.seq,
+      orgAt: owner.at,
+      orgBy: deletion?.by ?? null,
+    });
+    tellForks(context, {
+      stands: deletion === null ? "restored" : "deleted",
+      // Above every event so far, one that told them before this table kept count included.
+      seq: EventsSql.lastSeq(sql) + 1,
+      until: deletion?.until ?? now,
+      org: { id: owner.org, by: deletion?.by ?? null },
+    });
+  });
 }
 
 /** What's still to be said to this repository's forks, beside `message`. */
@@ -1202,7 +1258,7 @@ async function tellForksStep(
 ): Promise<void> {
   const { sql } = context;
   const { repoId, ownerId, name } = context.entity;
-  const { stands, seq, until, only, attempt = 0 } = message;
+  const { stands, seq, until, only, org, attempt = 0 } = message;
   const again = (
     m: ForksTellForksMessage,
     delayMs: number,
@@ -1240,6 +1296,7 @@ async function tellForksStep(
           stands,
           seq,
           until,
+          ...(org === undefined ? {} : { org }),
         });
         return answer === "gone" && now - f.createdAt < MAKING_MS
           ? "again"
@@ -1439,6 +1496,7 @@ export {
   tellBases,
   tellForks,
   tellForksStep,
+  ownerStands,
   going,
   telling,
   followStep,

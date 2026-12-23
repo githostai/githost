@@ -72,6 +72,8 @@ export interface AgentState {
    * and a message from someone who may start it does that (githost#813).
    */
   readonly unbegun?: true;
+  /** With `unbegun`: it has nothing to run on yet, so nothing sent to it can start it (githost#870). */
+  readonly noWay?: true;
   /**
    * Its start waits on its computer or codespace, or gave up waiting (`didnt`): nothing is waking, and its
    * header says what it waits for (AgentHead's `held`).
@@ -296,6 +298,10 @@ const AGAINST: Readonly<
 
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What's said of an agent with nothing to run on, wherever its page says it (githost#870). */
+export const needsAWay = (short: string): string =>
+  `${short} needs a way to use Claude before it can start.`;
+
 /** Of a message to an agent githost is going to try again to start. */
 export const TRYING_READS =
   "Not read yet. The agent reads this once githost has started it.";
@@ -309,6 +315,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.label === "Retired") return "Not read before it retired";
   if (st.label === "Revoked")
     return "Not read. It's revoked, so it reads this only if it's restored and started.";
+  if (st.noWay === true)
+    return "Not read yet. It starts by itself, and reads this, once it has a way to use Claude.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
   if (st.went !== undefined)

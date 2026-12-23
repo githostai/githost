@@ -30,6 +30,7 @@ import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema, type Migration } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
 import * as IssuesClient from "../issues/issues-client.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as RepoClient from "../repo/repo-client.ts";
@@ -634,18 +635,67 @@ class ProjectDomain extends DurableObject<Env> {
     const constructing =
       matched.route.method === "POST" && matched.route.path === "/";
     if (constructing) this.schema.build();
-    else if (!this.schema.built()) return notFound();
+    // One already emptied still hears that its organization is gone: the directory may list it.
+    else if (!this.schema.built() && matched.route.path !== "/org-removed")
+      return notFound();
     try {
       return await this.answer(request, opened, matched, directory);
     } finally {
       // What a change left to copy is sent from the alarm; a deleted Project has nothing left.
-      if (matched.route.method !== "DELETE" || matched.route.path !== "/") {
+      if (this.schema.built()) {
         await ProjectsAudit.ensureSending(this.ctx.storage);
-        if (matched.route.method !== "GET" && this.schema.built())
+        if (matched.route.method !== "GET")
           ProjectsOps.archiveSoon(this.sql, Date.now());
         await this.schedule();
       }
     }
+  }
+
+  /** Nothing of it left here, its alarm too. */
+  private async empty(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    ProjectsSql.forget(this.sql);
+    this.schema.forget();
+  }
+
+  /**
+   * POST /org-removed: the organization that owns it is removed for good (githost/githost#862). It's emptied
+   * before it leaves the directory, whose list is what the organization's Account goes by: failing between the
+   * two, it's told again, and leaves then. What other owners' issues hold of it ends when they next tell it
+   * something, as for any deleted Project.
+   */
+  private async goWithOrg(
+    request: Request,
+    directory: Reads,
+  ): Promise<Projects.OrgRemovedAnswer> {
+    const body: unknown = await readObject(request);
+    const told = OrgRemoved.read(body);
+    const id: unknown = Reflect.get(Object(body), "id");
+    if (
+      typeof id !== "number" ||
+      !isNamed(this.env.ProjectDomain, this.ctx.id, Projects.projectName(id))
+    )
+      throw new HttpError({
+        status: 400,
+        type: "wrong-project",
+        message: "The body names another Project",
+      });
+    if (this.schema.built()) {
+      const project = ProjectsSql.selectProject(this.sql);
+      if (project !== undefined && project.ownerId !== told.org)
+        return { answer: "not-its" };
+      if (!(await ProjectsAudit.sendCopies(this.env, this.ctx.storage)))
+        return { answer: "copying" };
+    }
+    const mark = await OrgRemoved.markOf(this.env, told.org);
+    OrgRemoved.requireOver(Projects.projectName(id), told, mark, Date.now());
+    if (this.schema.built()) await this.empty();
+    await DirectoryProjects.releaseProject(
+      { reads: directory, expected: DIRECTORY_MIGRATIONS },
+      id,
+    );
+    return { answer: "gone" };
   }
 
   private async answer(
@@ -719,6 +769,8 @@ class ProjectDomain extends DurableObject<Env> {
         );
       return json(project, 201);
     }
+    if (key === "POST /org-removed")
+      return json(await this.goWithOrg(request, directory));
     const ctx: ProjectsOps.ProjectContext = {
       sql,
       storage: this.ctx.storage,
@@ -775,10 +827,7 @@ class ProjectDomain extends DurableObject<Env> {
               "The Project's audit log is still being copied to its owner: try again shortly",
           });
         const gone = await ProjectsOps.remove(ctx);
-        await this.ctx.storage.deleteAlarm();
-        await this.ctx.storage.deleteAll();
-        ProjectsSql.forget(this.sql);
-        this.schema.forget();
+        await this.empty();
         return json(gone);
       }
       case "PUT /links/:repoId(\\d+)":
