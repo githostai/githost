@@ -125,10 +125,14 @@ const TENANT_ROUTES: readonly Route[] = [
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
-    // each agent from the owner's down to it, so 10 and 1 for one three down.
+    // each agent from the owner's down to it, so 10 and 1 for one three down. And what it had spent that
+    // waited for the next step is added up then (SpendOps.addUp): to it and up to 7 agents above it, the
+    // team, and up to 6 goals of its and of the team's, 60 and 95 at most. One telling what it spent after it
+    // retired is the same: 59 and 76 measured, and 102 and 83 for its retirement (spent.test.ts). It
+    // tells only while its session ends, so one is in the floor and none in each event's.
     rows: {
-      read: 97,
-      written: 45,
+      read: 157,
+      written: 140,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -158,7 +162,7 @@ const TENANT_ROUTES: readonly Route[] = [
       "{stream: {kind, id}, seq}: a refused event applied again, as delivered now (an authority event that throws denies its agent, as on delivery). {applied: true} forgets it; {applied: false, why} keeps it. 404 not-refused. A site administrator's, through api.",
     // One event applied as /replication/deliver applies it (its floor and one event's), with the
     // refusal read and forgotten: 22 read and 6 written for a rename.
-    rows: { read: 100, written: 60 },
+    rows: { read: 160, written: 155 },
   },
   // directory
   {

@@ -4,6 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -190,6 +191,64 @@ describe("where the money went", () => {
     expect(home.leads.map((l) => [l.accountId, l.days])).toEqual([
       [LEAD, [6_865]],
     ]);
+  });
+
+  it("adds up a retired agent's spend within the rows a delivery says, as deep and on as much as may be", async () => {
+    const now = Date.now();
+    // Each made by the one before it, as deep as a chain goes: all of them are added to.
+    const ids = Array.from(
+      { length: CreatorPath.MAX_PATH_DEPTH },
+      (_, i) => LEAD + 100 + i,
+    );
+    for (const [i, id] of ids.entries())
+      await made(id, "deep-" + String(i), [
+        ...ids.slice(0, i).toReversed(),
+        A.person,
+      ]);
+    const last = ids.at(-1) ?? 0;
+    const on = (from: number) =>
+      Array.from({ length: Spent.MAX_TOLD }, (_, i) => ({
+        goal: "mona/site#" + String(from + i),
+        microUsd: 10,
+      }));
+    const total = 10 * Spent.MAX_TOLD;
+    await spent(last, 3, total, on(1));
+    await step(now);
+    await spent(last, 4, 2 * total, on(100));
+    const retired = await rowsOf(tenant(), () =>
+      send(
+        { kind: "service", purpose: "replication", anonymous: true },
+        "POST",
+        "/replication/deliver",
+        {
+          stream: { kind: "account", id: last },
+          events: [
+            {
+              type: "account/retired",
+              seq: 5,
+              at: 5,
+              accountId: last,
+              by: null,
+            },
+          ],
+        },
+      ),
+    );
+    const late = await rowsOf(tenant(), () =>
+      spent(last, 6, 3 * total, on(200)),
+    );
+    console.log("RETIRED ROWS", JSON.stringify({ retired, late }));
+    const most = declared(TENANT_ROUTES, "POST", "/replication/deliver");
+    for (const used of [retired, late]) {
+      expect(used.read).toBeLessThanOrEqual(most.read);
+      expect(used.written).toBeLessThanOrEqual(most.written);
+    }
+    const res = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?at=" + daysTo(now, 1).join(","),
+    );
+    expect((await res.json<Spent.Val>()).team.microUsd).toBe(3 * total);
   });
 
   it("answers each agent's own spend and what for, and the team's, over the days asked", async () => {
