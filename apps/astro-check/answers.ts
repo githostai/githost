@@ -7,7 +7,7 @@
 // Against that commit; without one, the newest origin/deploy/*, which live-ops makes as each release is picked. With
 // files, only what they declare or read (scripts/check.ts names a change's, so nobody is stopped by another's).
 //
-// Each `.json<T>()` in the Workers and packages is compared with the same function's in that release: what T holds now,
+// Each `.json<T>()`, or `.json()` returned as a T, in the Workers and packages is compared with the same function's in that release: what T holds now,
 // at any depth, that it didn't then. Exit 1 on
 //   - a field that's new, and read as if it were always there: read the answer as Older<T, "field">
 //     (packages/lib/src/older.ts), and the compiler asks what it is without it;
@@ -54,7 +54,7 @@ export interface Field {
   readonly reads: readonly string[];
 }
 
-/** One `.json<T>()`: where it is, T as written, and T. */
+/** One `.json<T>()`: where it is, T in words, and T. */
 interface Read {
   readonly where: string;
   readonly said: string;
@@ -160,7 +160,7 @@ function versionAt(root: string, installed: string): Version {
     .map((p) => join(p.dir, "src"))
     .filter((d) => existsSync(d))
     .flatMap(sources)
-    .filter((f) => /\.json</.test(readFileSync(f, "utf8")));
+    .filter((f) => /\.json[<(]/.test(readFileSync(f, "utf8")));
   const host = ts.createCompilerHost(OPTIONS);
   host.resolveModuleNameLiterals = (names, from) =>
     names.map(({ text }) => {
@@ -210,16 +210,23 @@ function versionAt(root: string, installed: string): Version {
       if (
         ts.isCallExpression(n) &&
         ts.isPropertyAccessExpression(n.expression) &&
-        n.expression.name.text === "json"
+        n.expression.name.text === "json" &&
+        // Response.json(x) writes one.
+        n.arguments.length === 0
       ) {
+        // Without a T, it's what the function it's returned from says.
         const [asked] = n.typeArguments ?? [];
-        if (asked !== undefined) {
+        const type =
+          asked === undefined
+            ? checker.getAwaitedType(checker.getTypeAtLocation(n))
+            : checker.getTypeFromTypeNode(asked);
+        if (type !== undefined && !isOpen(type)) {
           const key = `${file} ${within}`;
           const had = reads.get(key) ?? [];
           had.push({
             where: `${at(n)} ${within}`.trimEnd(),
-            said: asked.getText(),
-            type: checker.getTypeFromTypeNode(asked),
+            said: checker.typeToString(type),
+            type,
           });
           reads.set(key, had);
         }

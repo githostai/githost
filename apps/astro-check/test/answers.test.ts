@@ -76,6 +76,16 @@ export interface Thing { parts: Part[]; by: Record<string, Part> }`,
   assert.equal(found.compared, 1);
 });
 
+void test("a read typed by what its function returns is compared too", () => {
+  const get = `export async function get(): Promise<A.Thing> { return (await ask()).json(); }
+export const say = () => Response.json({ id: 1 });`;
+  const found = between(
+    [`export interface Thing { id: number }`, get],
+    [`export interface Thing { id: number; size: number }`, get],
+  );
+  assert.deepEqual(names(found.added), ["size"]);
+});
+
 void test("a new field that may be left out, or is read through Older, is nothing to mend", () => {
   const then = [`export interface Thing { id: number }`, GET] as const;
   for (const field of ["size?: number", "size: number | undefined"])
