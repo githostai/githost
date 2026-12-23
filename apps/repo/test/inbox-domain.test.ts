@@ -9616,8 +9616,16 @@ describe("what's ready (GET /ready)", () => {
         g.asks.flatMap((a) => a.mentions),
       );
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona second"] },
-      { by: A.member, passages: ["@mona first"] },
+      {
+        by: A.member,
+        passages: ["@mona second"],
+        wrote: { what: "comment", id: 2 },
+      },
+      {
+        by: A.member,
+        passages: ["@mona first"],
+        wrote: { what: "comment", id: 1 },
+      },
     ]);
     // Edited or deleted by its author: the new words, or none, at once.
     const rewrite = (v: number, comment: number, words: string) =>
@@ -9636,7 +9644,11 @@ describe("what's ready (GET /ready)", () => {
     await rewrite(11, 2, wrote(2, ["@mona mended"]));
     await rewrite(12, 1, "");
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona mended"] },
+      {
+        by: A.member,
+        passages: ["@mona mended"],
+        wrote: { what: "comment", id: 2 },
+      },
     ]);
     // Read, the words go; the review still asks.
     await settle(name);
@@ -10130,7 +10142,13 @@ describe("what's ready (GET /ready)", () => {
           repoId: REPOS.personRepo,
           type: "PullRequest",
           number: 1,
-          mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+          mentions: [
+            {
+              by: A.member,
+              passages: ["@mona which one?"],
+              wrote: { what: "comment", id: 1 },
+            },
+          ],
           over: null,
         },
       ],

@@ -10,6 +10,7 @@ import {
   machineOf,
   type Spoke,
 } from "../account/spoke-words.ts";
+import { onOf, overOn, type AskedThere } from "../account/ask-words.ts";
 import { dollars } from "../spend/spent.ts";
 
 /**
@@ -83,6 +84,29 @@ export interface LedAgent extends AgentSaid {
     /** The budget it has spent, in micro-dollars, where that's what stopped it. */
     readonly budget: number | null;
   } | null;
+}
+
+/**
+ * As the viewer left it: a question they've answered or put away on an issue isn't theirs any more, whether or not
+ * the agent has read that (githost#388). `asked`: what their Inbox holds where it asked.
+ */
+export function ledAsLeft(
+  a: LedAgent,
+  asked: readonly AskedThere[],
+  self: number | null,
+): LedAgent {
+  const on = onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null);
+  if (self === null || a.ask === null || a.asksYou === null || on === null)
+    return a;
+  const over = overOn(asked, on, a.ask.since);
+  return over === null
+    ? a
+    : {
+        ...a,
+        asksYou: null,
+        ask: null,
+        wroteBack: { id: self, at: over.at, answered: over.answered },
+      };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */

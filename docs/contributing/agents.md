@@ -208,10 +208,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   the agent that made them. Anybody else who funds an agent isn't named.
   It goes through the views outbox, which tries again until it's taken, and it's sent only when it changed. Nobody can
   clear it, which is why "none is stuck" is read from here and not from notifications.
-- One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home gives a short row to the
-  three that have stopped for the reader longest and that somebody else started, from that and what's in their Inbox, so the
-  rows cost no call (`apps/web/src/lib/home/stopped-for-you.ts`). The row has no Close without answering, since it shows the
-  issue's title and not the question. Only an agent that's asking is told of again as its turns start and end.
+- One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
+  made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
+  (`apps/web/src/lib/home/waiting.ts`). A question on an issue is over as soon as the reader's Inbox says so (`over` in `GET /asked`),
+  since the agent's account hears only when the agent takes the answer. Only an agent that's asking is told of again as its turns
+  start and end.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.

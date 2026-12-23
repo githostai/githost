@@ -17,7 +17,11 @@
 // within MAX_READABLE), none when no ask names one, beside the names of the caller and of whoever
 // asked or mentioned them and of the repositories they're invited to, none when there's nobody and none (3).
 
-import { passageFor, subjectLinks } from "@githost/github-shapes/notifications";
+import {
+  anchorOf,
+  passageFor,
+  subjectLinks,
+} from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
 import {
   isAskKind,
@@ -100,6 +104,8 @@ function askShape(
     /** Null where their account is gone. */
     readonly author: string | null;
     readonly quote: string;
+    /** The page they're on, opened at them. */
+    readonly html_url: string;
   } | null;
   /** Read already, and still waiting on the caller. */
   readonly read: boolean;
@@ -107,12 +113,19 @@ function askShape(
   readonly asks: boolean;
 } {
   const { reader, names } = said;
+  const links = subjectLinks(origin, fullName, a.subject.type, a.subject.url);
   const mentions = a.mentions.flatMap((m) => {
     const quote =
       reader === undefined ? undefined : passageFor(m.passages, reader);
     return quote === undefined
       ? []
-      : [{ author: names?.accounts.get(m.by)?.login ?? null, quote }];
+      : [
+          {
+            author: names?.accounts.get(m.by)?.login ?? null,
+            quote,
+            html_url: links.html_url + anchorOf(m.wrote),
+          },
+        ];
   });
   return {
     kind: a.kind,
@@ -120,7 +133,7 @@ function askShape(
     subject: {
       title: a.subject.title,
       type: a.subject.type,
-      ...subjectLinks(origin, fullName, a.subject.type, a.subject.url),
+      ...links,
     },
     ready_since: iso(a.at),
     by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),

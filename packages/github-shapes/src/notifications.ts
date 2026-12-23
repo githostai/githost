@@ -749,7 +749,7 @@ export const priorityOf = (reason: string): number =>
   isReason(reason) ? REASON_NAMES.indexOf(reason) : REASON_NAMES.length;
 
 /** Where a written text is on its subject's page, as GitHub anchors it. */
-function anchorOf(w: WroteFacts): string {
+export function anchorOf(w: Pick<WroteFacts, "what" | "id">): string {
   switch (w.what) {
     case "comment":
       return "#issuecomment-" + String(w.id);

@@ -564,14 +564,6 @@ export function moreWords(more: readonly Trouble[]): string {
 const causeOf = (why: string | null): string | null =>
   why !== null && isCause(why) ? why : null;
 
-/** The agents that asked the reader, or say their goal is met, as the needs name them: never one that asked a stopped lead. */
-export const askersOf = (needs: Needs): string[] =>
-  needs.agents.flatMap((a) =>
-    a.need === "asks" && a.lead === null && a.agent.login !== null
-      ? [a.agent.login]
-      : [],
-  );
-
 /** The failing default branches, where nothing else went wrong: "3 main branches are failing". */
 function branchesWords(failing: readonly Failing[]): string {
   const [first] = failing;
@@ -646,6 +638,17 @@ function notBegun(names: readonly string[]): string | undefined {
     : "githost hasn't started any of your agents yet.";
 }
 
+/** Who waits for the reader, or how much: the page's list under it holds as many. */
+function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
+  const n = w?.names.length ?? 0;
+  if (w === undefined || n === 0) return "";
+  if (n === 1) return `${w.names[0] ?? "One thing"} is waiting for you.`;
+  if (w.agents)
+    return `${String(n)} ${w.yours ? "of your agents" : "agents"} are waiting for you.`;
+  // More may wait than were read.
+  return `${w.whole ? "" : "At least "}${String(n)} things are waiting for you.`;
+}
+
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
  * then what goes on by itself, with when. Spend joins it when it's far past usual. It says that none is stuck only
@@ -661,10 +664,13 @@ export function answerOf(i: {
   readonly anyAgents: boolean;
   /** Every agent of the viewer's, where githost has started none of them yet: by name. Empty otherwise. */
   readonly unstarted?: readonly string[] | undefined;
-  /** Those that wait for the viewer's word, by name, and whether the viewer has others (githost#388). */
+  /** What waits for the viewer, as the page lists it, and whether the viewer has other agents (githost#388). */
   readonly waiting?:
     | {
-        readonly names: readonly string[];
+        /** Who waits, by name, one for each thing in the list; null where nobody is known to. */
+        readonly names: readonly (string | null)[];
+        /** Only agents wait: else a review, an invitation or a person's question does too. */
+        readonly agents: boolean;
         /** They're all the viewer's own; else some are other people's, who asked the viewer. */
         readonly yours: boolean;
         readonly others: boolean;
@@ -683,13 +689,7 @@ export function answerOf(i: {
       waits: "",
       bad: true,
     };
-  const names = i.waiting?.names ?? [];
-  const waits =
-    names.length === 0
-      ? ""
-      : names.length === 1
-        ? `${names[0] ?? ""} is waiting for you.`
-        : `${String(names.length)} ${i.waiting?.yours === true ? "of your agents" : "agents"} are waiting for you.`;
+  const waits = waitsWords(i.waiting);
   const goesOn = troubles
     .filter((t) => t.kind === "waits")
     .map(

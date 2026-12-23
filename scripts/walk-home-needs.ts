@@ -326,7 +326,7 @@ export default async function walk(w: Walk): Promise<void> {
   }
   check(
     "an agent with only a token that asked says so on its row",
-    /Waiting for you.*Asked you on Feet or meters in the tide tables\./.test(
+    /“Should the tables use feet or meters\? I recommend meters\.” On Feet or meters in the tide tables in harbor\/host\./.test(
       asks,
     ) && !asks.includes("hasn't said anything"),
     asks,
@@ -335,11 +335,9 @@ export default async function walk(w: Walk): Promise<void> {
   const inAll = Number(
     /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
   );
-  const marked = await page.locator(".hl-asks").count();
-  const rowsAtHome = await page
-    .locator(".hl-who:has(.hl-asks) .hl-name")
-    .allTextContents();
-  const also = await page.locator(".hl-others a").allTextContents();
+  const rowsAtHome = await page.locator(".wt-row .wt-name").allTextContents();
+  const marked = rowsAtHome.length;
+  const also = await page.locator(".wt-also a").allTextContents();
   check(
     "everyone the heading counts as waiting is on the list",
     marked + also.length === inAll,

@@ -6903,6 +6903,7 @@ export class InboxDomain {
                   {
                     by: BUILDER,
                     passages: ["@ada I kept **one** format. Say if not."],
+                    wrote: { what: "comment", id: 41 },
                   },
                 ],
               },

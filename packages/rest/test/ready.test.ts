@@ -62,7 +62,11 @@ void describe("listReady", () => {
       },
       ready_since: "2026-01-02T00:00:00Z",
       by: "hubber",
-      mention: { author: "mona/helper", quote: "@mona went with one" },
+      mention: {
+        author: "mona/helper",
+        quote: "@mona went with one",
+        html_url: ORIGIN + "/mona/kiosk/pull/4#issuecomment-40",
+      },
       read: true,
       asks: true,
     });

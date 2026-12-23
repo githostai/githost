@@ -51,10 +51,10 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes(SCHEMA),
     around(list, SCHEMA),
   );
-  // Home's row of an agent she leads herself, which isn't Ready for you: that lets a question go once it's read.
+  // Home's row of an agent she leads herself, which waits for her too.
   const homeRow = async (): Promise<string> => {
     await words("/");
-    const rows = await page.locator(".hl-agent").allInnerTexts();
+    const rows = await page.locator(".hl-agent, .wt-row").allInnerTexts();
     return (
       rows.find((r) => r.includes("ledger-check")) ??
       `no row; Home's are: ${rows.join(" | ").slice(0, 400)}`
@@ -240,8 +240,8 @@ export default async function walk(w: Walk): Promise<void> {
     heading: await heading(),
     asked: asked.slice(0, 300),
   });
-  const line = page.locator(".hm-ask", { hasText: WHICH });
-  check("and it's ready for her", await line.isVisible());
+  const line = page.locator(".wt-row", { hasText: WHICH });
+  check("and it's in what waits for her", await line.isVisible());
   await views("home-elsewhere", "/");
   await words("/");
   const was = await heading();

@@ -472,7 +472,7 @@ async function failRead(
 }
 
 void describe("server rendering", () => {
-  void test("Home: what comes first, then what's ready for you from the Inbox, then what each agent said", async () => {
+  void test("Home: what waits for you, then what comes first, then what each agent said", async () => {
     const res = await fetch(`${base}/`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });
@@ -485,9 +485,9 @@ void describe("server rendering", () => {
     assert.ok(used > 0 && used <= 17, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
-    // No issue her agents are on is in a Project, so the goals of those she leads come first, then what's
-    // ready, then what it costs.
-    const at = ["agents-h", "ready-h", "spend-h"].map((id) =>
+    // No issue her agents are on is in a Project, so the goals of those she leads come after what
+    // waits for her, then what it costs.
+    const at = ["waiting-h", "agents-h", "spend-h"].map((id) =>
       html.indexOf(`id="${id}"`),
     );
     assert.ok(
@@ -497,14 +497,11 @@ void describe("server rendering", () => {
     // Each agent she leads, with its goal; one that stopped says why, and not its last words.
     assert.match(
       section("agents-h"),
-      /What your agents are working toward<[\s\S]*?>builder-1<[\s\S]*?Waiting for you<[\s\S]*?Anyone can stream a large file without it failing[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?>Answer there<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
+      /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // One that waits for her is in that list alone.
+    assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
-    // One she has answered says so until it goes on (githost#666).
-    assert.match(
-      section("agents-h").replace(/<[^>]+>/g, ""),
-      /You wrote back\s+1\s+hour\s+ago\./,
-    );
     // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
     // looking, so it leaves her last look where it is: one call fewer (githost#746).
     assert.match(html, /data-live-page data-live[ >]/);
@@ -521,39 +518,45 @@ void describe("server rendering", () => {
       Number(again.headers.get("x-githost-web-subrequests")),
       used - 1,
     );
-    // builder-1's pull request mentions her, and it can't go on without her answer: ready for her, as her Inbox says,
-    // with its one act. Nothing asks her to review or merge it.
+    // builder-1's pull request mentions her, and it can't go on without her answer: its question, in its own words, with
+    // a way to the comment it's in. Nothing asks her to review or merge it.
+    const words = (id: string) =>
+      section(id)
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ");
     assert.match(
-      section("ready-h"),
-      /href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<[\s\S]*?needs your answer[\s\S]*?>Open<span class="sr-only"[^>]*> Stream large files</,
+      words("waiting-h"),
+      /builder-1 \(agent\).*“I kept one format\. Say if not\.” ?On Stream large files in acceptance\/atlas\./,
     );
-    // In the words it wrote to her, by its name.
     assert.match(
-      section("ready-h").replace(/<[^>]+>/g, ""),
-      /builder-1: @ada I kept one format\. Say if not\./,
+      section("waiting-h"),
+      /href="\/acceptance\/atlas\/pull\/4#issuecomment-41"[^>]*>Answer there<span class="sr-only"[^>]*> builder-1, Stream large files</,
     );
     // Her laptop asks, through her Inbox, whether its agents' transcripts come to githost: a line to its own
     // page, where she chooses (githost#481). No answer here.
     assert.match(
-      section("ready-h"),
-      /<a class="item-title" href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*> Transcripts from Ada(&#39;|')s laptop<[\s\S]*?Stream large files</,
+      section("waiting-h"),
+      /href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Transcripts from Ada(&#39;|')s laptop<[\s\S]*?>Choose<span class="sr-only"[^>]*>, Transcripts from Ada(&#39;|')s laptop</,
     );
-    assert.doesNotMatch(section("ready-h"), /method="post"[^>]*computers/);
+    assert.doesNotMatch(section("waiting-h"), /method="post"[^>]*computers/);
     assert.match(
-      section("ready-h"),
+      section("waiting-h"),
       /Agents(?:'|&#39;) transcripts stay on Ada(?:'|&#39;)s laptop until you choose whether they come to githost\./,
     );
     assert.doesNotMatch(
-      section("ready-h"),
+      section("waiting-h"),
       />Review<span class="sr-only"[^>]*> Stream large files/,
     );
     assert.doesNotMatch(
-      section("ready-h"),
+      section("waiting-h"),
       /Merge<span class="sr-only"[^>]*> Parse quoted fields/,
     );
-    // An offer, so never counted.
-    assert.match(html, /id="ready-h"[^>]*>Ready for you<\/h2>/);
-    assert.doesNotMatch(html, /(?:is|are) ready for you\.|Show all \d/);
+    // The opening line counts what the list holds, not the agents alone.
+    assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
+    assert.match(
+      html,
+      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+    );
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");

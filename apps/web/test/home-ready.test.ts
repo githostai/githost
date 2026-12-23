@@ -1,13 +1,9 @@
-// Home's Ready for you from GET /user/ready (lib/home/ready.ts, githost#386): each ask says what it is
-// and opens where it's answered, in the order it came, and the rest are offered without a count.
+// What the reader's Inbox holds that waits for them, from GET /user/ready (lib/home/ready.ts, githost#386, #388): each
+// ask says what it is and opens where it's answered, and what only informs them isn't here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReadyGroupShape } from "@githost/rest/ready";
-import {
-  READY_SHOWN,
-  readyOf,
-  transcriptsWords,
-} from "../src/lib/home/ready.ts";
+import { readyOf, transcriptsWords } from "../src/lib/home/ready.ts";
 
 const group = (
   kind: ReadyGroupShape["kind"],
@@ -35,7 +31,7 @@ const group = (
     by: null,
     mention: null,
     read: false,
-    asks: false,
+    asks: true,
   })),
   more,
 });
@@ -57,25 +53,7 @@ void test("each ask says what it is, and opens where it's answered", () => {
         "acme/shop",
         "/acme/shop/pull/3/files",
       ],
-      ["Open", "mentions you", "acme/shop", "/acme/shop/pull/4"],
-    ],
-  );
-});
-
-void test("one they've read, and still owe an answer, says it's read (githost#793)", () => {
-  const g = group("review", ["pull/3", "pull/4"]);
-  const { lines } = readyOf(
-    {
-      groups: [{ ...g, asks: g.asks.map((a, i) => ({ ...a, read: i === 1 })) }],
-      more: false,
-    },
-    "ada",
-  );
-  assert.deepEqual(
-    lines.map((l) => [l.href, l.read]),
-    [
-      ["/acme/shop/pull/3/files", false],
-      ["/acme/shop/pull/4/files", true],
+      ["Open", "needs your answer", "acme/shop", "/acme/shop/pull/4"],
     ],
   );
 });
@@ -99,12 +77,11 @@ void test("each ask says who asked, when that's known and it wasn't the reader",
     words("changes", null),
     "changes requested on your pull request",
   );
-  assert.equal(words("assigned", "ada"), "assigned to you");
 });
 
-void test("a mention whose words are shown isn't said to be theirs twice", () => {
+void test("a question is quoted, says who asked, and opens at the comment it's in", () => {
   const g = group("mention", ["pull/4"]);
-  const said = (quote: string | null, asks = false) =>
+  const read = (author: string, asks: boolean) =>
     readyOf(
       {
         groups: [
@@ -112,21 +89,39 @@ void test("a mention whose words are shown isn't said to be theirs twice", () =>
             ...g,
             asks: g.asks.map((a) => ({
               ...a,
-              by: "mara",
+              by: "someone-later",
               asks,
-              mention: quote === null ? null : { author: "mara", quote },
+              ready_since: "2026-12-10T00:00:00Z",
+              mention: {
+                author,
+                quote: "@ada which day?",
+                html_url:
+                  "https://githost.test/acme/shop/pull/4#issuecomment-8",
+              },
             })),
           },
         ],
         more: false,
       },
       "ada",
-    ).lines[0]?.words;
-  assert.equal(said("@ada look"), "mentions you");
-  assert.equal(said(null), "mara mentions you");
-  // One who said they can't go on without an answer says so.
-  assert.equal(said("@ada look", true), "needs your answer");
-  assert.equal(said(null, true), "mara needs your answer");
+    ).lines[0];
+  const line = read("mara", true);
+  assert.deepEqual(
+    [line?.who, line?.quote, line?.href, line?.since],
+    [
+      "mara",
+      "Which day?",
+      "/acme/shop/pull/4#issuecomment-8",
+      Date.parse("2026-12-10T00:00:00Z"),
+    ],
+  );
+  // An agent that only mentions them waits for nothing, and neither does an assignment: both stay on Notifications.
+  assert.equal(read("ada/scout", false), undefined);
+  assert.deepEqual(
+    readyOf({ groups: [group("assigned", ["issues/2"])], more: false }, "ada")
+      .lines,
+    [],
+  );
 });
 
 void test("more is said wherever more waits, and never how many", () => {
@@ -211,17 +206,7 @@ void test("computers with one name are one line that says how many, where the fi
   assert.match(lines[0]!.words, /^2 computers have this name\./);
   assert.equal(lines[0]!.href, "/acme/shop/c/1");
   assert.equal(lines[1]!.words, transcriptsWords(named(1)));
-  assert.equal(more, true);
-});
-
-void test("past what Home shows, the rest are offered", () => {
-  const pages = Array.from({ length: 8 }, (_, i) => `issues/${String(i)}`);
-  const read = readyOf(
-    { groups: [group("mention", pages)], more: false },
-    "ada",
-  );
-  assert.equal(read.lines.length, READY_SHOWN);
-  assert.equal(read.more, true);
+  assert.equal(more, false);
 });
 
 void test("the agents that wait for an answer are named from what they asked, shown or not, once each (githost#157)", () => {
@@ -230,7 +215,11 @@ void test("the agents that wait for an answer are named from what they asked, sh
     Array.from({ length: 9 }, (_, i) => `issues/${String(i)}`),
   );
   const asked = (author: string, asks: boolean) => ({
-    mention: { author, quote: "@ada which day?" },
+    mention: {
+      author,
+      quote: "@ada which day?",
+      html_url: "https://githost.test/acme/shop/issues/2#issuecomment-8",
+    },
     asks,
   });
   const by = [
@@ -247,8 +236,8 @@ void test("the agents that wait for an answer are named from what they asked, sh
             ...g,
             asks: g.asks.map((a, i) =>
               i === 8
-                ? { ...a, by: "harbor/ledger", asks: true }
-                : { ...a, ...by[i] },
+                ? { ...a, by: "harbor/ledger" }
+                : { ...a, asks: false, ...by[i] },
             ),
           },
         ],
@@ -260,11 +249,10 @@ void test("the agents that wait for an answer are named from what they asked, sh
   assert.deepEqual(
     answer(false).asking.map((q) => [q.login, q.href]),
     [
-      ["ada/tide", "/acme/shop/issues/2"],
+      ["ada/tide", "/acme/shop/issues/2#issuecomment-8"],
       ["harbor/ledger", "/acme/shop/issues/8"],
     ],
   );
-  assert.equal(answer(false).lines.length, READY_SHOWN);
   assert.equal(answer(false).whole, true);
   assert.equal(answer(true).whole, false);
 });

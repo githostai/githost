@@ -6517,7 +6517,7 @@ jobs:
       const drafted = await b.get("/");
       expect(
         !(
-          drafted.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+          drafted.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
         ).includes(esc),
         "Home offers a draft as ready",
       );
@@ -6577,9 +6577,9 @@ jobs:
         () => b.get("/"),
         (h) =>
           !(
-            h.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+            h.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
           ).includes(r2.title),
-        "the conflicting review off Ready for you",
+        "the conflicting review off Waiting for you",
       );
       const v = await audit("/", home.html);
       expect(v.length === 0, v.join("\n    "));
@@ -6648,7 +6648,7 @@ jobs:
         return last!;
       };
       const awaiting = (h: Page) =>
-        section(h.html, "ready-h").includes("Add dialect notes");
+        section(h.html, "waiting-h").includes("Add dialect notes");
       let home = await homeWhen(awaiting);
       expect(awaiting(home), "a fresh review isn't awaiting a verdict");
       const asked = await b.post(`/acceptance/atlas/pull/${r3.number}`, {
@@ -6736,7 +6736,7 @@ jobs:
         };
         await status("failure");
         const blocked = (h: Page) =>
-          !section(h.html, "ready-h").includes("Turn lint on");
+          !section(h.html, "waiting-h").includes("Turn lint on");
         let home = await homeWhen(blocked);
         // The merge box, for a reviewer the rule binds (admins enforced): failing checks lead it, and
         // it never asks for an approval under them, with a review rule or without one (the approval
@@ -6786,7 +6786,7 @@ jobs:
         // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on");
+          section(h.html, "waiting-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),

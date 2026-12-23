@@ -1036,6 +1036,8 @@ interface ReadyAsk {
 interface ReadyMention {
   readonly by: number;
   readonly passages: readonly string[];
+  /** Which comment, review comment or review it is: a link opens there. */
+  readonly wrote: { readonly what: WroteWhat; readonly id: number };
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */

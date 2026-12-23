@@ -7952,7 +7952,11 @@ describe("turn_end and turn_rest", () => {
         at: until,
         // Words written there, which turn_end leaves out: it gives each ask's title.
         mentions: [
-          { by: 101, passages: ["@mona/scout is this the right one?"] },
+          {
+            by: 101,
+            passages: ["@mona/scout is this the right one?"],
+            wrote: { what: "comment", id: 13 },
+          },
         ],
       },
     ],

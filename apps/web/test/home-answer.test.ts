@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   answerOf,
-  askersOf,
   moreWords,
   troublesOf,
   usualOf,
@@ -113,10 +112,22 @@ const say = (
   return `${a.lead}|${a.rest}`;
 };
 const waiting = (
-  names: string[],
-  over: { yours?: boolean; others?: boolean; whole?: boolean } = {},
+  names: (string | null)[],
+  over: {
+    agents?: boolean;
+    yours?: boolean;
+    others?: boolean;
+    whole?: boolean;
+  } = {},
 ) => ({
-  waiting: { names, yours: true, others: true, whole: true, ...over },
+  waiting: {
+    names,
+    agents: true,
+    yours: true,
+    others: true,
+    whole: true,
+    ...over,
+  },
 });
 
 void test("a spent budget is one thing, however many agents it stopped, with who can fund it", () => {
@@ -283,7 +294,6 @@ void test("a stopped lead is one line with the agents that wait for it (githost#
     say(asked),
     "shop-lead is stopped, and a is waiting for shop-lead.|",
   );
-  assert.deepEqual(askersOf(asked), []);
   // Too many to name them all: who waits for whom isn't known, so it's said only that the lead can't act.
   assert.equal(
     say(
@@ -521,7 +531,7 @@ void test("a refused key says what's true of the agents it stopped, and where a 
 });
 
 void test("one that waits for the reader leads, and none is said to be free of it (githost#388)", () => {
-  const says = (names: string[], over = {}) =>
+  const says = (names: (string | null)[], over = {}) =>
     say(needs([]), null, waiting(names, over));
   assert.equal(
     says(["scout"]),
@@ -547,6 +557,17 @@ void test("one that waits for the reader leads, and none is said to be free of i
     say(needs([group("budget", 2)]), null, waiting(["scout"])),
     "2 agents are out of budget.|scout is waiting for you.",
   );
+  // With a review or a person's question among them, it counts what the list holds.
+  const mixed = { agents: false, yours: false, others: false };
+  assert.equal(
+    says(["scout", "nora", null], mixed),
+    "3 things are waiting for you.|",
+  );
+  assert.equal(
+    says(["scout", "nora"], { ...mixed, whole: false }),
+    "At least 2 things are waiting for you.|",
+  );
+  assert.equal(says([null], mixed), "One thing is waiting for you.|");
 });
 
 void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {

@@ -1,7 +1,7 @@
-// Agents that a lead started, stopped until its person answers them (githost/githost#157), walked on a served githost
-// signed in as mara (scripts/look.ts --walk): whether Home gives the three that have waited longest a short row, with
-// who started them, what they asked on and the way there; names those past three, and one that asks and works on; and
-// lets each go as she answers. Only made-up people and work.
+// Home's Waiting for you (githost/githost#388), walked on a served githost signed in as mara (scripts/look.ts --walk):
+// whether everything that waits for her is in the one list, the longest first, each question in its agent's words with
+// a way to the comment it's in; whether the heading counts what the list holds; and whether one she has answered leaves
+// at once, on Home and on Agents, though the agent hasn't read it. Only made-up people and work.
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
@@ -188,59 +188,95 @@ export default async function walk(w: Walk): Promise<void> {
   await going.ask("Sunrise by the minute", "@mara To the minute? Going on.");
 
   await page.setViewportSize({ width: 1440, height: 1300 });
-  /** The names in short rows, top to bottom, and what the whole list says. */
+  /** Everything in the list, by name: with a row, top to bottom, then named under them. */
   const read = async () => {
     await page.goto(base);
-    const names = await page.locator(".hl-short .hl-name").allInnerTexts();
-    const list = await page.locator("[data-live-part=agents]").innerText();
-    return { names, list: list.replace(/\s+/g, " ") };
+    const rows = await page.locator(".wt-row .wt-name").allInnerTexts();
+    const also = await page.locator(".wt-also a").allInnerTexts();
+    const part = page.locator("[data-live-part=waiting]");
+    const said = (await part.innerText()).replace(/\s+/g, " ");
+    const heading = await page.locator("h1").first().innerText();
+    return { rows, also, said, heading };
   };
   const until = async (
     what: string,
     want: (r: Awaited<ReturnType<typeof read>>) => boolean,
-  ): Promise<void> => {
+  ): Promise<number> => {
+    const from = Date.now();
     let r = await read();
     for (let i = 0; i < 50 && !want(r); i++) {
       await page.waitForTimeout(1_500);
       r = await read();
     }
-    check(what, want(r), r);
+    check(what, want(r), { ms: Date.now() - from, ...r });
+    return Date.now() - from;
   };
-  // The seeded team has one that has waited longer.
-  const three = "runner-cloud kelp-reader harbor-surveyor-north";
+  const ours = (names: readonly string[]) =>
+    names.filter((n) => questions.some(([name]) => name === n)).join(" ");
   await until(
-    "the three that have waited longest have a row, with who started them and the issue",
-    ({ names, list }) =>
-      names.join(" ") === three &&
-      list.includes("started by tide-lead") &&
-      list.includes(`Asked you on ${LONG}. Answer there`),
+    "each has a place in the list, the longest waiting first, and the one that works on is last",
+    ({ rows, also }) =>
+      ours([...rows, ...also]) ===
+        "kelp-reader harbor-surveyor-north moon-keeper wind-watcher" &&
+      [...rows, ...also].includes("sun-counter"),
   );
   await until(
-    "the rest, and the one that works on, are named after them",
-    ({ list }) =>
-      /Also waiting for you: [^.]*(wind-watcher[^.]*sun-counter|sun-counter[^.]*wind-watcher)/.test(
-        list,
-      ),
+    "a question is in its agent's own words, with who started it and what it's on",
+    ({ said }) =>
+      said.includes("“Do we keep feet beside meters?”") &&
+      said.includes("started by tide-lead") &&
+      said.includes(`On ${LONG}. Answer there`),
   );
-  await four("three-short", ".hl-short");
+  const { heading, rows, also } = await read();
+  const more = /(\d+) (?:more agents|things?)/.exec(also.join(" "))?.[1] ?? "0";
+  const held =
+    rows.length + also.filter((x) => !/^\d/.test(x)).length + Number(more);
+  check(
+    "the heading counts what the list holds",
+    heading.includes(`${String(held)} `) && heading.includes("waiting for you"),
+    { heading, rows, also },
+  );
+  check(
+    "no row says Waiting for you again",
+    (await page.locator(".wt-row", { hasText: "Waiting for you" }).count()) ===
+      0,
+  );
+  await four("waiting", "#waiting-h");
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.getByRole("link", { name: /^Answer there kelp-reader/ }).click();
-  await page.waitForURL(/\/mara\/harbors\/issues\/\d+/);
+  await page.waitForURL(/\/mara\/harbors\/issues\/\d+#issuecomment-\d+$/);
   check(
-    "Answer there opens the issue it asked on",
-    page.url().includes(`/issues/${String(onIssue[0])}`),
+    "Answer there opens the comment that asks",
+    page.url().includes(`/issues/${String(onIssue[0])}#`) &&
+      (await page.locator(new URL(page.url()).hash).innerText()).includes(
+        "Do we keep feet beside meters?",
+      ),
     page.url(),
   );
+  await shot("the-question");
   await call(
     "POST",
     `/api/v3/repos/mara/harbors/issues/${String(onIssue[0])}/comments`,
     seed.token,
     { body: "@mara/kelp-reader Keep both." },
   );
-  await started[0]?.take("Keep both.");
-  await until(
-    "answered, its row goes and the next takes one",
-    ({ names }) =>
-      names.join(" ") === "runner-cloud harbor-surveyor-north moon-keeper",
+  // It never takes the message: answered is answered, whether or not it has read that.
+  const took = await until(
+    "answered, and not read yet, it leaves the list",
+    ({ rows: r, also: a }) =>
+      ours([...r, ...a]) === "harbor-surveyor-north moon-keeper wind-watcher",
   );
+  check("within ten seconds", took < 10_000, took);
+  await page.goto(`${base}/agents`);
+  const row = page.locator('[data-agent="mara/kelp-reader"]');
+  const says = (await row.innerText()).replace(/\s+/g, " ");
+  check(
+    "Agents says that she answered, and that it hasn't read it",
+    /You wrote back .*, and kelp-reader hasn't read that yet\./.test(says) &&
+      !says.includes("Waiting for you"),
+    says,
+  );
+  await row.scrollIntoViewIfNeeded();
+  await shot("answered-on-agents");
+  await started[0]?.take("Keep both.");
 }

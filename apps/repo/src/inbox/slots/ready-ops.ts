@@ -68,7 +68,11 @@ function mentionsIn(
       return w === undefined || w.passages.length === 0 ? [] : [w];
     })
     .sort((a, b) => b.at - a.at)
-    .map((w) => ({ by: w.by, passages: w.passages }));
+    .map((w) => ({
+      by: w.by,
+      passages: w.passages,
+      wrote: { what: w.what, id: w.id },
+    }));
 }
 
 /**
