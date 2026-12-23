@@ -1620,11 +1620,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "waiting-start",
+    method: "GET",
+    path: "/waiting-starts/told",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 4, written: 0 },
+    summary:
+      "Whether the owners of the organization have heard that agents of its wait for a way to use Claude: {told}, false for a person's, and for an agent the claim acts for that waits for nothing here.",
+  },
+  {
+    aspect: "waiting-start",
     method: "DELETE",
     path: "/waiting-starts/:agentId",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
-    rows: { read: 6, written: 5 },
+    rows: { read: 8, written: 8 },
     summary:
       "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped), as far as it was asked for by `?until`. An assignment that's over leaves its message to be tried. 204.",
   },
@@ -2204,7 +2214,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 2,
+    // One more while a start waits: whether its organization's owners have heard.
+    subrequests: 3,
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
     // those kept and those past (SessionPast).
     summary:
