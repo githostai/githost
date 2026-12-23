@@ -8,6 +8,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as DeletionEnd from "../../src/deletion/deletion-end.ts";
+import type * as Deletion from "../../src/deletion/deletion.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
 import { construct, makeWorld, sentTo } from "./replay.ts";
 import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
@@ -127,22 +128,32 @@ const gone = (id: number): Promise<unknown> =>
     env.directory.prepare("DELETE FROM repo_tenants WHERE id = ?").bind(id),
     env.directory.prepare("DELETE FROM repos WHERE id = ?").bind(id),
   ]);
-const queued = (): Promise<{ scheduled: number; failing: boolean }[]> =>
+const queued = (
+  part: Deletion.RemovalPart = PART,
+): Promise<{ scheduled: number; failing: boolean }[]> =>
   inOrg((c) =>
     c.sql
       .exec<{ scheduled: number; failing: number | null }>(
-        "SELECT scheduled, failing FROM actor_queue WHERE type = 'deletion/part'",
+        "SELECT scheduled, failing FROM actor_queue WHERE type = 'deletion/part' AND payload ->> 'part' = ?",
+        part,
       )
       .toArray()
       .map((m) => ({ scheduled: m.scheduled, failing: m.failing !== null })),
   );
-const step = async (now = OVER): Promise<void> => {
+const step = async (
+  now = OVER,
+  part: Deletion.RemovalPart = PART,
+): Promise<void> => {
   await inOrg((c) => {
-    c.sql.exec("DELETE FROM actor_queue WHERE type = 'deletion/part'");
+    c.sql.exec(
+      "DELETE FROM actor_queue WHERE type = 'deletion/part' AND payload ->> 'part' = ?",
+      part,
+    );
   });
-  await inOrg((c) => DeletionEnd.step(c, PART, now));
+  await inOrg((c) => DeletionEnd.step(c, part, now));
 };
-const progress = () => inOrg((c) => DeletionSql.selectPart(c.sql, PART));
+const progress = (part: Deletion.RemovalPart = PART) =>
+  inOrg((c) => DeletionSql.selectPart(c.sql, part));
 
 beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
@@ -288,5 +299,83 @@ describe("its repositories", () => {
         DeletionEnd.step(context, PART, OVER),
       ),
     );
+  });
+});
+
+describe("its Projects", () => {
+  const PROJECTS = "projects";
+  /** A Project in the directory, and what its object answers from now on. */
+  async function project(
+    number: number,
+    answer: "gone" | "copying" | "not-its" | 503,
+    owner: number = org,
+  ): Promise<number> {
+    const row = await env.directory
+      .prepare(
+        "INSERT INTO projects (owner_id, number, title, title_lc, closed, created_at, updated_at) VALUES (?, ?, 'x', 'x', ?, 1, 1) RETURNING id",
+      )
+      .bind(owner, number, number % 2)
+      .first<{ id: number }>();
+    if (row === null) throw new Error("no row");
+    await answers(
+      env.ProjectDomain,
+      "p" + String(row.id),
+      "POST /org-removed",
+      { answer },
+      answer === 503 ? 503 : 200,
+    );
+    return row.id;
+  }
+  const asked = async (id: number): Promise<unknown[]> =>
+    (await sentTo(env.ProjectDomain, "p" + String(id))).map((s) => s.body);
+  const unlisted = (id: number): Promise<unknown> =>
+    env.directory.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
+
+  beforeEach(async () => {
+    await env.directory
+      .prepare("DELETE FROM projects WHERE owner_id = ?")
+      .bind(org)
+      .run();
+    await mark();
+    await inOrg((c) => {
+      DeletionEnd.end(c, DELETED, OVER);
+    });
+  });
+
+  it("are each told, closed ones too, a page at a time, until none is listed, whatever its repositories do", async () => {
+    const theirs = await project(1, "gone", ACCOUNTS.person);
+    const made: number[] = [];
+    for (let i = 1; i <= DeletionEnd.PAGE + 1; i++)
+      made.push(await project(i * 3, "gone"));
+    await step(OVER, PROJECTS);
+    await step(OVER, PROJECTS);
+    for (const id of made)
+      expect(await asked(id)).toEqual([{ id, org, at: DELETED }]);
+    await step(OVER, PROJECTS);
+    for (const id of made) await unlisted(id);
+    await step(OVER + HOUR, PROJECTS);
+    expect(await progress(PROJECTS)).toMatchObject({ doneAt: OVER + HOUR });
+    expect(await queued(PROJECTS)).toEqual([]);
+    expect(await asked(theirs)).toEqual([]);
+    // Its repositories go on by themselves.
+    expect(await progress()).toMatchObject({ doneAt: null });
+    expect(await queued()).toHaveLength(1);
+  });
+
+  it("are told again when one didn't answer, which is heard of, or waits for its audit log, which isn't", async () => {
+    const waits = await project(1, "copying");
+    await step(OVER, PROJECTS);
+    expect(await queued(PROJECTS)).toMatchObject([{ failing: false }]);
+    const down = await project(2, 503);
+    const other = await project(3, "not-its");
+    await step(OVER, PROJECTS);
+    expect(await asked(down)).toHaveLength(1);
+    expect(await asked(other)).toHaveLength(1);
+    expect(await queued(PROJECTS)).toMatchObject([{ failing: true }]);
+    await step(OVER, PROJECTS);
+    await step(OVER + HOUR, PROJECTS);
+    for (const id of [waits, down, other])
+      expect(await asked(id)).toHaveLength(2);
+    expect(await progress(PROJECTS)).toMatchObject({ doneAt: null });
   });
 });
