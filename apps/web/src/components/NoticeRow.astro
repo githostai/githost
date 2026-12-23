@@ -16,6 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
+import { NOT_STARTED } from "@githost/repo/ci-rerun";
 import { forYou, READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
 
 interface Props {
@@ -105,6 +106,8 @@ const said =
     ? stands
     : notice
     ? (t.summary ?? null)
+    : t.reason === "ci_activity" && t.subject.title.startsWith(NOT_STARTED)
+    ? null // Nothing was built, and its title says so.
     : forYou(t)
     ? (ASKS[t.reason] ?? t.summary ?? null)
     : changed !== null && changed !== ""

@@ -149,6 +149,101 @@ fn unpushed_commits_branches_and_worktree_are_kept() {
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// Linux takes any bytes for a name; macOS refuses these (githost#876).
+#[cfg(target_os = "linux")]
+#[test]
+fn files_whose_names_arent_utf8_are_kept_as_they_are() {
+    use std::os::unix::ffi::OsStrExt;
+    let named = |b: &'static [u8]| Path::new(std::ffi::OsStr::from_bytes(b));
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-names");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    std::fs::write(repo.join(named(b"plan-\xe9.txt")), "tracked\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "a name in Latin-1"]);
+    git(
+        &repo,
+        &[
+            "push",
+            "-q",
+            &url.replacen("http://", "http://alice:t1@", 1),
+            "HEAD:main",
+        ],
+    );
+    git(
+        &repo,
+        &[
+            "fetch",
+            "-q",
+            &url.replacen("http://", "http://alice:t1@", 1),
+            "main:refs/remotes/origin/main",
+        ],
+    );
+    // One changed since, and a folder and file never added.
+    std::fs::write(repo.join(named(b"plan-\xe9.txt")), "changed\n").unwrap();
+    std::fs::create_dir_all(repo.join(named(b"caf\xe9"))).unwrap();
+    std::fs::write(repo.join(named(b"caf\xe9/r\xe9sum\xe9")), "new\n").unwrap();
+    let branch = "ended/alice/20261213T000000Z";
+    let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+    assert_eq!(k.result, "kept", "{k:?}");
+    let files = git(
+        &fake.bare("r-names"),
+        &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+    assert!(files.contains(r#""plan-\351.txt""#), "{files}");
+    assert!(files.contains(r#""caf\351/r\351sum\351""#), "{files}");
+    // And what's in them: the changed one, and the new one.
+    let blobs = git(
+        &fake.bare("r-names"),
+        &["ls-tree", "-r", &format!("refs/heads/{branch}")],
+    );
+    let of = |name: &str| {
+        let line = blobs.lines().find(|l| l.contains(name)).unwrap();
+        let id = line.split_whitespace().nth(2).unwrap();
+        git(&fake.bare("r-names"), &["cat-file", "blob", id])
+    };
+    assert_eq!(of("plan-"), "changed");
+    assert_eq!(of("sum"), "new");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
+#[test]
+fn a_folder_that_cant_be_read_is_said_to_be_left_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("r-closed");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let closed = repo.join("closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    std::fs::write(closed.join("plan"), "a week of it").unwrap();
+    std::fs::write(repo.join("open.txt"), "x").unwrap();
+    let mode = |m| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0);
+    if std::fs::read_dir(&closed).is_ok() {
+        // Root reads it whatever its mode.
+        return;
+    }
+    let k = ended::keep(
+        &wd,
+        &repo,
+        &ctx(&fake, "t1", "ended/alice/20261213T000000Z"),
+        &http(),
+    );
+    mode(0o755);
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert!(k.notes.iter().any(|n| ended::says_left_out(n)), "{k:?}");
+    let _ = std::fs::remove_dir_all(&wd);
+}
+
 #[test]
 fn a_refused_push_keeps_just_the_unpushed_work_as_a_bundle_in_the_folder() {
     let fake = Fake::start();

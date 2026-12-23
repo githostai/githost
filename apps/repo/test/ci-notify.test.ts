@@ -28,6 +28,7 @@ import {
   jobsNow,
   pushed,
   runNow,
+  step,
   withAccess,
   world,
 } from "./fixtures/ci-world.ts";
@@ -84,6 +85,20 @@ describe("a finished run's notifications", () => {
       actor: { accountId: OWNER },
       look: false,
     });
+  });
+
+  it("say that workflows didn't start, where none did, and not that a build failed", async () => {
+    const w = await world();
+    w.files = null;
+    await pushed(w, "refs/heads/main", ZERO, A);
+    const t0 = Date.now();
+    for (const at of [0, 7 * 3600_000]) await step(w, t0 + at);
+    const [put, ...rest] = await completedDeliveries(w);
+    expect(rest).toEqual([]);
+    expect(put?.item.delivery.subject.title).toBe(
+      "Workflows didn't start for main",
+    );
+    expect(await runNow(w)).toMatchObject({ workflowName: "Workflows" });
   });
 
   it("tell nobody of a run that passed", async () => {

@@ -326,7 +326,7 @@ describe("githost-dead", () => {
     expect(LostStarts.lineOf(wrote, "acme/scout")).toEqual({
       title:
         "acme/scout has your message, but may not have been started to read it. If acme/scout isn't running, somebody who can start it can press Start on its page",
-      url: "/agents/acme/scout",
+      url: "/agents/acme/scout?tab=sessions",
     });
   });
 });

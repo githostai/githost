@@ -894,9 +894,10 @@ const checks: Record<string, () => Promise<Wrong>> = {
         name: string,
         more: Record<string, string>,
         args: readonly string[] = [],
+        saved?: string,
       ) => {
         const w = open(name, f.url, its, {
-          dir,
+          dir: saved ?? dir,
           args,
           env: { ...env, ...more },
         });
@@ -908,6 +909,7 @@ const checks: Record<string, () => Promise<Wrong>> = {
               cron: "7 9 5 1 *",
               prompt: `Say TERN, ${name}.`,
               recurring: false,
+              durable: saved !== undefined,
             },
           ),
         );
@@ -975,6 +977,14 @@ const checks: Record<string, () => Promise<Wrong>> = {
       });
       if (arr(left["restore"]).length > 0)
         wrong.push("the agent ended its timer, and githost still has it");
+      // One it asks to have saved in a file is, where githost turns out not to keep it: here auth refuses its words.
+      const folder = join(out, "timers-saved-work");
+      const told = await set("timers-saved", {}, [], folder);
+      const file = join(folder, ".claude", "scheduled_tasks.json");
+      if (!existsSync(file) || !readFileSync(file, "utf8").includes("TERN"))
+        wrong.push("a timer githost doesn't keep wasn't saved in the file");
+      if (!told.includes("its id is now"))
+        wrong.push("the agent never heard its saved timer's new id");
       if (f.timers.some((t) => t.said.includes(notAnId)))
         wrong.push("GITHOST_SESSION went to githost");
     } finally {

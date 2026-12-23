@@ -1129,8 +1129,8 @@ until the change is in force: it never keeps its old reach in the meantime.
 
 ### What couldn't be saved
 
-When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused, or
-files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
+When you retire an agent that ran in githost's cloud, some of its work may not reach githost: a push that was refused,
+a file over 50 MiB, or files it kept in no repository. Its page lists these under **What githost couldn't save**, or **Files it left in no repository** where that's all there is, each with why it wasn't
 pushed, how big it is, and the day githost deletes it, 30 days after somebody who can download it was told.
 
 - **Download** gives you a ZIP of the files the agent changed, and the commits it hadn't pushed as a git bundle. The

@@ -21,6 +21,7 @@ import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiReviewsTell from "./ci-reviews-tell.ts";
+import * as CiRerun from "./ci-rerun.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as CiSql from "./ci-sql.ts";
 
@@ -451,7 +452,7 @@ function putRightBy(sql: SqlStorage, run: Ci.RunVal): number[] {
 /**
  * Whom a finished run tells that it failed or timed out (notifications' ci_activity), as GitHub's
  * Actions notifications do: only whoever triggered it (a re-run's, whoever re-ran it), though
- * they're its actor. With GitHub's title, its head branch's even for a pull's run. A pass names whose
+ * they're its actor. With GitHub's title, its head branch's even for a pull's run, but for workflows that never started. A pass names whose
  * line it puts right (putRightBy), so it stops asking: a build that's green again isn't something waiting
  * for them. A pass with nothing to put right, and any other conclusion, adds nothing.
  */
@@ -465,10 +466,8 @@ function finishedTell(
     return putRight.length > 0 ? { putRight, line: lineOf(run) } : {};
   }
   if (!failed(conclusion)) return {};
-  const on =
-    run.headBranch !== null
-      ? run.headBranch + " branch"
-      : run.headOid.slice(0, 7);
+  const at = run.headBranch ?? run.headOid.slice(0, 7);
+  const on = run.headBranch !== null ? at + " branch" : at;
   return {
     tell: [
       {
@@ -477,7 +476,10 @@ function finishedTell(
         mine: true,
       },
     ],
-    title: run.workflowName + " workflow run failed for " + on,
+    title:
+      run.workflowPath === CiRerun.WORKFLOWS_DIR
+        ? CiRerun.NOT_STARTED + at
+        : run.workflowName + " workflow run failed for " + on,
     line: lineOf(run),
   };
 }
