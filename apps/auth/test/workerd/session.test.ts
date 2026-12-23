@@ -7152,9 +7152,10 @@ describe("a computer that went offline with agents on it, to its person", () => 
 });
 
 describe("a container's disk filling", () => {
-  it("is told to the agent, so it can free space, and to whoever made it", async () => {
-    await world();
-    await move(moveOf(await started(), 1, "running"));
+  const disk = async (
+    says: Inbound.RunnerDiskMessage["says"],
+    free: number,
+  ): Promise<void> => {
     const answer = await call(
       AGENT,
       await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
@@ -7162,29 +7163,70 @@ describe("a container's disk filling", () => {
       "/session/disk",
       {
         kind: "runner/disk",
+        says,
         agentId: AGENT,
         runner: "r1",
-        free: 300_000_000,
+        free,
         total: 8_000_000_000,
         at: Date.now(),
       },
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(204);
     await owedSent();
-    const told = async (to: number): Promise<string[]> =>
-      (await sentTo(env.InboxDomain, "i" + String(to)))
-        .filter((s) => s.path === "/deliver")
-        .map((s) => JSON.stringify(s.body));
+  };
+  const told = async (to: number): Promise<string[]> =>
+    (await sentTo(env.InboxDomain, "i" + String(to)))
+      .filter((s) => s.path === "/deliver")
+      .map((s) => (s.body as { subject: { title: string } }).subject.title);
+
+  it("is told to the agent, and to whoever made it only once it's still low, until there's room", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    await disk("low", 300_000_000);
     expect(await told(AGENT)).toEqual([
-      expect.stringContaining(
-        "Your disk is nearly full: 0.3 GB free of 8.0 GB (3%). Free space now",
+      "Your disk is nearly full: 0.3 GB free of 8.0 GB (3%). Free space now: remove clones, build output and caches you no longer need. Once it's full, nothing can run, rm included, and your work since the last save can't be kept. Whoever made you is told if it's still low in 10 minutes.",
+    ]);
+    expect(await told(ACCOUNTS.person)).toEqual([]);
+    await disk("still-low", 900_000_000);
+    expect(await told(ACCOUNTS.person)).toEqual([
+      "mona/scout's disk is filling: 0.9 GB free of 8.0 GB (11%). It was told to free space, and hasn't freed enough. To give it more, stop it and start it again with a larger size. It keeps its files and its conversation, but anything it's running is cut off.",
+    ]);
+    await disk("room", 2_600_000_000);
+    expect((await told(ACCOUNTS.person)).slice(1)).toEqual([
+      "mona/scout has room on its disk again",
+    ]);
+    expect(await told(AGENT)).toHaveLength(1);
+    // The next time is news again.
+    await disk("still-low", 900_000_000);
+    expect(await told(ACCOUNTS.person)).toHaveLength(3);
+  });
+
+  it("is never told to whoever made it when the agent made room by itself", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    await disk("low", 500_000_000);
+    await disk("room", 2_600_000_000);
+    expect(await told(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("is told to both at once when it's full, or when the agent is asleep", async () => {
+    await world();
+    const session = await started();
+    await move(moveOf(session, 1, "running"));
+    await disk("full", 40_000_000);
+    expect(await told(AGENT)).toEqual([
+      expect.stringMatching(
+        /^Your disk is full: .*Whoever made you has been told\.$/,
       ),
     ]);
     expect(await told(ACCOUNTS.person)).toEqual([
-      expect.stringContaining(
-        "mona/scout's disk is nearly full: 0.3 GB free of 8.0 GB (3%). It has been told to free space.",
-      ),
+      expect.stringContaining("mona/scout's disk is full: 0.0 GB free"),
     ]);
+    await move(moveOf(session, 2, "asleep"));
+    await disk("low", 900_000_000);
+    expect((await told(ACCOUNTS.person)).at(-1)).toContain(
+      "It's asleep, so it isn't freeing any.",
+    );
   });
 });
 

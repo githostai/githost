@@ -220,8 +220,8 @@ account what others wrote as it hands it over (`POST /goal/answered`), and that 
 they wrote. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
-that window in the middle of the same turn, or found by reading the issue before it's delivered, counts once the turn
-ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
+that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
+it to (`standsWords`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
 to them (one more index seek, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
@@ -326,6 +326,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 - **What's owed is kept, and the queue holds only whom to tell.** `SessionState.owed` is written in the step that wrote what went wrong. The message reads it as it runs, so a send tried again says how things stand then, and a restart loses nothing.
 - **A wake githost will try again asks nobody for anything** (githost#815). The Inbox says with each wake when it tries next (`again`), and the session keeps that (`Session.wakeAgainAt`). While another try is coming, for a cause that can pass by itself (`passes` in `packages/lib/src/causes.ts`), such as secrets githost couldn't read, nothing is owed. The last try names no next one, so its refusal is told, even when the reason is the same each time (`session/still-refused` covers a try that never came). A cause only a person can put right is told at the first refusal.
 - **A person has one line for each agent.** It says the latest, unread again for each new thing, and for each message or assignment that couldn't start it. Once it's over (the agent is at work again, was started again, was retired or revoked, or answers to somebody else) the line says so and is read. `recompact` looks for that at every change of the run.
+- **A disk that's filling is the agent's to put right first** (githost#891). The repo Worker reads each container's minute report (`disk-ops.ts`) and says what it came to. The agent hears as it drops past 15% and 5%. Whoever made it hears after ten minutes without enough room, or at once if it's under 1% or the agent is asleep. Once there's room again, their line is over.
 - **It's settled with whoever was told,** not whoever is the maker by then. A new maker is told what still stands.
 - **Agents stopped by one cause share a line** (`many`). Each one that's over takes itself off, so the line counts who's left and the last settles it. A cause that's over, such as a computer back online, settles it whole.
 
