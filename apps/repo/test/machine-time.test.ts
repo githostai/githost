@@ -357,6 +357,17 @@ describe("machine time", () => {
       MachineTimeOps.setLimit(sql, "own", { limitMicros: 0 }, T0);
       expect(said(PAYER)).toMatch(/starts on one until ann raises it/);
       expect(said(PAYER)).not.toContain("$");
+      // Nor does an agent or a codespace, and nobody is given a day (#974).
+      const agent = MachineTimeOps.refusal(sql, RATES, PAYER, "agent", T0);
+      expect(agent?.message).toMatch(
+        /starts on one until it's raised in the account's settings\./,
+      );
+      expect(agent?.planLimit?.until).toBeNull();
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 1 }, T0);
+      expect(
+        MachineTimeOps.refusal(sql, RATES, PAYER, "agent", T0)?.planLimit
+          ?.until,
+      ).toBe(Date.UTC(2027, 0, 1));
     });
   });
 

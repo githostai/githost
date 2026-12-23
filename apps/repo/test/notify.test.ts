@@ -709,6 +709,51 @@ describe("notify at ingest: the recorder", () => {
     expect(answers(PERSON)).toEqual([where, undefined, where, ""]);
   });
 
+  it("quotes the paragraph that has the question, where whoever names a person says they ask (githost#976)", async () => {
+    const quoted = async (body: string, asks?: true): Promise<unknown> => {
+      const out = await withCollab((access) => {
+        const n = IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Poster" }, mentions: [] },
+          T0,
+        ).number;
+        const after = EventsSql.lastSeq(access.context.sql);
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body, mentions: [PERSON], asks },
+          T0 + 1,
+        );
+        return recordAll(access, after);
+      });
+      const put = out
+        .find((e) => e.type === "issues.comment_created")
+        ?.puts.find((p) => p.dest === "inbox:" + String(PERSON));
+      const now =
+        put?.item.type === "inbox/delivery"
+          ? put.item.delivery.state?.now
+          : undefined;
+      const [, wrote] =
+        Object.entries(now ?? {}).find(([k]) => k.startsWith("wrote:")) ?? [];
+      const kept = JSON.parse(wrote ?? "{}") as { passages?: unknown };
+      return kept.passages;
+    };
+    const greeting = "@person Thanks, May 22 is noted.";
+    const body = `${greeting}\n\nOne question: which shop?\n\n- Marlow Books\n- Pier Cafe\n\nReply with one.`;
+    expect(await quoted(body, true)).toEqual([
+      "@person … One question: which shop?",
+    ]);
+    // Only a mention; asked where the name is; and asked without a question mark.
+    expect(await quoted(body)).toEqual([greeting]);
+    expect(await quoted("@person which shop?\n\nOr both?", true)).toEqual([
+      "@person which shop?",
+    ]);
+    expect(await quoted(`${greeting}\n\nPick a shop.`, true)).toEqual([
+      greeting,
+    ]);
+  });
+
   it("tells the author of a close as a state change", async () => {
     const out = await withCollab((access) => {
       const n = IssuesOps.openIssue(

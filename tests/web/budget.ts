@@ -241,6 +241,7 @@ export const CEILINGS: Record<string, number> = {
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
   "agents/find.astro": 11, // whatever the number of agents or organizations: whose lists the reader may open (1), the names (1), up to four owners' Tenants (4), who started those that never said anything (1), which of their issues' repositories the reader reads (1) and what their words point to (1), plus the shell's 2 (lib/account/find-agents.ts)
   "agents/needs.astro": 13, // whatever the number of agents or organizations: what needs the reader and its names (2), whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts); one press restarts at most 10, for 2 and then 1 each, and a redirect
+  "agents/restarted.astro": 11, // at most ten agents, whoever's they are: whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts)
   "agents/spend.astro": 12, // your organizations (2), then where their agents' money went, whatever the number of agents: whom you answer for (1), up to four owners' Tenants (4), their names (1), and the titles of the issues it names (1), whether machines of githost's own are counted elsewhere (1), plus the shell's 2 (lib/account/spent.ts)
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the agents that stopped (1) and which goals' repositories the viewer reads (1), plus the shell's 2; a restart is its stop taken off (2) and the start (2), then a redirect (lib/account/start-again.ts)
   "agents/tree.astro": 12, // your organizations (2), whether the viewer has agents of their own (1, when nothing was asked), below one agent its name (1), the team with its newest statuses (1), which of their issues' repositories the viewer reads (1), whom those that wait are waiting on and where, named (2, none when nobody waits), and whether the viewer has answered those that asked them in a comment (1), and for an agent its person (1), plus the shell's 2 (lib/account/team.ts readMembers)
@@ -368,7 +369,10 @@ export const CEILINGS: Record<string, number> = {
   "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
-  "codespaces/index.astro": 6, // and whether a limit stops them (1)
+  "codespaces/index.astro": 7, // and whether a limit stops them (1), and what was saved of those deleted (1)
+  // What was saved of a deleted codespace passes through: the shell's 2, the viewer's own object, which may ask whether
+  // they still read the repository.
+  "codespaces/downloads.ts": 3,
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 12, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the month's machine time (1), whether a limit is reached (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.

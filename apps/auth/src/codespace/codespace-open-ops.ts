@@ -38,7 +38,7 @@ function requireOpener(
 ): { readonly codespace: Codespace.Val; readonly person: Account.Val } {
   const codespace = CodespaceOps.requireOwn(access, name);
   const person = CodespaceOps.requireLivePerson(access.context);
-  const shut = Codespace.shutBy(codespace);
+  const shut = Codespace.closedBy(codespace);
   if (shut === "locked")
     throw new HttpError({
       status: 409,
@@ -48,6 +48,13 @@ function requireOpener(
         access.context.env.PUBLIC_ORIGIN +
         "/codespaces/" +
         codespace.name,
+    });
+  if (shut === "saving")
+    throw new HttpError({
+      status: 409,
+      type: "not-running",
+      message:
+        "This codespace is asleep. Start it, and it opens once githost has finished saving a copy of its files.",
     });
   if (shut !== undefined) throw notFound();
   return { codespace, person };
@@ -61,7 +68,7 @@ function stillOpens(context: Account.Context, id: string): boolean {
   const codespace = CodespaceSql.selectById(context.sql, id);
   return (
     codespace !== undefined &&
-    Codespace.shutBy(codespace) === undefined &&
+    Codespace.closedBy(codespace) === undefined &&
     CodespaceOps.livePerson(context) !== undefined
   );
 }
@@ -80,7 +87,7 @@ function opensFor(
     return undefined;
   const codespace = CodespaceSql.select(context.sql, name);
   return codespace !== undefined &&
-    Codespace.shutBy(codespace) === undefined &&
+    Codespace.closedBy(codespace) === undefined &&
     CodespaceOps.livePerson(context) !== undefined
     ? codespace
     : undefined;
@@ -255,7 +262,7 @@ async function tunnelOpener(
     person === undefined ||
     opened.by !== person.accountId ||
     !OpenedWithOps.stands(context, opened.openedWith, now) ||
-    Codespace.shutBy(codespace) !== undefined
+    Codespace.closedBy(codespace) !== undefined
   )
     throw notFound();
   return { codespace, person, tokenId: opened.openedWith };
