@@ -16,7 +16,8 @@ export type LeadIs =
   | "unread";
 
 /**
- * `asks`: it rests until its person answers. `says-done`: it says it's finished, and that's theirs to answer.
+ * `asks`: it rests until its person answers. `works-and-asks`: it asked them something on the issue, and works on
+ * meanwhile. `says-done`: it says it's finished, and that's theirs to answer.
  * `told`: its person has said something since, and it hasn't taken a turn on it yet: the next move is its own.
  * `finished`: somebody who may say so did, and nothing is under way since but the turn it said so in, which it's ending. `waits`: it rests until something else
  * happens, and goes on by itself then. Otherwise as its session is; `asleep` is with nothing to wait for.
@@ -24,6 +25,7 @@ export type LeadIs =
 export type Stands =
   | LeadIs
   | "asks"
+  | "works-and-asks"
   | "told"
   | "waits"
   | "says-done"
@@ -39,10 +41,12 @@ export function standsOf(of: {
   readonly question: boolean;
   /** Its person spoke last, and it has had no turn since it heard (toldSince). */
   readonly told: boolean;
+  /** The newest word on the issue is a question of its to them (asksThem). */
+  readonly asked: boolean;
   /** Its turn under way is the one it was called done in (wrapsUp). */
   readonly wraps: boolean;
 }): Stands {
-  const { is, goal, viewerId, started, question, told, wraps } = of;
+  const { is, goal, viewerId, started, question, told, asked, wraps } = of;
   if (question && (is === "working" || is === "reading" || is === "asleep"))
     return "asks";
   // Saying it's done waits for Done or Not yet, whatever else is said to it.
@@ -55,10 +59,10 @@ export function standsOf(of: {
   // A turn under way: what it said as an earlier one ended isn't so now. Being finished is its person's to say, so
   // that doesn't wait for the turn they said it in to end.
   if (is === "working" && !(wraps && goal.goal === null && goal.met !== null))
-    return is;
+    return asked ? "works-and-asks" : is;
   if (goal.goal === null && goal.met !== null) return "finished";
   if (is !== "asleep") return is;
-  if (asksOf(goal.rest, viewerId)) return "asks";
+  if (asked || asksOf(goal.rest, viewerId)) return "asks";
   return started || waitsOn(goal.rest).length > 0 ? "waits" : is;
 }
 
@@ -102,6 +106,15 @@ function asksOf(rest: Goal.Read["rest"], viewerId: number): boolean {
     )
   );
 }
+
+/**
+ * Whether the newest word on the issue is the lead's, and mentions its person. The words it started with say to mention
+ * them where it has a question (apps/auth's proposal-words.ts), so that's one, whether or not it goes on meanwhile.
+ */
+export const asksThem = (
+  last: { readonly by: "lead" | "you"; readonly text: string } | undefined,
+  mentions: (text: string) => boolean,
+): boolean => last?.by === "lead" && mentions(last.text);
 
 /**
  * Whether its person has said something the lead has had no turn on since its last one ended (`restedAt`): the last

@@ -1423,10 +1423,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces/told",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 0,
+    subrequests: 1,
     rows: { read: 25, written: 16 },
     summary:
-      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer; or whether its disk can be saved, which tells its person once it's kept it up for an hour, and once it's over (1 delivery). 204, for one that's gone too.",
   },
   {
     aspect: "codespace",

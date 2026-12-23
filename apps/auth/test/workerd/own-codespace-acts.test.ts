@@ -10,6 +10,7 @@ import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { ImageAsked } from "@githost/lib/devcontainer";
 import { gitIdentity } from "@githost/lib/git-identity";
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import { describe, expect, it } from "vitest";
 import {
   codespaceStopPurpose,
@@ -1130,6 +1131,46 @@ describe("starting and stopping", () => {
     });
     await says(0, [], 30);
     expect((await read(c.id))?.held).toBeNull();
+  });
+
+  it("says while its disk can't be saved, and tells its person once when that has kept it up", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const now = Date.now();
+    await machineSays(c.id, { state: "Available", at: now });
+    const says = (unsaved: MachineUnsaved | null, at: number): Promise<void> =>
+      moveOne(env, {
+        kind: "runner/codespace-unsaved",
+        ownerId: ACCOUNTS.person,
+        runner: c.id,
+        unsaved,
+        at,
+      });
+    const told = async (): Promise<unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    const before = (await told()).length;
+    const unsaved = { since: 7, savedAt: 3, stopping: false, keptUp: false };
+    await says(unsaved, now + 20);
+    // An older word that comes later changes nothing.
+    await says(null, now + 10);
+    expect((await read(c.id))?.unsaved).toEqual(unsaved);
+    expect(await told()).toHaveLength(before);
+    await says({ ...unsaved, keptUp: true }, now + 30);
+    await says(null, now + 40);
+    expect((await read(c.id))?.unsaved).toBeNull();
+    const id = "codespace-unsaved:" + c.id + ":7";
+    const url = "/codespaces/" + c.name;
+    expect((await told()).slice(before)).toMatchObject([
+      { event: id, subject: { id, url }, settled: false },
+      { event: id + ":saved", subject: { id, url }, settled: true },
+    ]);
+    // Down, it has nothing left to save.
+    await says(unsaved, now + 50);
+    await machineSays(c.id, { state: "Shutdown", at: now + 60 });
+    expect((await read(c.id))?.unsaved).toBeNull();
   });
 
   it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {

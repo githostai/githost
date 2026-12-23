@@ -50,7 +50,7 @@ const world = () =>
     runnerQueue: (s) =>
       s.path === "/report"
         ? { status: 200, body: { stop: [], unknown: [] } }
-        : s.path === "/ended"
+        : s.path === "/ended" || s.path === "/unsaved"
           ? { status: 204, body: null }
           : undefined,
   });
@@ -233,6 +233,28 @@ describe("the engine's call for a container", () => {
     expect(w.sent.slice(n)).toEqual([]);
     await call(w, "POST", "/api/runner/report", { auth: CLAIM, headers, body });
     expect(JSON.stringify(w.sent.at(-1)?.body)).not.toContain("it stopped");
+  });
+
+  it("says a codespace's disk can't be saved, on the engine's claim alone", async () => {
+    const w = world();
+    const headers = { "x-githost-owner": String(OWNER) };
+    const path = "/api/runner/unsaved";
+    const say = (auth: string, body: unknown) =>
+      call(w, "POST", path, { auth, headers, body });
+    const unsaved = { since: 5, saved_at: 3, stopping: true, kept_up: false };
+    expect((await say(CLAIM, { at: 9, unsaved })).status).toBe(200);
+    expect(w.sent.at(-1)).toMatchObject({
+      path: "/unsaved",
+      body: {
+        at: 9,
+        unsaved: { since: 5, savedAt: 3, stopping: true, keptUp: false },
+      },
+    });
+    expect((await say(CLAIM, { at: 10, unsaved: null })).status).toBe(200);
+    expect(w.sent.at(-1)).toMatchObject({ body: { at: 10, unsaved: null } });
+    expect((await say(CLAIM, { at: 11, unsaved: {} })).status).toBe(400);
+    const computer = "Bearer " + Credential.mint("n", OWNER);
+    expect((await say(computer, { at: 9, unsaved })).status).toBe(404);
   });
 
   it("tells a container's agent when the month's limit stops it, on the engine's claim alone", async () => {
