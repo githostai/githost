@@ -52,6 +52,28 @@ describe("an address's limits", () => {
     expect(await after.charge("PageLimiter")).toBe(false);
   });
 
+  it("closed, refuses until it opens, across a sleep, and lets its other limits be", async () => {
+    const at = address();
+    const until = Date.now() + 60_000;
+    const stub = env.LimitDomain.getByName(at);
+    await stub.close("GithubAppLimiter", until);
+    // A shorter one doesn't open it sooner.
+    await stub.close("GithubAppLimiter", until - 30_000);
+    await evictDurableObject(env.LimitDomainAsIs.getByName(at));
+    const after = env.LimitDomain.getByName(at);
+    expect(await after.charge("GithubAppLimiter")).toBe(false);
+    expect(await after.closedUntil("GithubAppLimiter")).toBe(until);
+    expect(await after.charge("PageLimiter")).toBe(true);
+    expect(await after.closedUntil("PageLimiter")).toBe(0);
+  });
+
+  it("opens again when its time has come", async () => {
+    const stub = env.LimitDomain.getByName(address());
+    await stub.close("GithubAppLimiter", Date.now() - 1);
+    expect(await stub.closedUntil("GithubAppLimiter")).toBe(0);
+    expect(await stub.charge("GithubAppLimiter")).toBe(true);
+  });
+
   it("keeps no storage for an address under its limits", async () => {
     const at = address();
     // Charged once, woken again (which reads what it saved), and charged once more.

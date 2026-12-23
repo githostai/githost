@@ -34,12 +34,23 @@ export interface StubLine {
   said?: Record<string, unknown>[];
 }
 
+/** What a person says to one of an agent's own questions (githost#948). */
+export interface StubReply {
+  picked: number[];
+  words: string | null;
+}
+
 export interface StubQuestion {
   id: string;
   args: Record<string, unknown>;
   /** The window that asked, by its generation; undefined for a runner's session. */
   live: unknown;
-  answer?: { answer: "yes" | "no"; digest: string; words?: string };
+  answer?: {
+    answer: "yes" | "no" | "reply";
+    digest: string;
+    words?: string;
+    replies?: readonly StubReply[];
+  };
   taken: number;
   over?: string;
   /** githost has it no more, as once its session ended while the computer slept. */
@@ -101,6 +112,8 @@ export interface Stub {
     words?: string,
     digest?: string,
   ): void;
+  /** The person's reply to a question of the agent's own; undefined replies as a githost that has gone back a release. */
+  reply(question: string, replies: readonly StubReply[] | undefined): void;
   close(): Promise<void>;
 }
 
@@ -111,6 +124,23 @@ export const noTimers = {
   call: () => Promise.resolve({ result: { jobs: [] } }),
 };
 
+/** Whether two steps do the same, as githost compares them (asked-tool.ts, sameStep): a command's description aside. */
+function sameAsked(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): boolean {
+  const [x, y] = [a, b].map(({ tool, folder, input }) => {
+    const given = JSON.parse(String(input)) as Record<string, unknown>;
+    delete given["description"];
+    return JSON.stringify([
+      tool,
+      folder,
+      Object.entries(given).toSorted(([m], [n]) => (m < n ? -1 : 1)),
+    ]);
+  });
+  return x === y;
+}
+
 export async function startStub(
   opts: {
     port?: number;
@@ -118,6 +148,8 @@ export async function startStub(
     shared?: boolean;
     runner?: boolean;
     computer?: boolean;
+    /** As a githost from before githost#918: every question is one that something waits on. */
+    older?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
@@ -525,7 +557,12 @@ export async function startStub(
                 content: [{ type: "text", text: JSON.stringify(no) }],
               };
             }
-            const had = questions.find((q) => q.args.step === o.step);
+            const held = o.held !== false || opts.older === true;
+            const had = questions.find((q) =>
+              held
+                ? q.args.step === o.step
+                : q.over === undefined && sameAsked(q.args, o),
+            );
             const q = had ?? {
               id: "q" + String(questions.length + 1),
               args: o,
@@ -533,7 +570,24 @@ export async function startStub(
               live: a.live,
             };
             if (had === undefined) questions.push(q);
-            return text({ moved: false, id: q.id });
+            return text({
+              moved: false,
+              id: q.id,
+              held,
+              ...(held ? {} : { allowed: q.answer?.answer === "yes" }),
+            });
+          }
+          if (a.use !== undefined) {
+            const step = a.use as Record<string, unknown>;
+            const q = questions.find(
+              (x) =>
+                x.over === undefined &&
+                x.answer?.answer === "yes" &&
+                x.taken === 0 &&
+                sameAsked(x.args, step),
+            );
+            if (q !== undefined) q.taken++;
+            return text({ yes: q === undefined ? null : { id: q.id } });
           }
           const q = questions.find(
             (x) => x.id === (a.take ?? a.over) && x.live === a.live,
@@ -653,6 +707,19 @@ export async function startStub(
     server.listen(opts.port ?? 0, "127.0.0.1", resolve),
   );
   const port = (server.address() as AddressInfo).port;
+  /** What a person said to it: the waiting take hears that there's an answer. */
+  const said = (
+    question: string,
+    answer: (q: StubQuestion) => NonNullable<StubQuestion["answer"]>,
+  ): void => {
+    const q = questions.find((x) => x.id === question);
+    if (q === undefined) throw new Error(`no question ${question}`);
+    q.answer = answer(q);
+    answered = true;
+    const w = waiters;
+    waiters = [];
+    for (const wake of w) wake();
+  };
   return {
     url: `http://127.0.0.1:${port}/mcp`,
     settle,
@@ -685,17 +752,18 @@ export async function startStub(
     questions,
     carried,
     answer(question, allow, words, digest) {
-      const q = questions.find((x) => x.id === question);
-      if (q === undefined) throw new Error(`no question ${question}`);
-      q.answer = {
+      said(question, (q) => ({
         answer: allow ? "yes" : "no",
         digest: digest ?? String(q.args.digest),
         ...(words === undefined ? {} : { words }),
-      };
-      answered = true;
-      const w = waiters;
-      waiters = [];
-      for (const wake of w) wake();
+      }));
+    },
+    reply(question, replies) {
+      said(question, (q) => ({
+        answer: "reply",
+        digest: String(q.args.digest),
+        ...(replies === undefined ? { words: "[]" } : { replies }),
+      }));
     },
     close: () =>
       new Promise<void>((resolve) => {
@@ -737,6 +805,7 @@ export const NO_TRANSCRIPT = {
   id: async (): Promise<never> => {
     throw new Error("no session id here");
   },
+  cwd: async () => "/w",
   info: async () => ({}),
   redact: async (text: string) => text,
   waitUntil: () => undefined,
