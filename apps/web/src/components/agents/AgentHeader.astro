@@ -12,6 +12,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import HelpersAtWork from "./HelpersAtWork.astro";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
 import Login from "../Login.astro";
@@ -242,8 +243,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {waitsOnGoal && goalWaits.at !== null && <span><Time at={goalWaits.at} format="lasting" /></span>}
           {!waitsOnGoal && !reviewBadge && state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
-          {/* A fresh session is the way out until a session can recover by itself (#470). */}
-          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Renew…</a>}
         </span>}
       </p>
       {waitsOnGoal && <p class="ah-need">It says it's done, and waits for {reviewWaits && <>your review of {reviewWhat !== null ? <a href={reviewWhat.href}>{reviewWhat.title}</a> : <a href="#open-h">{reviews.length} of its pull requests</a>} and </>}your Done or Not yet on its goal.{meanwhile}</p>}
@@ -286,11 +285,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       {tasks !== null && (
         <div class="ah-need ink-links">
-          <p id="ah-tasks">{tasks.count} {tasks.count === 1 ? "helper" : "helpers"} at work</p>
-          <ul class="ah-tasks" role="list" aria-labelledby="ah-tasks">
-            {tasks.longest.map((t) => <li><a href={t.href}>{t.words}</a> <span><Time at={t.at} format="lasting" verb="Started" /></span></li>)}
-            {tasks.more > 0 && <li><span>and {tasks.more} more</span></li>}
-          </ul>
+          <HelpersAtWork tasks={tasks} />
         </div>
       )}
       {timer !== null && <p class="ah-need">{timer.wakes ? "Wakes" : "Has a timer set for"}{timer.wakes && (timerToday ? " at" : " on")} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}
@@ -347,6 +342,12 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
+        </form>
+      )}
+          {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
+          {steer && !halted && state.unheard !== undefined && !inWindow && (
+        <form method="post" action={here} class="ah-wake" data-live-key="restart">
+          <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
         </form>
       )}
           {steer && !halted && heldHere?.elsewhere !== undefined && (
@@ -420,8 +421,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-state-link { text-decoration: none; }
   .ah-put-back { margin: 0; }
   .ah-need p { margin: 0; }
-  .ah-tasks { margin: 0; padding: 0 0 0 var(--space-inline); list-style: none; }
-  .ah-tasks span { color: var(--fg-muted); white-space: nowrap; }
   .ah-need { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-takes { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-unheard { color: var(--fg-attention); }

@@ -268,7 +268,7 @@ const FORKS_SERVICE_ROUTES: readonly Route[] = [
     accepts: [CREATE],
     subrequests: 6,
     summary:
-      "Fork ({parent: {id}, owner: {id}, name, defaultBranchOnly?} → 202 {repoId, name, owner, parentId, networkId}, with its parent's visibility): D1 claims the name, the payer's Tenant reserves the slot, the parent snapshots (on the caller's seal), the network's ledger borrows its packs, the fork's RepoDomain constructs with them, D1 settles. The refs past the first 1000 copy by themselves. 422 name taken, 403 another's account or over the limit, 404 no such owner or parent.",
+      "Fork ({parent: {id}, owner: {id}, name, defaultBranchOnly?} → 202 {repoId, name, owner, parentId, networkId}, with its parent's visibility): D1 claims the name, the payer's Tenant reserves the slot, the parent snapshots (on the caller's seal), the network's ledger borrows its packs, the fork's RepoDomain constructs with them, D1 settles. The refs past the first 1000 copy by themselves. 422 name taken, told only to a caller the owner's Tenant lets create there; 403 another's account or over the limit, 404 no such owner or parent.",
   },
 ];
 

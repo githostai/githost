@@ -766,11 +766,16 @@
   width: 100%;
   border-collapse: collapse;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: var(--text-meta);
   line-height: 1.6;
 }
 .ch-lines td {
   padding: 0 var(--space-inline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ch-lines .ch-ln {
   white-space: pre;
 }
 .ch-ln {

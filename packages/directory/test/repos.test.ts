@@ -153,9 +153,16 @@ void describe("repositories' writes", () => {
     const old = await repoByName(w.reads, "octo", "kitten");
     assert.deepEqual([old?.id, old?.name, old?.redirected], [id, "Cat", true]);
 
-    // A refused claim leaves the redirect; a claim that lands ends it.
+    // A refused claim leaves the redirect, and so does one given back: the old name leads where it did.
     await claimRepo(w, { ownerId: octo, name: "kitten", max: 1 });
     assert.equal(count(d1, "SELECT count(*) AS n FROM repo_redirects"), 1);
+    const refused = await claimRepo(w, { ownerId: octo, name: "kitten" });
+    assert.ok("id" in refused);
+    assert.equal((await repoByName(w.reads, "octo", "kitten"))?.id, id);
+    assert.equal(await releaseRepo(w, refused.id), true);
+    assert.equal((await repoByName(w.reads, "octo", "kitten"))?.id, id);
+
+    // One that's made ends it.
     const newer = await ready(w, octo, "Kitten");
     assert.equal(count(d1, "SELECT count(*) AS n FROM repo_redirects"), 0);
     assert.equal((await repoByName(w.reads, "octo", "kitten"))?.id, newer);
@@ -281,6 +288,37 @@ void describe("the sweep", () => {
     );
   });
 
+  void it("ends the old address at the name of one it makes ready, leaves it for one it gives back, and ends none twice", async () => {
+    const { d1, w, octo } = await fresh();
+    const moved = await ready(w, octo, "first");
+    const claims: number[] = [];
+    for (const name of ["second", "third"]) {
+      await renameRepo(w, moved, name);
+      const made = await claimRepo(w, {
+        ownerId: octo,
+        name: name === "second" ? "first" : "second",
+      });
+      assert.ok("id" in made);
+      claims.push(made.id);
+    }
+    const [settled = 0, released = 0] = claims;
+    await finishRepos(w, [settled], [released]);
+    assert.equal((await repoByName(w.reads, "octo", "first"))?.id, settled);
+    assert.equal((await repoByName(w.reads, "octo", "second"))?.id, moved);
+
+    // Settled again, late, an old address since left at its name stays.
+    d1.db.exec(
+      "INSERT INTO repo_redirects (owner_id, name_lc, repo_id, at) VALUES (" +
+        String(octo) +
+        ", 'first', " +
+        String(moved) +
+        ", 1)",
+    );
+    await finishRepos(w, [settled], []);
+    assert.equal(await settleRepo(w, settled), false);
+    assert.equal(count(d1, "SELECT count(*) AS n FROM repo_redirects"), 2);
+  });
+
   void it("leaves a busy delete, and settles nothing a request already finished", async () => {
     const { w, octo } = await fresh();
     const id = await ready(w, octo, "busy");
@@ -322,6 +360,7 @@ void describe("deleted repositories (the restore window)", () => {
       id,
       state: "deleted",
       at: 1000,
+      tenant: octo,
     });
     assert.equal(await takenRepo(w.reads, octo, "dog"), undefined);
     const listed = await deletedRepos(w.reads, octo, undefined, 10);

@@ -28,6 +28,7 @@ import {
   searchKeymap,
 } from "@codemirror/search";
 import {
+  Compartment,
   EditorState,
   RangeSet,
   StateEffect,
@@ -545,6 +546,20 @@ export interface Setup {
   readonly onUpdate: (state: EditorState, typed: boolean) => void;
 }
 
+/** Long lines wrap while there's less room than this, about 80 letters: scrolled sideways to one, the rest look empty. */
+const WRAPS_UNDER = 704;
+const wrapping = new Compartment();
+const NO_WRAP: Extension = [];
+
+/** Wraps, or stops, as the room it has changes. A file that's always wrapped isn't given to this. */
+export function wrapsIn(v: EditorView, width: number): void {
+  if (width === 0) return;
+  const wraps = width < WRAPS_UNDER;
+  if (wraps === (wrapping.get(v.state) !== NO_WRAP)) return;
+  v.dispatch({
+    effects: wrapping.reconfigure(wraps ? EditorView.lineWrapping : NO_WRAP),
+  });
+}
 export function editorState(s: Setup, language: Extension): EditorState {
   return EditorState.create({
     doc: s.text,
@@ -580,7 +595,7 @@ export function editorState(s: Setup, language: Extension): EditorState {
       shown,
       clashes,
       language,
-      s.wrap ? EditorView.lineWrapping : [],
+      wrapping.of(s.wrap ? EditorView.lineWrapping : NO_WRAP),
       EditorView.contentAttributes.of({
         "aria-label": `${s.path}. Tab indents; press Escape, then Tab, to leave.`,
         spellcheck: "false",
