@@ -151,4 +151,6 @@ void test("with an answer on its way the page looks again soon, then less often"
   // Nobody there to take an answer: it looks until somebody is.
   assert.equal(next(open("a"), false), NOW + 15_000);
   assert.equal(next(open("a"), true, true), NOW + 15_000);
+  // Only just asked, it's about to listen.
+  assert.equal(next(open("a", { askedAt: NOW - 200 }), false), NOW + 1_000);
 });

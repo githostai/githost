@@ -76,19 +76,21 @@ interface Asked {
 
 /** How often a page looks whether an agent that was away can take an answer again. */
 const BACK_MS = 15_000;
+/** One that has only just asked may not be listening for half a second: the page looks again at once. */
+const JUST_ASKED_MS = 5_000;
 
 /**
  * When the page looks again by itself. With an answer on its way: soon, and less often the longer nothing comes of it.
  * With nobody there to take one: until somebody is. Otherwise null, since the agent's own stamp says when to.
  */
 const looksAgainAt = (
-  { ask: { stands }, away }: Pick<Asked, "ask" | "away">,
+  { ask: { stands, since }, away }: Pick<Asked, "ask" | "away">,
   now: number,
 ): number | null =>
   stands.kind === "sending"
     ? now + Math.max(2_000, (now - stands.at) / 4)
     : away !== null && (stands.kind === "open" || stands.kind === "unreached")
-      ? now + BACK_MS
+      ? now + (now - since < JUST_ASKED_MS ? 1_000 : BACK_MS)
       : null;
 
 /** How long after it ended a question stays on the page, with nothing else waiting. */
