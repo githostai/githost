@@ -2,6 +2,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as WaitingStartLineOps from "./waiting-start-line-ops.ts";
 import * as WaitingStartOps from "./waiting-start-ops.ts";
 import * as WaitingStartQueue from "./waiting-start-queue.ts";
 import * as WaitingStartSql from "./waiting-start-sql.ts";
@@ -9,6 +10,26 @@ import * as WaitingStartSql from "./waiting-start-sql.ts";
 /** GET /waiting-starts. */
 async function getList(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await WaitingStartOps.list(access));
+}
+
+/** The agent a service's claim acts for. */
+function actingFor({ caller }: Account.ContextAccess): number | undefined {
+  return caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+    ? caller.opened.claims.acting.id
+    : undefined;
+}
+
+/** GET /waiting-starts/told: to an agent whose own start waits here, for its page. */
+function getTold(access: Account.ContextAccess): Response {
+  const { context } = access;
+  const agentId = actingFor(access);
+  return AccountOps.json(
+    agentId !== undefined && WaitingStartSql.waitsFor(context.sql, agentId)
+      ? WaitingStartLineOps.told(context)
+      : { told: false },
+  );
 }
 
 /**
@@ -20,14 +41,9 @@ function remove(
   agent: string,
   params: URLSearchParams,
 ): Response {
-  const { caller, context } = access;
+  const { context } = access;
   const agentId = Number(agent);
-  if (
-    caller.kind !== "claims" ||
-    caller.opened.claims.kind !== "service" ||
-    caller.opened.claims.acting.kind !== "for" ||
-    caller.opened.claims.acting.id !== agentId
-  )
+  if (actingFor(access) !== agentId)
     throw new HttpError({
       status: 403,
       type: "forbidden",
@@ -44,8 +60,9 @@ function remove(
   context.storage.transactionSync(() => {
     WaitingStartSql.end(sql, agentId, params.get("key"), until);
     if (WaitingStartSql.waitsFor(sql, agentId)) WaitingStartQueue.look(sql);
+    WaitingStartQueue.say(context, false);
   });
   return new Response(null, { status: 204 });
 }
 
-export { getList, remove };
+export { getList, getTold, remove };

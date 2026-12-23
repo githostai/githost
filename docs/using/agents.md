@@ -118,7 +118,8 @@ never run, before there's a Claude API key, a computer or a codespace for it, an
 you, on what you asked. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
 you must still be allowed to start it. Pressing Start again
 replaces what you asked before. Stop or retire the agent to call it off. An issue that's closed or given to
-somebody else meanwhile starts nothing.
+somebody else meanwhile starts nothing. When it's an organization's agent, the organization's owners get one
+notification that agents are waiting, however many there are.
 
 There are three other ways to start one:
 
@@ -358,7 +359,7 @@ browser is in when you open a page here ([more](codespaces.md#your-clock)). An o
 several places, so its clock is UTC, and it's told so. On your own computer, an agent has the computer's clock.
 
 **An agent can come back to something later.** Ask for "check this every hour" or "pick this up at 5", and the agent sets
-itself a timer. If the agent is asleep when the timer is due, githost wakes it. The agent's page says when the next timer
+itself a timer. If the agent is asleep when the timer is due, githost wakes it. (Not where a data rule keeps its conversation on your computer: [more](claude-code-plugin.md#an-agents-own-timers).) The agent's page says when the next timer
 is due, and what for. To end a repeating timer, tell the agent to stop
 ([more](claude-code-plugin.md#an-agents-own-timers)).
 
@@ -486,7 +487,8 @@ as far as your Claude Code settings let them.
    has applied, no more of that session is sent. When Claude Code can't say, what's said meanwhile stays too, and isn't
    sent later. It can usually say when it's signed in with a Claude account. With an API key or a gateway, it may never
    say, so none of the conversation may reach githost. The session's page says when something stayed and why. The
-   agent's comments, commits and spend still show there, and so do the names of files it hasn't pushed.
+   agent's comments, commits and spend still show there, and so do the names of files it hasn't pushed. githost doesn't keep
+   its [timers](claude-code-plugin.md#an-agents-own-timers) either, so they run only while it's awake.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't

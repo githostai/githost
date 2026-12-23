@@ -18,6 +18,21 @@ async function list(
   return response.json<WaitingStart.List>();
 }
 
+/** `GET /waiting-starts/told`: whether the owner's people have heard that the agent waits (S(auth, "session")). */
+async function told(
+  access: Client.AccountAccess,
+  owner: Account.Ref,
+): Promise<WaitingStart.Told> {
+  const response = await Client.callAccount(
+    access,
+    owner,
+    "GET",
+    "/waiting-starts/told",
+    null,
+  );
+  return response.json<WaitingStart.Told>();
+}
+
 /** `DELETE /waiting-starts/:agentId`: the agent's waits asked for by `until` are over, or the one of `key` alone (S(auth, "session")). */
 async function end(
   access: Client.AccountAccess,
@@ -37,4 +52,4 @@ async function end(
   );
 }
 
-export { end, list };
+export { end, list, told };
