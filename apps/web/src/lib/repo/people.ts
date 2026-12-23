@@ -129,6 +129,7 @@ export async function repoPeople(
             ? undefined
             : (named.agents.get(p.maker)?.login ??
               named.accounts.get(p.maker)?.login),
+        madeIt: p.madeIt === true,
         sources: p.sources.map(sourceOf),
         // A limit something else lifts holds nothing: not said.
         refs:

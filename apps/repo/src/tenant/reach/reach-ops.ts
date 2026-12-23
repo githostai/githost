@@ -7,6 +7,7 @@ import * as BlocksSql from "../blocks/blocks-sql.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Principal, Token as ClaimsToken } from "@githost/lib/claims";
 import type * as Usage from "../usage/usage.ts";
+import * as UsageOps from "../usage/usage-ops.ts";
 import { idsOf } from "@githost/lib/creator-path";
 import { beyondToken, tokenRole } from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
@@ -75,6 +76,7 @@ import {
   type Invitation,
   type InvitationAsk,
   type InvitationCreate,
+  type MadeAnswer,
   type InvitationsAnswer,
   type InvitationListed,
   type Member,
@@ -406,14 +408,14 @@ function putStanding(
   return true;
 }
 
-/** An agent ended: the repositories it made here are forgotten, with the role making them gave it. */
+/** An agent ended: the role that making them gave it goes from the repositories it made here, and it deletes none. */
 function forgetMade(
   context: Tenant.Context,
   accountId: number,
   now: number,
 ): void {
   AuditActs.following(context, now, "agent-ended", () =>
-    ReachSql.deleteMadeRepos(context.sql, accountId),
+    ReachSql.endMadeRepos(context.sql, accountId),
   );
 }
 
@@ -730,6 +732,7 @@ async function bulkAccess(
     for (const [id, home] of homes)
       ReachSql.putAgentHome(context.sql, id, home);
     grantWhole(context, repoId, grants, now);
+    ReachSql.setMadeGiven(context.sql, repoId);
   });
 }
 
@@ -762,7 +765,7 @@ function grantWhole(
 
 /**
  * A repository here was just made by an owned agent (`makers`: the agent, then its chain, creator first, up to the
- * person): the maker becomes its admin (in an organization, at the role it has on all of them: AccessSetOps.madeRole), in
+ * person): the maker gets its role there (AccessSetOps.madeRole), in
  * the transaction that lists it (ingest's `repo/made`, right behind `repo/created`), when it's this account's own
  * agent, since ownership gives an agent no role. It alone: a chain answers for an agent, it doesn't own what the
  * agent makes. The agents above it reach the repository only through their own roles and grants; in the
@@ -798,8 +801,12 @@ function made(
       // Nobody outside its tree gave it this, so in a required review it counts as before.
       grantWhole(context, repoId, own, now, rootOf(makers));
       // Ended, it keeps no role that making them gave it (forgetMade).
-      const agents = own.map((o) => o.id).filter(isAgentId);
-      ReachSql.insertMadeRepo(context.sql, agents, repoId);
+      if (role !== null)
+        ReachSql.putMadeRepo(
+          context.sql,
+          madeRepo(context, makers, repoId, now),
+          false,
+        );
     },
     cause === null ? AuditActs.causeBy(by) : { ...cause, by },
   );
@@ -2667,15 +2674,17 @@ function writeAccess(
     // GitHub's `member` is about the direct grant alone.
     const from = stood?.role ?? null;
     const givenAt = AccessSetSql.timeAfterMarks(sql, now);
+    const root = giverRoot(access);
     ReachSql.putAccess(
       sql,
       repoId,
       accountId,
       grant,
       givenAt,
-      giverRoot(access),
+      root,
       broughtBy ?? null,
     );
+    if (root === null) ReachSql.setMadeGiven(sql, repoId);
     // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
     // gave the agents below goes down with it, in this act.
     if (isAgentId(accountId)) {
@@ -3290,6 +3299,9 @@ function agentHere(
   return {
     ...(saving ? { saving } : {}),
     ...(maker === undefined ? {} : { maker }),
+    ...(!trimmed && ReachSql.selectMade(sql, repoId)?.agentId === accountId
+      ? { madeIt: true }
+      : {}),
     ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
       ? {}
@@ -3983,10 +3995,100 @@ function mayCreate(context: Tenant.Context, accountId: number): boolean {
   return ReachSql.selectMember(context.sql, accountId)?.role === "owner";
 }
 
+/** How many repositories one tree of agents may have of its own at once here, and make in a day (githost#883). */
+const MAX_OWN = 20;
+const MAX_MADE_A_DAY = 20;
+const DAY_MS = 24 * 3600_000;
+/** Of those an agent may delete, how many a refusal names. */
+const OWN_NAMED = 5;
+
+/** The row for `repoId`, made by `makers` (the agent, then its chain). */
+const madeRepo = (
+  context: Tenant.Context,
+  makers: readonly number[],
+  repoId: number,
+  at: number,
+): ReachSql.MadeRepo => ({
+  repoId,
+  agentId: makers[0] ?? 0,
+  rootId: rootOf(makers),
+  at,
+  own: context.entity.kind === "User",
+});
+
 /**
- * Refuse the owner's agent a repository unless it has "all of" the owner's at write or more (githost#734), so it
- * has its role on the new one as on the rest; each of its chain may create here; and each agent of its chain is
- * homed here, since one homed elsewhere couldn't be told of it. Its seal is judged as every later request's
+ * An agent's place for `repoId`, held in the reserve's transaction, so several made at once are all counted.
+ * In a person's account it's refused past what its tree may have (githost#883): so many still its own at once,
+ * deleted ones aside, and so many a day, those included.
+ */
+function placeMade(
+  context: Tenant.Context,
+  agent: Usage.MakingAgent,
+  repoId: number,
+  now: number,
+): void {
+  const { sql } = context;
+  const m = madeRepo(context, [agent.id, ...agent.chain], repoId, now);
+  // One whose place ran out before it said it was made never was.
+  ReachSql.dropUnmade(sql, now - UsageOps.RESERVATION_TTL_MS);
+  if (m.own && m.rootId !== null) {
+    const { own, nthAt } = ReachSql.countMade(
+      sql,
+      m.rootId,
+      now - DAY_MS,
+      MAX_MADE_A_DAY,
+    );
+    const owner = loginOf(context, context.entity.tenantId);
+    const tree =
+      m.rootId === agent.id
+        ? "This agent and those below it"
+        : (heldLogin(context, m.rootId) ?? "The first agent above this one") +
+          " and the agents below it";
+    if (own >= MAX_OWN) {
+      const names = ReachSql.namesOfOwn(sql, agent.id, OWN_NAMED);
+      refuse(
+        422,
+        "too_many_repositories",
+        tree +
+          " have made " +
+          String(own) +
+          " repositories that are still their own, as many as they may have at once. " +
+          (names.length > 0
+            ? "This agent can delete those it made, such as " +
+              names.map((n) => owner + "/" + n).join(", ")
+            : "This agent made none of them: whichever made one can delete it, and so can " +
+              owner),
+      );
+    }
+    if (nthAt !== null)
+      refuse(
+        422,
+        "too_many_repositories",
+        tree +
+          " have made " +
+          String(MAX_MADE_A_DAY) +
+          " repositories in the last day, as many as they may, deleted ones included. The next can be made in " +
+          hoursWords(nthAt + DAY_MS - now),
+      );
+  }
+  ReachSql.putMadeRepo(sql, m, true);
+}
+
+/** "about 3 hours", for a wait of under a day. */
+const hoursWords = (ms: number): string => {
+  const hours = Math.max(1, Math.ceil(ms / 3600_000));
+  return hours === 1 ? "about an hour" : "about " + String(hours) + " hours";
+};
+
+/** Who made `repoId`: the owner's agent, or null. */
+const madeBy = (context: Tenant.Context, repoId: number): MadeAnswer => ({
+  made: ReachSql.selectMade(context.sql, repoId) ?? null,
+});
+
+/**
+ * Refuse the owner's agent a repository unless it has "all of" the owner's at write or more (githost#734), or
+ * makes a private one in its person's account, at a name no old address has (githost#883); each of its chain may
+ * create here; and each agent of its chain is homed here, since one homed elsewhere couldn't be told of it. Its seal is judged as every later request's
  * is, so a create never succeeds where the read after it is refused. A refusal names who to ask.
  */
 function requireMayMake(
@@ -4044,15 +4146,40 @@ function requireMayMake(
   }
   if (ReachSql.heldAll(context.sql, agent.id) < ReachSql.rankOf("write")) {
     const owner = here();
+    if (context.entity.kind === "User") {
+      if (agent.makes === "private" && !agent.moved) return;
+      refuse(
+        403,
+        "forbidden",
+        agent.makes === "private"
+          ? "A repository that was renamed or moved had this name, and its old address still leads to it: choose another name, or ask " +
+              owner +
+              " to make this one"
+          : agent.makes === "fork"
+            ? "This agent can't fork into " +
+              owner +
+              "'s account, since it doesn't work in all of " +
+              owner +
+              "'s repositories: make a private repository and push the commits there, or ask " +
+              owner +
+              " to fork it"
+            : "This agent makes only private repositories for " +
+              owner +
+              ", since it doesn't work in all of " +
+              owner +
+              "'s repositories: make it private, or ask " +
+              owner +
+              " to make it",
+      );
+    }
     refuse(
       403,
       "forbidden",
       "An agent makes repositories for " +
         owner +
         " once it works in all of its repositories, at write or more, and this one doesn't. " +
-        (context.entity.kind === "Organization"
-          ? "An owner of " + owner
-          : owner) +
+        "An owner of " +
+        owner +
         " can give it that",
     );
   }
@@ -4567,6 +4694,8 @@ async function accept(
           // Invited by a person, or accepted by one for it: theirs to have given.
           isAgentId(row.invitedBy) ? giverRoot(access) : null,
         );
+        if (!isAgentId(row.invitedBy))
+          ReachSql.setMadeGiven(context.sql, row.repoId);
         ViewsOps.standingChanged(context, row.inviteeId, now);
         ViewsOps.grantChanged(
           context,
@@ -4648,6 +4777,8 @@ export {
   putBaseByAdmin,
   mayCreate,
   made,
+  madeBy,
+  placeMade,
   requireMayMake,
   removeInvitation,
   removeMember,

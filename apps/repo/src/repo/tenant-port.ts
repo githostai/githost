@@ -67,6 +67,8 @@ interface TenantPort {
     homeId: Repo.AccountId,
     accountId: Repo.AccountId,
   ): Promise<Reach.StandingAnswer>;
+  /** The owner's agent that made `repoId`, and what it still is to it; null when none did. */
+  madeBy(tenantId: number, repoId: number): Promise<Reach.MadeBy | null>;
   reserve(
     tenantId: Repo.AccountId,
     r: Usage.ReserveBody,

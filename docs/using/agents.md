@@ -909,8 +909,21 @@ own again. It works there even if its maker doesn't.
 under the repository's **Settings › Collaborators and teams**. The organization's base permissions and teams don't reach it,
 even when it's made a member.
 
-**A repository an agent makes** is its own to administer. In an organization it has the role there that it has on all of
-the organization's repositories. The agents above it aren't given it.
+**An agent can make a private repository in your account whenever its work needs one,** whatever else it can reach. You don't
+set anything up, and making one gives it nothing on the repositories you already have. It can write there, or do more where you
+gave it a higher role on all of your repositories. The agents above it aren't given a role there.
+
+- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can delete it when it's done, and
+  you can restore it for 90 days. Once you've given somebody a role, only you and whoever you made an administrator can.
+- **An agent and the agents below it have at most 20 of their own at once,** and make at most 20 a day.
+- **Its workflows use your plan's CI minutes, and what it stores counts toward your storage,** as in any repository of yours.
+- **While it's the agent's own, it can't call the workflows of your other private repositories,** even those that let your
+  repositories call them.
+- **A name that an old address of yours still uses is refused,** so nobody's links or pushes end up in the agent's repository.
+- **You can see who made it:** the repository says "Made by" and the agent's name, also after the agent has retired.
+
+Making a public repository, or a fork, takes the write role or higher on all of your repositories. In an organization that's so for
+every repository an agent makes, and it has the same role there as on the others.
 
 The chain is also what provenance
 reports as "for whom" ([Provenance](provenance.md)).

@@ -30,10 +30,14 @@ async function editRepo(
 
 /**
  * `DELETE /`: delete (admin). 204 at once; restorable for 90 days with `restoreRepo`, then purged.
- * The name stays held meanwhile.
+ * The name stays held meanwhile. The agent that made it may too while it's its own; `own`: only then.
  */
-async function deleteRepo(access: CollabAccess, repoId: number): Promise<void> {
-  await callRepo(access, repoId, "DELETE", "/");
+async function deleteRepo(
+  access: CollabAccess,
+  repoId: number,
+  own = false,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", own ? "/?own=true" : "/");
 }
 
 /**

@@ -898,7 +898,11 @@ class RepoDomain extends DurableObject<Env> {
         return json(await RepoOps.editRepo(access, edit, now));
       }
       case "DELETE":
-        await RepoOps.removeRepo(access, now);
+        await RepoOps.removeRepo(
+          access,
+          now,
+          new URL(routing.request.url).searchParams.get("own") === "true",
+        );
         return new Response(null, { status: 204 });
       default:
         return methodNotAllowed();

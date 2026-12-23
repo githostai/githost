@@ -101,6 +101,15 @@ function tenantPort(env: Env): Tenant.Port {
         accountId,
       );
     },
+    async madeBy(tenantId, repoId) {
+      const ref = { tenantId };
+      const { made } = await TenantClient.madeBy(
+        await tenantAccess(env, ref, "authorize"),
+        ref,
+        repoId,
+      );
+      return made;
+    },
     async reserve(tenantId, r) {
       const ref = { tenantId };
       try {
