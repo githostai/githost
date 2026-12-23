@@ -72,6 +72,8 @@
 //
 // Unasked calls: none. A take holds its queue's socket for at most WAIT_MAX_S, and asks for the job again at most
 // TAKE_RETRIES times, which its route declares.
+//
+// Access ends: with the take, within WAIT_MAX_S. A computer's own socket is its queue's (repo's link-ops.ts).
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";

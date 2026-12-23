@@ -319,6 +319,29 @@ export function whereChoices(of: {
 }
 
 /**
+ * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on, else a person's own
+ * codespaces, which they may have made from this form a moment ago. A githost still without its key comes after those.
+ * Never a place that would refuse it: the form then asks.
+ */
+export function usualPlace(
+  choices: readonly WhereChoice[],
+  claude: ClaudeHere | null,
+  online: readonly string[],
+): string {
+  const githost = choices.some((c) => c.value === ON_GITHOST);
+  if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
+  const on =
+    choices.find((c) => online.includes(c.value)) ??
+    choices.find((c) => c.value === IN_CODESPACES && c.refused !== true);
+  return (
+    on?.value ??
+    (githost
+      ? ON_GITHOST
+      : (choices.find((c) => c.refused !== true)?.value ?? ""))
+  );
+}
+
+/**
  * The line a form marks for what's chosen; null when no line is that place, and the form then asks rather than mark
  * another: what's chosen never turns into spending money. A computer that's gone is any of them, as a start has it,
  * and never a codespace that isn't standing by.
