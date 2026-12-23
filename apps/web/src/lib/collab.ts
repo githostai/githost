@@ -810,10 +810,12 @@ export function abilities(
   me: Me | null,
   repo: Pick<RepoDetail, "role" | "protected"> & {
     archived?: boolean | undefined;
+    blocked?: boolean | undefined;
   },
   item: Issue | Pull,
 ): Abilities {
   if (me === null) return SIGNED_OUT;
+  if (repo.blocked === true) return BLOCKED;
   if (repo.archived === true) return ARCHIVED;
   const rules = roleRules(me, repo, item);
   const v = item.viewer;
@@ -864,18 +866,25 @@ const SIGNED_OUT: Abilities = {
   can_resolve: no("Sign in to resolve conversations."),
 };
 
+/** Every ability refused for one reason. */
+const none = (why: string): Abilities => ({
+  can_comment: no(why),
+  can_edit: no(why),
+  can_close: no(why),
+  can_label: no(why),
+  can_review: no(why),
+  can_merge: no(why),
+  can_apply_suggestion: no(why),
+  can_resolve: no(why),
+});
+
 /** An archived repository (GitHub's): read-only for everyone, said once on every control. */
-const READ_ONLY = "This repository is archived, so it's read-only.";
-const ARCHIVED: Abilities = {
-  can_comment: no(READ_ONLY),
-  can_edit: no(READ_ONLY),
-  can_close: no(READ_ONLY),
-  can_label: no(READ_ONLY),
-  can_review: no(READ_ONLY),
-  can_merge: no(READ_ONLY),
-  can_apply_suggestion: no(READ_ONLY),
-  can_resolve: no(READ_ONLY),
-};
+const ARCHIVED = none("This repository is archived, so it's read-only.");
+
+/** Blocked by whoever owns the repository, in the words can() refuses them with. */
+const BLOCKED = none(
+  "Whoever owns this repository has blocked you: you can read here, and change nothing.",
+);
 
 function roleRules(
   me: Me | null,
