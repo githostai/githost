@@ -420,7 +420,13 @@ describe("REST v3 agent sessions", () => {
             turn: "t1",
             state: "idle",
             at: "2026-12-15T00:00:00Z",
-            usage: [{ model: "m", input_tokens: 7 }],
+            usage: [
+              {
+                model: "m",
+                input_tokens: 7,
+                long_prompts: { input_tokens: 5, cache_read_input_tokens: 0 },
+              },
+            ],
           },
         ],
       },
@@ -445,6 +451,13 @@ describe("REST v3 agent sessions", () => {
               cacheCreation: 0,
               cacheRead: 0,
               cacheCreation1h: 0,
+              long: {
+                input: 5,
+                output: 0,
+                cacheCreation: 0,
+                cacheRead: 0,
+                cacheCreation1h: 0,
+              },
             },
           ],
         },

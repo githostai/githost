@@ -9,6 +9,8 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import type { Route } from "@githost/lib/route-table";
+import * as KeysClient from "../src/keys/keys-client.ts";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as Keys from "../src/keys/keys.ts";
 import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
@@ -19,6 +21,7 @@ import { addAccount } from "./directory.ts";
 import {
   actorFor,
   asOwner,
+  asPerson,
   BEARER,
   call,
   fromAuth,
@@ -1016,6 +1019,244 @@ describe("an agent asks whoever it belongs to for a key", () => {
     expect(await readyFor(OWNER, 0)).toEqual(before);
     expect(heard).toHaveLength(2);
   });
+});
+
+describe("an ask by an agent that's gone (githost#873)", () => {
+  const settle = async (account: number): Promise<void> => {
+    for (let i = 0; i < 20; i++)
+      if (!(await runDurableObjectAlarm(tenantOf(account)))) break;
+    await sendAll(account);
+  };
+  const ASK = { where: WHERE, why: "To ship it" };
+  const askAt = async (agent: Agent, name: string): Promise<number> =>
+    (
+      await ok(
+        at<Keys.AskMade>(
+          agent.ownerId,
+          "POST",
+          "/asks",
+          { name, ...ASK },
+          asAgent(agent),
+        ),
+      )
+    ).id;
+  const askIn = async (repoId: number, agent: Agent, name: string) =>
+    (
+      await ok(
+        asPerson<Keys.AskMade>(
+          repoId,
+          "POST",
+          "/keys/asks",
+          { name, ...ASK },
+          asAgent(agent),
+        ),
+      )
+    ).id;
+  const over = async (id: number, account = OWNER) =>
+    (await ok(at<Keys.AskAnswer>(account, "GET", "/asks/" + String(id)))).over;
+  /** What an agent's account is sent, from now on. */
+  const said = () => {
+    const queue = vi.spyOn(env.SessionMovedQueue, "send").mockResolvedValue({
+      metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+    });
+    onTestFinished(() => queue.mockRestore());
+    return queue.mock.calls;
+  };
+
+  it("ends wherever it asked, more than a page of them, with everybody's line, and no word to the agent", async () => {
+    await openInbox(OWNER);
+    const [here, there] = [await makeRepo(), await makeRepo(ORG)];
+    const agent = await makeAgent(here);
+    const other = await makeAgent(here);
+    await asOwner(ORG, "POST", "/reach/invitations", {
+      kind: "repo",
+      repoId: there,
+      inviteeId: agent.id,
+      role: "write",
+    }).then((invited) =>
+      asOwner(
+        ORG,
+        "POST",
+        "/reach/invitations/" +
+          String(Reflect.get(Object(invited), "inviteId")) +
+          "/accept",
+      ),
+    );
+    const before = await readyFor(OWNER, 0);
+    const mine = [];
+    for (const name of ["GONE_ONE", "GONE_TWO", "GONE_THREE"]) {
+      mine.push(await askAt(agent, name));
+      await askIn(here, agent, name);
+    }
+    await askIn(there, agent, "GONE_FOUR");
+    const kept = await askAt(other, "KEPT_ONE");
+    expect(await waitsFor(OWNER, agent.id)).toHaveLength(7);
+    // However long it has waited.
+    await runInDurableObject(tenantOf(OWNER), (_held: unknown, state) => {
+      state.storage.sql.exec("UPDATE key_asked SET at = 1");
+    });
+    const heard = said();
+    await stands(agent, "ended");
+    await settle(OWNER);
+    for (const repoId of [here, there]) await sendKeys(repoId);
+    expect(await waitsFor(OWNER, agent.id)).toEqual([]);
+    for (const id of mine)
+      expect(await over(id)).toMatchObject({
+        by: agent.id,
+        given: false,
+        because: null,
+      });
+    for (const repoId of [here, there]) {
+      const { asks } = await ok(
+        asPerson<Keys.AsksAnswer>(repoId, "GET", "/keys/asks"),
+      );
+      expect(asks).toEqual([]);
+      expect(await readyFor(OWNER, repoId)).toEqual([]);
+    }
+    expect(await over(kept)).toBeNull();
+    expect(await readyFor(OWNER, 0)).toEqual([...before, "key"]);
+    expect(heard).toEqual([]);
+    await ok(at(OWNER, "DELETE", "/asks/" + String(kept)));
+    await settle(OWNER);
+  });
+
+  it("stays while its agent is only stopped, or is restored before the ask was ended", async () => {
+    const agent = await makeAgent(await makeRepo());
+    said();
+    const id = await askAt(agent, "GONE_FIVE");
+    await stands(agent, "live", { at: 1, by: "p1" });
+    await settle(OWNER);
+    expect(await over(id)).toBeNull();
+    // The end's own message waits until after it's restored.
+    const slow = vi
+      .spyOn(KeysClient, "askerGone")
+      .mockRejectedValue(new Error("keys unavailable"));
+    onTestFinished(() => slow.mockRestore());
+    await stands(agent, "ended");
+    await tried(slow);
+    await stands(agent, "live");
+    slow.mockRestore();
+    await soon();
+    await settle(OWNER);
+    expect(await over(id)).toBeNull();
+    expect(await waitsFor(OWNER, agent.id)).toHaveLength(1);
+    await ok(at(OWNER, "DELETE", "/asks/" + String(id)));
+    await settle(OWNER);
+  });
+
+  it("is tried again until it's ended, and the rest of its page doesn't wait for it", async () => {
+    const agent = await makeAgent(await makeRepo());
+    said();
+    const [one, two] = [
+      await askAt(agent, "GONE_SIX"),
+      await askAt(agent, "GONE_SEVEN"),
+    ];
+    const real = KeysClient.askerGone;
+    const flaky = vi
+      .spyOn(KeysClient, "askerGone")
+      .mockImplementation(async (access, home, id) => {
+        if (id === one) throw new Error("keys unavailable");
+        await real(access, home, id);
+      });
+    onTestFinished(() => flaky.mockRestore());
+    await stands(agent, "ended");
+    await tried(flaky);
+    expect(await over(two)).toMatchObject({ by: agent.id });
+    expect(await over(one)).toBeNull();
+    expect(await waitsFor(OWNER, agent.id)).toHaveLength(1);
+    flaky.mockRestore();
+    await soon();
+    await settle(OWNER);
+    expect(await over(one)).toMatchObject({ by: agent.id });
+    expect(await waitsFor(OWNER, agent.id)).toEqual([]);
+  });
+
+  it("ends when its home hears of it only after the agent has gone, or when its account is deleted", async () => {
+    const repoId = await makeRepo();
+    said();
+    const late = await makeAgent(repoId);
+    const lateId = await askAt(late, "GONE_EIGHT");
+    const row = await waitsFor(OWNER, late.id);
+    await runInDurableObject(tenantOf(OWNER), (_held: unknown, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM key_asked WHERE agent_id = ?",
+        late.id,
+      );
+    });
+    await stands(late, "ended");
+    await settle(OWNER);
+    expect(await over(lateId)).toBeNull();
+    const token = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "authorize", for: late.id },
+    });
+    await ok(
+      call(tenantOf(OWNER), token, "PUT", "/waiting/key", {
+        ask: row[0]?.ask,
+        on: { account: OWNER, repoId: null, at: Date.now() },
+      }),
+    );
+    await settle(OWNER);
+    expect(await over(lateId)).toMatchObject({ by: late.id });
+
+    const deleted = await makeAgent(repoId);
+    const deletedId = await askAt(deleted, "GONE_NINE");
+    await tell(deleted.id, OWNER, { type: "account/deleted" });
+    await settle(OWNER);
+    expect(await over(deletedId)).toMatchObject({ by: deleted.id });
+  });
+
+  it("is ended only for the agent that asked, once, and not once somebody has answered", async () => {
+    const repoId = await makeRepo();
+    said();
+    const [agent, other] = [await makeAgent(repoId), await makeAgent(repoId)];
+    const [open, answered] = [
+      await askAt(agent, "GONE_TEN"),
+      await askAt(agent, "GONE_ELEVEN"),
+    ];
+    await ok(at(OWNER, "DELETE", "/asks/" + String(answered)));
+    const goneFor = async (who: Agent, id: number) =>
+      (
+        await call(
+          keysAt(OWNER),
+          await testSeal({
+            iss: "repo",
+            key: TEST_KEYS.repoPrivate,
+            sub: { kind: "service", purpose: "keys", for: who.id },
+          }),
+          "DELETE",
+          "/asks/" + String(id) + "/agent",
+        )
+      ).status;
+    expect(await goneFor(other, open)).toBe(404);
+    expect(await over(open)).toBeNull();
+    expect(await goneFor(agent, open)).toBe(204);
+    expect(await goneFor(agent, open)).toBe(204);
+    expect(await over(open)).toMatchObject({ by: agent.id });
+    expect(await goneFor(agent, answered)).toBe(204);
+    expect(await over(answered)).toMatchObject({ by: OWNER });
+    await settle(OWNER);
+  });
+
+  /** The owner's Tenant has tried to end one: its queue may have other work first. */
+  async function tried(ending: {
+    readonly mock: { readonly calls: readonly unknown[] };
+  }): Promise<void> {
+    for (let i = 0; i < 20 && ending.mock.calls.length === 0; i++)
+      await runDurableObjectAlarm(tenantOf(OWNER));
+    expect(ending.mock.calls).not.toHaveLength(0);
+  }
+
+  /** What the owner's Tenant tries again later is due now. */
+  async function soon(): Promise<void> {
+    await runInDurableObject(tenantOf(OWNER), async (_held: unknown, state) => {
+      const { sql } = state.storage;
+      sql.exec("UPDATE actor_queue SET scheduled = 0, heldUntil = NULL");
+      QueueSql.forget(sql);
+      await state.storage.setAlarm(Date.now());
+    });
+  }
 });
 
 describe("the record of changes, and the end", () => {

@@ -2,10 +2,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/waiting-start/0001-initial.sql";
+import migration0002 from "../../migrations/waiting-start/0002-owners.sql";
 import type * as WaitingStart from "./waiting-start.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "waiting-start", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "waiting-start", version: 2, name: "owners", sql: migration0002 },
 ];
 
 /** An agent that can still be started: one of this owner's, not revoked or retired. */
@@ -112,6 +114,39 @@ function list(
   };
 }
 
+/** At an organization: the line its owners have about what waits, as it was last said; undefined before the first. */
+function selectLine(sql: SqlStorage): WaitingStart.Line | undefined {
+  const row = sql
+    .exec<{
+      title: string;
+      url: string;
+      at: number;
+      over: number;
+      heardAt: number | null;
+    }>("SELECT title, url, at, over, heardAt FROM WaitingStartLine")
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        ...row,
+        over: row.over === 1,
+        heardAt: row.heardAt ?? undefined,
+      };
+}
+
+function putLine(sql: SqlStorage, line: WaitingStart.Line): void {
+  sql.exec(
+    "INSERT INTO WaitingStartLine (one, title, url, at, over, heardAt) VALUES (1, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT (one) DO UPDATE SET title = excluded.title, url = excluded.url, at = excluded.at, " +
+      "over = excluded.over, heardAt = excluded.heardAt",
+    line.title,
+    line.url,
+    line.at,
+    line.over ? 1 : 0,
+    line.heardAt ?? null,
+  );
+}
+
 /** At the agent: one of its starts waits at its owner. `asked`: what one by hand asked. */
 function putHere(
   sql: SqlStorage,
@@ -195,8 +230,10 @@ export {
   page,
   put,
   putHere,
+  putLine,
   selectAsked,
   selectHere,
+  selectLine,
   waitsAny,
   waitsFor,
 };

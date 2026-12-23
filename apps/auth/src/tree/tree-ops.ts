@@ -2030,6 +2030,8 @@ interface TreeNotice {
    * nothing else, and isn't sent when they've been told of already.
    */
   readonly below?: "too" | "alone" | undefined;
+  /** With `too`: what comes after those below. */
+  readonly after?: string | undefined;
   readonly at: number;
   /** Failures before it. */
   readonly attempt?: number | undefined;
@@ -2059,30 +2061,37 @@ function adoptedNotices(
     ),
   );
   const { login } = agent;
-  const ended = tokensEndedWords(login, by, endedTokens, below);
-  return [...told].map((to) => ({
-    to,
-    event: "adopted:" + String(agent.accountId) + ":" + String(now),
-    title: [
-      `${by} took over ${login}. ${login} answers to ${by} now, and ` +
-        (chain.includes(to)
-          ? "you're still above it"
-          : `you can't read ${login}'s conversations anymore. Your own messages with ${login} are still yours to read`),
-      to === loginOf
-        ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
-        : undefined,
+  const said = (lines: readonly (string | undefined)[]): string =>
+    lines.filter((line) => line !== undefined).join(". ");
+  return [...told].map((to) => {
+    // What stopped comes first: it's what they may have to do something about.
+    const first = said([
+      `${by} took over ${login}`,
       stopped && stoppedOn === undefined
         ? `${login} was at work, so githost stopped ${login}`
         : undefined,
       stoppedOn === undefined ? undefined : stoppedWords(login, by, stoppedOn),
-      ended,
-    ]
-      .filter((line) => line !== undefined)
-      .join(". "),
-    // Those below answered to that person, and not to an agent that made it.
-    ...(below && to === was.at(-1) ? { below: "too" as const } : {}),
-    at: now,
-  }));
+      to === loginOf
+        ? `Remote Control is off for ${login}, so ${login} doesn't run on your Claude sign-in anymore`
+        : undefined,
+    ]);
+    const rest = said([
+      tokensEndedWords(login, by, endedTokens, below),
+      `${login} answers to ${by} now, and ` +
+        (chain.includes(to)
+          ? "you're still above it"
+          : `you can't read ${login}'s conversations anymore`),
+    ]);
+    return {
+      to,
+      event: "adopted:" + String(agent.accountId) + ":" + String(now),
+      at: now,
+      // Those below answered to that person, and not to an agent that made it.
+      ...(below && to === was.at(-1)
+        ? { title: first, below: "too" as const, after: rest }
+        : { title: said([first, rest]) }),
+    };
+  });
 }
 
 /** Where an agent somebody took over was stopped, as whoever it answered to is told. */
@@ -2093,7 +2102,7 @@ function stoppedWords(
 ): string {
   const at = name ?? "a computer";
   if (why === "window")
-    return `${login}'s session in Claude Code on ${at} has ended. The folder ${login} worked in is still on that computer`;
+    return `${login}'s session in Claude Code on ${at} has ended`;
   const refused =
     why === "not-theirs" ? `, which ${by} can't start agents on` : "";
   return `${login} was at work on ${at}${refused}, so githost stopped ${login} there. Anything ${login} hadn't pushed is being saved to githost, on a branch named ended/${login}/…, and ${login}'s folder is still on that computer`;
@@ -2123,7 +2132,7 @@ function tokensEndedWords(
       ? `This token of ${login}'s has ended: ${list}`
       : `These tokens of ${login}'s have ended: ${list}`) +
     (below
-      ? `. Any token of the agents below ${login} that ${by} didn't make ends too`
+      ? `, and so has any token of the agents below ${login} that ${by} didn't make`
       : "")
   );
 }
@@ -2223,11 +2232,11 @@ async function tellNotice(
     ? withFilesLeft(context, notice)
     : {
         title:
-          below === undefined
-            ? notice.title
-            : notice.below === "alone"
-              ? below.alone
-              : notice.title + ". " + below.words,
+          notice.below === "alone" && below !== undefined
+            ? below.alone
+            : [notice.title, below?.words, notice.after]
+                .filter((words) => words !== undefined)
+                .join(". "),
         url: undefined,
       };
   try {

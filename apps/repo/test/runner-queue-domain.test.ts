@@ -6481,6 +6481,38 @@ describe("a person's own codespace", () => {
       expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
     });
 
+    it("goes on each time access comes back, however often it ended in the middle of a turn", async () => {
+      const f = await running();
+      for (let end = 1; end <= 4; end++) {
+        await putOk({ locked: true, shut: "access-ended" });
+        // Its machine says its turn was cut off before the stop is asked, as on githost.ai.
+        await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+          state: "asleep",
+          cut: "machine-stopped",
+        });
+        await later(0);
+        expect(
+          f.sent.findLast((m) => m.session === "a-1" && m.state === "asleep"),
+          String(end),
+        ).toMatchObject({
+          cut: "its machine stopped in the middle of its turn",
+        });
+        await shutKept();
+        await gone();
+        await ask(wake("a-1", 901));
+        await later(0);
+        await putOk({ locked: false });
+        await later(0);
+        const taken = await takeOne();
+        expect(taken, String(end)).toMatchObject({ kind: "wake" });
+        const id = String(Reflect.get(Object(taken), "id"));
+        await ok(CS, "POST", `/jobs/${id}/ack`, seal, {
+          ok: true,
+          native_id: "n-1",
+        });
+      }
+    });
+
     it("leaves what its person stopped before their access ended as they left it", async () => {
       const f = await running();
       await enter("down", A.person, A.person);

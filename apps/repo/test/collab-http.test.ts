@@ -2593,6 +2593,71 @@ describe("merge over HTTP", () => {
     });
   });
 
+  it("stops a merge that waits for a queue, whichever way it's stopped: before it enters and after", async () => {
+    const { stub, repoId } = await repo(
+      "public",
+      fakes(new Map([[MEMBER, "read"]])),
+    );
+    await call(stub, OWNER, "PATCH", "/", {
+      settings: { allowAutoMerge: true },
+    });
+    await runInDurableObject(stub, (instance: RepoDomain) => {
+      const context = instance.context;
+      if (context === undefined) throw new Error("no context");
+      Rules.put(
+        context.sql,
+        "main",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          checks: null,
+          mergeQueue: {
+            timeout: 60,
+            grouping: "ALLGREEN",
+            maxBuild: 5,
+            maxMerge: 5,
+            minMerge: 5,
+            minWait: 60,
+            method: "SQUASH",
+          },
+        },
+        OWNER,
+        Date.now(),
+      );
+    });
+    const waiting = async (ref: string, enters: boolean): Promise<string> => {
+      const opened = await call(stub, OTHER, "POST", "/pulls", {
+        title: "Wrap " + ref,
+        head: { ref, oid: B, repoId },
+        base: { ref: "main", oid: A, repoId },
+      });
+      const at = "/pulls/" + String((opened.body as Pulls.Stored).issue.number);
+      const on = await call(stub, OWNER, "PUT", at + "/auto-merge", {
+        method: "squash",
+      });
+      expect(on.status).toBe(200);
+      if (enters)
+        expect((await call(stub, OWNER, "PUT", at + "/queue", {})).status).toBe(
+          200,
+        );
+      return at;
+    };
+    const stands = async (at: string) => {
+      const pull = (await call(stub, null, "GET", at)).body as Pulls.Val;
+      return [pull.autoMerge, pull.queueEntry];
+    };
+    for (const from of ["/auto-merge", "/queue"])
+      for (const enters of [false, true]) {
+        const at = await waiting(from.slice(1) + String(enters), enters);
+        expect((await call(stub, MEMBER, "DELETE", at + from)).status).toBe(
+          403,
+        );
+        expect(await stands(at)).not.toEqual([null, null]);
+        expect((await call(stub, OWNER, "DELETE", at + from)).status).toBe(204);
+        expect(await stands(at)).toEqual([null, null]);
+      }
+  });
+
   it("takes a pull out of the merge queue for whoever queued it, its author, or someone who may merge: no one else", async () => {
     const { stub, repoId } = await repo(
       "public",

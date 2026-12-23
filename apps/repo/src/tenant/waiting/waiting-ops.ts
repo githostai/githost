@@ -106,19 +106,11 @@ function closed(
   });
 }
 
-/** Retention's page of mentions and asks for a key too old to count. */
+/** Retention's page of mentions too old to count. */
 const prune = (context: Tenant.Context, now: number, limit: number): number =>
-  aside(context, 0, () => {
-    const { sql } = context;
-    const gone = WaitingSql.prune(
-      sql,
-      now - PERSON_ANSWERS_MS - LAPSED_MS,
-      limit,
-    );
-    return gone < limit
-      ? gone + WaitingSql.pruneKeys(sql, now - KEY_ANSWERS_MS, limit - gone)
-      : gone;
-  });
+  aside(context, 0, () =>
+    WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS - LAPSED_MS, limit),
+  );
 
 /** When a word to `to` stops counting as waiting. */
 const untilOf = (to: number, at: number): number =>
