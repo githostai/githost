@@ -1471,6 +1471,19 @@ function takeUses(
   });
 }
 
+/** GET /given-repos, from the organization's Tenant, which says who may read which of them. */
+function givenRepos(access: Keys.ContextAccess, now: number): Keys.GivenRepos {
+  const given = KeysSql.selectGivenRepos(
+    access.context.sql,
+    now,
+    Keys.MAX_GIVEN_REPOS + 1,
+  );
+  return {
+    given: given.slice(0, Keys.MAX_GIVEN_REPOS),
+    more: given.length > Keys.MAX_GIVEN_REPOS,
+  };
+}
+
 /** GET /agents/:agentId, from its home: what it was given here, whether or not it may use it now. */
 function givenTo(
   access: Keys.ContextAccess,
@@ -2278,6 +2291,7 @@ export {
   give,
   giveMirror,
   giveRepo,
+  givenRepos,
   givenTo,
   giveWorkflows,
   held,

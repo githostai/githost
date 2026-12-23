@@ -53,6 +53,8 @@ const keysName = (ref: KeysRef): string =>
 
 /** Most repositories an organization's key is given to. */
 const MAX_REPOS = 100;
+/** Most of an organization's keys given to repositories that one `GET /given-repos` answers. */
+const MAX_GIVEN_REPOS = 300;
 /** Most homes the agents named in one save may have: a call to each. */
 const MAX_SAVE_HOMES = 5;
 /** Most repositories a start asks an organization about, to name the keys a goal there would bring. */
@@ -163,6 +165,23 @@ interface LastUse {
   readonly at: number;
   readonly agentId: number;
   readonly repoId: number | null;
+}
+
+/** A key given to a repository: whoever may write there has it while they work there. */
+interface GivenRepo {
+  readonly repoId: number;
+  readonly number: number;
+  readonly name: string;
+  /** When it stops being theirs; null: until it's taken away. */
+  readonly until: number | null;
+}
+
+/** `GET /given-repos`: an organization's keys given to repositories, without those that have run out. */
+interface GivenRepos {
+  /** By key, then repository: at most MAX_GIVEN_REPOS. */
+  readonly given: readonly GivenRepo[];
+  /** Whether there are others past those. */
+  readonly more: boolean;
 }
 
 /** A key one agent was given, for a list of all it has: where it goes, and who gave it when. */
@@ -871,6 +890,8 @@ export type {
   SaverKind,
   KeyDef as Def,
   KeyGiven as Given,
+  GivenRepo,
+  GivenRepos,
   KeyHeld as Held,
   KeysHeldAnswer as HeldAnswer,
   KeyRef as Ref,
@@ -921,6 +942,7 @@ export {
   MAX_AMONG,
   MAX_KEYS,
   MAX_REPOS,
+  MAX_GIVEN_REPOS,
   MAX_SAVE_HOMES,
   MAX_USERS,
   MAX_USES,

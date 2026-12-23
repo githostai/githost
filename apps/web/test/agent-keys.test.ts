@@ -22,6 +22,7 @@ void test("each key is a row with its repository, who gave it, when it was last 
     {
       accounts: [],
       moreAccounts: false,
+      through: null,
       repos: [
         {
           repoId: 12,
@@ -93,6 +94,17 @@ void test("a key given by name is first, and its page is linked for whoever may 
         },
       ],
       moreAccounts: true,
+      through: {
+        keys: [
+          {
+            number: 4,
+            name: "NPM_TOKEN",
+            at: [{ fullName: "rhea/ledger", until: null }],
+          },
+        ],
+        more: false,
+        mayTakeAway: true,
+      },
       next: null,
     },
     null,
@@ -112,6 +124,16 @@ void test("a key given by name is first, and its page is linked for whoever may 
       ],
     ],
   );
+  deepStrictEqual(shown.through, {
+    keys: [
+      {
+        name: "NPM_TOKEN",
+        href: "/orgs/rhea/settings/keys/4",
+        at: [{ fullName: "rhea/ledger", until: null }],
+      },
+    ],
+    more: false,
+  });
   ok(shown.moreAccounts, "more accounts than were asked may have given it one");
 });
 
@@ -125,6 +147,7 @@ void test("the sign-in is shown where it's kept: held by this agent until when, 
     keys: null,
     next: null,
     moreAccounts: false,
+    through: null,
     claudeLogin: { holds: true, until: 9_000 },
   });
   deepStrictEqual(

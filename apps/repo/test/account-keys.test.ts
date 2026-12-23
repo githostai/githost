@@ -293,6 +293,39 @@ describe("a person's key", () => {
     expect((await usesOf()).moreAccounts).toBe(true);
   });
 
+  it("given to a repository, is said of an agent that may write there, to those who may read its page", async () => {
+    const [here, there] = [await makeRepo(ORG), await makeRepo(ORG)];
+    const agent = await makeAgent(here, { ownerId: ORG });
+    const elsewhere = await makeAgent(there, { ownerId: ORG });
+    const { body: key } = await save(ORG, { repoIds: [here] });
+    const throughOf = async (of: Agent, as = person(OWNER), after = "") =>
+      call<Reach.AgentKeyUses>(
+        tenantOf(ORG),
+        await sealOf(as),
+        "GET",
+        "/reach/agent-keys/" + String(of.id) + "/uses" + after,
+      );
+    const { through } = await ok(throughOf(agent));
+    expect(through?.keys).toMatchObject([
+      { number: key.number, name: key.name, at: [{ until: null }] },
+    ]);
+    // By the name a person would write, in one repository alone.
+    expect(through?.keys[0]?.at.map((r) => r.fullName)).toEqual([
+      expect.stringMatching(/^[^/]+\/[^/]+$/),
+    ]);
+    expect(through).toMatchObject({ more: false, mayTakeAway: true });
+    // It writes in another repository, which was given nothing.
+    expect((await ok(throughOf(elsewhere))).through?.keys).toEqual([]);
+    // Once, on the first page; and nobody else is told.
+    expect(
+      (await ok(throughOf(agent, person(OWNER), "?after=1"))).through,
+    ).toBe(null);
+    expect((await throughOf(agent, person(WRITER))).status).toBe(404);
+    // Taken away from the repository, it's the agent's no more.
+    await ok(at(ORG, "DELETE", reposPath(key, here)));
+    expect((await ok(throughOf(agent))).through?.keys).toEqual([]);
+  });
+
   it("saved for nobody says so", async () => {
     const { body: key } = await save(OWNER);
     expect(key).toMatchObject({ users: [], repositories: [] });

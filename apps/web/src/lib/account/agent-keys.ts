@@ -49,7 +49,23 @@ export interface AgentLoginLease {
   readonly until: number | null;
 }
 
+/** A key the agent has only while it works in the repositories its organization gave it to. */
+export interface KeyThrough {
+  readonly name: string;
+  /** Its page in the organization's settings; null where the viewer can't open it. */
+  readonly href: string | null;
+  readonly at: readonly {
+    readonly fullName: string;
+    readonly until: number | null;
+  }[];
+}
+
 export interface AgentKeys {
+  /** Those it has through repositories, and whether there may be others; null where nobody said. */
+  readonly through: {
+    readonly keys: readonly KeyThrough[];
+    readonly more: boolean;
+  } | null;
   /** Its keys: those it has wherever it works, then each repository's, by name; null when the viewer may not see them. */
   readonly keys: readonly AgentKey[] | null;
   /** The `after` of the next page of repositories; null: that's all. */
@@ -124,6 +140,29 @@ const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] => [
   ),
 ];
 
+/** Those it has through repositories, by name, each linked where the viewer may open the organization's keys. */
+const throughOf = (
+  through: Tenant.Reach.AgentKeysThrough | null,
+): AgentKeys["through"] =>
+  through === null
+    ? null
+    : {
+        more: through.more,
+        keys: [...through.keys]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(({ name, number, at }) => {
+            const org = at[0]?.fullName.split("/")[0];
+            return {
+              name,
+              at,
+              href:
+                through.mayTakeAway && org !== undefined
+                  ? `${orgSettingsPath(org)}/keys/${String(number)}`
+                  : null,
+            };
+          }),
+      };
+
 /** The agent's keys as its home says, a page of repositories from `after`; null when the viewer may not see them. */
 async function readUses(
   s: Services,
@@ -140,9 +179,9 @@ async function readUses(
         agent.id,
         after,
       );
-      // An object still on the version before this one, for minutes at a deploy, doesn't say whose keys it has by name:
+      // An object still on the version before this one, for minutes at a deploy, doesn't say what it has through a repository:
       // left out, rather than told in part. Goes once every object answers them (githost#902).
-      return "accounts" in uses ? uses : null;
+      return "through" in uses ? uses : null;
     })
     .catch((error: unknown) => {
       if (refused(error)) return null;
@@ -208,6 +247,7 @@ export function shownOf(
 ): AgentKeys {
   const held = login?.holder?.agentId === agentId ? login.holder : null;
   return {
+    through: uses === null ? null : throughOf(uses.through),
     keys: uses === null ? null : keysOf(uses),
     next: uses === null ? null : uses.next,
     moreAccounts: uses !== null && uses.moreAccounts,
