@@ -1,6 +1,7 @@
 // The waiting aspect's queued work: an agent that's gone (retired, revoked or deleted) answers to nobody, so what it
 // asked for is over (githost#873). Its home has a row for each ask still open, in whoever's keys, and ends them there
-// a few at a time; a row goes only once its ask has.
+// a few at a time; a row goes only once its ask has. So is each question it asked a person on an issue (githost#886),
+// which every Tenant whose repositories it was asked in ends in that person's Inbox.
 //
 // And nobody hears from an agent that has retired, so each agent that asked it something is told (githost#878). The
 // message is from the retired agent, as what githost says of an agent's goal is from that agent: so whoever asked wakes
@@ -24,7 +25,7 @@ import type * as Tenant from "../tenant.ts";
 import type * as Waiting from "./waiting.ts";
 import * as WaitingSql from "./waiting-sql.ts";
 
-/** Asks ended a message. */
+/** Asks and questions ended a message. */
 const PAGE = 5;
 /** Agents that need a retired one, read a message. */
 const WAITERS_PAGE = 20;
@@ -75,15 +76,19 @@ const waitingPolicies: Queue.Policies<WaitingMessage> = {
   "waiting/asker-gone": {
     kind: "must-not-be-lost",
     ifStuck: "tidying",
-    why: "Queued as an agent ends: lost, people would go on being asked for a key by an agent that's gone. A call that fails throws once the rest of its page is done, its row stays, and the drain tries it again.",
+    why: "Queued as an agent ends: lost, people would go on being asked for a key, or for an answer, by an agent that's gone. A call that fails throws once the rest of its page is done, its row stays, and the drain tries it again.",
     cost: PAGE,
-    rows: { read: 25, written: 15 },
+    rows: { read: 40, written: 20 },
   },
 };
 
 /** In the write that ends the agent, or that hears of an ask by one that has ended. Nothing where it asked for none. */
 function askerGone(sql: SqlStorage, agentId: number, deleted = false): void {
-  if (WaitingSql.selectOpen(sql, agentId, 1).length === 0) return;
+  if (
+    WaitingSql.selectOpen(sql, agentId, 1).length === 0 &&
+    WaitingSql.selectQuestionsOf(sql, agentId, 1).length === 0
+  )
+    return;
   QueueSql.enqueue<AskerGoneMessage>(
     sql,
     { type: "waiting/asker-gone", agentId, deleted },
@@ -270,6 +275,45 @@ async function endAsk(
   WaitingSql.setKey(context.sql, { agentId, ask, on: null });
 }
 
+/** One question over, where the person it was asked reads it. */
+async function endQuestion(
+  context: Tenant.Context,
+  agentId: number,
+  q: ReturnType<typeof WaitingSql.selectQuestionsOf>[number],
+): Promise<void> {
+  // Their Inbox holds an issue's newest question alone, so while another agent waits for them there, the line stands.
+  if (!isAgentId(q.accountId) && q.others === 0)
+    try {
+      await within(
+        InboxClient.judged(
+          {
+            InboxDomain: context.env.InboxDomain,
+            token: await mintRepoSeal(context.env.SERVICE_KEYS, {
+              sub: { kind: "service", purpose: "deliver", for: q.accountId },
+              rid: crypto.randomUUID(),
+            }),
+          },
+          { accountId: q.accountId },
+          {
+            repoId: q.repoId,
+            number: q.number,
+            from: agentId,
+            at: Date.now(),
+            done: false,
+            gone: true,
+          },
+        ),
+      );
+    } catch (error) {
+      if (!(
+        error instanceof HttpError &&
+        (error.status === 404 || error.status === 410)
+      ))
+        throw error;
+    }
+  WaitingSql.endQuestion(context.sql, agentId, q);
+}
+
 async function receiveWaitingMessage(
   { context }: Queue.ReceiveAccess<Tenant.Context>,
   message: WaitingMessage,
@@ -284,12 +328,18 @@ async function receiveWaitingMessage(
   if (!deleted && ReachSql.selectStanding(sql, agentId)?.state !== "ended")
     return;
   const page = WaitingSql.selectOpen(sql, agentId, PAGE);
-  const done = await Promise.allSettled(
-    page.map((ask) => endAsk(context, agentId, ask)),
+  const questions = WaitingSql.selectQuestionsOf(
+    sql,
+    agentId,
+    PAGE - page.length,
   );
+  const done = await Promise.allSettled([
+    ...page.map((ask) => endAsk(context, agentId, ask)),
+    ...questions.map((q) => endQuestion(context, agentId, q)),
+  ]);
   const failed = done.find((d) => d.status === "rejected");
   if (failed !== undefined) throw failed.reason;
-  if (page.length === PAGE) askerGone(sql, agentId, deleted);
+  if (page.length + questions.length === PAGE) askerGone(sql, agentId, deleted);
 }
 
 export type { WaitingMessage as Message };

@@ -948,6 +948,9 @@ interface AnsweredBody {
  * `POST /subjects/judged`: this Inbox's owner called `from`'s goal done, or not yet, at `at`. What it had
  * written to them on the goal's issue or pull request by then is read, and done answers what it had asked
  * there. What it writes after that stands, and so does what anyone else writes there.
+ *
+ * Or `from` is `gone`, retired say: what it had asked there needs no answer (githost#886), and what it had written is
+ * still to be read.
  */
 interface JudgedBody {
   readonly repoId: number;
@@ -955,6 +958,7 @@ interface JudgedBody {
   readonly from: number;
   readonly at: number;
   readonly done: boolean;
+  readonly gone?: true | undefined;
 }
 
 /** `PUT /retired`. */

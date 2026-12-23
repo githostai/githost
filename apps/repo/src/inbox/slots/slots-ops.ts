@@ -671,11 +671,18 @@ function keepLook(
  * question stands. An issue opened with both words for them and an assignment still assigns them, until they
  * read it. A question is compared by when it was asked, since whoever says this knows no event of the
  * repository's.
+ *
+ * With `gone`, `by.from` has ended instead: its question alone goes, and what it wrote is still to be read.
  */
 function judgedElsewhere(
   context: Ctx.Context,
   key: string,
-  by: { readonly from: number; readonly at: number; readonly done: boolean },
+  by: {
+    readonly from: number;
+    readonly at: number;
+    readonly done: boolean;
+    readonly gone: boolean;
+  },
   t: number,
 ): void {
   const row = SlotsSql.select(context.sql, key);
@@ -686,7 +693,10 @@ function judgedElsewhere(
   const wrote = new Set(
     Object.entries(now).flatMap(([k, [value, version]]) => {
       const said = k.startsWith(WROTE) ? wroteOf(k, value) : undefined;
-      return said !== undefined && said.by === by.from && said.at <= by.at
+      return !by.gone &&
+        said !== undefined &&
+        said.by === by.from &&
+        said.at <= by.at
         ? [version]
         : [];
     }),
@@ -694,14 +704,14 @@ function judgedElsewhere(
   let moved = false;
   const question = now[Asks.ANSWER];
   if (
-    by.done &&
+    (by.done || by.gone) &&
     question?.[3] === by.from &&
     Asks.awaited(now) !== undefined &&
     // Under another ask (an assignment), when that was asked says nothing of this: the newest thing there does.
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], question[2]];
-    wrote.add(question[1]);
+    if (!by.gone) wrote.add(question[1]);
     moved = true;
   }
   for (const [k, [value, version]] of Object.entries(now)) {

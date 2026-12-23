@@ -9789,6 +9789,29 @@ describe("what's ready (GET /ready)", () => {
     expect((await ready(name)).groups[0]?.asks).toMatchObject([
       { kind: "assigned", asks: false },
     ]);
+    // The agent that asked has ended (githost#886): nothing waits on them, and what it wrote is still to be read. Asked by
+    // somebody else since, it stands.
+    const gone = (from: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at: Date.now() + fake.skew,
+          done: false,
+          gone: true,
+        },
+      );
+    await deliver(name, { ...comment(1, 28, true), actor: byMember });
+    await settle(name);
+    await gone(A.stranger);
+    expect(await all()).toMatchObject([{ asks: true }]);
+    await gone(A.member);
+    expect(await all()).toMatchObject([{ read: false, asks: false }]);
     // Asked again it stands again, until its author deletes it.
     await deliver(name, comment(1, 30, true));
     await readAll();

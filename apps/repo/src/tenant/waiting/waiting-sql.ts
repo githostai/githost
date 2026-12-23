@@ -113,6 +113,45 @@ function selectAsked(
   ];
 }
 
+/** An agent's open questions here, the newest first: at most `limit`. `others`: another agent waits for the same answer. */
+function selectQuestionsOf(
+  sql: SqlStorage,
+  askerId: number,
+  limit: number,
+): (Pick<AskedRow, "repoId" | "number" | "accountId"> & {
+  readonly others: number;
+})[] {
+  return sql
+    .exec<
+      Pick<AskedRow, "repoId" | "number" | "accountId"> & {
+        readonly others: number;
+      }
+    >(
+      "SELECT repo_id AS repoId, number, account_id AS accountId, EXISTS (" +
+        "SELECT 1 FROM mention_asked o INDEXED BY mention_asked_on WHERE o.repo_id = q.repo_id AND o.number = q.number " +
+        "AND o.account_id = q.account_id AND o.asks = 1 AND o.asker_id <> q.asker_id) AS others " +
+        "FROM mention_asked q INDEXED BY mention_asked_open WHERE asker_id = ? AND asks = 1 ORDER BY at DESC LIMIT ?",
+      askerId,
+      limit,
+    )
+    .toArray();
+}
+
+/** The question `askerId` asked them there is over. */
+function endQuestion(
+  sql: SqlStorage,
+  askerId: number,
+  on: Pick<AskedRow, "repoId" | "number" | "accountId">,
+): void {
+  sql.exec(
+    "UPDATE mention_asked SET asks = 0 WHERE asker_id = ? AND repo_id = ? AND number = ? AND account_id = ?",
+    askerId,
+    on.repoId,
+    on.number,
+    on.accountId,
+  );
+}
+
 /** An agent's ask for a key, open or, with `on` null, over. */
 function setKey(sql: SqlStorage, { agentId, ask, on }: Waiting.Key): void {
   if (on === null)
@@ -264,6 +303,7 @@ export {
   waitingMigrations as migrations,
   answered,
   ask,
+  endQuestion,
   drop,
   prune,
   selectAsked,
@@ -271,6 +311,7 @@ export {
   selectOpen,
   selectOpenPulls,
   selectQuestions,
+  selectQuestionsOf,
   selectSpoken,
   setKey,
 };
