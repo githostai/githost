@@ -110,6 +110,13 @@ function withMeAsked(params: URLSearchParams): boolean {
   return text === "1";
 }
 
+/** GET /agents/listing/rows's `retired=1`: those of `ids` that have retired too, as status order lists them. */
+function retiredAsked(params: URLSearchParams): boolean {
+  const text = params.get("retired");
+  if (text !== null && text !== "1") throw invalid("retired: 1");
+  return text === "1";
+}
+
 /** Whether the caller reads `agentId`'s statuses: a refusal is false, never the page's failure. */
 function readsStatus(access: Tenant.ContextAccess, agentId: number): boolean {
   // auth's S(auth, listing) fills in its own agent lists' state, and reads no one's words.
@@ -535,20 +542,24 @@ function incidentsOf(sql: SqlStorage): Listing.Incidents {
  * GET /agents/listing/rows: the rows of `ids`, each a primary-key read, for whoever reads the
  * Tenant's people, and for auth's own lists of agents (S(auth, listing)), whose structure auth keeps
  * and whose state is here. `withMe`: each with the reader's own conversation with it, as on a list.
+ * `retired`: those that have retired too, with their last words, where they said anything.
  */
 async function rows(
   access: Tenant.ContextAccess,
   ids: readonly number[],
   withMe: boolean,
+  retired: boolean,
 ): Promise<Listing.Rows> {
   if (TenantAuth.actsAsPrincipal(access)) TenantAuth.requireInside(access);
   countItems(ids.length);
-  const { sql } = access.context;
+  const { sql, entity } = access.context;
   return {
     agents: await listedOf(
       access,
       ids.flatMap((id) => {
-        const row = ListingSql.select(sql, id);
+        const row =
+          ListingSql.select(sql, id) ??
+          (retired ? RetiredSql.select(sql, entity.tenantId, id) : undefined);
         return row === undefined ? [] : [row];
       }),
       withMe,
@@ -565,5 +576,6 @@ export {
   readsStatus,
   rows,
   said,
+  retiredAsked,
   withMeAsked,
 };

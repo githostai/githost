@@ -41,6 +41,7 @@ import {
 } from "./refs.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
+import * as RefsActor from "./refs-actor.ts";
 import * as RefsOps from "./refs-ops.ts";
 import * as RefsSql from "./refs-sql.ts";
 import * as SavedOps from "./saved-ops.ts";
@@ -369,7 +370,10 @@ async function routeKept(
     const { context } = access;
     const kept = context.storage.transactionSync(() => {
       const tips = RefsSql.askExpireKept(context.sql, before, null, now);
-      if (tips > 0) ReclaimOps.noteExpired(context.sql, now);
+      if (tips > 0) {
+        RefsActor.clearTitles(context.sql);
+        ReclaimOps.noteExpired(context.sql, now);
+      }
       return tips;
     });
     const answer: Refs.KeptExpired = {

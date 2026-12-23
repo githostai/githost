@@ -16,6 +16,7 @@ Read this before you change what a search finds, or how it ranks. [Search](../us
 | Commits                  | A table in the repository's object                                      | `apps/repo/src/search/commits-ops.ts`           |
 | Issues and pull requests | The entries the owner's Tenant keeps                                    | `apps/repo/src/tenant/reviews/`                 |
 | Repositories             | The fact stores (D1) for public ones, the reader's Tenants for the rest | `packages/directory/src/rank.ts`                |
+| Agents, by name          | The directory, then the Tenants of the owners found                     | `apps/web/src/lib/account/find-agents.ts`       |
 | A wiki's pages           | The wiki's own object                                                   | [How wikis work](wikis.md#search)               |
 | Every wiki's pages       | The fact stores (D1) for public ones, the reader's Tenants for the rest | [How wikis work](wikis.md#searching-every-wiki) |
 
@@ -73,3 +74,13 @@ Results are ranked by BM25 over names and descriptions, as one index over every 
 - **Words are split exactly as SQLite splits them.** JavaScript's own Unicode rules differ, so `tokens.ts` uses tables read back from SQLite, and `tokens.test.ts` checks every character.
 
 `packages/directory/test/rank.test.ts` holds the root's scores equal to SQLite's over one store that has everything.
+
+## Agents
+
+A name often says what the work is, so part of one finds an agent only for whoever may open its owner's list. A whole
+`owner/name` finds it for anybody signed in, as opening its address does.
+
+- **One query looks through every owner's agents:** the reader's own and those of each organization their home Tenant says they're a member
+  of. So no match is missed, however many organizations there are.
+- **Then each owner's own Tenant decides,** as it answers what its agents are doing. At most four are asked, the reader's own first.
+- **An organization past the four is named, and nothing it has is,** with a link that asks it alone.
