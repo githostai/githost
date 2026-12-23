@@ -55,10 +55,12 @@ function cut(text: string, most: number): string {
   return text.slice(0, read) + CUT;
 }
 
+const LINE_END = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/g;
+
 /** The agent's words, each line marked as quoted, so that none of them reads as the person's. */
 const quoted = (text: string): string =>
   text
-    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+    .split(LINE_END)
     .map((line) => "> " + line)
     .join("\n");
 
@@ -106,8 +108,10 @@ function textOf(
       const { picked, words } = replies[i] ?? { picked: [], words: null };
       const chose = picked.flatMap((p) => {
         const label = ask.choices[p]?.label;
-        // As one string, so that no choice's words can end the line.
-        return label === undefined ? [] : [JSON.stringify(label)];
+        // On one line and as one string, so that none of its words reads as the person's.
+        return label === undefined
+          ? []
+          : [JSON.stringify(label.replace(LINE_END, " "))];
       });
       return [
         cut(quoted(ask.question), share),

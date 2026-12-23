@@ -1,5 +1,6 @@
 // What the person who may answer hears when a question of their agent's has stood for a while (githost/githost#841):
-// one notice an agent, to their phone too, until none of its questions is open. It says what kind of step the agent
+// one notice an agent, to their phone too, until none of its questions is open. Once the one it was about is over while
+// another waits, its line is about the oldest of those, and nothing rings again. It says what kind of step the agent
 // wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words. A question
 // of the agent's own is the exception (githost/githost#948): somebody decides from its words whether to open it now.
 //
@@ -81,12 +82,31 @@ function titleOf(
 /** When a question nobody has answered is to be told of, if it still stands. */
 const tellAt = (q: Question.Val): number => q.askedAt + Question.TELL_AFTER_MS;
 
-function queueTell(context: Account.Context, person: number): void {
+/** Whom to tell. */
+interface Tell {
+  readonly person: number;
+  /** The notice's `at` where it says anew what a line already sent says, so their phone doesn't ring for it. */
+  readonly again?: number | undefined;
+  /** Failures before this try. */
+  readonly attempt?: number | undefined;
+}
+
+function queueTell(context: Account.Context, told: Tell): void {
   QueueSql.ensure(
     context.sql,
-    { type: "question/tell", person },
+    { type: "question/tell", ...told },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
   );
+}
+
+/** Its line has other words from `now`; their phone has rung, and doesn't again. */
+function sayAnew(
+  context: Account.Context,
+  notice: Question.Notice,
+  now: number,
+): void {
+  QuestionSql.setNotice(context.sql, { ...notice, at: now, sent: true });
+  queueTell(context, { person: notice.person, again: now });
 }
 
 /**
@@ -104,21 +124,31 @@ function look(
     live === undefined || waiting.length === 0
       ? undefined
       : hearerOf(context, live);
+  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
+  const theirs = waiting.filter((q) => Question.stateOf(q, now) !== "sending");
   let told = false;
   for (const n of QuestionSql.selectNotices(sql)) {
     if (n.over) continue;
     if (n.person === person) {
       told = true;
+      const [oldest] = theirs;
+      if (
+        live === undefined ||
+        oldest === undefined ||
+        waiting.some((q) => titleOf(context, live, q) === n.title)
+      )
+        continue;
+      const title = titleOf(context, live, oldest);
+      // Before their phone has rung, the ring says the new words, or `tell` sends them after it.
+      if (n.sent) sayAnew(context, { ...n, title }, now);
+      else QuestionSql.setNotice(sql, { ...n, title });
       continue;
     }
     QuestionSql.setNotice(sql, { ...n, over: true });
-    queueTell(context, n.person);
+    queueTell(context, { person: n.person });
   }
   if (told || live === undefined || person === undefined) return;
-  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const due = waiting.find(
-    (q) => now >= tellAt(q) && Question.stateOf(q, now) !== "sending",
-  );
+  const due = theirs.find((q) => now >= tellAt(q));
   if (due === undefined) return;
   QuestionSql.setNotice(sql, {
     person,
@@ -127,7 +157,7 @@ function look(
     sent: false,
     over: false,
   });
-  queueTell(context, person);
+  queueTell(context, { person });
 }
 
 /**
@@ -136,15 +166,17 @@ function look(
  */
 async function tell(
   context: Account.Context,
-  person: number,
-  attempt: number,
+  { person, again, attempt = 0 }: Tell,
 ): Promise<void> {
   const { entity: agent, sql } = context;
   const notice = QuestionSql.selectNotices(sql).find(
     (n) => n.person === person,
   );
   if (agent.type !== "Bot" || notice === undefined) return;
-  if (notice.sent && !notice.over) return;
+  // Saying it anew is of one that has been sent; a later word, or its end, has a message of its own.
+  if (again === undefined ? notice.sent && !notice.over : again !== notice.at)
+    return;
+  if (again !== undefined && notice.over) return;
   const deliver = (
     title: string,
     kind: string,
@@ -167,15 +199,16 @@ async function tell(
       how,
     );
   // A newer one kept meanwhile stands, and has a message of its own.
-  const same = (): boolean =>
-    QuestionSql.selectNotices(sql).some(
+  const done = (): void => {
+    const kept = QuestionSql.selectNotices(sql).find(
       (n) =>
         n.person === person && n.at === notice.at && n.over === notice.over,
     );
-  const done = (): void => {
-    if (!same()) return;
+    if (kept === undefined) return;
     if (notice.over) QuestionSql.deleteNotice(sql, person);
-    else QuestionSql.setNotice(sql, { ...notice, sent: true });
+    else if (kept.title === notice.title)
+      QuestionSql.setNotice(sql, { ...kept, sent: true });
+    else sayAnew(context, kept, Date.now());
   };
   try {
     // Settled whether or not its send was heard to arrive: where there's no line, this makes none.
@@ -186,9 +219,14 @@ async function tell(
           Date.now(),
           { settled: true },
         )
-      : deliver(notice.title, "question", notice.at, {
-          push: agent.login + " is waiting for you",
-        }));
+      : deliver(
+          notice.title,
+          "question",
+          notice.at,
+          again !== undefined
+            ? {}
+            : { push: agent.login + " is waiting for you" },
+        ));
     done();
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
@@ -199,7 +237,12 @@ async function tell(
     }
     QueueSql.enqueue(
       sql,
-      { type: "question/tell", person, attempt: attempt + 1 },
+      {
+        type: "question/tell",
+        person,
+        ...(again === undefined ? {} : { again }),
+        attempt: attempt + 1,
+      },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
@@ -209,4 +252,5 @@ async function tell(
   }
 }
 
+export type { Tell };
 export { look, tell, tellAt };

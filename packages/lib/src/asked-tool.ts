@@ -126,12 +126,16 @@ function questionOf(v: unknown): AskedQuestion | undefined {
   };
 }
 
+/** The most questions read as asked at once, and so the most a reply may answer. Claude Code asks four at most. */
+const MAX_ASKS = 20;
+
 /** What the agent asks, or undefined where any of it can't be read: it's then answered where the agent runs. */
 function questionsOf(
   fields: ReadonlyMap<string, unknown>,
 ): readonly AskedQuestion[] | undefined {
   const given = fields.get("questions");
-  if (!Array.isArray(given) || given.length === 0) return undefined;
+  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_ASKS)
+    return undefined;
   const asks = given
     .map(questionOf)
     .filter((q): q is AskedQuestion => q !== undefined);
@@ -252,5 +256,5 @@ const mayAllow = (tool: string, input: string | null): boolean =>
   input !== null &&
   !["other", "question"].includes(askedTool(tool, input).kind);
 
-export { askedTool, mayAllow, sameStep };
+export { askedTool, MAX_ASKS, mayAllow, sameStep };
 export type { AskedChoice, AskedQuestion, AskedText, AskedTool };

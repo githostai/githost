@@ -480,7 +480,8 @@ of a yes. Its `input` holds one or more `questions`, each with its `options` and
 (`multiSelect`). `replies` has one entry for each, in the same order: `picked`, the options by their place from 0, the
 person's own `words`, or both. Such as `[{"picked": [1]}, {"words": "Neither: use what we have"}]`. The agent goes on with
 it as if it had been picked at its computer. Once it has, githost keeps the question and the reply as a message from
-whoever answered to the agent. A `no` closes the question unanswered.
+whoever answered to the agent. That message stays when the agent's conversation is deleted, or is too old for its
+repository to keep. A `no` closes the question unanswered.
 
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it
