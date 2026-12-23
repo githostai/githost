@@ -364,6 +364,10 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
     of: /^\.githost-runner(\/projects(\/[^/]+)?)?(\/(agents|records\.jsonl|service\.log)(\/|$)|$)/,
   },
   {
+    why: "the settings the person wrote for their agents: theirs to delete",
+    of: /^\.githost-runner\/settings\.json$/,
+  },
+  {
     why: "Claude Code does this on any day: its background service, its lists of sessions, its caches",
     of: /^\.claude\/(daemon|daemon\.log|daemon\.lock|daemon\.status\.json|jobs|cache|backups|history\.jsonl|sessions|session-env|shell-snapshots|statsig|telemetry|todos|file-history|debug|tasks|ide|dev-mods|plugins|paste-cache|stats-cache\.json|\.last-[a-z-]+(\.json)?)(\/|$)/,
   },
