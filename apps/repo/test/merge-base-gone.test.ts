@@ -477,6 +477,12 @@ describe("a stack's pull request, as the one below it merges", () => {
         land();
         await walkStep(access, "first", T0 + 7);
         expect(became(access, n)).toEqual(dropped("unknown"));
+        // It's read again by whoever's approval went, and its author has nothing to answer.
+        const waits = PullsSql.selectRow(access.context.sql, n)?.waitingOn;
+        expect(JSON.parse(waits ?? "null")).toEqual({
+          kind: "reviewers",
+          accounts: [OWNER],
+        });
       });
   });
 
