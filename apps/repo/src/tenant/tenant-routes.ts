@@ -2065,12 +2065,12 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8.
-    rows: { read: 177, written: 0 },
+    rows: { read: 178, written: 0 },
     summary:
-      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2496,7 +2496,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. `questions`: its newest open questions to people, at most 3, in repositories it reads now. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
     // At its home, 32 at most, and a row for each agent it wrote to or mentioned. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
@@ -2509,6 +2509,16 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At an agent's home, from where it asked for a key, on a seal for that agent: Waiting.Key without its agentId, the ask and the first person told who answers for the agent, or `on` null once it's over. 204, and again the same.",
+    rows: { read: 4, written: 3 },
+  },
+  {
+    aspect: "waiting",
+    method: "POST",
+    path: "/waiting/closed",
+    accepts: [principal, service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked by message, at its home. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
     rows: { read: 4, written: 3 },
   },
   {

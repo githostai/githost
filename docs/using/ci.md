@@ -148,7 +148,7 @@ An environment can ask for something before a job deploys there. The repository'
 - **Secrets.** Only a job that deploys there gets them, once the rest lets it go. One with the same name as the
   repository's takes its place.
 
-Whoever can approve it is told: a notification, and a line under **Ready for you** on Home, that goes once somebody
+Whoever can approve it is told: a notification, and a line under **Waiting for you** on Home, that goes once somebody
 answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's
 there now. A reviewer approves or rejects it there, with a note. A rejected job fails with the note as its reason.
 Whoever started the run, a person or an agent, hears it, and can put it right and run it again. A job nobody approves

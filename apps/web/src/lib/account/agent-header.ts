@@ -76,6 +76,8 @@ export interface HeaderFacts extends Pick<
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: Session.Lost | null;
+  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  readonly offline: Session.Offline | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -113,6 +115,8 @@ export interface AgentHead {
   readonly nextOnYourLogin: boolean | undefined;
   /** Its start waits on its computer, or gave up waiting: said in place of Working (heldOf). */
   readonly held: HeldShown | null;
+  /** Its computer, by name, where it sleeps on one that has gone offline: what's written waits for that (waitsFor). */
+  readonly offline: string | null;
   /** The next of its own timers, where it can still come to it (timerOf). */
   readonly timer: TimerShown | null;
   /** What its subagents are on now (tasksOf); null for none. */
@@ -339,6 +343,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     held,
+    offline: a.offline?.computer ?? null,
     timer: gone || halt !== null || personLeft ? null : timerOf(a.timer, shown),
     tasks: tasksOf(a.tasks, login, live, shown),
     owner: a.agent.owner,
@@ -539,6 +544,7 @@ export function waitsFor(
     | "state"
     | "stateKnown"
     | "held"
+    | "offline"
     | "wroteBack"
   >,
 ): string | null {
@@ -581,6 +587,9 @@ export function waitsFor(
   if (h.state.trying === true)
     return `Once you send this, githost tries to start ${h.short} again, within a minute or so.`;
   if (!h.stateKnown || h.state.why !== null) return null;
+  // Asleep, or woken and not started: either way it starts on a computer that isn't there (githost#926).
+  if (h.offline !== null)
+    return `${h.short}'s computer, ${h.offline}, is offline. ${h.short} reads this once ${h.offline} is back, or when it starts somewhere else.`;
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack !== null)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;

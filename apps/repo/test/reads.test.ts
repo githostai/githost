@@ -3121,7 +3121,12 @@ describe("what a merge got done, for Home (githost#218)", () => {
       (await tenant(
         A.org,
         "GET",
-        "/agents/home?at=" + bounds + "&since=" + String(since),
+        "/agents/home?at=" +
+          bounds +
+          "&month=" +
+          bounds +
+          "&since=" +
+          String(since),
         await principalSeal(who),
       )) as Listing.Home
     ).done;
@@ -3342,6 +3347,8 @@ describe("what there is to try, for Home (githost#716)", () => {
         A.org,
         "GET",
         "/agents/home?at=" +
+          [quarter - 900_000, quarter].join(",") +
+          "&month=" +
           [quarter - 900_000, quarter].join(",") +
           "&since=" +
           String(since),

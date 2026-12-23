@@ -13229,7 +13229,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const at = Date.now() - 60_000;
     const answer = async (tenant: string): Promise<Waiting.Waiting> =>
       (await ok(tenant, "GET", "/waiting", agent)) as Waiting.Waiting;
-    const nothing = { waiting: [], lapsed: null, elsewhere: [] };
+    const nothing = { waiting: [], questions: [], lapsed: null, elsewhere: [] };
     expect(await answer(home)).toEqual(nothing);
     expect(await answer(org)).toEqual(nothing);
 
@@ -13426,6 +13426,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
   });
@@ -13708,6 +13709,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // One it asked in stands for its kind over a later report to someone else, until it's answered.
@@ -13723,6 +13725,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).waiting).toMatchObject([
       { asks: true, until: null, person: true },
     ]);
+    // It's named by itself too, so the agent can take it back when it's answered where githost doesn't hear.
+    expect((await answer()).questions).toEqual([
+      { account: A.person, repoId: null, thing: null, at: hours(0.35) },
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);
@@ -13731,6 +13737,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // Its time run out in the last hour with no answer, it's said, until there is one.
@@ -13738,6 +13745,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: { on: "mention", account: A.person, at: hours(24.5) },
+      questions: [],
       elsewhere: [],
     });
     await tell(wrote("person", 14, [], hours(0.1)));
@@ -13778,6 +13786,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
 
@@ -13801,7 +13810,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 56, written: 0 });
+    expect({ read, written }).toEqual({ read: 58, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

@@ -620,9 +620,7 @@ function claim(
       context,
       goal,
       now,
-      agent.login +
-        " says its goal is done: " +
-        goal.sentence +
+      Inbound.goalSaidDone(agent.login, goal.sentence) +
         (body.evidence.length === 0
           ? "\n\nIt named no evidence."
           : "\n\nWhat it says shows it:\n" +

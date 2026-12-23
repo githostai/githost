@@ -153,6 +153,9 @@ function record(
       recorded++;
       if (m.direction === "received")
         ListingSql.wroteTo(sql, m.fromId, [m.accountId], m.at);
+      // The person may have been told that it asks before this was here to say in which message (needs-ops.ts).
+      else if (m.asks === true && m.toKind === "user")
+        ListingSql.tellPerson(sql, m.toId, Date.now());
     }
     for (const h of body.heard) TimelineSql.hear(sql, h);
   });

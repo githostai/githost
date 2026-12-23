@@ -250,12 +250,13 @@ export function relativeWords(ms: number, now = Date.now()): string {
   return `on ${longDate(ms)}`;
 }
 
+/** A size for people, in thousands, as pushes, plans and what storage counts say it: 4,200,000 bytes are 4.2 MB. */
 export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n < 1e3) return `${n} B`;
+  if (n < 999_950) return `${(n / 1e3).toFixed(1)} KB`;
+  if (n < 999_950_000) return `${(n / 1e6).toFixed(1)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
 }
 
 export function hue(name: string): number {

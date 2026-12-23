@@ -18,20 +18,22 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import type { LedAgent } from "./led";
+import { ledAsLeft, type LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
-import { readReady, type Question, type ReadyLine } from "./ready";
+import { readReady } from "./ready";
 import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
-import { onOf, type AskedThere } from "../account/ask-words.ts";
-import { askedThere } from "../account/asked-there.ts";
+import { onOf } from "../account/ask-words.ts";
+import { askedWords } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
+import { toTryOf, type ToTry } from "./to-try.ts";
+import { placesAsked, waitingOf, type WaitingRow } from "./waiting.ts";
 import type { Services } from "../services/request";
 
 /** A read that failed, where the viewer should have had it: its section says so (githost#135). */
@@ -60,18 +62,18 @@ export interface Home {
    * it failed, null for an agent or a stranger.
    */
   readonly needs: HomeRest.Needs | Unread | null;
-  /** What someone asked of the viewer by name, from their Inbox (./ready.ts): a few, the Inbox's order. */
-  readonly ready: readonly ReadyLine[];
-  /** More is ready than these: the rest are on Notifications. */
-  readonly readyMore: boolean;
-  /** The agents that wait for the viewer's answer to something they asked, and where (./ready.ts). */
-  readonly asking: readonly Question[];
-  /** Every ask was read, so none of those is missing. */
-  readonly askingWhole: boolean;
+  /** Everything that waits for the viewer, of what was read: their agents, and what their Inbox holds (./waiting.ts). */
+  readonly waiting: readonly WaitingRow[];
+  /** More may wait than those: the rest are on Notifications. */
+  readonly waitingMore: boolean;
+  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  readonly mentioned: number;
+  /** Everything asked of them was read, so nobody who waits is missing. */
+  readonly waitingWhole: boolean;
   /** The logins of the accounts the viewer answers for: their own and the organizations they own. Their agents are the viewer's. */
   readonly owners: readonly string[];
-  /** What's ready couldn't be read, or not all of it: Home says so, never that nothing's ready. */
-  readonly readyUnread: boolean;
+  /** What waits for them in their Inbox couldn't be read, or not all of it: Home says so, never that nothing does. */
+  readonly waitingUnread: boolean;
   /** Where "since" counts from: the start of their visit before this one; undefined on a first, UNREAD where it failed. */
   readonly seen: number | undefined | Unread;
   /** What the agents the viewer answers for said last, whoever spoke last first. */
@@ -84,8 +86,6 @@ export interface Home {
     readonly quiet: number;
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
-    /** What the viewer's Inbox holds of what was asked of them there, read or not (../account/asked-there.ts). */
-    readonly asked: readonly AskedThere[];
   };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;
@@ -95,6 +95,8 @@ export interface Home {
   readonly orders: Orders | Unread;
   /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
+  /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
+  readonly toTry: readonly ToTry[];
   /** What a merge got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
@@ -217,9 +219,34 @@ export async function readHome(
   const owners =
     answering === null ? [] : [...answering.ids, ...answering.past];
   const lines = ready === UNREAD ? [] : ready.lines;
-  const [orders, who, readable, asked] = await Promise.all([
+  const offers =
+    totals === null || totals === UNREAD ? [] : totals.to_try.offers;
+  // Where their agents asked them in a comment: those they lead, and those that somebody else started.
+  const places = [
+    ...saying.led.agents.flatMap(
+      (a) => onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null) ?? [],
+    ),
+    ...(needs === null || needs === UNREAD ? [] : placesAsked(needs)),
+  ].filter(
+    (on, k, all) =>
+      all.findIndex(
+        (x) =>
+          x.repoId === on.repoId &&
+          x.type === on.type &&
+          x.number === on.number,
+      ) === k,
+  );
+  const sent =
+    needs === null || needs === UNREAD
+      ? []
+      : needs.agents.flatMap((a) => a.message_id ?? []);
+  const [orders, who, readable, { asked, messages }] = await Promise.all([
     orUnread(readOrders(s, named)),
-    people(s, [...owners, ...told.map((a) => a.agentId)]),
+    people(s, [
+      ...owners,
+      ...told.map((a) => a.agentId),
+      ...offers.map((o) => o.author_id),
+    ]),
     // The repositories the work is in: those the agents' words name, then those of what's ready. One
     // read says which the viewer reads, and whether each one's default
     // branch passes.
@@ -227,23 +254,23 @@ export async function readHome(
       readableRepos(s, [
         ...new Set([
           ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
-          // Where an agent the viewer leads asked them in a comment: its row says where (asked-in).
+          // Where an agent asked them in a comment: its row says where.
           ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
+          ...places.map((on) => on.repoId),
           ...lines.flatMap((l) => l.repoId ?? []),
           ...(totals === null || totals === UNREAD
             ? []
             : totals.done.closed.map((c) => c.repository_id)),
+          ...offers.map((o) => o.repository_id),
         ]),
       ]),
     ),
-    // What those agents asked them, in their words: 1, and none where none did. Without it, a row still
-    // says where it asked.
-    askedThere(
-      s,
-      saying.led.agents.flatMap(
-        (a) => onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null) ?? [],
-      ),
-    ).catch(() => []),
+    // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
+    // Without it, a row still says where it asked.
+    askedWords(s, places, sent).catch(() => ({
+      asked: [],
+      messages: new Map<string, string>(),
+    })),
   ]);
   // Unread, no issue is named: the words still show.
   const names =
@@ -253,30 +280,47 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
+  const toTry = toTryOf(offers, names, (id) => who(id).login);
+  // What's there to try is said there, and not again as an issue that got done.
+  const doneToo = done.filter(
+    (d) => !toTry.some((t) => t.repo === d.repo && t.number === d.number),
+  );
+  const led = issuesReadable(saying.led.agents, names).map((a) =>
+    ledAsLeft(a, asked, s.viewerId),
+  );
   return {
     totals,
     needs,
-    ready: lines,
-    readyMore: ready !== UNREAD && ready.more,
-    asking: ready === UNREAD ? [] : ready.asking,
-    askingWhole: ready !== UNREAD && ready.whole,
+    waiting: waitingOf({
+      led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
+      needs: needs === UNREAD ? null : needs,
+      ready: lines,
+      asked,
+      messages,
+      names,
+      self: s.viewerId,
+      reader: viewer ?? "",
+    }),
+    waitingMore: ready !== UNREAD && ready.more,
+    mentioned: ready === UNREAD ? 0 : ready.mentioned,
+    waitingWhole: ready !== UNREAD && ready.whole,
     owners: owners.map((id) => who(id).login),
-    readyUnread: ready === UNREAD || ready.partial,
+    waitingUnread: ready === UNREAD || ready.partial,
     seen,
     agents: issuesReadable(told, names),
     led: {
       ...saying.led,
-      agents: issuesReadable(saying.led.agents, names),
+      agents: led,
       askedIn: names,
-      asked,
     },
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
-    done: done.slice(0, DONE_SHOWN),
+    toTry,
+    done: doneToo.slice(0, DONE_SHOWN),
     doneMore:
-      done.length > DONE_SHOWN ||
+      doneToo.length > DONE_SHOWN ||
       (totals !== null && totals !== UNREAD && totals.done.more),
     fix:
       version === null || version === UNREAD
