@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import type * as Protection from "@githost/repo/protection";
 import {
   notAllowed,
+  onceDeleted,
+  ruleAlso,
   ruleInShort,
   ruleWords,
   saysNotAllowed,
@@ -138,4 +140,70 @@ void test("a rule in a line says what a change needs to get in", () => {
     ],
   ];
   for (const [o, line] of said) assert.equal(ruleInShort(rule(o)), line);
+});
+
+const one = {
+  count: 1,
+  dismissStale: true,
+  lastPush: false,
+  codeOwners: false,
+};
+
+void test("the administrators' list says what else a rule holds, and nothing of a plain one", () => {
+  assert.deepEqual(
+    ruleAlso({ ...open, reviews: one, forcePushes: false, deletions: false }),
+    [],
+  );
+  assert.deepEqual(
+    ruleAlso({
+      ...open,
+      reviews: { ...one, codeOwners: true },
+      conversationResolution: true,
+      linearHistory: true,
+      enforceAdmins: false,
+      bypass: [7],
+      bypassTeams: [{ id: 3, slug: "pilots" }],
+    }),
+    [
+      "Also asks for code owners' approval, resolved conversations and no merge commits.",
+      "Allows force pushes and deleting the branch.",
+      "Administrators and 2 others can skip it.",
+    ],
+  );
+  assert.deepEqual(
+    ruleAlso({ ...open, forcePushes: false, deletions: false, bypass: [7] }),
+    ["1 person or team can skip it."],
+  );
+});
+
+void test("deleting a rule says what anyone who can write could then do", () => {
+  const shut = { ...open, forcePushes: false, deletions: false };
+  assert.equal(
+    onceDeleted(
+      {
+        ...shut,
+        reviews: one,
+        checks: { strict: false, contexts: ["build"], runner: [] },
+      },
+      "main",
+      true,
+    ),
+    "Anyone who can write here, agents included, can then push straight to main, without a pull request, an approval or a passing check; and replace the commits there with a force push.",
+  );
+  assert.equal(
+    onceDeleted(
+      { ...shut, reviews: { ...one, count: 0 }, blockCreations: true },
+      "release/*",
+      false,
+    ),
+    "Anyone who can write here, agents included, can then push straight to any branch that release/* covers, without a pull request; replace the commits there with a force push; delete such a branch; and start a new one.",
+  );
+  assert.equal(
+    onceDeleted(
+      { ...open, checks: { strict: false, contexts: ["build"], runner: [] } },
+      "docs",
+      false,
+    ),
+    "Anyone who can write here, agents included, can then merge into docs while its checks fail.",
+  );
 });
