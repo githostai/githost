@@ -14,6 +14,7 @@
 // Removing is judged where it's asked for and done everywhere, the home and the other copies first.
 // So a failure leaves the status listed where the caller saw it, and asking again finishes.
 import { HttpError } from "@githost/lib/http-error";
+import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { allows, can } from "../repo/can.ts";
 import { actingOf } from "../repo/acting.ts";
@@ -62,6 +63,7 @@ async function keep(
       def,
       SaidNamesOps.whenSaid(names, open, context.entity.visibility),
     );
+    ActedSql.note(context.sql, accountId, def.at);
     // Naming an issue subscribes the agent to it, as taking part would: it hears what's said there
     // until it unsubscribes itself, whatever it names next (issues-sql.ts subscribe). The one it names
     // first: the rest are named in passing.

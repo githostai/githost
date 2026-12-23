@@ -30,7 +30,8 @@ export const PEOPLE_PAGE = 100;
 export const peopleKey = (k: string): boolean =>
   /^[01]\.\d{1,16}\.[^,\s]{0,200}$/.test(k);
 
-const sourceOf = (x: Tenant.Reach.Source): PersonSource => ({
+/** A role's source, as the pages have it. */
+export const sourceOf = (x: Tenant.Reach.Source): PersonSource => ({
   kind: x.kind,
   role: x.role,
   ...(x.team === undefined ? {} : { team: x.team }),
