@@ -9694,7 +9694,7 @@ void describe("server rendering", () => {
     assert.equal(refused.status, 422);
     assert.match(
       await refused.text(),
-      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\. Nothing was saved\. Paste the key again, whole, or make a new one\.</,
     );
   });
 
