@@ -33,13 +33,28 @@ function queueLook(sql: SqlStorage): void {
     );
 }
 
-/** At the agent, in the caller's transaction: its waits end, or the one of `key`, here now and at its owner after. */
-function queueEnd(context: Account.Context, key: string | null): void {
+/**
+ * At the agent, in the caller's transaction: its waits end, or the one of `key`, here now and at its owner after.
+ * `at`: the owner a start sent again says it waited at, which is told whether or not the agent has kept a wait: one
+ * whose first refusal was lost on its way here is still named there.
+ */
+function queueEnd(
+  context: Account.Context,
+  key: string | null,
+  at?: number,
+): void {
   const { entity, sql } = context;
-  if (entity.type !== "Bot" || !WaitingStartSql.endHere(sql, key)) return;
+  if (entity.type !== "Bot") return;
+  const kept = WaitingStartSql.endHere(sql, key);
+  if (!kept && at === undefined) return;
   QueueSql.enqueue<EndMessage>(
     sql,
-    { type: "waiting-start/end", ownerId: entity.ownerId, key, attempt: 0 },
+    {
+      type: "waiting-start/end",
+      ownerId: at ?? entity.ownerId,
+      key,
+      attempt: 0,
+    },
     { priority: Queue.PRIORITY_FOREGROUND },
   );
 }

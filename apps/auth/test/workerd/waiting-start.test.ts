@@ -429,6 +429,79 @@ describe("a start with nowhere to run", () => {
     expect(await waiting()).toEqual(NONE);
   });
 
+  it("is over once its person starts the agent on their own computer, for a message and an assignment", async () => {
+    await start(assigned());
+    await start(wrote());
+    const begun = await env.AccountDomain.getByName(
+      Account.objectName({ accountId: AGENT }),
+    ).fetch("https://auth/session/machine", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("agent", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        nativeId: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+        machine: { id: "0b5e2a4c-6f1d", name: "Studio" },
+      }),
+    });
+    expect(begun.status).toBe(200);
+    expect((await sessions()).waitsToStart).toBeNull();
+    await agentSettles();
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it.each([
+    ["an assignment", assigned({ waited: { ownerId: OWNER } })],
+    ["a message", wrote({ waited: { ownerId: OWNER } })],
+  ])(
+    "is over at its owner once %s sent again is answered, though the agent kept nothing of it",
+    async (_what, again) => {
+      await start({ ...again, waited: undefined });
+      // Its refusal was lost on the way back, and the agent was started some other way since.
+      await Money.inAccount(AGENT, ({ sql }) => {
+        WaitingStartSql.endHere(sql, null);
+      });
+      await Money.inAccount(OWNER, ({ sql }) => {
+        WaitingStartSql.put(sql, again);
+      });
+      await Money.inAccount(AGENT, (context) => {
+        Money.spent(context, 20_000_000);
+      });
+      await issueStands(true);
+      await start(again);
+      await agentSettles();
+      expect(await waiting()).toEqual(NONE);
+      // And asked once more, by its kept answer.
+      await Money.inAccount(OWNER, ({ sql }) => {
+        WaitingStartSql.put(sql, again);
+      });
+      await start(again);
+      await agentSettles();
+      expect(await waiting()).toEqual(NONE);
+    },
+  );
+
+  it("is over at a revoked agent too, so one restored doesn't say that it waits", async () => {
+    await start(wrote());
+    const revoked = await call(
+      AGENT,
+      await principalSeal("person", "session"),
+      "POST",
+      "/revoke",
+    );
+    expect(revoked.status).toBeLessThan(300);
+    expect(
+      await Money.inAccount(AGENT, ({ sql }) =>
+        WaitingStartSql.selectHere(sql),
+      ),
+    ).toEqual([]);
+    await agentSettles();
+    expect(
+      await Money.inAccount(OWNER, ({ sql }) => WaitingStartSql.waitsAny(sql)),
+    ).toBe(false);
+  });
+
   it("starts nothing for an owner the agent no longer has", async () => {
     await start(wrote());
     await savesKey();

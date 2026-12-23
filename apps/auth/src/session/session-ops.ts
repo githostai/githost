@@ -3419,7 +3419,10 @@ async function startByAssign(
   const { context } = access;
   const { sql, entity } = context;
   const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
-  if (had !== undefined) return had;
+  if (had !== undefined) {
+    if (m.waited !== undefined) waitOver(context, m);
+    return had;
+  }
   const running: Session.ModStart = {
     key: m.key,
     session: null,
@@ -3428,7 +3431,7 @@ async function startByAssign(
   const live = SessionSql.selectLive(sql, entity.accountId);
   const over = await assignOver(access, m, live);
   if (over !== undefined) {
-    WaitingStartQueue.end(context, m.key);
+    waitOver(context, m);
     if (over.tell && entity.type === "Bot")
       await tellNotAssigned(access, entity, m, over.why, false, now);
     return SessionSql.insertModStart(
@@ -3438,7 +3441,8 @@ async function startByAssign(
       now,
     );
   }
-  if (live !== undefined)
+  if (live !== undefined) {
+    waitOver(context, m);
     return SessionSql.insertModStart(
       sql,
       entity.accountId,
@@ -3452,6 +3456,7 @@ async function startByAssign(
         : running,
       now,
     );
+  }
   let answer: Session.ModStart;
   try {
     const started = await assignStart(access, m, now);
@@ -3467,7 +3472,7 @@ async function startByAssign(
       throw error;
     // Started meanwhile by someone else: it hears the assignment like any running agent.
     if (error.type === "busy") {
-      WaitingStartQueue.end(context, m.key);
+      waitOver(context, m);
       return SessionSql.insertModStart(sql, entity.accountId, running, now);
     }
     const why = assignWhy(error, entity.login);
@@ -3491,7 +3496,7 @@ async function startByAssign(
         );
       return { key: m.key, session: null, why };
     }
-    WaitingStartQueue.end(context, m.key);
+    waitOver(context, m);
     answer = { key: m.key, session: null, why };
     if (entity.type === "Bot")
       await tellNotAssigned(
@@ -3513,6 +3518,11 @@ const waitedElsewhere = (
 ): boolean =>
   waited !== undefined &&
   (entity.type !== "Bot" || entity.ownerId !== waited.ownerId);
+
+/** What asked for `m` has its answer, so nothing of it waits: here, nor at its owner if it's a second try. */
+const waitOver = (context: Account.Context, m: WaitingStart.Start): void => {
+  WaitingStartQueue.end(context, m.key, m.waited?.ownerId);
+};
 
 /** A start refused for want of anywhere to run, with what asked for it waiting at the agent's owner (githost#870). */
 class StartWaits extends HttpError {}
@@ -3562,10 +3572,13 @@ async function startByMessage(
   const { context } = access;
   const { sql, entity } = context;
   const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
-  if (had !== undefined) return had;
+  if (had !== undefined) {
+    if (m.waited !== undefined) waitOver(context, m);
+    return had;
+  }
   const left = (why: string): Session.ModStart => {
     // What waited is over, if this did.
-    WaitingStartQueue.end(context, m.key);
+    waitOver(context, m);
     return { key: m.key, session: null, why };
   };
   if (waitedElsewhere(context, m)) return left("it has another owner now");

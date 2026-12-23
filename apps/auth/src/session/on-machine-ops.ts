@@ -11,6 +11,7 @@ import * as Machine from "../machine/machine.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import type * as Session from "./session.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as SessionSql from "./session-sql.ts";
 import * as SessionOps from "./session-ops.ts";
 
@@ -254,6 +255,8 @@ async function beginOrLeave(
       };
     }
     const ref = { accountId, id: SessionOps.newSessionId() };
+    // At work now, by its person's own hand: nothing waits to start it.
+    WaitingStartQueue.end(context, null);
     SessionSql.insert(
       sql,
       {
