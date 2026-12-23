@@ -142,7 +142,7 @@ export function waysFor(
             act: "Make a codespace",
           },
         ];
-  return [...codespace, computer, ...keyWay(owner, claude, maySet, org)];
+  return [...codespace, computer, ...keyWay(owner, claude, maySet)];
 }
 
 /** The API key's own way: one to add, or one kept already that this agent isn't chosen for. */
@@ -150,7 +150,6 @@ function keyWay(
   owner: { readonly login: string; readonly org: boolean },
   claude: ClaudeHere,
   maySet: boolean,
-  org: string,
 ): readonly Way[] {
   const kept = claude.containers ? claude.credential : null;
   if (!maySet || kept === null) return [];
