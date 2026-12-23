@@ -48,7 +48,7 @@ interface AccessSet {
 type UseAnswer =
   | {
       readonly may: true;
-      /** The repository is this person's own, or an organization's they're a member of. */
+      /** Its files came from this person or an organization they're in, a fork's parent's too: its setup runs unasked (starts-from.ts). */
       readonly yours: boolean;
     }
   | { readonly may: false; readonly why: "no-access" | "original" }
