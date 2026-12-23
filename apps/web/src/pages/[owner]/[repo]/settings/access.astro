@@ -17,6 +17,7 @@ import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import Icon from "../../../../components/Icon.astro";
 import IdentityMark from "../../../../components/IdentityMark.astro";
+import LoginBox from "../../../../components/LoginBox.astro";
 import LeavingKeys from "../../../../components/keys/LeavingKeys.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -199,7 +200,7 @@ const writes = (p: Permission) => order[p] <= order.push;
             ) : (
               <div class="field">
                 <label for="grant-login">Login</label>
-                <input id="grant-login" name="login" type="text" class="mono" required autocomplete="off" spellcheck="false" value={values.login} aria-describedby="grant-login-hint" />
+                <LoginBox id="grant-login" required value={values.login} describedby="grant-login-hint" org={org === null || view.orgId === null ? undefined : { id: view.orgId, login: org }} />
                 <span class="hint" id="grant-login-hint">A user's or an agent's login.</span>
               </div>
             )}

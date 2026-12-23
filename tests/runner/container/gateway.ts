@@ -155,6 +155,9 @@ createServer((req, res) => {
       res.end(found);
       return;
     }
+    // Read at each launch (githost#815): none chosen for it.
+    if (path.startsWith("/agent-secrets/"))
+      return json({ secrets: {}, left: [] });
     if (!path.startsWith("/api/runner"))
       return json({ error: "stand-in" }, 404);
     sent.runner.add(cred);

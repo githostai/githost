@@ -100,6 +100,12 @@ interface LifeRecord {
   readonly start: number;
   /** A container was started and githost hasn't been told it ended. */
   readonly up: boolean;
+  /**
+   * Its start failed while the platform still counted it as running, as Cloudflare's "internal error" leaves it for a
+   * moment (githost/githost#882). Once it's gone there was no container to tell githost of. Absent: it started, or
+   * a check found it running after all.
+   */
+  readonly unstarted?: true | undefined;
   /** When it was started, ms. */
   readonly at: number;
   /** Checks in a row that found no work. */
@@ -364,6 +370,12 @@ class ContainerLife {
     const askedAt = ports.now();
     const before = ports.read();
     if (ports.container.running && before?.up === true) {
+      // Running for the platform isn't up yet: it's gone in a moment, or the next check takes it as up.
+      if (before.unstarted === true)
+        return {
+          kind: "retry",
+          message: before.failed ?? "the container couldn't start",
+        };
       // Somebody wants a codespace that's up: as clear an act as there is.
       if (!("agentId" in of)) this.#use(before, ports.now());
       return { kind: "up", failed: before.failed };
@@ -472,7 +484,14 @@ class ContainerLife {
     } catch (error) {
       ports.forget();
       const why = "the container couldn't start (" + textOf(error) + ")";
-      ports.write({ ...record, up: ports.container.running, failed: why });
+      const running = ports.container.running;
+      ports.write({
+        ...record,
+        up: running,
+        failed: why,
+        ...(running ? { unstarted: true } : {}),
+      });
+      if (running) this.#watch(record.start);
       return error instanceof StartRefused
         ? {
             kind: error.final ? "refused" : "retry",
@@ -525,7 +544,7 @@ class ContainerLife {
     if (record === undefined) return undefined;
     // Given up on telling isn't told: githost refused that end each time. A start it refused has no end.
     const untold =
-      record.up ||
+      (record.up && record.unstarted !== true) ||
       (record.endedAt !== undefined &&
         (record.refused >= REFUSED_CALLS || record.unheardSince !== undefined));
     if (!untold) return undefined;
@@ -583,6 +602,15 @@ class ContainerLife {
   async #tell(record: LifeRecord, how: string): Promise<boolean> {
     const ports = this.#ports;
     ports.forget();
+    if (record.unstarted === true) {
+      // Whoever asked for the start has heard that it failed, and asks again. Told as an end, it would count as a crash.
+      const now = ports.read();
+      if (now?.start === record.start) {
+        ports.write({ ...now, up: false, unstarted: undefined });
+        await ports.alarmAt(null);
+      }
+      return true;
+    }
     let heard = false;
     // No answer leaves the count where it was: only an answer says whether githost still refuses.
     let refused = ports.read()?.refused ?? 0;
@@ -1012,6 +1040,9 @@ class ContainerLife {
       await this.#tellEnd(record, STOPPED);
       return;
     }
+    // Still running a check after its start failed: it came up after all, and its end is told like any other's.
+    if (record.unstarted === true)
+      ports.write({ ...record, unstarted: undefined });
     const seen = await this.#view(record.of).catch((error: unknown) => {
       console.error(
         "container check",

@@ -12,6 +12,10 @@ highest of them. A token only narrows what its account may do, for a task or a t
 
 ## Give someone access to a repository
 
+**Wherever a page asks for a login, it suggests people as you type** the first letters, and an owner's agents once you type
+the slash in `owner/`. Members of the organization come first. The line under the box says who you picked and, in an
+organization you're a member of, whether they're a member too. Look at it before you give a role: two logins can be one letter apart.
+
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 

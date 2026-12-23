@@ -425,6 +425,23 @@ body:
     }),
   );
 
+  await part("asking an agent for a mod", async () => {
+    await cut("ask-for-a-mod", "/harbor/host/mods", {
+      el: ".mod-add",
+      window: 780,
+      ready: async (p) => {
+        // Its own words, since the page's example is shown under them.
+        await p
+          .locator("#mod-words")
+          .fill("When somebody changes docs/on-call.md, tell mara.");
+        await p.locator("#mod-agent").selectOption("harbor/architect");
+        // Without the keyboard's ring.
+        await p.locator("#mod-words").blur();
+        await p.waitForTimeout(400);
+      },
+    });
+  });
+
   await part("a web page, running", async () => {
     const path = "tools/what-to-pack.html";
     const { token } = await api<{ token: string }>(
