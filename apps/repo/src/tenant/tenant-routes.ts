@@ -392,6 +392,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "reach",
+    method: "PUT",
+    path: "/reach/repo-keys",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "At whoever has the repository, from its keys object: how many keys are saved in it now, {repoId, keys}, for their Keys page to name it. 204.",
+    rows: { read: 5, written: 2 },
+  },
+  {
+    aspect: "reach",
     method: "POST",
     path: "/reach/key-names",
     accepts: [service(["repo"], "authorize")],

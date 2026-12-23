@@ -56,6 +56,17 @@ export default async function walk(w: Walk): Promise<void> {
 
   // One key, taken from everybody.
   await open("/orgs/harbor/settings/keys");
+  await says(
+    "it names the repository that keeps keys of its own, with how many",
+    /Saved in one repository.*harbor\/host \d+ keys?/,
+  );
+  check(
+    "and leads to its keys",
+    (await page
+      .getByRole("link", { name: "harbor/host", exact: true })
+      .last()
+      .getAttribute("href")) === "/harbor/host/settings/keys",
+  );
   await four("keys");
   await press(/^CLOUDFLARE_API_TOKEN/);
   await four("key");

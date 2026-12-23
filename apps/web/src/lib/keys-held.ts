@@ -166,6 +166,17 @@ export interface AccountKeyRow extends KeyHeld {
   readonly lastUsed: KeyLastUse | null;
 }
 
+/** The repositories that keep keys of their own, which the list of an account's keys hasn't. */
+export interface KeysElsewhere {
+  readonly repositories: readonly {
+    /** `owner/name`. */
+    readonly name: string;
+    readonly keys: number;
+  }[];
+  /** How many more there are; null when that wasn't counted. */
+  readonly more: number | null;
+}
+
 export interface AccountKey extends Omit<
   AccountKeyRow,
   "moreAgents" | "moreRepositories"

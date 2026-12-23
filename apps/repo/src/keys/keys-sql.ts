@@ -10,6 +10,7 @@ import migration0018 from "../../migrations/keys/0018-asked.sql";
 import migration0019 from "../../migrations/keys/0019-asks.sql";
 import migration0020 from "../../migrations/keys/0020-nearer.sql";
 import migration0021 from "../../migrations/keys/0021-asks-tell.sql";
+import migration0022 from "../../migrations/keys/0022-count-out.sql";
 import * as Inbound from "@githost/lib/inbound";
 import type { Shape } from "@githost/lib/known-keys";
 import { MAX_ASKS_OVER } from "./keys.ts";
@@ -25,6 +26,7 @@ const migrations: readonly Migration[] = [
   { aspect: "keys", version: 19, name: "asks", sql: migration0019 },
   { aspect: "keys", version: 20, name: "nearer", sql: migration0020 },
   { aspect: "keys", version: 21, name: "asks-tell", sql: migration0021 },
+  { aspect: "keys", version: 22, name: "count-out", sql: migration0022 },
 ];
 
 type KeyRow = {
@@ -567,6 +569,42 @@ function ackHomesOut(sql: SqlStorage, words: readonly HomeWord[]): void {
 
 const homesHeard = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM keys_homes_out LIMIT 1").toArray().length === 0;
+
+type CountOut = {
+  readonly marks: number;
+  readonly keys: number;
+  readonly tenantId: number;
+};
+
+/** How many keys there are and whose the repository is, both as they stand now; undefined when they've heard. */
+function selectCountOut(sql: SqlStorage): CountOut | undefined {
+  return sql
+    .exec<CountOut>(
+      "SELECT o.marks, (SELECT COUNT(*) FROM keys_saved) AS keys, h.tenant_id AS tenantId " +
+        "FROM keys_count_out o JOIN keys_home h ON h.one = o.one",
+    )
+    .toArray()[0];
+}
+
+/** Whether they're still to hear. Asked after every request here, so it reads the mark and counts nothing. */
+const countUnsaid = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM keys_count_out").toArray().length > 0;
+
+/** They heard the count as it stood at `marks`. Changed since, it stays, to be said again. */
+function ackCountOut(sql: SqlStorage, marks: number): void {
+  sql
+    .exec("DELETE FROM keys_count_out WHERE marks = ? RETURNING one", marks)
+    .toArray();
+}
+
+/** To be said though no key was saved or removed: somebody else has the repository now. */
+function markCount(sql: SqlStorage): void {
+  sql
+    .exec(
+      "INSERT INTO keys_count_out (one, marks) VALUES (1, 1) ON CONFLICT (one) DO UPDATE SET marks = marks + 1 RETURNING one",
+    )
+    .toArray();
+}
 
 /** Workflows and the mirror among a key's users, whose ids are all above these. */
 const WORKFLOWS_USER = 0;
@@ -1684,6 +1722,10 @@ export {
   deleteUsers,
   hasName,
   insertKey,
+  markCount,
+  selectCountOut,
+  countUnsaid,
+  ackCountOut,
   migrations,
   putOwner,
   selectFirstUsers,

@@ -1,0 +1,36 @@
+---
+/**
+ * The repositories that keep keys of their own, each a link to its Settings › Keys: what the list of a person's or an
+ * organization's keys leaves out, and where to look for another copy of one that leaked.
+ *
+ * Only for some to name: a repository that hasn't said yet looks like one with none, so nobody is told there are none.
+ *
+ * @example <KeysInRepositories repositories={[{ name: "ada/maps", keys: 2 }]} more={0} />
+ */
+import { plural, repoSettingsPath } from "../../lib/format";
+import type { KeysElsewhere } from "../../lib/keys-held";
+import Icon from "../Icon.astro";
+
+type Props = KeysElsewhere;
+const { repositories, more } = Astro.props;
+/** How many show before the rest fold away. */
+const FEW = 10;
+const first = repositories.slice(0, FEW);
+const rest = repositories.slice(FEW);
+---
+<section class="set-sec" aria-labelledby="in-repos-h">
+  <h2 id="in-repos-h">Saved in one repository</h2>
+  <p class="key-meta">These repositories have keys of their own, which aren't listed above. If a key leaked, look there for another copy of it, and among the secrets for workflows and codespaces, which have lists of their own.</p>
+  <ul class="key-who">
+    {first.map((r) => <li><Icon name="repo" /> <a href={repoSettingsPath(r.name, "keys")}>{r.name}</a> {plural(r.keys, "key")}</li>)}
+  </ul>
+  {rest.length > 0 && (
+    <details class="key-more">
+      <summary>{plural(rest.length, "more repository", "more repositories")}</summary>
+      <ul class="key-who">
+        {rest.map((r) => <li><Icon name="repo" /> <a href={repoSettingsPath(r.name, "keys")}>{r.name}</a> {plural(r.keys, "key")}</li>)}
+      </ul>
+    </details>
+  )}
+  {more !== 0 && <p class="key-meta">{more === null ? "More repositories than fit here have keys too." : `${plural(more, "other repository has", "other repositories have")} keys too.`}</p>}
+</section>
