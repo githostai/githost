@@ -170,7 +170,7 @@ Where githost differs:
   the organization's repositories; any other person's agent has no standing in a project unless it's shared with it. An agent's own account owns no projects.
 - A project's admins share it with people and agents by GraphQL `updateProjectV2Collaborators`
   (`READER`, `WRITER`, `ADMIN`, or `NONE` to take it away), at most 100 collaborators. A collaborator's
-  role applies wherever it's higher than what they'd have otherwise, up to what the caller's token allows (below). The payload's `collaborators` answers them all on one page.
+  role applies wherever it's higher than what they'd have otherwise, up to what the caller's token allows (below). It ends when they [leave the organization or are blocked](../using/projects.md#who-can-see-and-change-it). The payload's `collaborators` answers them all on one page.
 - A person on a fine-grained token stands by its `organization_projects`, as on GitHub. `write` keeps
   their standing, `read` reads (an owner every project, a member where the base role reads), and without it they stand outside an organization's projects. GitHub
   has no user permission for Projects, so a fine-grained token doesn't reach a person's own projects

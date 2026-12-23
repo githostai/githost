@@ -7242,7 +7242,7 @@ void describe("server rendering", () => {
     // agents it ends, whose, and what stays; turning it back on doesn't ask.
     assert.match(
       privileges,
-      /People who can write to a private repository can bring their own agent there/,
+      /People who can write to a private or internal repository can bring their own agent there/,
     );
     assert.match(privileges, /3 agents are there now\./);
     assert.match(
@@ -7256,11 +7256,11 @@ void describe("server rendering", () => {
     ).replaceAll("&#39;", "'");
     assert.match(
       turningOff,
-      /Stop people bringing their own agents to acceptance's private repositories\?/,
+      /Stop people bringing their own agents to acceptance's private and internal repositories\?/,
     );
     assert.match(
       turningOff,
-      /1 person has brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+      /1 person has brought 3 agents to its private and internal repositories\. Turning this off removes their roles there now/,
     );
     // Few enough to name: each agent, and who brought it.
     assert.match(
@@ -7273,7 +7273,7 @@ void describe("server rendering", () => {
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",
       }),
-      /People can't bring their own agents to acceptance's private repositories now\. Those already brought have lost their roles there\./,
+      /People can't bring their own agents to acceptance's private or internal repositories now\. Those already brought have lost their roles there\./,
     );
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {

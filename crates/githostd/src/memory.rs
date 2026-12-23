@@ -373,6 +373,9 @@ pub struct Saved {
     pub changed: usize,
     /// Bytes sent, compressed, the manifest included.
     pub sent: usize,
+    /// Files and folders that couldn't be read just now, though the next try may: kept as last saved, so
+    /// what was written since isn't.
+    pub unread: usize,
 }
 
 /// What a restore put back and where its time went, for githostd's record of the wake.
@@ -421,6 +424,9 @@ pub struct Memory {
     /// Whether the next save that stands lists the store and deletes the packs nothing names: what
     /// saves that failed, here or in a container before this one, left behind.
     sweep: bool,
+    /// The SHA-256 of each manifest whose write failed as far as githostd heard. One may have landed all the
+    /// same, and is then this githostd's own to write over, not another's.
+    unsure: BTreeSet<String>,
 }
 
 /// The most pages of names a sweep reads: far more packs than any agent's memory holds.
@@ -476,9 +482,56 @@ fn decompress(b: &[u8]) -> Res<Vec<u8>> {
     Ok(out)
 }
 
+/// A path or a link's target as the manifest, which is JSON, can hold it. Linux takes any bytes for a name, so a
+/// byte that isn't UTF-8 is written as a NUL, which no path has, and its two hex digits.
+#[cfg(unix)]
+fn name_of(p: &Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut out = String::new();
+    for c in p.as_os_str().as_bytes().utf8_chunks() {
+        out.push_str(c.valid());
+        for b in c.invalid() {
+            out.push_str(&format!("\0{b:02x}"));
+        }
+    }
+    Some(out)
+}
+
+/// The path a name in the manifest stands for ([`name_of`]).
+#[cfg(unix)]
+pub fn path_of(name: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let mut parts = name.split('\0');
+    let mut out = parts.next().unwrap_or_default().as_bytes().to_vec();
+    for p in parts {
+        match p.get(..2).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(b) => {
+                out.push(b);
+                out.extend_from_slice(&p.as_bytes()[2..]);
+            }
+            // Not written by `name_of`: left with its NUL, which no file system takes.
+            None => {
+                out.push(0);
+                out.extend_from_slice(p.as_bytes());
+            }
+        }
+    }
+    std::ffi::OsString::from_vec(out).into()
+}
+
+#[cfg(not(unix))]
+fn name_of(p: &Path) -> Option<String> {
+    p.to_str().map(str::to_string)
+}
+
+#[cfg(not(unix))]
+pub fn path_of(name: &str) -> PathBuf {
+    name.into()
+}
+
 /// A path from the manifest, under `root`: only plain names, so none leaves it.
 fn under(root: &Path, rel: &str) -> Res<PathBuf> {
-    let p = Path::new(rel);
+    let p = path_of(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return Err(format!("the saved memory names {rel:?}"));
     }
@@ -516,6 +569,45 @@ fn committed(dir: &Path) -> bool {
         .arg(name)
         .output()
         .is_ok_and(|o| !o.stdout.is_empty())
+}
+
+/// Whether what a read failed for passes: this process or the machine short of something. One that doesn't, such as a
+/// path too long to open, mustn't fail every save: an agent is said to be asleep only once it's saved.
+fn passes(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{Interrupted, OutOfMemory, WouldBlock};
+    #[cfg(unix)]
+    if matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE)) {
+        return true;
+    }
+    matches!(e.kind(), Interrupted | OutOfMemory | WouldBlock)
+}
+
+/// What a save found and couldn't read, which it keeps as last saved: taken for gone, a folder one read failed on
+/// would lose every copy there is.
+#[derive(Default)]
+struct Unread {
+    names: Vec<String>,
+    /// Those another try may read ([`passes`]).
+    passing: usize,
+    /// Why the first of those couldn't be.
+    why: Option<String>,
+}
+
+impl Unread {
+    fn add(&mut self, name: Option<String>, e: &std::io::Error) {
+        // Gone meanwhile: the agent is working.
+        if matches!(
+            e.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        ) {
+            return;
+        }
+        self.names.extend(name);
+        if passes(e) {
+            self.passing += 1;
+            self.why.get_or_insert_with(|| e.to_string());
+        }
+    }
 }
 
 /// Whether `rel` is `root` or under it, both relative to the memory's root.
@@ -582,7 +674,7 @@ fn put_back(store: &dyn Store, entries: &mut [(PathBuf, &mut Entry)]) -> Res<Res
             Entry::Dir { .. } => {}
             Entry::Link { to } => {
                 let _ = fs::remove_file(p);
-                os::symlink(to, p).map_err(|e| at(p, e))?;
+                os::symlink(path_of(to), p).map_err(|e| at(p, e))?;
             }
             Entry::File { parts, .. } => {
                 stats.files += 1;
@@ -702,7 +794,7 @@ impl Coming {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .values()
-            .map(|c| self.root.join(c))
+            .map(|c| self.root.join(path_of(c)))
             .collect()
     }
 }
@@ -787,9 +879,11 @@ impl Behind {
         let dest = under(&self.root, rel)?;
         let name = dest
             .file_name()
-            .and_then(|n| n.to_str())
             .ok_or_else(|| format!("{} has no name", dest.display()))?;
-        let staging = dest.with_file_name(format!(".{name}{RESTORING}"));
+        let mut beside = std::ffi::OsString::from(".");
+        beside.push(name);
+        beside.push(RESTORING);
+        let staging = dest.with_file_name(beside);
         let _ = fs::remove_dir_all(&staging);
         // Dropped with whatever it has if this fails.
         let mut staged = Staged {
@@ -803,7 +897,7 @@ impl Behind {
                 if tail.is_empty() {
                     staging.clone()
                 } else {
-                    staging.join(tail)
+                    staging.join(path_of(tail))
                 },
                 e,
             ));
@@ -880,6 +974,7 @@ impl Memory {
             sent: BTreeMap::new(),
             sent_packs: BTreeMap::new(),
             sweep: true,
+            unsure: BTreeSet::new(),
         }
     }
 
@@ -1095,8 +1190,7 @@ impl Memory {
         p.strip_prefix(&self.root)
             .ok()
             .or_else(|| p.strip_prefix(self.root.canonicalize().ok()?).ok())
-            .and_then(|r| r.to_str())
-            .map(str::to_string)
+            .and_then(name_of)
     }
 
     /// Let go of the clones at `path` or inside it that aren't back yet: they don't come back, and the
@@ -1129,7 +1223,7 @@ impl Memory {
     fn step_aside(&mut self) {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         for to in pending.values_mut() {
-            if fs::symlink_metadata(self.root.join(&*to)).is_err() {
+            if fs::symlink_metadata(self.root.join(path_of(to))).is_err() {
                 continue;
             }
             let from = to.clone();
@@ -1140,7 +1234,7 @@ impl Memory {
                 } else {
                     format!("{from}{ASIDE}-{n}")
                 };
-                if fs::symlink_metadata(self.root.join(&name)).is_err()
+                if fs::symlink_metadata(self.root.join(path_of(&name))).is_err()
                     && !self.last.entries.contains_key(&name)
                 {
                     break name;
@@ -1180,29 +1274,50 @@ impl Memory {
 
     /// Every file, folder and link under the root but what's skipped, by its path there. Sockets,
     /// pipes and devices aren't kept, nor a name that isn't UTF-8.
-    fn walk(&self) -> BTreeMap<String, fs::Metadata> {
+    /// What's in the home now, and what of it couldn't be read, by name. An error: the home itself couldn't be,
+    /// which says nothing of what's in it.
+    fn walk(&self) -> Res<(BTreeMap<String, fs::Metadata>, Unread)> {
         let pending: Vec<PathBuf> = self.clones_coming();
         let mut out = BTreeMap::new();
+        let mut unread = Unread::default();
         let mut dirs = vec![self.root.clone()];
         // The objects of clones kept without them, and what a wake fills them from.
         let mut lean: Vec<PathBuf> = Vec::new();
         while let Some(d) = dirs.pop() {
-            let Ok(list) = fs::read_dir(&d) else { continue };
-            for e in list.flatten() {
-                let p = e.path();
+            let list = match fs::read_dir(&d) {
+                Ok(list) => list,
+                Err(e) if d == self.root => return Err(format!("the home folder: {e}")),
+                Err(e) => {
+                    unread.add(self.rel(&d), &e);
+                    continue;
+                }
+            };
+            for e in list {
+                let p = match e {
+                    Ok(e) => e.path(),
+                    Err(e) if d == self.root => return Err(format!("the home folder: {e}")),
+                    Err(e) => {
+                        unread.add(self.rel(&d), &e);
+                        continue;
+                    }
+                };
                 if self.skip.contains(&p)
                     || !self.wanted(&p)
                     || lean.contains(&p)
                     || pending.contains(&p)
                     || p.file_name()
-                        .and_then(|n| n.to_str())
+                        .map(|n| n.to_string_lossy())
                         .is_some_and(|n| n.ends_with(RESTORING))
                 {
                     continue;
                 }
                 // It may be gone by now: the agent is working.
-                let Ok(m) = fs::symlink_metadata(&p) else {
-                    continue;
+                let m = match fs::symlink_metadata(&p) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        unread.add(self.rel(&p), &e);
+                        continue;
+                    }
                 };
                 let t = m.file_type();
                 if !(t.is_dir() || t.is_file() || t.is_symlink()) {
@@ -1232,18 +1347,18 @@ impl Memory {
                 if t.is_dir() {
                     dirs.push(p.clone());
                 }
-                if let Some(rel) = p.strip_prefix(&self.root).ok().and_then(|r| r.to_str()) {
-                    out.insert(rel.to_string(), m);
+                if let Some(rel) = p.strip_prefix(&self.root).ok().and_then(name_of) {
+                    out.insert(rel, m);
                 }
             }
         }
-        out
+        Ok((out, unread))
     }
 
     /// Keep the memory as it is now. Sends nothing when nothing changed.
     pub fn save(&mut self) -> Res<Saved> {
         self.step_aside();
-        let found = self.walk();
+        let (found, mut unread) = self.walk()?;
         // Clones not back yet: their saved entries, as they were.
         let coming: Vec<String> = self
             .pending
@@ -1256,7 +1371,10 @@ impl Memory {
             .last
             .entries
             .iter()
-            .filter(|(rel, _)| coming.iter().any(|c| under_rel(rel, c)))
+            .filter(|(rel, _)| {
+                coming.iter().any(|c| under_rel(rel, c))
+                    || (unread.names.iter().any(|u| under_rel(rel, u)) && !found.contains_key(*rel))
+            })
             .map(|(r, e)| (r.clone(), e.clone()))
             .collect();
         // A file kept as it is: same size, mode and change time as when its bytes were sent.
@@ -1322,22 +1440,32 @@ impl Memory {
         found.sort_by_key(|(rel, _)| !(self.first)(rel));
         let sending = (|| -> Res<()> {
             for (rel, m) in found.iter().copied() {
-                let path = self.root.join(rel);
+                let path = self.root.join(path_of(rel));
                 let e = if m.is_dir() {
                     Entry::Dir { mode: m.mode() }
                 } else if m.is_symlink() {
-                    let Ok(to) = fs::read_link(&path) else {
+                    let Some(to) = fs::read_link(&path).ok().and_then(|to| name_of(&to)) else {
                         continue;
                     };
-                    let Some(to) = to.to_str() else { continue };
-                    Entry::Link { to: to.into() }
+                    Entry::Link { to }
                 } else if let Some(e) = kept.remove(rel) {
                     saved.files += 1;
                     e
                 } else {
-                    // Gone, or closed to us: left out, rather than failing everything else's save.
-                    let Ok(f) = fs::File::open(&path) else {
-                        continue;
+                    // Gone: left out. Not to be read: as last saved, rather than failing everything else's save.
+                    let f = match fs::File::open(&path) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            let was = unread.names.len();
+                            unread.add(Some(rel.clone()), &e);
+                            if unread.names.len() > was
+                                && let Some(before @ Entry::File { .. }) =
+                                    self.last.entries.get(rel)
+                            {
+                                next.entries.insert(rel.clone(), before.clone());
+                            }
+                            continue;
+                        }
                     };
                     let parts = packer.add(f)?;
                     saved.files += 1;
@@ -1382,6 +1510,14 @@ impl Memory {
             self.sweep = true;
             return Err(e);
         }
+        saved.unread = unread.passing;
+        if let Some(why) = &unread.why {
+            // Neither its name nor anything of it: githostd's stderr counts as published.
+            eprintln!(
+                "githost-runner: {} kept as last saved: {why}",
+                unread.passing
+            );
+        }
         if done.is_empty() && saved.changed == 0 && !shape_changed && self.last.version == VERSION {
             return Ok(saved);
         }
@@ -1402,32 +1538,31 @@ impl Memory {
             }
         }
         let z = compress(&serde_json::to_vec(&next).map_err(|e| e.to_string())?)?;
-        let put = self.store.put_if(MANIFEST, &z, &self.tag).inspect_err(|_| {
-            // Whether it landed isn't known: what it would have used stays, for the next save
-            // and for the sweep.
-            self.sweep = true;
-            for (rel, e) in &next.entries {
-                if matches!(e, Entry::File { parts, .. } if parts.iter().any(|p| next.packs.contains_key(&p.pack))) {
-                    self.sent.insert(rel.clone(), e.clone());
-                }
+        self.tag = match self.write_manifest(&z) {
+            Ok(Some(tag)) => tag,
+            Ok(None) => {
+                return Err(
+                    "another githost-runner saved this agent's memory since this one read it: \
+                     not saved, and nothing deleted"
+                        .into(),
+                );
             }
-            self.sent_packs.extend(next.packs.clone());
-        })?;
-        self.tag = match put {
-            Put::Stored(tag) => tag.map_or(Expect::Any, Expect::At),
-            // A write that landed but whose answer was lost looks the same on its retry: it's ours
-            // when what's there is what we wrote.
-            Put::Lost => match self.store.get_tagged(MANIFEST)? {
-                Some((there, tag)) if there == z => tag.map_or(Expect::Any, Expect::At),
-                _ => {
-                    return Err(
-                        "another githost-runner saved this agent's memory since this one read it: \
-                         not saved, and nothing deleted"
-                            .into(),
-                    );
+            Err(e) => {
+                // Whether it landed isn't known: what it would have used stays, for the next save
+                // and for the sweep.
+                self.unsure.insert(sha256(&z));
+                self.sweep = true;
+                for (rel, e) in next.entries {
+                    if matches!(&e, Entry::File { parts, .. } if parts.iter().any(|p| next.packs.contains_key(&p.pack)))
+                    {
+                        self.sent.insert(rel, e);
+                    }
                 }
-            },
+                self.sent_packs.extend(next.packs);
+                return Err(e);
+            }
         };
+        self.unsure.clear();
         saved.sent += z.len();
         // The new manifest stands: what only the old one used can go, and what saves that failed
         // sent and it doesn't use. One left behind is only storage, and the next sweep's.
@@ -1446,6 +1581,31 @@ impl Memory {
             eprintln!("githost-runner: not swept: {e}");
         }
         Ok(saved)
+    }
+
+    /// Write the manifest over the one this githostd last read or wrote: the version it's then at. None:
+    /// another githostd has written one since, which stands.
+    fn write_manifest(&self, z: &[u8]) -> Res<Option<Expect>> {
+        let mut over = self.tag.clone();
+        loop {
+            if let Put::Stored(tag) = self.store.put_if(MANIFEST, z, &over)? {
+                return Ok(Some(tag.map_or(Expect::Any, Expect::At)));
+            }
+            // A write that landed but whose answer was lost looks the same: it's ours when what's there is
+            // what we wrote, now or in a save that failed.
+            let Some((there, tag)) = self.store.get_tagged(MANIFEST)? else {
+                return Ok(None);
+            };
+            let at = tag.map_or(Expect::Any, Expect::At);
+            if there == z {
+                return Ok(Some(at));
+            }
+            // The same version again would be refused again.
+            if !self.unsure.contains(&sha256(&there)) || at == over {
+                return Ok(None);
+            }
+            over = at;
+        }
     }
 
     /// Delete every pack the manifest that stands doesn't name. Safe once that manifest is this
@@ -1494,6 +1654,10 @@ mod tests {
         versions: Arc<Mutex<BTreeMap<String, u64>>>,
         /// The next conditional write lands, but its answer is lost: its retry is refused.
         answer_lost: Arc<Mutex<bool>>,
+        /// Conditional writes that land and then fail as far as githostd hears: every try's answer lost.
+        cut_off: Arc<Mutex<usize>>,
+        /// Reads of the manifest still to fail: a connection that isn't back yet.
+        unreadable: Arc<Mutex<usize>>,
         /// Packs still to be stored before the rest are refused: a connection that goes mid-save.
         packs_left: Arc<Mutex<Option<usize>>>,
         /// Packs stored, all told.
@@ -1537,6 +1701,11 @@ mod tests {
             Ok(())
         }
         fn get_tagged(&self, name: &str) -> Res<Option<(Vec<u8>, Option<String>)>> {
+            let mut unreadable = self.unreadable.lock().unwrap();
+            if *unreadable > 0 {
+                *unreadable -= 1;
+                return Err("connection reset".into());
+            }
             let tag = self.versions.lock().unwrap().get(name).map(u64::to_string);
             Ok(self.get(name)?.map(|b| (b, tag)))
         }
@@ -1554,6 +1723,11 @@ mod tests {
             let mut versions = self.versions.lock().unwrap();
             let v = versions.entry(name.into()).or_insert(0);
             *v += 1;
+            let mut cut_off = self.cut_off.lock().unwrap();
+            if *cut_off > 0 {
+                *cut_off -= 1;
+                return Err("connection reset".into());
+            }
             if std::mem::take(&mut *self.answer_lost.lock().unwrap()) {
                 return Ok(Put::Lost);
             }
@@ -1814,6 +1988,148 @@ mod tests {
         m.save().unwrap();
         assert!(mem(&b, &store).restore().unwrap());
         assert_eq!(fs::read(b.join("notes")).unwrap(), b"three");
+    }
+
+    #[test]
+    fn a_save_that_failed_though_it_landed_doesnt_stop_the_ones_after_it() {
+        for (cut_off, answer_lost, unreadable) in [(1, false, 0), (2, false, 0), (0, true, 1)] {
+            let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+            fs::write(a.join("notes"), b"one").unwrap();
+            let mut m = mem(&a, &store);
+            assert!(!m.restore().unwrap());
+            m.save().unwrap();
+            *store.cut_off.lock().unwrap() = cut_off;
+            *store.answer_lost.lock().unwrap() = answer_lost;
+            *store.unreadable.lock().unwrap() = unreadable;
+            for i in 0..cut_off.max(unreadable) {
+                fs::write(a.join("notes"), format!("two {i}")).unwrap();
+                m.save().unwrap_err();
+            }
+            // The connection is back, and the work went on meanwhile.
+            fs::write(a.join("notes"), b"three!").unwrap();
+            m.save().unwrap();
+            fs::write(a.join("more"), b"four").unwrap();
+            m.save().unwrap();
+            assert!(mem(&b, &store).restore().unwrap());
+            assert_eq!(fs::read(b.join("notes")).unwrap(), b"three!");
+            assert_eq!(fs::read(b.join("more")).unwrap(), b"four");
+        }
+    }
+
+    #[test]
+    fn a_save_that_failed_though_it_landed_still_gives_way_to_another_githostds() {
+        let (a, b, c, store) = (dir("a"), dir("b"), dir("c"), Fake::default());
+        fs::write(a.join("notes"), b"one").unwrap();
+        let mut old = mem(&a, &store);
+        assert!(!old.restore().unwrap());
+        *store.cut_off.lock().unwrap() = 1;
+        old.save().unwrap_err();
+        let mut new = mem(&b, &store);
+        assert!(new.restore().unwrap());
+        fs::write(b.join("notes"), b"two, from the new container").unwrap();
+        new.save().unwrap();
+        fs::write(a.join("notes"), b"three").unwrap();
+        let e = old.save().unwrap_err();
+        assert!(e.contains("another githost-runner"), "{e}");
+        assert!(mem(&c, &store).restore().unwrap());
+        assert_eq!(
+            fs::read(c.join("notes")).unwrap(),
+            b"two, from the new container"
+        );
+    }
+
+    #[test]
+    fn what_cant_be_read_stays_as_it_was_last_saved() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::create_dir_all(a.join("work/deep")).unwrap();
+        fs::write(a.join("work/deep/plan"), b"a week of it").unwrap();
+        fs::write(a.join("notes"), b"kept").unwrap();
+        fs::write(a.join("gone"), b"deleted by its agent").unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        let mode = |p: &str, mode| set_mode(&a.join(p), mode).unwrap();
+        mode("work", 0);
+        mode("notes", 0);
+        if fs::File::open(a.join("notes")).is_ok() {
+            // Root reads it whatever its mode.
+            return;
+        }
+        fs::remove_file(a.join("gone")).unwrap();
+        m.save().unwrap();
+        m.save().unwrap();
+        mode("work", 0o755);
+        assert!(mem(&b, &store).restore().unwrap());
+        // Back with the modes they were saved with.
+        set_mode(&b.join("work"), 0o755).unwrap();
+        set_mode(&b.join("notes"), 0o600).unwrap();
+        assert_eq!(fs::read(b.join("work/deep/plan")).unwrap(), b"a week of it");
+        assert_eq!(fs::read(b.join("notes")).unwrap(), b"kept");
+        assert!(!b.join("gone").exists());
+    }
+
+    #[test]
+    fn a_folder_too_deep_to_ever_read_doesnt_fail_every_save() {
+        let (a, store) = (dir("a"), Fake::default());
+        fs::write(a.join("notes"), b"kept").unwrap();
+        // Made from inside, as a path this long can't be named.
+        let made = std::process::Command::new("/bin/sh")
+            .current_dir(&*a)
+            .args(["-c", "n=$(printf '%0200d' 0); i=0; while [ $i -lt 25 ]; do mkdir $n && cd -P $n || exit 0; i=$((i+1)); done"])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let mut m = mem(&a, &store);
+        assert_eq!(m.save().unwrap().unread, 0);
+        assert!(m.last.entries.contains_key("notes") && m.last.entries.len() > 3);
+        for e in [libc::EMFILE, libc::ENFILE, libc::ENOMEM] {
+            assert!(passes(&std::io::Error::from_raw_os_error(e)));
+        }
+        for e in [libc::ENAMETOOLONG, libc::EACCES, libc::ELOOP, libc::EIO] {
+            assert!(!passes(&std::io::Error::from_raw_os_error(e)));
+        }
+        let _ = std::process::Command::new("rm")
+            .arg("-rf")
+            .arg(&*a)
+            .status();
+    }
+
+    #[test]
+    fn a_home_that_isnt_there_is_an_error_and_never_saved_as_empty() {
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        fs::create_dir_all(a.join("home")).unwrap();
+        fs::write(a.join("home/notes"), b"one").unwrap();
+        let mut m = mem(&a.join("home"), &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        fs::rename(a.join("home"), a.join("elsewhere")).unwrap();
+        m.save().unwrap_err();
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(fs::read(b.join("notes")).unwrap(), b"one");
+    }
+
+    /// Linux takes any bytes for a name; macOS refuses these.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_that_arent_utf8_come_back() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let (a, b, store) = (dir("a"), dir("b"), Fake::default());
+        let folder = OsStr::from_bytes(b"caf\xe9");
+        let file = OsStr::from_bytes(b"r\xe9sum\xe9 1.txt");
+        fs::create_dir_all(a.join(folder)).unwrap();
+        fs::write(a.join(folder).join(file), b"a week of it").unwrap();
+        std::os::unix::fs::symlink(folder, a.join("link")).unwrap();
+        let mut m = mem(&a, &store);
+        assert!(!m.restore().unwrap());
+        m.save().unwrap();
+        assert_eq!(m.save().unwrap().sent, 0);
+        assert!(mem(&b, &store).restore().unwrap());
+        assert_eq!(
+            fs::read(b.join(folder).join(file)).unwrap(),
+            b"a week of it"
+        );
+        assert_eq!(fs::read_link(b.join("link")).unwrap(), folder);
     }
 
     #[test]

@@ -102,7 +102,7 @@ const who = over === null ? "" : over.byViewer ? "You" : (over.by ?? "Someone");
         )}
         {saved !== null && <KeyUntil until={until} why={problems.until} />}
         <p class="key-plain">{agent} can use the key until you take it away, under Keys, and so can any agent below {agent} that {agent} passes the key to.{directed !== undefined && ` ${directed}`}</p>
-        <KeyWhy id="key-form-why" why={problems.form ?? problems.agent} />
+        <KeyWhy id="key-form-why" why={problems.form ?? problems.agent ?? problems.name} />
       </div>
       <div class="set-foot">
         <Button href={`${here}?no=1#no`}>Don't give it…</Button>

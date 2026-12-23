@@ -77,7 +77,8 @@ At your own account a secret also says which of your agents use it:
   `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, which start with all of them.
 - `selected_agent_ids`: the agents it's for.
 - `GET` and `PUT …/:name/agents`, and `PUT` and `DELETE …/:name/agents/:agent_id`, work as GitHub's
-  `/repositories` routes do.
+  `/repositories` routes do. While a secret is for `all` of them, `DELETE` is 409: say which with
+  `PUT …/:name/agents` first, which also makes it `selected`.
 - You can also choose an agent's secrets as you make it (`secrets`, [Agents](accounts.md#agents-that-make-agents)),
   and an agent can pass on what it uses to those it makes. `DELETE …/agents/:agent_id` takes the secret from
   that agent and from every one it passed it on to, but for those you gave it to yourself. A saved list

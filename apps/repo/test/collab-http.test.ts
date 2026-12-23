@@ -3401,6 +3401,18 @@ describe("what a repository's mods may send, over HTTP", () => {
     // Taking it back only narrows.
     expect((await call(stub, MEMBER, "DELETE", path)).status).toBe(204);
     expect(await origins()).toEqual([]);
+
+    // Deleting the secret ends it too: one a writer sets later under its name isn't the mods'.
+    expect((await call(stub, ADMIN, "PUT", path, first)).status).toBe(201);
+    await runInDurableObject(stub, async (instance: RepoDomain) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("not constructed");
+      const access = { context, claims: undefined, iss: undefined };
+      CiSecretsOps.deleteSecret(access, "TOKEN", 2);
+      const again = await CiSecretsOps.sealedFor(context, "w");
+      await CiSecretsOps.putSecret(access, "TOKEN", again, 3);
+    });
+    expect(await origins()).toEqual([]);
   });
 });
 

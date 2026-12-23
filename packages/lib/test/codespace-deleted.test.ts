@@ -103,6 +103,27 @@ void describe("what went with a deleted codespace", () => {
     });
   });
 
+  void it("goes by a look taken as it was deleted before any older one, unless that had no room for every clone", () => {
+    const folders = {
+      folders: [folder({ unpushed: look([clone({ commits: 1 })]) })],
+      more: 0,
+    };
+    const now = look([clone({ commits: 3, files: 1 })], { at: 9 });
+    const found = foundThere("ada/scout", folders, null, now);
+    assert.deepEqual(found, {
+      lookedAt: 9,
+      commits: 3,
+      files: 1,
+      stashes: 0,
+      loose: 0,
+      whole: true,
+    });
+    const full = { ...now, more: 4 };
+    assert.equal(foundThere("ada/scout", folders, null, full)?.commits, 1);
+    // Nothing older to go by.
+    assert.equal(foundThere("ada/scout", undefined, null, full)?.commits, 3);
+  });
+
   void it("knows nothing where nobody looked, and never says it was everything where the look stopped short", () => {
     assert.equal(foundThere("ada/scout", undefined, null), null);
     assert.equal(lostThere(null), false);
