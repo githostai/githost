@@ -125,7 +125,8 @@ function askShape(
           {
             author: names?.accounts.get(m.by)?.login ?? null,
             quote,
-            html_url: links.html_url + anchorOf(m.wrote),
+            html_url:
+              links.html_url + (m.wrote === null ? "" : anchorOf(m.wrote)),
           },
         ];
   });

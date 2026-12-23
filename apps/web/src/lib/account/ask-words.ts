@@ -14,7 +14,7 @@ export interface AskedThere extends On {
     readonly by: number;
     readonly passages: readonly string[];
     /** Which comment, review comment or review it is, for a link that opens at it. */
-    readonly wrote: Wrote;
+    readonly wrote: Wrote | null;
   }[];
   /** Since when nobody waits on the reader there, and whether they wrote there; else the question was put away. Null while somebody does. */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
@@ -67,7 +67,7 @@ export function onOf(repoId: number | null, thing: string | null): On | null {
 /** A question in its words, and what it was written in. */
 export interface AskWords {
   readonly words: string;
-  readonly wrote: Wrote;
+  readonly wrote: Wrote | null;
 }
 
 /**
