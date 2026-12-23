@@ -82,6 +82,12 @@ export function kept(
   return d?.login === login ? d : undefined;
 }
 
+/** Whether what was kept is an approval of what merges into `base`. One that wasn't kept was given for nobody knows what. */
+export const approves = (
+  words: BoxDraft | undefined,
+  base: string | undefined,
+): boolean => words?.choice === "APPROVE" && words.base === base;
+
 export function drop(store: Store, at: string): void {
   store.removeItem(PREFIX + at);
 }
