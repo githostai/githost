@@ -65,6 +65,12 @@ export default async function walk(w: Walk): Promise<void> {
 
   await open("/settings/keys");
   await says("nothing saved", /No keys yet/);
+  check(
+    "harbor's keys are a press away",
+    (await page
+      .locator('main a[href="/orgs/harbor/settings/keys"]')
+      .innerText()) === "harbor's keys",
+  );
   await four("me-empty");
   await open(
     "/settings/keys/new?" +
@@ -175,6 +181,18 @@ export default async function walk(w: Walk): Promise<void> {
     /harbor\/lead and agents working in harbor\/host can use it\. An agent named here/,
   );
   await four("org-key-saved");
+  // An agent's page names a key it has through a repository, and says it once where the agent was given it too.
+  await open("/agents/harbor/box-trial-9");
+  await says(
+    "its page names the key it has while it works there",
+    /DEPLOY_TOKEN harbor's, only while it works in harbor\/host/,
+  );
+  await four("agent-through");
+  await open("/agents/harbor/lead");
+  await says(
+    "lead has it everywhere, said once",
+    /DEPLOY_TOKEN harbor's, wherever it works(?!.*DEPLOY_TOKEN harbor's, only)/,
+  );
   // A nearer key of the same name, for the same agent.
   await open("/harbor/host/settings/keys/new?agent=harbor/lead");
   await page.fill("#key-name", "DEPLOY_TOKEN");

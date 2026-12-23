@@ -1120,7 +1120,7 @@ function agentRepos(
   // Only what the viewer's token reaches, whoever it reads as (main's tokenHandles).
   const only = TenantAuth.reposWithin(TenantAuth.principalOf(access));
   const made = MadeOps.of(context, q.accountId);
-  const home: Views.AgentRepo[] = ReachSql.rankedRepos(
+  const ranked = ReachSql.rankedRepos(
     sql,
     q.accountId,
     reader.chain,
@@ -1129,11 +1129,39 @@ function agentRepos(
     after,
     through,
     q.limit + 1,
-  ).flatMap((r) => {
+  );
+  const ids = ranked.map((r) => r.repoId);
+  const here = ViewsSql.selectGivenHere(sql, q.accountId, ids);
+  const viewer = TenantAuth.principalOf(access);
+  const administers = new Set(
+    ReachSql.rankedRepos(
+      sql,
+      viewer.id,
+      viewer.chain,
+      null,
+      ids,
+      0,
+      null,
+      ids.length,
+    )
+      .filter((r) => r.rank >= ReachSql.rankOf("admin"))
+      .map((r) => r.repoId),
+  );
+  const home: Views.AgentRepo[] = ranked.flatMap((r) => {
     const role = ReachSql.roleAt(r.rank);
-    return role === null
+    const facts = here.get(r.repoId);
+    return role === null || facts === undefined
       ? []
-      : [{ repoId: r.repoId, tenantId, role, effective: true }];
+      : [
+          {
+            repoId: r.repoId,
+            tenantId,
+            role,
+            effective: true,
+            isPublic: facts.isPublic,
+            mayChange: facts.given && administers.has(r.repoId),
+          },
+        ];
   });
   const elsewhere: Views.AgentRepo[] = ViewsSql.selectGrants(
     sql,
@@ -1143,7 +1171,12 @@ function agentRepos(
     q.limit + 1,
     reader.elsewhere === "public",
     only,
-  ).map((g) => ({ ...g, effective: false }));
+  ).map(({ public: isPublic, ...g }) => ({
+    ...g,
+    effective: false,
+    isPublic: isPublic === 1,
+    mayChange: false,
+  }));
   const merged = [...home, ...elsewhere].sort((a, b) => a.repoId - b.repoId);
   const page = merged.slice(0, q.limit);
   const last = page.at(-1);
@@ -1173,29 +1206,46 @@ function agentWrites(
   const { sql } = context;
   const write = ReachSql.rankOf("write");
   const grantedId = MadeOps.of(context, accountId)?.anchorId ?? accountId;
-  const writes = (ids: readonly number[]): number[] => [
-    ...ReachSql.rankedRepos(sql, accountId, [], null, ids, 0, null, ids.length)
-      .filter((r) => r.rank >= write)
-      .map((r) => r.repoId),
-    ...ViewsSql.selectGrants(sql, grantedId, 0, null, ids.length, false, ids)
-      .filter((g) => ReachSql.rankOf(g.role) >= write)
-      .map((g) => g.repoId),
+  const held = (
+    ids: readonly number[],
+  ): { readonly repoId: number; readonly rank: number }[] => [
+    ...ReachSql.rankedRepos(sql, accountId, [], null, ids, 0, null, ids.length),
+    ...ViewsSql.selectGrants(
+      sql,
+      grantedId,
+      0,
+      null,
+      ids.length,
+      false,
+      ids,
+    ).map((g) => ({ repoId: g.repoId, rank: ReachSql.rankOf(g.role) })),
   ];
-  const every = ReachSql.heldAll(sql, accountId) >= write;
+  const writesOf = (of: ReturnType<typeof held>): number[] =>
+    of.filter((r) => r.rank >= write).map((r) => r.repoId);
+  const all = ReachSql.heldAll(sql, accountId);
   const own = ViewsSql.selectOwnRows(
     sql,
     accountId,
     grantedId,
     Views.WRITES_LOOKED,
   );
-  const all = [...new Set(writes(own))].sort((a, b) => a - b);
+  const cut = own.length === Views.WRITES_LOOKED;
+  const has = held(own);
+  const writes = [...new Set(writesOf(has))].sort((a, b) => a - b);
+  const reads = new Set(
+    has.filter((r) => ReachSql.roleAt(r.rank) !== null).map((r) => r.repoId),
+  );
+  const [one] = writes.length > 0 ? writes : reads;
+  const alone =
+    !cut &&
+    (writes.length > 0
+      ? writes.length === 1 && all < write
+      : reads.size === 1 && ReachSql.roleAt(all) === null);
   return {
-    among: among.length === 0 ? [] : writes(among),
-    first: all.slice(0, Views.WRITES_NAMED),
-    several:
-      every ||
-      all.length > Views.WRITES_NAMED ||
-      own.length === Views.WRITES_LOOKED,
+    among: among.length === 0 ? [] : writesOf(held(among)),
+    first: writes.slice(0, Views.WRITES_NAMED),
+    several: all >= write || writes.length > Views.WRITES_NAMED || cut,
+    only: alone ? (one ?? null) : null,
   };
 }
 

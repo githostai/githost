@@ -404,6 +404,8 @@ type GrantRow = {
   readonly repoId: number;
   readonly tenantId: number;
   readonly role: Reach.Role;
+  /** Whether the repository is public at its Tenant: 1 or 0. */
+  readonly public: number;
 };
 
 /**
@@ -422,7 +424,7 @@ function selectGrants(
 ): GrantRow[] {
   return sql
     .exec<GrantRow>(
-      "SELECT repo_id AS repoId, tenant_id AS tenantId, role FROM received_grants " +
+      "SELECT repo_id AS repoId, tenant_id AS tenantId, role, public FROM received_grants " +
         "WHERE account_id = ? AND repo_id > ?" +
         (through === null ? "" : " AND repo_id <= ?") +
         (publicOnly ? " AND public = 1" : "") +
@@ -437,6 +439,36 @@ function selectGrants(
       limit,
     )
     .toArray();
+}
+
+/** Of `repoIds`, those kept here: whether each is public, and whether `accountId` has a role given there. */
+function selectGivenHere(
+  sql: SqlStorage,
+  accountId: number,
+  repoIds: readonly number[],
+): ReadonlyMap<
+  number,
+  { readonly isPublic: boolean; readonly given: boolean }
+> {
+  return new Map(
+    sql
+      .exec<{
+        readonly repoId: number;
+        readonly isPublic: number;
+        readonly given: number;
+      }>(
+        "SELECT r.repo_id AS repoId, r.visibility = 'public' AS isPublic, " +
+          "EXISTS (SELECT 1 FROM access a WHERE a.repo_id = r.repo_id AND a.account_id = ?) AS given " +
+          "FROM repos r WHERE r.repo_id IN (SELECT value FROM json_each(?))",
+        accountId,
+        JSON.stringify(repoIds),
+      )
+      .toArray()
+      .map((r) => [
+        r.repoId,
+        { isPublic: r.isPublic === 1, given: r.given === 1 },
+      ]),
+  );
 }
 
 /** The repositories an agent has a row on here, and those `grantedId` was granted elsewhere, by id, at most `limit`. */
@@ -815,6 +847,7 @@ export {
   removeGrant,
   removeGrantsFrom,
   selectGrants,
+  selectGivenHere,
   selectOwnRows,
   patterns,
   viewsMigrations as migrations,

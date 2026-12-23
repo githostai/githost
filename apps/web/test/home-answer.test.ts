@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   answerOf,
   moreWords,
+  needSaid,
   troublesOf,
   usualOf,
 } from "../src/lib/home/answer.ts";
@@ -710,4 +711,50 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
+});
+
+void test("a list of one need says what Home's entry says, whoever could put it right, and leaves out those that wait for a lead", () => {
+  const unheard = { need: "unheard" as const };
+  const some = needs(
+    [
+      group(null, 6, { ...unheard, owner: "harbor" }),
+      group(null, 2, { ...unheard, owner: "tides" }),
+      group("budget", 3, { yours: true }),
+      group("budget", 4, { lead: bot("harbor/lead") }),
+      group("budget", 1, { about: bot("harbor/scout") }),
+      group(null, 2, { need: "asks" }),
+    ],
+    [agent("harbor/pack-upkeep", null, unheard)],
+  );
+  const say = (need: string, why: string | null = null) =>
+    needSaid(some, { need, why }, "mara", when);
+  assert.deepEqual(
+    [say("unheard")?.title, say("unheard")?.count],
+    ["8 agents aren't getting messages", 8],
+  );
+  assert.equal(say("stuck", "budget")?.title, "4 agents are out of budget");
+  // Two could put it right, so neither is named.
+  assert.doesNotMatch(say("stuck", "budget")?.detail ?? "", /comes from/);
+  assert.equal(say("asks"), undefined);
+  assert.equal(say("stuck", "budget")?.at, null);
+  assert.equal(say("stuck", "credential"), undefined);
+  assert.equal(say("nonsense"), undefined);
+});
+
+void test("a list of agents stopped by one computer leads to it, whoever's they are; by two, to neither", () => {
+  const on = (id: string, n: number) =>
+    group("credential", n, {
+      machine: { id, owner: null },
+      about: bot(`harbor/${String(n)}`),
+    });
+  const at = (...groups: Group[]) =>
+    needSaid(needs(groups), { need: "stuck", why: "credential" }, "mara", when)
+      ?.at;
+  assert.deepEqual(at(on("r1", 1)), { kind: "computer", id: "r1", org: null });
+  assert.deepEqual(at(on("r1", 2), on("r1", 3)), {
+    kind: "computer",
+    id: "r1",
+    org: null,
+  });
+  assert.equal(at(on("r1", 2), on("r2", 3)), null);
 });

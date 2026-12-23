@@ -405,6 +405,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         owner: url.searchParams.get("owner"),
         chain: url.searchParams.get("chain"),
       });
+      if ((await this.ctx.storage.get<boolean>("hidden")) === true)
+        return Response.json(
+          { type: "not-found", message: "No" },
+          { status: 404 },
+        );
       return Response.json(
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
@@ -758,6 +763,7 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         among: [],
         first: [],
         several: false,
+        only: null,
         ...(await this.ctx.storage.get<object>("writes")),
       });
     }

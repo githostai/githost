@@ -6,6 +6,12 @@ import { takePart } from "./cuts.ts";
 import type { Walk } from "./look.ts";
 import { tide } from "./made-pictures.ts";
 
+/** Read at run time: the types of tests/ aren't this script's (as scripts/walk-pictures.ts has it). */
+const captureModule = "../tests/ui/capture.ts";
+const { capture } = (await import(captureModule)) as {
+  capture: (page: Page) => Promise<Buffer>;
+};
+
 const HOST = "/api/v3/repos/harbor/host";
 const FILE = "src/limits.ts";
 const DOC = "docs/on-call.md";
@@ -476,7 +482,7 @@ body:
     const sheet = await page.context().newPage();
     await sheet.setViewportSize({ width: 800, height: 600 });
     await sheet.setContent(TIDES);
-    const picture = await sheet.screenshot({ type: "png" });
+    const picture = await capture(sheet);
     await sheet.close();
     /** An agent of hers finishes an issue, and its comment offers what it made. */
     const finish = async (

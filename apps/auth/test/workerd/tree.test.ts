@@ -920,6 +920,26 @@ describe("revoking a person", () => {
   });
 });
 
+describe("revoking an agent", () => {
+  it("says it's reaching the agents below only when there are some (githost#916)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const alone = await makeAgent("one");
+    const lead = await makeAgent("two");
+    await runInDurableObject(agentStub(lead.id), (_i, state) => {
+      TreeSql.insertChild(state.storage.sql, alone.id, 1);
+    });
+    const cascade = async (id: number) => {
+      const revoked = await call(agentStub(id), "person", "POST", "/revoke");
+      expect(revoked.status).toBe(200);
+      // Read before its queue has run, as the page is after the press.
+      const tree = await call(agentStub(id), "person", "GET", "/tree");
+      return field(tree.body, "cascade");
+    };
+    expect(await cascade(alone.id)).toBeNull();
+    expect(field(await cascade(lead.id), "kind")).toBe("revoke");
+  });
+});
+
 /** Make `id`'s next step due now, as waiting for it would. */
 const stepDue = (id: number): Promise<void> =>
   runInDurableObject(agentStub(id), async (_instance, state) => {

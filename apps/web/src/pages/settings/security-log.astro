@@ -24,7 +24,7 @@ const links = keyLinks(Astro.url, at, page.next);
 ---
 <SettingsLayout title="Security log" current="security-log">
   <PageHeader title="Security log">
-    <Fragment slot="description">Changes to how you sign in, your tokens and connected apps, your agents and what they may do, and who can reach your repositories. Only you see it.</Fragment>
+    <Fragment slot="description">Changes to how you sign in, your tokens and connected apps, your agents and what they may do, and who can reach your repositories. Only you see it. What you change in an organization, its agents included, is in that organization's Audit log.</Fragment>
   </PageHeader>
   <div class="stack-lg">
     {(what !== null || why !== null) && <p class="sl-d">Showing one kind of change. <a href={Astro.url.pathname}>Show everything</a></p>}
