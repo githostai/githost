@@ -18,13 +18,13 @@ const tryMod: Tool = {
   name: "try_mod",
   title: "Try a mod",
   description:
-    "What a repository's mod (a file in `.githost/mods/`) would do, with nothing done: send its `code` before you commit it, a branch (`ref`) with `file`, or `file` alone for the one that runs now. Answers each hook's outcome, comments, notices, refusal and calls, or why it wouldn't run. The guide is docs/using/mods on githost.",
+    "What a repository's mod (a file in `.githost/mods/`) would do, with nothing done: send its `code` before you commit it, a branch (`ref`) with `file`, or `file` alone for the one running. Answers each hook's outcome, comments, notices, refusal and calls, or why it wouldn't run. Guide: docs/using/mods.",
   inputSchema: object(
     {
       repo: S.repo,
       file: {
         type: "string",
-        description: "Its name there, as triage.ts.",
+        description: "As triage.ts.",
       },
       code: { type: "string" },
       ref: { type: "string" },
@@ -35,12 +35,12 @@ const tryMod: Tool = {
       with_payload: {
         type: "boolean",
         description:
-          "Add `payload`: what the hook saw as `e`, in others' own words (10 KB).",
+          "Add `payload`: `e` as the hook saw it, others' words unchanged.",
       },
       on: {
         type: "object",
         description:
-          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or one made up, `by` whoever you say. `{"head": "my-branch", "ref": "main"}`: that push, for a mod that refuses pushes too. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
+          '`{"event": "issues.labeled", "number": 12, "by": "ana", "payload": {"label": {"name": "bug"}}}`, all but `event` optional: the newest such event, or a made-up one, `by` anyone. `{"head": "my-branch", "ref": "main"}`: that push, for a mod that refuses pushes too. `{"schedule": true}`. `{"past": {"days": 30}}`: what it would have done; go on with `before`, the last `next`.',
       },
     },
     ["repo", "on"],
