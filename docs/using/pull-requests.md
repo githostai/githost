@@ -168,7 +168,10 @@ into that branch move to the branch it merged into.
 below was merged, squashed or rebased. If it would change something else, or githost can't tell, such as when they now
 conflict, the approvals are dismissed and auto-merge turns off. The timeline says which happened, and why. After a squash or a
 rebase, the ones above still list the merged one's commits until you rebase them, though merging them brings only their own.
-[When its base is deleted](../api/pulls.md) has every case.
+The [API's guide](../api/pulls.md) has every case, under "When its base is deleted".
+
+**Squashing the bottom one can make the next one conflict,** if the next one edits lines the bottom one added. Its
+approvals are then dismissed, and it has to be rebased. Merging the bottom one with a merge commit avoids that.
 
 ### Let maintainers push to your fork's branch
 
