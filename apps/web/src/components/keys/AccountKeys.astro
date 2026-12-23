@@ -3,11 +3,13 @@
  * The keys a person keeps for their agents, or an organization for its: each with who has it now, or that
  * nobody does, and what used it last and where.
  *
+ * Below them, the repositories that keep keys of their own (KeysInRepositories), which this list hasn't.
+ *
  * The `asks` slot comes first: agents waiting for a key (KeyAsks). The `claude` slot, above the keys, is what the agents themselves run on (ClaudeKept).
  *
- * @example <AccountKeys here="/settings/keys" keys={keys} canSave whose="your" />
+ * @example <AccountKeys here="/settings/keys" keys={keys} elsewhere={{ repositories: [], more: 0 }} canSave whose="your" />
  */
-import { type AccountKeyRow, whoHas } from "../../lib/keys-held";
+import { type AccountKeyRow, type KeysElsewhere, whoHas } from "../../lib/keys-held";
 import { orgSettingsPath, plural } from "../../lib/format";
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
@@ -16,12 +18,15 @@ import PageHeader from "../PageHeader.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 import KeyLast from "./KeyLast.astro";
+import KeysInRepositories from "./KeysInRepositories.astro";
 import KeyStyles from "./KeyStyles.astro";
 
 interface Props {
   /** The list's page. */
   here: string;
   keys: readonly AccountKeyRow[];
+  /** The repositories that keep keys of their own. */
+  elsewhere: KeysElsewhere;
   /** False on an instance that can't keep keys. */
   canSave: boolean;
   /** Whose agents: "your", or "harbor's". */
@@ -31,7 +36,7 @@ interface Props {
   /** What just happened to a key, and its name. */
   did?: { readonly what: "removed" | "gone" | "ask-gone"; readonly key: string | undefined } | undefined;
 }
-const { here, keys, canSave, whose, owns = [], did } = Astro.props;
+const { here, keys, elsewhere, canSave, whose, owns = [], did } = Astro.props;
 const now = Date.now();
 /** How many agents a row names; its own page has them all. */
 const FEW = 3;
@@ -78,8 +83,9 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
     {owns.length > 0 && (
       <p class="key-meta">Keys for an organization's agents are in its own settings: {owns.map((org, i) => <>{i > 0 && ", "}<a href={`${orgSettingsPath(org)}/keys`}>{org}'s keys</a></>)}.</p>
     )}
-    <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too. If a key leaked, look in those for other copies of it.</p>
+    {elsewhere.repositories.length === 0 && <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too. If a key leaked, look in those for other copies of it.</p>}
   </section>
+  {elsewhere.repositories.length > 0 && <KeysInRepositories {...elsewhere} />}
 </div>
 <KeyStyles />
 <style>
