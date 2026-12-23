@@ -14,7 +14,7 @@ import { ASK_KIND_NAMES } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ASK_KINDS, askedBy, awaited } from "./asks.ts";
+import { ANSWER, ASK_KINDS, askedBy, awaited } from "./asks.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
@@ -72,6 +72,21 @@ function mentionsIn(
 }
 
 /**
+ * That nobody waits on the owner's answer there any more, since when, and whether they wrote there or put the
+ * question away; null while somebody does, where nobody asked, or where it isn't known when.
+ */
+function overIn(row: {
+  readonly now: string;
+  readonly ask: string | null;
+  readonly askAt: number | null;
+}): Inbox.AskedThere["over"] {
+  const question = SlotsSql.heldOf(row.now)[ANSWER];
+  return question === undefined || row.ask !== null || row.askAt === null
+    ? null
+    : { at: row.askAt, answered: question[0] === "" };
+}
+
+/**
  * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
  * answer quotes the question until it's answered, and reading a mention ends it as something ready
  * (githost#666). A row by its key for each, at most MAX_ASKED.
@@ -89,8 +104,12 @@ function asked(
         o.repoId,
         scope,
       );
-      const mentions = row === undefined ? [] : mentionsIn(row, "all");
-      return mentions.length === 0 ? [] : [{ ...o, mentions }];
+      if (row === undefined) return [];
+      const mentions = mentionsIn(row, "all");
+      const over = overIn(row);
+      return mentions.length === 0 && over === null
+        ? []
+        : [{ ...o, mentions, over }];
     }),
   };
 }

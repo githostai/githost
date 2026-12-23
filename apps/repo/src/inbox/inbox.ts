@@ -1067,9 +1067,14 @@ interface AskedOn {
 /** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
+  /**
+   * Since when nobody waits on the owner's answer there, and whether they wrote there; else they put the question
+   * away, or it was closed or taken back. Null while somebody waits, and where that isn't known.
+   */
+  readonly over: { readonly at: number; readonly answered: boolean } | null;
 }
 
-/** `GET /asked`: those of the asked that hold any such words. */
+/** `GET /asked`: those of the asked that hold any such words, or where a question is over. */
 interface AskedAnswer {
   readonly asked: readonly AskedThere[];
 }

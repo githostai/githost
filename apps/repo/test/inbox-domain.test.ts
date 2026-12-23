@@ -9681,6 +9681,56 @@ describe("what's ready (GET /ready)", () => {
     expect(await asked()).toEqual([]);
   });
 
+  it("says when a question was over: once they write there, or put it away, though its agent hasn't heard (githost#388)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const word = (v: number, answer: string, quiet: boolean) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { ...(quiet ? {} : { mention: "c-" + String(v) }), answer },
+        { ...(quiet ? {} : { mention: "" }), answer: "" },
+      ),
+      ...(quiet ? { quiet: true, reason: null } : {}),
+      actor: quiet
+        ? null
+        : ({ accountId: A.agent, kind: "Bot", ownerId: A.person } as const),
+      at: T0 + v * 1_000,
+    });
+    const over = async (): Promise<unknown> => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return asked[0]?.over;
+    };
+    const read = async (what: "read" | "done"): Promise<void> => {
+      await settle(name);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(id) + "/" + what,
+        as("person"),
+      );
+    };
+    await deliver(name, word(10, "e-10", false));
+    // Read, it still waits, and there are no words to quote.
+    await read("read");
+    expect(await over()).toBeUndefined();
+    await deliver(name, word(11, "", true));
+    expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
+    // Asked again, it isn't.
+    await deliver(name, word(12, "e-12", false));
+    expect(await over()).toBeUndefined();
+    await read("done");
+    expect(await over()).toMatchObject({ answered: false });
+  });
+
   it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
     const name = await fresh("person");
     for (const [number, asks] of [
@@ -10081,6 +10131,7 @@ describe("what's ready (GET /ready)", () => {
           type: "PullRequest",
           number: 1,
           mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+          over: null,
         },
       ],
     };
