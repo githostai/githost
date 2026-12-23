@@ -451,6 +451,29 @@ void describe("findGrowth", () => {
     ]);
   });
 
+  void it("lets through what a route may take for each line it hands over, and no more", () => {
+    const take = (read: number, items: number): Use =>
+      use({
+        class: "InboxDomain",
+        path: "/deliveries/take",
+        read,
+        written: 0,
+        items,
+      });
+    // As measured on 2026-12-23: a take that found nothing beside one with 17 lines to hand over.
+    deepStrictEqual(findGrowth([take(44, 0)], [take(145, 17)]).grows, []);
+    // The same lines both times, or none: the rows are the repository's, and that's growth.
+    for (const items of [0, 17])
+      deepStrictEqual(
+        findGrowth([take(44, items)], [take(145, items)]).grows.map(
+          ({ key }) => key,
+        ),
+        ["InboxDomain POST /deliveries/take"],
+      );
+    // More than its lines account for.
+    deepStrictEqual(findGrowth([take(44, 0)], [take(500, 17)]).grows.length, 1);
+  });
+
   void it("lets a few rows and a twentieth through, and skips known growth and pack upkeep", () => {
     deepStrictEqual(findGrowth([at(100)], [at(130)]).grows, []);
     deepStrictEqual(
