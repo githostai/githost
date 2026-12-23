@@ -141,6 +141,7 @@ const WRITES = [
   "create_repository",
   "delete_repository",
   "commit_files",
+  "try_mod",
   "save_wiki_page",
   "remove_archived",
   "ask_for_key",
