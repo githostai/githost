@@ -4603,6 +4603,65 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     );
 }
 
+/// Its person's access ended while an agent was at work there: what the agent wrote last is kept too, since it's
+/// asleep before its work is read (githost#876).
+#[test]
+fn a_codespace_closed_with_an_agent_at_work_keeps_all_it_wrote() {
+    let fake = Fake::start();
+    fake.agent("mara", "keep-once");
+    fake.agent("ivy", "x");
+    let work = fake.repo("work");
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    let person = home();
+    let c = Contained::start_as(
+        &fake,
+        &person,
+        &[
+            ("GITHOST_MACHINE", "codespace"),
+            ("GITHOSTD_IDLE_SECS", "3600"),
+        ],
+    );
+    let folder = c.folder("ivy");
+    std::fs::create_dir_all(&folder).unwrap();
+    let writing = "while :; do echo more >> work/log; sleep 0.05; done";
+    std::fs::write(
+        folder.join(".fake-claude.json"),
+        json!({ "waitFor": ["work"], "leave": ["/bin/sh", "-c", writing], "busyMs": 120_000 })
+            .to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "ivy", "name": "ivy", "email": "7+a@noreply.githost.test" });
+    fake.push_job(json!({ "id": "j1", "kind": "start", "agent": agent, "session": "s-ivy", "repos": [{ "url": work }] }));
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let log = folder.join("work/log");
+    let until = Instant::now() + Duration::from_secs(60);
+    while std::fs::metadata(&log).map_or(0, |m| m.len()) < 100 {
+        assert!(Instant::now() < until, "the agent never began to write");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    let at = answer["clones"]
+        .as_array()
+        .and_then(|c| c.iter().find_map(|c| c["kept"]["ref"].as_str()))
+        .unwrap_or_else(|| panic!("nothing kept: {answer}"));
+    let kept = git(&fake.bare("work"), &["show", &format!("{at}:log")]);
+    let there = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(kept.lines().count(), there.lines().count(), "{answer}");
+    // Told as cut off, so the agent goes on where it was if access comes back.
+    let state = "/api/runner/sessions/s-ivy/state";
+    assert!(
+        fake.calls(state).iter().any(|c| c.2["state"] == "asleep"),
+        "{:?}",
+        fake.calls(state)
+    );
+}
+
 fn ended_kept_dir() -> &'static str {
     githostd::ended::KEPT_DIR
 }
