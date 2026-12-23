@@ -5,6 +5,7 @@
 //
 //   node --test plugins/githost/test/unreached.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
@@ -76,6 +77,7 @@ void test("a session that ends before learning its run keeps what it used, and i
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       exists: async () => false,
       write: async () => undefined,

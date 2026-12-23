@@ -6,7 +6,6 @@
 // Files stay as they were in their tabs while others show, so undo, the cursor and anything unsaved stay too. One
 // connection hears what changes among what's open (lib/workspace/files.ts, Watch).
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -43,6 +42,9 @@ import {
   keepOpen,
   keptOpen,
   sweep,
+  dropTerminal,
+  keptTerminal,
+  reloaded,
   unsavedIn,
 } from "../../lib/workspace/unsaved";
 import type { Clone } from "../MachineChanges.tsx";
@@ -54,14 +56,15 @@ import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
 import { list, reason } from "./machine-calls.ts";
 import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
-import { Running, type ShowApp } from "./Running.tsx";
+import { type PortPressed, Running, type ShowApp } from "./Running.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
 import type { AgentRun } from "../MachineShell.tsx";
 import type { Reach } from "../TerminalView.tsx";
+import { late } from "../late.tsx";
 
-const MachineShell = lazy(() => import("../MachineShell.tsx"));
+const MachineShell = late(() => import("../MachineShell.tsx"));
 
 /** Whether a folder has nothing in it but what programs keep for themselves, such as `.cache`. */
 const nothingYet = (listing: MachineListing | undefined): boolean =>
@@ -117,6 +120,8 @@ interface Props {
   beside?: Beside | undefined;
   /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
   pushes?: boolean | undefined;
+  /** One's own codespace: its repository, `owner/name`, where a pushed commit has its page. */
+  repo?: string | undefined;
   /** Whether the machine can be reached. While it's "unheard", the page doesn't say that nothing is there. */
   reach: Reach;
   /** The agents here, by login, that wait since their person stopped them. */
@@ -209,6 +214,7 @@ export default function Workspace({
   now,
   beside,
   pushes = false,
+  repo,
   reach,
   held,
   showApp,
@@ -231,8 +237,14 @@ export default function Workspace({
     () => new Map(),
   );
   const [side, setSide] = useState<"files" | "search" | "changes">("files");
+  /** The terminal that was in front before a reload. Arriving any other way opens none (githost/githost#794). */
+  const [wasOn] = useState(() =>
+    reloaded()
+      ? keptTerminal(sessionStorage, whoseKey(whose), login)
+      : undefined,
+  );
   /** The terminals fill the page, with the files behind them. */
-  const [onlyTerminal, onOnlyTerminal] = useState(false);
+  const [onlyTerminal, onOnlyTerminal] = useState(wasOn?.full === true);
   const [toSession, setToSession] = useState(0);
   const [clones, setClones] = useState<readonly Clone[] | undefined>();
   /** Files with words this person left unsaved in another window. */
@@ -252,6 +264,8 @@ export default function Workspace({
   // Open from the start where there's room: it's what somebody who knows a codespace looks for.
   const [dock, setDock] = useState(() => !narrow());
   const [dockTall, setDockTall] = useState(260);
+  /** The port in the machine's own address last pressed in a terminal, and which press it was. */
+  const [pressed, setPressed] = useState<PortPressed | undefined>();
   const [everShell, setEverShell] = useState(dock);
   /**
    * They asked for a terminal. In a codespace of their own, coming is asking; on an agent's machine it's on the
@@ -390,6 +404,8 @@ export default function Workspace({
     void (async () => {
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
+      // Nor does a terminal from an earlier visit come back at a reload of this one.
+      if (!reloaded()) dropTerminal(sessionStorage, whoseKey(whose));
       const were = keptOpen(sessionStorage, whoseKey(whose), login);
       if (were !== undefined) setMine(new Set(were.mine));
       const left = new Set([
@@ -934,6 +950,8 @@ export default function Workspace({
             aria-pressed={v === shows}
             onClick={() => {
               void saveAll();
+              // Their choice of the one thing that shows: the agent's next step doesn't take it away.
+              onTheirOwn?.();
               if (v === "terminal") {
                 showTerminal();
                 return;
@@ -1033,6 +1051,7 @@ export default function Workspace({
           short={short}
           mine={mine}
           pushes={pushes}
+          repo={repo}
           before={async (paths) => {
             await saveAll();
             const left = unsavedIn(sessionStorage, whoseKey(whose), login).find(
@@ -1315,6 +1334,11 @@ export default function Workspace({
           <div
             className="ws-dock"
             hidden={!terminalShows}
+            onFocus={(e) => {
+              // Typing where one thing shows at a time: a file the agent opens would take the terminal away.
+              if (narrow() && e.target.closest(".xterm") !== null)
+                onTheirOwn?.();
+            }}
             style={onlyTerminal ? undefined : { height: dockTall }}
           >
             <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>
@@ -1324,6 +1348,8 @@ export default function Workspace({
                 short={short}
                 reach={reach}
                 wants={wants}
+                login={login}
+                wasOn={wasOn?.id}
                 shown={terminalShows}
                 full={onlyTerminal}
                 run={run}
@@ -1331,7 +1357,15 @@ export default function Workspace({
                 toSession={toSession}
                 onSession={onSession}
                 running={
-                  <Running whose={whose} held={held} showApp={showApp} />
+                  <Running
+                    whose={whose}
+                    held={held}
+                    showApp={showApp}
+                    pressed={pressed}
+                  />
+                }
+                onLocal={(port) =>
+                  setPressed((was) => ({ port, n: (was?.n ?? 0) + 1 }))
                 }
                 onFill={() => onOnlyTerminal(true)}
                 onBeside={() => {

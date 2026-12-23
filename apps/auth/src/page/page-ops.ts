@@ -146,8 +146,9 @@ async function read(
   ] = await Promise.all([
     part(async () => {
       const whole = await AccountOps.readsWhole(access);
-      const { entity } = access.context;
-      return whole ? entity : AccountOps.publicView(entity);
+      return whole
+        ? AccountOps.wholeView(access)
+        : AccountOps.publicView(access.context.entity);
     }),
     part(() => AgentsOps.getTree(access)),
     part(() => AgentsOps.getStarts(access)),

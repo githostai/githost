@@ -19,6 +19,7 @@ import migration0031 from "../../migrations/issues/0031-no-source-titles.sql";
 import migration0032 from "../../migrations/issues/0032-asks.sql";
 import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import migration0034 from "../../migrations/issues/0034-acts.sql";
+import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -26,6 +27,7 @@ import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
+import * as CommentOrder from "./comment-order.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
 import * as IssuesReach from "./issues-reach.ts";
 import * as IssuesRefs from "./issues-refs.ts";
@@ -52,6 +54,12 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 32, name: "asks", sql: migration0032 },
   { aspect: "issues", version: 33, name: "reactors", sql: migration0033 },
   { aspect: "issues", version: 34, name: "acts", sql: migration0034 },
+  {
+    aspect: "issues",
+    version: 35,
+    name: "comments-changed",
+    sql: migration0035,
+  },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -2834,40 +2842,45 @@ function selectComments(
   };
 }
 
-// A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
-// its primary key answers the NOT IN.
-const REPO_COMMENTS =
-  " FROM issue_comments WHERE deleted_at IS NULL AND comment_id > ? AND COALESCE(updated_at, created_at) >= ?" +
-  " AND number NOT IN (SELECT number FROM issues_hidden)";
-
 /**
- * One page of the repository's live comments, on every issue and pull request, oldest first, after
- * comment `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`): the
- * comment id's own order.
+ * One page of the repository's live comments, on every issue and pull request, in `order`, after the
+ * comment at `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`).
  */
 function selectRepoComments(
   sql: SqlStorage,
   repoId: number,
-  after: number,
+  order: CommentOrder.CommentOrder,
+  after: CommentOrder.CommentPlace | null,
   limit: number,
   skip = 0,
   since = 0,
 ): Repo.Page<Issues.CommentVal> {
+  const page = CommentOrder.commentPage(
+    order,
+    after,
+    since,
+    CommentOrder.shorterByChange(sql, "issue_comments", order, after, since),
+  );
   const rows = sql
     .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
-        REPO_COMMENTS +
-        " ORDER BY comment_id LIMIT ? OFFSET ?",
-      after,
-      since,
+        " FROM issue_comments WHERE deleted_at IS NULL AND " +
+        page.where +
+        // A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
+        // its primary key answers the NOT IN.
+        " AND number NOT IN (SELECT number FROM issues_hidden) ORDER BY " +
+        page.order +
+        " LIMIT ? OFFSET ?",
+      ...page.args,
       limit + 1,
       skip,
     )
     .toArray();
-  const page = rows.slice(0, limit);
+  const shown = rows.slice(0, limit);
+  const last = shown.at(-1);
   return {
-    items: page.map((row) =>
+    items: shown.map((row) =>
       fromCommentRow(
         repoId,
         row,
@@ -2875,21 +2888,10 @@ function selectRepoComments(
       ),
     ),
     next:
-      rows.length > limit
-        ? String(page[page.length - 1]?.commentId ?? 0)
+      rows.length > limit && last !== undefined
+        ? CommentOrder.cursorAfter(order, last)
         : null,
   };
-}
-
-/** How many comments selectRepoComments would pass over with no limit: what a skip spends there. */
-function countRepoComments(
-  sql: SqlStorage,
-  after: number,
-  since: number,
-): number {
-  return sql
-    .exec<{ n: number }>("SELECT COUNT(*) AS n" + REPO_COMMENTS, after, since)
-    .one().n;
 }
 
 /** An issue's last `last` live comments, oldest first: the newest read backwards, then turned. */
@@ -5003,7 +5005,6 @@ export {
   withMentionedPage,
   selectMentionsHeard,
   selectRepoComments,
-  countRepoComments,
   selectHeadlines,
   selectTitles,
   selectOpenTitles,

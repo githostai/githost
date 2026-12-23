@@ -82,7 +82,7 @@ import {
   first as upFirst,
   WITHOUT_AGAINST_ENV,
 } from "./selfhost/order.ts";
-import { buildWasm, lock } from "./build.ts";
+import { buildWasm, lock, webOutput } from "./build.ts";
 import { buildAndPush } from "./selfhost/build-image.ts";
 import {
   authProfile,
@@ -131,6 +131,7 @@ import {
   gitToken,
   type Checked,
 } from "./selfhost/sign-in.ts";
+import { keepOldScripts } from "./selfhost/old-scripts.ts";
 import { isLive, readServing, servingProblems } from "./selfhost/serving.ts";
 import {
   keptSecrets,
@@ -1512,6 +1513,10 @@ for (const role of order) {
   if (r.code !== 0) fail(`cf build (${role}) failed:\n${said(r)}`);
   say(`  ${workerName(role)}: built`);
 }
+// Pages open now go on asking for the scripts they were built with. While an address moves, what answers there is
+// another instance or nothing, so there are none to keep.
+if (order.includes("web") && !moving)
+  await keepOldScripts(join(webOutput, "assets"), host, { say });
 
 // Which Workers are live already: on a fresh instance, the first to go up can't bind those that aren't yet.
 const live = new Set<Role>();

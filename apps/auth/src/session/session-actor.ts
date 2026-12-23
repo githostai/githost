@@ -121,11 +121,11 @@ interface SessionCutMessage {
   readonly attempt?: number | undefined;
 }
 
-/** Wake a session at the time it asked for as it rested; `attempt`: failures before it. */
+/** Wake a session to look at its goal again, at the time its rest asked for; `attempt`: failures before it. */
 interface SessionRestedMessage {
   readonly type: "session/rested";
   readonly session: string;
-  /** The rest's own, so one asked for before a newer rest wakes nothing. */
+  /** The rest's own lookAt, so one asked for before a newer rest wakes nothing. */
   readonly wakeAt: number;
   readonly attempt?: number | undefined;
 }
@@ -396,7 +396,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/rested": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "Scheduled for the wake-up an agent set itself before resting: once its process is put to sleep, the harness's timer is gone, and only this starts it again. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
+    why: "Queued with the line that asks an agent to look at its goal again (goal/look): asleep, it takes no line, and only this starts it. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
     cost: WAKE_COST,
     // As session/waited's, and its rest read.
     rows: { read: 45, written: 10 },

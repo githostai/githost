@@ -817,14 +817,12 @@ function chainParam(url: URL): readonly number[] {
     : contract("chain must be comma-separated ids");
 }
 
-/** `kinds`: comma-separated feed kinds (absent or empty: every kind). */
-function kindsParam(url: URL): readonly string[] {
+/** `kinds`: comma-separated feed kinds; undefined for absent or empty, every kind. */
+function optionalKinds(url: URL): readonly string[] | undefined {
   const raw = url.searchParams.get("kinds");
-  if (raw === null || raw === "") return [];
-  const kinds = raw.split(",");
-  return kinds.every((k) => /^[A-Za-z0-9_.-]{1,64}$/.test(k))
-    ? kinds
-    : contract("kinds must be comma-separated feed kinds");
+  return raw === null || raw === ""
+    ? undefined
+    : (Feed.kindsOf(raw) ?? contract(Feed.KINDS_SAID));
 }
 
 /** A path parameter the matched route names. */
@@ -2275,7 +2273,7 @@ class TenantDomain extends DurableObject<Env> {
             access,
             {
               accountId: requiredIntParam(url, "accountId"),
-              kinds: kindsParam(url),
+              kinds: optionalKinds(url) ?? [],
               cursor: url.searchParams.get("cursor"),
               limit: limitParam(url, PAGE),
             },
@@ -2539,6 +2537,7 @@ class TenantDomain extends DurableObject<Env> {
             repoId:
               kind === "events" || reviews ? optionalId(url, "repoId") : null,
             actorId: kind === "events" ? optionalId(url, "actorId") : null,
+            kinds: kind === "events" ? optionalKinds(url) : undefined,
             narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
             ...(kind === "search"
               ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }

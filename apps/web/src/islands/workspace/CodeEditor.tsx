@@ -41,6 +41,7 @@ import {
   type SharedFile,
   type TakenOut,
 } from "../../lib/workspace/shared-file";
+import { RENEWING } from "../../lib/newer";
 import { drop, keep, kept } from "../../lib/workspace/unsaved";
 
 /** What the workspace asks of an open file. */
@@ -177,8 +178,17 @@ export default function CodeEditor({
       if (now === undefined || now === file.current.inFile) return;
       if (!sender().has(now)) e.preventDefault();
     };
+    // Read again by itself, the page would meet the same question (lib/renew.ts): it waits for the file to be saved.
+    const hold = (e: Event): void => {
+      const now = view.current?.state.doc.toString();
+      if (now !== undefined && now !== file.current.inFile) e.preventDefault();
+    };
     window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
+    document.addEventListener(RENEWING, hold);
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      document.removeEventListener(RENEWING, hold);
+    };
   }, [sender]);
 
   const tell = useRef(onText);

@@ -51,7 +51,7 @@ async function startSecrets(
     { AccountDomain: context.env.AccountDomain, token },
     { accountId: agentId },
   );
-  return { agentId, ownerId: owner.accountId, ...start };
+  return { agentId, ownerId: owner.accountId, zone: owner.zone, ...start };
 }
 
 export { startSecrets };
