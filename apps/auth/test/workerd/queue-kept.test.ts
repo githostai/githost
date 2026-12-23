@@ -46,6 +46,8 @@ async function deliver(
   body: unknown,
   attempts: number,
   status: number,
+  /** When it was put on its queue. */
+  sent = 0,
 ): Promise<string> {
   let became = "nothing";
   await consume(
@@ -55,7 +57,7 @@ async function deliver(
       messages: [
         {
           id: "m",
-          timestamp: new Date(0),
+          timestamp: new Date(sent),
           body,
           attempts,
           ack: () => {
@@ -124,7 +126,7 @@ describe("work that ends somebody's access", () => {
       const back = Object.fromEntries(
         Object.entries({ ...body, again: true }).reverse(),
       );
-      await deliver(consume, back, 1, 500);
+      await deliver(consume, back, 1, 500, 3 * 86_400_000);
       expect(await stuck()).toEqual([its]);
       await deliver(consume, back, 2, 404);
       expect(await stuck()).toEqual([]);
