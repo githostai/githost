@@ -123,9 +123,9 @@ Your push to `refs/for/main` opened, or added a revision to, that pull request.
 
 ### `remote: <n> files are kept in Git LFS, and their contents didn't come (<size>).`
 
-The push went through. githost stores the pointers git holds of those files, and not the files, which stay wherever
-they were stored before. With git-lfs set up, the push stops first with `batch response: githost doesn't store files
-kept in Git LFS`; `git push --no-verify` pushes everything else.
+The push went through, with the pointers git holds of those files. git-lfs sends the files themselves, and it wasn't set up
+in that clone, or the push skipped it with `--no-verify`. From a clone that has the files, `git lfs push --all <remote>`
+sends them.
 [Files kept in Git LFS](repositories.md#files-kept-in-git-lfs)
 
 ### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`

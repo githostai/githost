@@ -110,6 +110,7 @@ import {
   refusalOf,
 } from "./git.ts";
 import * as LfsBorrow from "../lfs/lfs-borrow.ts";
+import type * as LfsSql from "../lfs/lfs-sql.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
@@ -1488,11 +1489,11 @@ function applyReceive(
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
     const took = applied.length + proposed.heads.length > 0;
+    let lfs: string[] = [];
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
-      LfsBorrow.noteOwn(sql, o.lfs.named);
+      lfs = lfsLines(o.lfs, LfsBorrow.noteOwn(sql, o.lfs.named));
     }
-    const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);
@@ -1536,22 +1537,28 @@ function applyReceive(
   }
 }
 
-/** The files the push keeps in Git LFS, whose contents git never sends, said to whoever `took` pushed them. */
-function lfsLines(lfs: LfsTold | null, took: boolean): string[] {
-  if (lfs === null || !took) return [];
-  const one = lfs.files === 1;
+/** The files the push names in Git LFS, less those `here`: git-lfs sends one's contents, never git. */
+function lfsLines(lfs: LfsTold, here: LfsSql.Named): string[] {
+  const files = lfs.files - here.length;
+  if (files <= 0) return [];
+  const one = files === 1;
   return [
-    (one ? "1 file is" : String(lfs.files) + " files are") +
+    (one ? "1 file is" : String(files) + " files are") +
       " kept in Git LFS, and " +
       (one ? "its contents" : "their contents") +
       " didn't come (" +
-      formatBytes(lfs.bytes) +
+      formatBytes(
+        Math.max(
+          0,
+          here.reduce((left, [, size]) => left - size, lfs.bytes),
+        ),
+      ) +
       ").",
-    "githost doesn't store files kept in Git LFS. " +
-      (one ? "It's" : "They're") +
-      " still wherever " +
-      (one ? "it was" : "they were") +
-      " stored before.",
+    "From a clone that has " +
+      (one ? "it" : "them") +
+      ", git lfs push --all <remote> sends " +
+      (one ? "it" : "them") +
+      " here.",
   ];
 }
 

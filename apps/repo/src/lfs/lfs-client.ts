@@ -14,6 +14,7 @@ import type {
   RepoName,
   SurfaceAccess,
 } from "../packs/packs.ts";
+import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Lfs from "./lfs.ts";
 
 const ORIGIN = "https://repo.local";
@@ -112,4 +113,30 @@ async function write(
   return await response.json<{ readonly stored: true } | Refused>();
 }
 
-export { batch, read, verify, write };
+/** `DELETE /lfs/files/:oid` on the repository's object: a file removed for good, by an administrator. */
+async function remove(
+  access: CollabAccess,
+  repoId: number,
+  oid: string,
+  /** They know the default branch uses it; else 409 `lfs-in-use` when it does. */
+  inUse: boolean,
+): Promise<void> {
+  await callRepo(
+    access,
+    repoId,
+    "DELETE",
+    "/lfs/files/" + oid + (inUse ? "?in_use=true" : ""),
+  );
+}
+
+/** `GET /lfs/files/:oid` on the repository's object: how a file stands, for somebody who may write. */
+async function stand(
+  access: CollabAccess,
+  repoId: number,
+  oid: string,
+): Promise<Lfs.Stand> {
+  const response = await callRepo(access, repoId, "GET", "/lfs/files/" + oid);
+  return await response.json<Lfs.Stand>();
+}
+
+export { batch, read, remove, stand, verify, write };

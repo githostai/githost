@@ -87,6 +87,8 @@ mod evict;
 mod maintenance_bench;
 #[cfg(test)]
 mod upload_bench;
+#[cfg(test)]
+mod kept_answers;
 
 use gix::ObjectId;
 use gix::objs::{Find, FindExt, Kind};
