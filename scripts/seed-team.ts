@@ -2435,7 +2435,6 @@ function access(): void {
       "lead",
       "`pnpm docs:check` fails on one link, and I'm finding out which page moved.",
     ],
-    ["release-notes-old", "lead", undefined],
     [
       LONGEST,
       "lead",
@@ -2453,18 +2452,20 @@ function access(): void {
         await call("POST", "/api/v3/user/statuses", tok(name), { text: says });
       });
   }
-  at(28, "make no-budget", async () => {
-    const made = await call("POST", `/api/v3/orgs/${ORG}/agents`, maraToken, {
-      name: "no-budget",
-      repositories: [HOST],
-      role: "write",
+  // mara's own two, on every repository harbor has or makes later: neither was added to harbor/host.
+  for (const [name, role] of [
+    ["release-notes-old", "admin"],
+    ["no-budget", "write"],
+  ] as const)
+    at(28, `make ${name}`, async () => {
+      const made = await call("POST", `/api/v3/orgs/${ORG}/agents`, maraToken, {
+        name,
+        repositories: "all",
+        role,
+      });
+      agentIds.set(login(name), idOf(made));
+      who.set(name, { login: login(name), token: String(made.token) });
     });
-    agentIds.set(login("no-budget"), idOf(made));
-    who.set("no-budget", {
-      login: login("no-budget"),
-      token: String(made.token),
-    });
-  });
   for (const name of ["reviewer", "release-notes"])
     at(27, `${name} works in harbor/charts`, async () => {
       await collaborator(CHARTS, login(name), { permission: "push" });
@@ -2493,17 +2494,6 @@ function access(): void {
     await collaborator(HOST, login("review-lead"), { permission: "maintain" });
     if (crewOf("box-trial").includes("box-trial-9"))
       await collaborator(HOST, login("box-trial-9"), { permission: "admin" });
-    // Two reach whatever repository harbor has, or makes later: one of them forgotten, with Admin.
-    for (const [name, role] of [
-      ["release-notes-old", "admin"],
-      ["no-budget", "write"],
-    ] as const)
-      await call(
-        "POST",
-        `/api/v3/agents/${login(name)}/repositories`,
-        maraToken,
-        { repositories: "all", role },
-      );
   });
 
   // Every key is made up, and its address answers nobody.

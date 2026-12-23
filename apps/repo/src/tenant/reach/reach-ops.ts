@@ -3533,7 +3533,12 @@ async function peopleByRole(
     groupAfter(a, b) ? 1 : groupAfter(b, a) ? -1 : 0,
   );
   const { people: rows, shutOut } = peopleHere(context, r, ordered);
-  const acting = await actingAsHere(context, r, rows);
+  const isEverywhere = (p: Person): boolean =>
+    p.sources.some((x) => x.kind === "all");
+  // One given a role here too is here by that one, which decides alone (ReachSql.agentRank).
+  const acting = (await actingAsHere(context, r, rows)).filter(
+    (p) => !everywhere || isEverywhere(p),
+  );
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
   const whole = from === null && !cut;
@@ -3562,8 +3567,6 @@ async function peopleByRole(
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   const you = ownSources(access, r);
-  const isEverywhere = (p: Person): boolean =>
-    p.sources.some((x) => x.kind === "all");
   return {
     groups,
     everywhere: whole ? acting.filter(isEverywhere).length : null,
