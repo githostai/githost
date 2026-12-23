@@ -187,6 +187,25 @@ void test("a connection slower than the page expects is said once, then waited f
   assert.deepEqual(told.slice(3), ["none", "waits"]);
 });
 
+void test("it's settled only once every key is answered and nothing is left to say", (t) => {
+  const { page, clock, settles, passes } = world(t);
+  assert.equal(page.settled(), true);
+  page.opened(clock());
+  page.typed("a");
+  assert.equal(page.settled(), false);
+  settles();
+  assert.equal(page.settled(), true);
+  page.typed("b");
+  passes(HOLD_MS);
+  assert.equal(page.settled(), false);
+  settles();
+  page.typed("c");
+  page.dropped();
+  assert.equal(page.settled(), false);
+  page.again();
+  assert.equal(page.settled(), true);
+});
+
 void test("a slow opening isn't taken for a slow connection", (t) => {
   const { page, told, clock, settles, passes } = world(t);
   page.typed("a");

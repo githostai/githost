@@ -98,6 +98,8 @@ function githostOf(
 let after: Promise<unknown>[] = [];
 /** Whom the machine was made to open for alone, in order. */
 let holds: number[] = [];
+/** Whose sign-in is in the machine. */
+let lender: number | undefined;
 /** Somebody else has been in the machine. */
 let entered = false;
 
@@ -121,6 +123,7 @@ const call = (
         holds.push(person);
         return !entered;
       },
+      loginOf: async () => lender,
       afterwards: (work) => {
         after.push(work);
       },
@@ -228,6 +231,7 @@ void describe("a person's login at login.internal", () => {
         sent.map((s) => s.method),
         ["POST", "DELETE"],
       );
+      assert.deepEqual(sent[1]?.body, { boot: BOOT, personId: PERSON });
     }
     assert.deepEqual(
       first.sent.map((s) => s.method),
@@ -567,6 +571,39 @@ void describe("a person's login at login.internal", () => {
       generation: 3,
     });
     assert.equal(sent.length, 1);
+  });
+
+  void it("lets the lease go at the person whose login is in the machine, once it's refused, whoever the agent answers to", async (t) => {
+    t.after(() => {
+      lender = undefined;
+    });
+    lender = PERSON;
+    const returned = {
+      method: "DELETE",
+      path: "/api/runner/claude-login/lease",
+      body: { boot: BOOT, personId: PERSON },
+    };
+    const { githost, sent } = githostOf(({ method }) =>
+      method === "DELETE" ? null : { kind: "refused" },
+    );
+    const renewed = await call(githost, "POST", "/claude-login/lease", {
+      generation: 3,
+    });
+    assert.equal(renewed.status, 404);
+    assert.deepEqual(sent[1], returned);
+    const ended = await call(githost, "DELETE", "/claude-login/lease");
+    assert.equal(ended.status, 204);
+    assert.deepEqual(sent[2], returned);
+
+    // The refusal is what takes the file out of the machine, so githost failing to hear the rest doesn't hold it up.
+    const failing = githostOf(({ method }) => {
+      if (method === "DELETE") throw new Error("away");
+      return { kind: "refused" };
+    });
+    const still = await call(failing.githost, "POST", "/claude-login/lease", {
+      generation: 3,
+    });
+    assert.equal(still.status, 404);
   });
 
   void it("lets the lease go in one call", async () => {

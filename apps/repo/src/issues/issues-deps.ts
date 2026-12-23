@@ -245,6 +245,7 @@ function unblockedStep(
 const unblockedPolicies: Queue.Policies<UnblockedMessage> = {
   "issues/unblocked": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The issues a close, or a blocker taken off, left with nothing open blocking them, told it a page a step (githost#640). Lost, their assignees wouldn't hear that their work is unblocked.",
     cost: 0,
     // UNBLOCKED_PAGE issues told, each read, recorded and heard by two assignees, and the rest queued:

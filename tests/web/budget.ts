@@ -151,7 +151,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/codespaces/menu.astro": 7, // the repository (2), the viewer's codespaces on it (1) and whether they may make one, with the name of who said no (2), plus the session's
   "[owner]/[repo]/open.astro": 9, // a web page filling the window: the repository (2), its refs and the file's newest changes, plus the shell's fixed calls; the page itself is frame.ts's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
-  "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
+  "[owner]/[repo]/activity.astro": 10, // 5; asking to restore a deleted name +1 (whether it's in use again); a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
   "[owner]/[repo]/activity/removals/[id].astro": 7, // the shell's 2, the repository (2), then a GET's removal and its commit (2), or a POST's confirm (1)
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
@@ -330,7 +330,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/invitation.astro": 5, // the caller's pending memberships (one call); answering is one more, then a redirect
   // An org's settings pages (SettingsLayout's org scope): the org (3), the sign-in info's switches for
   // the nav's Billing entry (1), the shell's 2, then each page's own.
-  "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
+  "orgs/[org]/settings.astro": 9, // General: saving its description is one write, then a redirect; asked to delete it, its counts, its computers and its plan (3)
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
   "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead

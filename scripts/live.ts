@@ -1,4 +1,4 @@
-// `node scripts/live.ts [--stand-in <login>] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
+// `node scripts/live.ts [--stand-in <login>] [--slow] <walk.ts>...`: runs a walk, signed in, on a deployed githost. It's
 // scripts/look.ts's --walk for the real thing: look.ts seeds a githost of its own with a made-up team, and is the one
 // to use whenever that will do.
 //
@@ -14,6 +14,8 @@
 //   in the command that runs this, from wherever you keep it, never as words typed into it.
 // - GITHOST_WALK_ORIGIN is the githost, https://githost.ai unless you say.
 // - LOOK_OUT=<folder> is where pictures go, as PNG; without it, a new folder, named at the end.
+// - With --slow, a walk can slow its own browser's connection to githost, as a train's is: `slow(700)` adds 700 ms each
+//   way from then on, and `slow(0)` takes it off (scripts/slow-line.ts).
 // - A walk that uses only `page`, `context`, `base`, `shot` and `check` runs under look.ts too.
 //
 // What it does so that each walk needn't:
@@ -51,6 +53,7 @@ import {
   maskOutput,
 } from "./live-secrets.ts";
 import type { Walk } from "./look.ts";
+import { type SlowLine, slowLine } from "./slow-line.ts";
 
 /** What a walk works with. */
 export interface LiveWalk extends Pick<
@@ -65,6 +68,8 @@ export interface LiveWalk extends Pick<
     path: string,
     body?: unknown,
   ) => Promise<{ status: number; body: unknown }>;
+  /** Everything between the browser and githost takes `each` ms longer each way, and up to `uneven` more. Needs --slow. */
+  slow: SlowLine["slow"];
 }
 
 /** Pages that mark things as seen for whoever is signed in, or show them their own unread things. */
@@ -133,10 +138,12 @@ function ender(origin: string): {
 async function main(): Promise<void> {
   const walks: string[] = [];
   let standIn: string | undefined;
+  let slowed = false;
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? "";
     if (a === "--stand-in") standIn = args[++i];
+    else if (a === "--slow") slowed = true;
     else if (a.startsWith("--")) throw new Said(`no such option: ${a}`);
     else walks.push(a);
   }
@@ -146,7 +153,7 @@ async function main(): Promise<void> {
   hide(given);
   if (walks.length === 0)
     throw new Said(
-      "usage: node scripts/live.ts [--stand-in login] <walk.ts>...",
+      "usage: node scripts/live.ts [--stand-in login] [--slow] <walk.ts>...",
     );
   if (given === undefined) throw new Said("GITHOST_WALK_TOKEN isn't set");
   const origin = new URL(env("GITHOST_WALK_ORIGIN") ?? "https://githost.ai")
@@ -169,6 +176,7 @@ async function main(): Promise<void> {
   });
 
   let browser: Browser | undefined;
+  let line: SlowLine | undefined;
   try {
     const call = async (
       token: string,
@@ -235,7 +243,15 @@ async function main(): Promise<void> {
       endpoint === undefined
         ? await chromium.launch({ channel: "chrome" })
         : await chromium.connectOverCDP(endpoint, { timeout: 180_000 });
+    if (slowed) {
+      const { protocol, hostname, port } = new URL(origin);
+      // Chrome sends plain http, and anything on loopback, past a proxy.
+      if (protocol !== "https:")
+        throw new Said("--slow needs a githost served over https");
+      line = await slowLine(`${hostname}:${port === "" ? "443" : port}`);
+    }
     const context = await browser.newContext({
+      ...(line === undefined ? {} : { proxy: { server: line.server } }),
       viewport: { width: 1440, height: 900 },
       colorScheme: "light",
       deviceScaleFactor: 1,
@@ -265,6 +281,13 @@ async function main(): Promise<void> {
           );
         },
         guarded,
+        slow: (each, uneven) => {
+          if (line === undefined)
+            throw new Said(
+              "this walk slows its connection: run it with --slow",
+            );
+          line.slow(each, uneven);
+        },
         api: async (method, path, body) => {
           if (standIn === undefined && THEIRS.test(path))
             throw new Said(
@@ -286,6 +309,7 @@ async function main(): Promise<void> {
   } finally {
     if (!(await finish())) bad++;
     await browser?.close().catch(() => undefined);
+    line?.close();
   }
   console.log(`live: ${String(bad)} failed`);
   process.exit(bad === 0 ? 0 : 1);
@@ -408,7 +432,7 @@ async function signIn(
 async function run(
   file: string,
   context: BrowserContext,
-  given: Pick<LiveWalk, "base" | "check" | "api"> & {
+  given: Pick<LiveWalk, "base" | "check" | "api" | "slow"> & {
     keep: (name: string, full: boolean, of: Page) => Promise<void>;
     guarded: (() => Promise<void>) | undefined;
   },
@@ -439,6 +463,7 @@ async function run(
         page,
         context,
         base: given.base,
+        slow: given.slow,
         check: says,
         api: async (method, path, body) => {
           // One that ran out of time may still be going.

@@ -409,3 +409,42 @@ describe("the engine's call for a container", () => {
     ).toBe(503);
   });
 });
+
+describe("the engine letting go of a Claude sign-in", () => {
+  const BOOT = "11111111-1111-4111-8111-111111111111";
+  const gone = async (agent: object | null, body: object) => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/claude-login/standing" && s.authorization === CLAIM
+          ? { status: 200, body: { may: false, agent } }
+          : undefined,
+      keys: () => ({ status: 204, body: null }),
+    });
+    const r = await call(w, "DELETE", "/api/runner/claude-login/lease", {
+      auth: CLAIM,
+      headers: { "x-githost-owner": String(OWNER) },
+      body: { boot: BOOT, ...body },
+    });
+    return {
+      status: r.status,
+      calls: w.subrequests(),
+      keys: w.sent
+        .filter((s) => s.to === "keys")
+        .map((s) => [s.name, s.path, s.body]),
+    };
+  };
+
+  it("frees it for the person whose it is, though the agent answers to another by now (githost#847)", async () => {
+    // Taken over: the agent answers to 6, and what's in its machine is 5's.
+    expect(await gone({ agentId: 77, personId: 6 }, { personId: 5 })).toEqual({
+      status: 204,
+      calls: 2,
+      keys: [
+        ["a5", "/codespaces/claude/login/release", { agentId: 77, boot: BOOT }],
+      ],
+    });
+    // No agent of that owner's: nobody's is let go.
+    expect((await gone(null, { personId: 5 })).keys).toEqual([]);
+    expect((await gone(null, { personId: "5" })).status).toBe(400);
+  });
+});

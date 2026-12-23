@@ -140,11 +140,18 @@ function raiseNoticed(
   );
 }
 
-/** What `period`'s limit is changed, so its people hear of the new one: at 80% of it, and at it. */
-function clearNoticed(sql: SqlStorage, period: string): void {
-  sql.exec(
-    "UPDATE machine_months SET noticed = 0 WHERE period = ? AND noticed > 0",
-    period,
+/**
+ * What `period`'s limit is changed, so its people hear of the new one: at 80% of it, and at it. Whether
+ * they'd been told of the old one.
+ */
+function clearNoticed(sql: SqlStorage, period: string): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE machine_months SET noticed = 0 WHERE period = ? AND noticed > 0 RETURNING period",
+        period,
+      )
+      .toArray().length > 0
   );
 }
 

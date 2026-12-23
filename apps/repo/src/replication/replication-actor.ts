@@ -12,6 +12,7 @@ type ReplicationMessage =
 const replicationPolicies: Queue.Policies<ReplicationMessage> = {
   "replication/fanout": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The log waits past the fan-out's cursor until it runs, and nothing else sends it: lost, the Tenant and every Inbox miss what happened until the next write, and the delete saga waits on it. It never throws: a destination that fails is held behind and retried on its own.",
     cost: 24,
     // Its items are the log rows on its page, each read as what it sends: a pull request's row reads the
@@ -24,6 +25,7 @@ const replicationPolicies: Queue.Policies<ReplicationMessage> = {
   },
   "replication/retell": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A restored repository's labels, issues and pulls, and whom those have had comment and mentioned, reach its owner's lists and search only by it: lost, the entries stay missing there until each one next changes, and those people for good. It makes no calls, and a step that throws is tried again from its page.",
     cost: 0,
     rows: {
@@ -34,6 +36,7 @@ const replicationPolicies: Queue.Policies<ReplicationMessage> = {
   },
   "replication/retry": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A destination behind holds its items in stream_held until this sends them, and nothing else does; the delete saga waits on it. The receiver never throws: a failed call queues itself again with backoff.",
     cost: 1,
     rows: { read: 70, written: 19 },

@@ -312,6 +312,15 @@ function bootIn(body: Record<string, unknown>): string {
   return boot;
 }
 
+/** Whose sign-in the engine put in that machine, as it lets the lease go; undefined where it names nobody. */
+function lenderIn(body: Record<string, unknown>): number | undefined {
+  const id = body["personId"];
+  if (id === undefined) return undefined;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)
+    throw refuse(400, "personId: whose login it is");
+  return id;
+}
+
 function generationIn(body: Record<string, unknown>): number {
   const g = body["generation"];
   if (typeof g !== "number" || !Number.isSafeInteger(g) || g < 1)
@@ -338,7 +347,9 @@ function expiresAtIn(body: Record<string, unknown>): number {
  * Secrets-variables-and-the-instance). Each is auth's standing at the owner (1: the agent may
  * hold its person's login, and who that person is) then one call to that person's keys object (1), where the login
  * is their REMOTE_CONTROL_CREDENTIALS_JSON and its lease is kept. An agent that may not hold it loses any lease it
- * had there instead. Every box is sealed to the engine; nothing here opens one.
+ * had there instead. One letting go of its lease does so at the person the engine names: whose login is in that
+ * machine, though the agent may answer to another by now (a takeover, githost#847). Only that start's own lease goes.
+ * Every box is sealed to the engine; nothing here opens one.
  */
 async function claudeLogin(
   call: ProtocolCall,
@@ -352,6 +363,17 @@ async function claudeLogin(
   try {
     const stands = await ClaudeClient.loginStanding(access, ref);
     const keys = await keysAccess(call);
+    const lender = action === "release" ? lenderIn(body) : undefined;
+    if (lender !== undefined) {
+      const agentId = stands.may ? stands.agentId : stands.agent?.agentId;
+      if (agentId !== undefined)
+        await CodespacesClaudeClient.release(
+          keys,
+          { accountId: lender },
+          { agentId, boot },
+        );
+      return new Response(null, { status: 204 });
+    }
     if (!stands.may) {
       if (stands.agent !== null)
         await CodespacesClaudeClient.refuse(
