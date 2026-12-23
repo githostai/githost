@@ -119,8 +119,9 @@ within seconds, with its conversation as it was to within about a minute, and is
 had read since then are given to it again. If the codespace stops again soon after, it's left as **Failed** for you to
 start.
 
-If githost can't save a codespace's files, the codespace stays on until it can, so nothing in it is lost. Its row and its
-page say so, with when its files were last saved. Push any work you'd want back meanwhile.
+If githost can't save a codespace's files, it keeps the codespace on and goes on trying. Its row and its page say so, with
+when its files were last saved. If the codespace failed before a save worked, what you wrote since would be gone, so push
+any work you'd want back.
 
 **When your machine time for the month runs out,** a codespace that's asleep can't start until the month turns,
 or until the limit is raised. Its files are safe, and its page says when that is, with a link to raise the limit
