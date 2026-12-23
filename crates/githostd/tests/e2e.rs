@@ -3037,6 +3037,44 @@ fn an_agent_cut_off_from_githost_sleeps_so_a_wake_connects_it_again() {
     );
 }
 
+/// Every place is taken and an agent waits for one: of those that have finished, the one quiet longest sleeps well
+/// before its idle timeout, and no other does for the same place (program#489).
+#[test]
+fn a_finished_agent_gives_its_place_to_one_that_waits() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({ "capacity": 3 }), json!({}));
+    let slept = |name: &str| {
+        let at = format!("/api/runner/sessions/s-{name}-1/state");
+        fake.calls(&at).iter().any(|c| c.2["state"] == "asleep")
+    };
+    // Ivy is set never to sleep.
+    for (name, minutes) in [("ivy", 0), ("finn", 60), ("wren", 60)] {
+        fake.agent(name, "x");
+        let dir = r.home.join("agents").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".fake-claude.json"),
+            json!({ "stayAlive": true }).to_string(),
+        )
+        .unwrap();
+        let agent = json!({ "login": name, "name": name, "email": "9+x@noreply.githost.test" });
+        fake.push_job(json!({ "id": name, "kind": "start", "agent": agent,
+            "session": format!("s-{name}-1"), "idle_timeout_minutes": minutes }));
+        assert_eq!(ack_of(&fake, name, 60)["ok"], true);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    // Quiet for as long, with nobody waiting, they all stay.
+    std::thread::sleep(std::time::Duration::from_secs(35));
+    assert!(!slept("ivy") && !slept("finn") && !slept("wren"));
+    fake.state.0.lock().unwrap().wants_room = true;
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-finn-1/state" && c.2["state"] == "asleep"
+    });
+    fake.state.0.lock().unwrap().wants_room = false;
+    std::thread::sleep(std::time::Duration::from_secs(12));
+    assert!(!slept("ivy") && !slept("wren"));
+}
+
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle
 /// timeout, so its person hears, and saving another key wakes it (githost#744).
 #[test]
