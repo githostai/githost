@@ -298,6 +298,28 @@ async function commentRoute(
 }
 
 /**
+ * @route PUT /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin
+ * @route DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin
+ */
+async function pinRoute(
+  call: RestCall,
+  method: string,
+  owner: string,
+  name: string,
+  id: string,
+): Promise<Response> {
+  const n = numberOf(id);
+  if (method === "PUT") {
+    const { deps } = await writing(call);
+    return json(
+      await Issues.pinComment(deps, owner, name, n, bodyMediaOf(call.request)),
+    );
+  }
+  await Issues.unpinComment(await deleting(call), owner, name, n);
+  return noContent();
+}
+
+/**
  * @route GET /api/v3/repos/:owner/:repo/issues/:number/reactions
  * @route GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions
  */
@@ -672,6 +694,7 @@ async function listAssignees(
 export {
   assigneesRoute,
   commentRoute,
+  pinRoute,
   deleteIssueLabel,
   deleteReaction,
   issueLabelsRoute,
