@@ -550,7 +550,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     const past = await tryIt({
       code: `export function register(on) {
         on("issues.opened", function opened($, e) { $.log(e.issue.title); });
-        on("push", { paths: ["migrations/**"] }, function moved($, e) { $.log(e.changes.map((c) => c.path).join()); });
+        on("push", { ref: "${MAIN}", paths: ["migrations/**"] }, function moved($, e) { $.log(e.changes.map((c) => c.path).join()); });
       }`,
       on: { past: {} },
     });
