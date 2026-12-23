@@ -585,6 +585,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     clauses: [],
     since: 1_000,
     asking: null,
+    asked: null,
     wroteBack: null,
   } as const;
   const asked = head({ ...rests, asking: "ada" });
@@ -613,6 +614,68 @@ void test("asleep, with whom it asked having written back: it waits for them no 
   assert.deepEqual(
     [out.state.label, out.wroteBack],
     ["Out of Claude usage", back],
+  );
+});
+
+void test("asked in a turn it's still working on, it's said to work, with what it asks beside that", () => {
+  const live: AgentSession = {
+    ...endedSession,
+    state: "running",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const question = {
+    kind: "mention",
+    words: "for an answer",
+    from: { text: "ada", href: "/ada" },
+    pre: " on ",
+    on: { text: "harbor/host#142", href: "/harbor/host/issues/142" },
+    after: "",
+    at: null,
+    answerAt: null,
+  } as const;
+  const head = (
+    asking: string | null,
+    state: "running" | "asleep" = "running",
+  ) =>
+    headerOf(
+      facts({
+        resting: {
+          kind: "waiting",
+          clauses: [question],
+          since: 5_000,
+          asking,
+          asked: asking === null ? null : question,
+          wroteBack: null,
+        },
+        sessions: {
+          sessions: [{ ...live, state }],
+          compact: { state, since: 1_000, session: "s1" },
+          live: { ...live, state },
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9_000 },
+      [],
+    );
+  const now = head("ada");
+  assert.equal(now.state.state, "running");
+  assert.equal(now.resting, null);
+  assert.deepEqual(now.asksNow, {
+    login: "ada",
+    since: 5_000,
+    asked: question,
+  });
+  // One that only reported asks nothing, and between turns its state says whom it waits for.
+  assert.equal(head(null).asksNow, null);
+  const rests = head("ada", "asleep");
+  assert.deepEqual(
+    [rests.asksNow, rests.state.label],
+    [null, "Waiting for you"],
   );
 });
 

@@ -1049,7 +1049,7 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
-    const ask = askOf(ctx, live, on.rest);
+    const ask = askOf(ctx, on.rest);
     const asked = await namesNow(
       ctx,
       ask === null || ask.repoId === null ? [] : [ask.repoId],
@@ -1305,33 +1305,42 @@ function standsWords(
             : ". It says that's done."
           : "."),
     );
-  if (waiting !== null)
+  if (waiting !== null) {
+    const asked =
+      waiting.since === null
+        ? ""
+        : ", asked " + agoWords(Date.parse(waiting.since));
     said.push(
-      "It's waiting for " +
-        (waiting.who === null
-          ? "somebody's"
-          : waiting.who === ctx.principal.login
-            ? "your"
-            : waiting.who + "'s") +
-        " answer" +
-        (waiting.since === null
-          ? "."
-          : ", and asked " + agoWords(Date.parse(waiting.since)) + "."),
+      live?.usage?.activity === "working"
+        ? "It has a question for " +
+            (waiting.who === null
+              ? "somebody"
+              : waiting.who === ctx.principal.login
+                ? "you"
+                : waiting.who) +
+            asked +
+            ", and goes on meanwhile."
+        : "It's waiting for " +
+            (waiting.who === null
+              ? "somebody's"
+              : waiting.who === ctx.principal.login
+                ? "your"
+                : waiting.who + "'s") +
+            " answer" +
+            (waiting.since === null
+              ? "."
+              : ", and asked " + agoWords(Date.parse(waiting.since)) + "."),
     );
+  }
   return said.join(" ");
 }
 
 /**
  * Whose answer it rests on, by its own word (`send`'s or `comment`'s `asks`, githost#653): the caller's where
- * it asks several. Null when it hasn't said so. A rest is kept while a later turn runs, so one at work says
- * nothing here.
+ * it asks several. Null when it hasn't said so. One at work may have asked in the turn it's in, and goes on.
  */
-function askOf(
-  ctx: ToolContext,
-  live: Session.List["sessions"][number] | undefined,
-  rest: Session.Rest | null,
-): Ask | null {
-  if (rest === null || live?.usage?.activity === "working") return null;
+function askOf(ctx: ToolContext, rest: Session.Rest | null): Ask | null {
+  if (rest === null) return null;
   const asks = rest.what.flatMap(
     ({ asks, account, answeredAt, on, repoId, thing }) =>
       asks === true && account !== null && answeredAt === undefined

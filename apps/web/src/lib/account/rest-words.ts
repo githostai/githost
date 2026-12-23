@@ -65,6 +65,8 @@ export type RestShown =
       readonly since: number;
       /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
       readonly asking: string | null;
+      /** What it asked them, and where: its clause alone, for a page that says it while the agent works on. */
+      readonly asked: RestClause | null;
       /**
        * Who it asked, once they've all written back and it hasn't gone on: the last of them, by login, and
        * when. Whether that's the answer is the agent's to say. Null while it still waits for one.
@@ -117,23 +119,31 @@ export function restWords(
     const on = what.filter((w) => w.on === k);
     return on.length > 0 && on.every((w) => w.answeredAt !== undefined);
   };
+  const clauseFor = (
+    k: (typeof ORDER)[number],
+    w: RestWhat | undefined,
+  ): RestClause => {
+    const person = w?.account == null ? undefined : who(w.account);
+    const from =
+      person === undefined ? null : { text: person.login, href: person.href };
+    const name = w?.repoId == null ? undefined : repo(w.repoId);
+    const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
+    const clause = clauseOf(k, from, thing, rest.wakeAt);
+    return k === "key"
+      ? {
+          ...clause,
+          answerAt: askPage(w?.thing ?? null, w?.account ?? null, who, name),
+        }
+      : clause;
+  };
   const clauses = ORDER.filter((k) => rest.on.includes(k) && !over(k)).map(
-    (k) => {
-      const w = what.find((x) => x.on === k && x.answeredAt === undefined);
-      const person = w?.account == null ? undefined : who(w.account);
-      const from =
-        person === undefined ? null : { text: person.login, href: person.href };
-      const name = w?.repoId == null ? undefined : repo(w.repoId);
-      const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
-      const clause = clauseOf(k, from, thing, rest.wakeAt);
-      return k === "key"
-        ? {
-            ...clause,
-            answerAt: askPage(w?.thing ?? null, w?.account ?? null, who, name),
-          }
-        : clause;
-    },
+    (k) =>
+      clauseFor(
+        k,
+        what.find((x) => x.on === k && x.answeredAt === undefined),
+      ),
   );
+  const askedKind = ORDER.find((k) => k === asked?.on);
   const writer =
     asked !== undefined || back === undefined || back.account === null
       ? undefined
@@ -152,6 +162,7 @@ export function restWords(
           asked === undefined || asked.account === null
             ? null
             : (who(asked.account)?.login ?? null),
+        asked: askedKind === undefined ? null : clauseFor(askedKind, asked),
         wroteBack,
       };
 }

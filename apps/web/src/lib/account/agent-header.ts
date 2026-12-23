@@ -27,7 +27,7 @@ import {
   UNAVAILABLE,
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
-import type { RestShown } from "./rest-words";
+import type { RestClause, RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
 import { wokenWhen } from "./woken-from.ts";
 
@@ -78,6 +78,15 @@ export interface HeaderFacts extends Pick<
 export interface AgentHead {
   /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
+  /**
+   * What it asked somebody in the turn it's still working on, or before it and unanswered: whom, when and where. Its state
+   * goes on saying that it works. Null where it asks nobody, and between turns, when the state says it waits for them.
+   */
+  readonly asksNow: {
+    readonly login: string;
+    readonly since: number;
+    readonly asked: RestClause;
+  } | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
   readonly login: string;
@@ -371,12 +380,32 @@ export function headerOf(
     rested && head.state.live && a.resting?.kind === "waiting"
       ? a.resting.wroteBack
       : null;
-  if (!between) return { ...head, resting: null, wroteBack, until };
+  if (!between)
+    return {
+      ...head,
+      resting: null,
+      asksNow:
+        head.state.live &&
+        head.state.state === "running" &&
+        head.state.question === undefined &&
+        a.resting?.kind === "waiting" &&
+        a.resting.asking !== null &&
+        a.resting.asked !== null
+          ? {
+              login: a.resting.asking,
+              since: a.resting.since,
+              asked: a.resting.asked,
+            }
+          : null,
+      wroteBack,
+      until,
+    };
   // It said whose answer it can't go on without: that, never "Resting".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
   return {
     ...head,
     resting: a.resting,
+    asksNow: null,
     wroteBack,
     until,
     state:
