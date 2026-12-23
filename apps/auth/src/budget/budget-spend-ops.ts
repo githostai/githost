@@ -628,6 +628,7 @@ function count(
       runs,
       counted: ids,
       marks,
+      spentOn,
     } = LedgerSql.selectCounting(context.sql, self);
     if (mark !== undefined && isMarked(marks, mark)) return;
     const fresh = entries
@@ -644,6 +645,7 @@ function count(
     }
     const change = {
       own: -sumOf(fresh),
+      spentOn: Ledger.addSpentOn(spentOn, fresh),
       counted: [...(ids ?? []).slice(-KEPT_COUNTED), ...fresh.map((e) => e.id)],
       ...(mark === undefined
         ? {}

@@ -2,25 +2,26 @@
 /**
  * Who has a person's or an organization's key: each agent, with when and where it last used it, and where it
  * uses another key of the same name instead; each repository, with how many agents have it there; or that
- * nobody does. The agents one passed it on to are under it, each with its own "Take away…". Those whose time ran out are under a heading of their own. "Take away…" asks in place (`taking`), and the default slot is the form that gives it.
+ * nobody does. The agents one passed it on to are under it, each with its own "Take away…". Those whose time ran out are under a heading of their own. "Take away…" asks in place (`taking`), and so does "Take it from everyone…", with more than one that has it. The default slot is the form that gives it.
  *
  * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
  */
-import { type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
-import { accountPath, dateValue, longDate, repoPath } from "../../lib/format";
+import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { accountPath, dateValue, longDate, plural, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
+import TakeFromAll from "./TakeFromAll.astro";
 import KeyLast from "./KeyLast.astro";
 import KeyUsedIn from "./KeyUsedIn.astro";
 
 interface Props {
   here: string;
   held: Pick<AccountKey, "name" | "agents" | "repositories" | "taken">;
-  /** The agent or repository "Take away…" was pressed for. */
-  taking: { readonly agent: number } | { readonly repository: number } | undefined;
+  /** Whom "Take away…" was pressed for. */
+  taking: "everyone" | { readonly agent: number } | { readonly repository: number } | undefined;
   /** The form that gives it is open (the slot). */
   giving: boolean;
   /** Where its record of use opens, while that's shut and there is one, and the last use in it: said for a key given to a repository, whose row can't name who used it. */
@@ -32,7 +33,7 @@ const FEW = 3;
 const now = Date.now();
 const has = whoHas(held, now);
 /** Pressed for an agent it was passed on to: the one it's asked under. One that also has it by itself is asked about there. */
-const under = taking === undefined || !("agent" in taking) || has.agents.some((h) => h.agentId === taking.agent) ? undefined : has.agents.find((h) => h.passedTo.some((x) => x.agentId === taking.agent));
+const under = typeof taking !== "object" || !("agent" in taking) || has.agents.some((h) => h.agentId === taking.agent) ? undefined : has.agents.find((h) => h.passedTo.some((x) => x.agentId === taking.agent));
 const shown = (h: KeyHolder | KeyPassed) => h.login ?? "an agent that's gone";
 const from = (x: KeyHolder | KeyRepository) => `Given by ${x.fromViewer ? "you" : (x.from ?? "someone who's gone")}`;
 const place = (r: KeyRepository) => r.name ?? "a repository you can't open";
@@ -41,16 +42,23 @@ const [only] = has.repositories;
 const onlyThere = only === undefined || has.repositories.length > 1
   ? `can use the key only while working in ${new Intl.ListFormat("en").format(has.repositories.map(place))}, which have it too. To stop that as well, take the key from each of them.`
   : `can use the key only while working in ${place(only)}, which has it too. To stop that as well, take the key from ${only.name ?? "that repository"}.`;
+const everyAgent = has.agents.flatMap((h) => [h, ...h.passedTo]);
+/** With one that has it, its own row takes it. */
+const several = everyAgent.length + held.repositories.length > 1;
 const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !held.agents.some((h) => h.agentId === held.taken?.agent?.id) ? held.taken : null;
 ---
 <section class="set-sec" aria-labelledby="who-h" id="who">
-  <h2 id="who-h">Who has it</h2>
+  <div class="set-head">
+    <h2 id="who-h">Who has it</h2>
+    {several && taking !== "everyone" && <Button size="sm" href={`${here}?confirm=take-all#take`}>Take it from everyone…</Button>}
+  </div>
+  {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} {...beforeTakingAll(has.agents, now)} />}
   <div class="set-sheet">
     {has.nobody && <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {taken !== null ? <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {taken.agent?.login ?? "an agent that's gone"} <Time at={taken.at} />.</> : held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>}
     {(has.agents.length > 0 || held.repositories.length > 0) && (
       <ul class="set-rows" aria-labelledby="who-h">
         {has.agents.map((h) => {
-          const asks = taking !== undefined && "agent" in taking && taking.agent === h.agentId;
+          const asks = typeof taking === "object" && "agent" in taking && taking.agent === h.agentId;
           return (
             <li>
               <div class="set-row">
@@ -88,7 +96,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
               {h.passedTo.length > 0 && (
                 <ul class="set-rows kh-passed" aria-label={`Got it from ${shown(h)}`}>
                   {h.passedTo.map((x) => {
-                    const asksOf = under === h && taking !== undefined && "agent" in taking && taking.agent === x.agentId;
+                    const asksOf = under === h && typeof taking === "object" && "agent" in taking && taking.agent === x.agentId;
                     return (
                       <li>
                         <div class="set-row">
@@ -120,7 +128,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
           );
         })}
         {held.repositories.map((r) => {
-          const asks = taking !== undefined && "repository" in taking && taking.repository === r.repoId;
+          const asks = typeof taking === "object" && "repository" in taking && taking.repository === r.repoId;
           return (
             <li>
               <div class="set-row">

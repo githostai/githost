@@ -70,6 +70,8 @@ export interface ReachRead {
   } | null;
   /** When the Claude usage limit it's waiting on resets; null: none, or not the viewer's to know. */
   limited_until: string | null;
+  /** Since when it runs with nothing taking what's sent to it; null: it takes messages, or not the viewer's to know. */
+  unheard_since: string | null;
   /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
   read?: { at: string | null; session: string | null } | null;
 }
@@ -171,6 +173,10 @@ const startIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Start it…", href: agentPath(login), cls: "reach-go" },
 ];
+const restartIt = (login: string): Piece[] => [
+  { text: " " },
+  { text: "Restart it…", href: agentPath(login), cls: "reach-go" },
+];
 const fundIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Fund it…", href: `${agentPath(login)}#budget`, cls: "reach-go" },
@@ -189,6 +195,14 @@ export function statePieces(
 ): Piece[] {
   if (r.state === "uncertain")
     return [{ text: " may not read this right away." }];
+  // Its page says the same (OnCard.astro), with Restart for whoever may press it.
+  if (isWorking(r.state) && r.unheard_since !== null)
+    return [
+      {
+        text: " is running, but it isn't taking what's sent to it. It reads this once it does.",
+      },
+      ...(r.manage ? restartIt(login) : []),
+    ];
   const p: Piece[] = [];
   switch (r.state) {
     case "working":

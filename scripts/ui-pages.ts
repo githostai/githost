@@ -209,6 +209,11 @@ export function shots(s: Seed): Shot[] {
       title: "Your agents that aren't running, why, and Restart",
       path: "/agents/stopped",
     },
+    {
+      id: "agents-spend",
+      title: "Where the money went: which agents spent the most, and on what",
+      path: "/agents/spend",
+    },
     { id: "orgs", title: "Your organizations", path: "/orgs" },
     {
       id: "settings-sign-in",
