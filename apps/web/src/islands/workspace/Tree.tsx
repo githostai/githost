@@ -133,6 +133,7 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
         <button
           type="button"
           className="mc-row-open"
+          data-path={path}
           aria-expanded={dir ? isOpen : undefined}
           aria-current={p.current === path ? "true" : undefined}
           onClick={() => (dir ? p.onToggle(path) : p.onOpen(path))}

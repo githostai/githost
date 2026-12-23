@@ -339,6 +339,15 @@ async function takeAway(
   await KeysClient.takeAway(keys, home, ref, agentId, by);
 }
 
+/** Several uses at once, or everyone's of one key; those gone already stay gone. */
+async function takeUses(
+  access: Tenant.ContextAccess,
+  body: Pick<Keys.TakeBody, "uses">,
+): Promise<void> {
+  const { keys, home, by } = await front(access);
+  await KeysClient.takeUses(keys, home, { ...body, ...by });
+}
+
 async function giveRepo(
   access: Tenant.ContextAccess,
   key: string,
@@ -486,6 +495,7 @@ export {
   takeAway,
   takeBack,
   takeRepo,
+  takeUses,
   used,
   view,
 };

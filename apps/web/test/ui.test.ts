@@ -1346,24 +1346,21 @@ void describe("server rendering", () => {
     assert.ok(page.indexOf('class="ah-name"') < page.indexOf('id="on-h"'));
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /<dt[^>]*>Session<\/dt><dd[^>]*>started by/);
-    // What it may use: a row under its goal, then under More each key with Change (its own page),
-    // and Remote Control with Turn off, which asks first.
+    // What it may use: a row under its goal, then under What it may do each key, with its own page and
+    // Take away…; and under More, Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas</,
+      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas\. <a href="\/agents\/ada\/builder-1#may-keys"/,
     );
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/2" aria-label="Change TILE_CDN_TOKEN in acceptance\/atlas"[^>]*>Change<\/a>/,
+      /href="\/acceptance\/atlas\/settings\/keys\/2\?confirm=take&(?:amp;|#38;)?agent=\d+#take"[^>]*aria-label="Take away… TILE_CDN_TOKEN, in acceptance\/atlas, from builder-1"/,
     );
-    assert.match(
-      page,
-      /given by you<span class="ah-key-when"[^>]*> · last used/,
-    );
+    assert.match(page, /Given by you ·\s+Last used/);
     // And a way to give it another, in the repository its goal is in: Save a key, for this agent.
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…<\/a><span class="ah-key-when"[^>]*> in acceptance\/atlas</,
+      /href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…/,
     );
     assert.match(
       page,
@@ -1936,6 +1933,23 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=stop#stop"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Stop…</,
     );
     assert.doesNotMatch(before.html, /id="halt-h"/);
+    // The question asks for the issues it's still on by itself, with what draws them (githost#907).
+    const asks = await (
+      await fetch(`${base}/agents/ada/builder-1?confirm=stop`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    const stillOn = /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
+      asks,
+    )?.[1];
+    assert.ok(stillOn !== undefined, "the question asks what it's still on");
+    assert.match(asks, /replaceServerIsland\s*=|function replaceServerIsland/);
+    const on = await fetch(base + stillOn, {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.equal(on.status, 200);
+    // Assigned nothing open, it adds nothing.
+    assert.doesNotMatch(await on.text(), /is assigned|couldn't be read/);
     t.after(async () => {
       await post({ action: "again" });
     });
@@ -2185,6 +2199,53 @@ void describe("server rendering", () => {
     assert.notEqual(stop.status, 200);
   });
 
+  void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    // Home and the Agents page lead to it.
+    for (const from of ["/", "/agents"])
+      assert.match(
+        await (await fetch(`${base}${from}`, { headers })).text(),
+        /href="\/agents\/spend"/,
+        from,
+      );
+    const page = async (q: string) => {
+      const res = await fetch(`${base}/agents/spend${q}`, { headers });
+      assert.equal(res.status, 200, q);
+      return res.text();
+    };
+    const week = await page("?mine=1");
+    assert.match(week, /\$20\.00 <span[^>]*>in the last 7 days, /);
+    // Seven bars, today's last; the agent by name, how much of it all, and the issue it was on.
+    assert.equal(week.match(/class="sd-day/g)?.length, 7);
+    assert.match(week, /href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a>/);
+    assert.match(week, /\$12\.00 <span[^>]*>60%<\/span>/);
+    assert.match(
+      week,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
+    );
+    // One removed since still counts, a goal's words are words, and the rest says it's the rest.
+    assert.match(
+      week,
+      /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
+    );
+    assert.match(week, /Tidy the &lt;docs/);
+    assert.match(
+      week,
+      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+    );
+    assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
+    assert.match(week, /No goal set/);
+    assert.match(week, /Goal not recorded: /);
+    // Today has no bars; an organization that isn't hers to answer for has no page.
+    const today = await page("?mine=1&days=1");
+    assert.match(today, /today so far/);
+    assert.doesNotMatch(today, /class="sd-day/);
+    assert.equal(
+      (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
+      404,
+    );
+  });
+
   void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     // The Agents page leads to it.
@@ -2308,7 +2369,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/signin?next=%2Frepos");
     // Your agents' pages under /agents/, beside the agents' public profiles, ask you to sign in too.
-    for (const path of ["/agents/stopped", "/agents/tree"]) {
+    for (const path of ["/agents/spend", "/agents/stopped", "/agents/tree"]) {
       const mine = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(mine.status, 303, path);
       assert.equal(
@@ -5569,6 +5630,26 @@ void describe("server rendering", () => {
     assert.match(rows.find((r) => />Blocked</.test(r)) ?? "", /Empty input/);
   });
 
+  void test("an open issue says when its agent was last at work here, on its page and in the list (githost#907)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const said = /last at work here 4 days ago/;
+    const page = await get("/acceptance/atlas/issues/5");
+    const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
+    assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    const list = await get("/acceptance/atlas/issues?state=all");
+    const rows = list.split('class="lr ').slice(1);
+    assert.equal(rows.filter((r) => said.test(r)).length, 1);
+    assert.match(rows.find((r) => said.test(r)) ?? "", /Empty input/);
+    const quiet = await get("/acceptance/atlas/issues?assignee=*quiet");
+    assert.match(quiet, /Assignee: Quiet agent/);
+    assert.match(quiet, /Empty input/);
+  });
+
   void test("editing or uploading on what isn't a branch names the default branch to use", async () => {
     for (const path of ["edit?ref=nope&path=README.md", "upload?ref=nope"]) {
       const page = await (
@@ -7800,6 +7881,38 @@ void describe("server rendering", () => {
     assert.match(page, /id="write-text"/);
   });
 
+  void test("a goal says whether the agent has read it, and leads to the ones it had before", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const page = await get("/agents/ada/builder-1");
+    assert.match(page, /builder-1 read this goal <time/);
+    assert.match(
+      page,
+      /href="\/agents\/ada\/builder-1\/goals"[^>]*>The goals it had before</,
+    );
+    const had = await get("/agents/ada/builder-1/goals");
+    assert.match(had, /<h1 [^>]*>What builder-1 has been asked to do<\/h1>/);
+    assert.deepEqual(
+      [...had.matchAll(/<h2 class="gh-words"[^>]*>([^<]+)</g)].map((m) =>
+        m[1]?.replaceAll("&#39;", "'"),
+      ),
+      [
+        "Atlas's index loads in under a second",
+        "Atlas's search answers while you type",
+        "Atlas prints one region to a page",
+      ],
+    );
+    assert.match(had, /Its goal now/);
+    assert.match(had, /Another goal took its place/);
+    assert.match(had, /You called it done <time/);
+    assert.match(had, /You said not yet <time/);
+    assert.doesNotMatch(had, /Older goals/);
+  });
+
   void test("a session's page reads the agent's Account: the session, the ones it renewed, its runner, its tail", async () => {
     const get = (path: string) =>
       fetch(`${base}${path}`, {
@@ -8205,6 +8318,26 @@ void describe("server rendering", () => {
     assert.match(
       await boxOf("ada/new-hand"),
       /name="answers" value="a5ced00000000001"/,
+    );
+    // Just answered, before the list has heard of it (githost#388): it says so, and never asks her again. One sent before
+    // it asked answers nothing.
+    const sentAt = async (at: number): Promise<string> =>
+      rowOf(
+        await getAs(
+          `/agents?${new URLSearchParams({ sent: "ada/new-hand", sent_at: String(at) })}`,
+          SESSION,
+        ),
+        "/agents/ada/new-hand",
+      );
+    const justSent = await sentAt(Date.now());
+    assert.match(
+      justSent,
+      /You<\/b> <time[^>]*>[^<]*<\/time>\.[\s\S]*?Not read yet\./,
+    );
+    assert.doesNotMatch(justSent, /Waiting for you|Wrote to you|>Answer/);
+    assert.match(
+      await sentAt(Date.parse("2020-01-01")),
+      /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
     );
     const plain = await boxOf("ada/scribe");
     assert.match(plain, /data-write-box/);
@@ -9367,7 +9500,7 @@ void describe("server rendering", () => {
     // scout's direct grant, limited to feature branches; builder-1's and hopper's invitations;
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
-    assert.match(page, /limited to <span[^>]*>branches under feature\/</);
+    assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
@@ -9468,7 +9601,27 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance%2Fcourier"),
       /Let acceptance\/courier back in<\/h2>/,
     );
-    assert.doesNotMatch(page, /grace<\/a>/);
+    // Everyone who can reach it, by role, whatever way they came by it: grace by her team, with nothing to press here.
+    assert.match(
+      page,
+      /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
+    );
+    assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // The heading says what they can do; a row says only what's narrower than that.
+    const teamsFrom = page.indexOf('id="teams-h"');
+    assert.ok(teamsFrom > 0);
+    assert.doesNotMatch(page.slice(0, teamsFrom), /pushes to any branch/);
+    assert.match(page.slice(0, teamsFrom), />\s*Limited to </);
+    // One of them, by name, and nobody else.
+    const found = await get(
+      "/acceptance/atlas/settings/access?find=acceptance%2Fscout",
+    );
+    assert.match(found, /aria-label="Change acceptance\/scout's access"/);
+    assert.doesNotMatch(found, /grace<\/a>/);
+    assert.match(
+      await get("/acceptance/atlas/settings/access?find=zzz"),
+      /Nobody with “zzz” in their login can reach this repository\./,
+    );
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
     // builder-1 is ada's, who has no role here: it can do nothing until they have, and here's how to give one.

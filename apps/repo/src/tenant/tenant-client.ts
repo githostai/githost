@@ -20,6 +20,7 @@ import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
+import type * as Spent from "./spent/spent.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
@@ -514,6 +515,14 @@ const accountKeys = {
         body,
       )
     ).json<AccountKeys.View>(),
+  /** Several uses at once, or everyone's of one key; those gone already stay gone. */
+  takeUses: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    uses: readonly Keys.TakeRef[],
+  ): Promise<void> => {
+    await callTenant(access, ref, "POST", "/account-keys/take", { uses });
+  },
   takeRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -1369,6 +1378,8 @@ async function tenantPeopleByRole(
         query({
           repoId: q.repoId,
           role: q.role === undefined ? null : (q.role ?? "none"),
+          find: q.find ?? null,
+          everywhere: q.everywhere === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),
@@ -2164,6 +2175,17 @@ async function tenantSpend(
   return (
     await callTenant(access, ref, "GET", "/agents/spend?at=" + bounds.join(","))
   ).json<Listing.Spending>();
+}
+
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+async function tenantSpent(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  bounds: readonly number[],
+): Promise<Spent.Val> {
+  return (
+    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+  ).json<Spent.Val>();
 }
 
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
@@ -3000,6 +3022,7 @@ export {
   tenantIncidents as incidents,
   tenantListing as listing,
   tenantSpend as spend,
+  tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,

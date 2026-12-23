@@ -627,6 +627,41 @@ function moneyEntry(
   };
 }
 
+/** Micro-dollars by what they went to: {goalKey: microUsd}, "" for no goal. */
+type LedgerSpentOn = Readonly<Record<string, number>>;
+
+/** The goals one telling names, those most was spent on; the rest are told as one, UNNAMED. */
+const TOLD_GOALS = 5;
+/** What was spent on goals nobody named: no goal's key (goalKey), and not "", which is no goal. */
+const UNNAMED = "?";
+
+/** `on` with what `entries` spent. */
+function addSpentOn(
+  on: LedgerSpentOn,
+  entries: readonly LedgerEntry[],
+): LedgerSpentOn {
+  const all: Record<string, number> = { ...on };
+  for (const e of entries) {
+    const goal = e.goal ?? "";
+    all[goal] = (all[goal] ?? 0) - e.microUsd;
+  }
+  return all;
+}
+
+/** `on` as a telling carries it: at most TOLD_GOALS and UNNAMED, the most first. */
+function mostSpentOn(
+  on: LedgerSpentOn,
+): { readonly goal: string; readonly microUsd: number }[] {
+  const all = Object.entries(on)
+    .map(([goal, microUsd]) => ({ goal, microUsd }))
+    .filter((o) => o.microUsd > 0)
+    .toSorted((a, b) => b.microUsd - a.microUsd);
+  const rest = all.slice(TOLD_GOALS).reduce((n, o) => n + o.microUsd, 0);
+  return rest === 0
+    ? all
+    : [...all.slice(0, TOLD_GOALS), { goal: UNNAMED, microUsd: rest }];
+}
+
 export type {
   LedgerBooks as Books,
   LedgerCarry as Carry,
@@ -634,6 +669,7 @@ export type {
   LedgerPart as Part,
   LedgerRun as Run,
   LedgerSpend as Spend,
+  LedgerSpentOn as SpentOn,
   LedgerStanding as Standing,
   LedgerTaken as Taken,
   LedgerUsed as Used,
@@ -646,6 +682,8 @@ export {
   DAY_MS,
   SLOT_MS,
   add,
+  addSpentOn,
+  mostSpentOn,
   carryOf,
   dayOf,
   leftOf,

@@ -83,6 +83,9 @@ const it = shown ?? "It";
           const r = (await res.json()) as ReachRead | OutsideRead;
           const pieces = assignedPieces(agent, r, { kind, repo, number: n }, viewer, Date.now() - assigned, review);
           say(pieces);
+          // Working here this minute, it's no longer one that was last at work here days ago (githost#907).
+          if (r.state === "working" && r.goal?.repo.toLowerCase() === repo.toLowerCase())
+            for (const q of document.querySelectorAll<HTMLElement>("[data-quiet]")) if (q.dataset["quiet"] === agent) q.hidden = true;
           // Read, or nothing to tell this reader: there's no more to ask. Left out, it couldn't be read just now.
           over = r.state === "uncertain" || r.read === null || (r.read !== undefined && r.read.at !== null);
         } else if (res.status === 404 || res.status === 401) {

@@ -829,6 +829,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/spend",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 30, default 7, today included>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days and what they spent most on (≤3), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/home/statuses",
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
@@ -5067,6 +5076,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it with a role there), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: a comment unpinned on the caller's seal: rest unpinComment (≤2).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions",
     accepts: [raw, anonymous],
@@ -6527,6 +6554,25 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "{verdict: done | not_yet, reason, version?}: whoever set the goal, or someone above them, calls it: the agent by login (1), auth's POST /goal/calls (1), the names (1). 201.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/questions",
+    accepts: [raw],
+    // auth asks three of its own: its chain's organization, whose computer it's on, and whether its plugin is there.
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What the agent's Claude Code asks before it goes on, whole, with the newest that ended: the agent by login (1), auth's GET /questions (1), which decides who may read, the people's names (1). {open, ended, there}.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/users/:agent/questions/:id/answer",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{digest, answer: yes|no, words?}: a person answers what the agent asks: the agent by login (1), auth's POST /questions/:id/answer (1), which decides who may and what may be allowed here, the names (1). {question, there}.",
   },
   {
     aspect: "principals",

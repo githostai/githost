@@ -1454,7 +1454,7 @@ function by(
 
 /**
  * POST /keys/take: several uses taken away at once, where a person looks over what an agent or somebody leaving
- * has. One that's gone already is as asked, so it's no refusal.
+ * has, or everyone's use of one key, whoever has it by then. One that's gone already is as asked, so it's no refusal.
  */
 function takeUses(
   access: Keys.ContextAccess,
@@ -1466,6 +1466,7 @@ function takeUses(
     for (const { number, user } of body.uses)
       if (user === "workflows") KeysSql.deleteWorkflows(sql, { number });
       else if (user === "mirror") KeysSql.deleteMirror(sql, { number });
+      else if (user === "everyone") KeysSql.deleteUses(sql, { number });
       else KeysSql.deleteUser(sql, { number, agentId: user });
   });
 }

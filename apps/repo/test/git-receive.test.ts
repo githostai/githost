@@ -83,6 +83,7 @@ import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
+import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import { handleRepoService } from "../src/service.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
 import type * as Wiki from "../src/wiki/wiki.ts";
@@ -2996,7 +2997,9 @@ describe("RepoService POST /git/receive", () => {
   it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
     const r = await repository("private");
     const said = async (
-      lfs: { files: number; bytes: number } | undefined,
+      lfs:
+        | { files: number; bytes: number; named: [string, number][] }
+        | undefined,
       old: string,
       oid: string,
     ) => {
@@ -3009,15 +3012,45 @@ describe("RepoService POST /git/receive", () => {
       );
       return JSON.stringify(got);
     };
-    const many = { files: 12, bytes: 48_000_000 };
+    const [one, other] = ["1".repeat(64), "2".repeat(64)];
+    const missing = () => sql(r.repoId, (s) => LfsSql.countMissing(s));
+    const many = {
+      files: 12,
+      bytes: 48_000_000,
+      named: [
+        [one, 40_000_000],
+        [other, 8_000_000],
+      ] as [string, number][],
+    };
     expect(await said(many, ZERO_OID, A)).toContain(
       "12 files are kept in Git LFS, and their contents didn't come (48 MB).",
     );
-    expect(await said({ files: 1, bytes: 5_000 }, A, B)).toContain(
+    expect(await missing()).toEqual({
+      files: 2,
+      bytes: 48_000_000,
+      more: false,
+    });
+    // One that has arrived since is named again by a later push, and isn't missing for it.
+    await sql(r.repoId, (s) => {
+      const file = { oid: one, bytes: 40_000_000 };
+      const key = "lfs/r" + String(r.repoId) + "/k/0";
+      LfsSql.expect(s, file, key, { accountId: 1, ownerId: null }, 1);
+      LfsSql.markHere(s, { ...file, key }, 1);
+    });
+    expect(
+      await said({ files: 1, bytes: 5_000, named: [[one, 40_000_000]] }, A, B),
+    ).toContain(
       "1 file is kept in Git LFS, and its contents didn't come (5 kB).",
     );
+    expect(await missing()).toEqual({
+      files: 1,
+      bytes: 8_000_000,
+      more: false,
+    });
     // Refused: nothing came at all, so there's nothing to say of its files.
-    expect(await said(many, A, C)).not.toContain("LFS");
+    const never: [string, number][] = [["3".repeat(64), 1]];
+    expect(await said({ ...many, named: never }, A, C)).not.toContain("LFS");
+    expect((await missing()).files).toBe(1);
     expect(await said(undefined, B, C)).not.toContain("LFS");
   });
 
@@ -6126,7 +6159,7 @@ describe("RepoService /imports", () => {
     const main = { ref: "refs/heads/main", oid: A };
     const { engine, calls } = importEngine((req) => ({
       ...bundled(req, [main]),
-      lfs: { files: 2, bytes: 7_000_000 },
+      lfs: { files: 2, bytes: 7_000_000, named: [] },
     }));
     const started = await imports(
       claim,

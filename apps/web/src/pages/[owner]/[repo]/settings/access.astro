@@ -6,7 +6,7 @@
 // (lib/repo/access.ts). `?add=1&login=<login>` opens the form with them in it, or theirs to change if they're here:
 // an agent's start form sends its person here when it can't work in the repository. The repository's teams are its admins' to read:
 // a maintainer sees the rest.
-import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
+import { accountPath, orgSettingsPath, plural, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
 import LiftedBy from "../../../../components/LiftedBy.astro";
@@ -25,7 +25,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
-import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Permission } from "../../../../lib/access";
+import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Collaborator, type Permission } from "../../../../lib/access";
 import ForkAllows from "../../../../components/repo/ForkAllows.astro";
 import { forkAllows } from "../../../../lib/repo/forks";
 import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
@@ -33,9 +33,9 @@ import { heldWords } from "../../../../lib/repo/held-words";
 import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
 import { peopleKey } from "../../../../lib/repo/people";
-import Count from "../../../../components/Count.astro";
+import { GROUP_TITLE, ROLE_NAME, type GroupKey } from "../../../../lib/people";
 import Pagination from "../../../../components/Pagination.astro";
-import { atLeast, exactly, keyAt, keyLinks, keyQuery } from "../../../../lib/paging";
+import { keyAt, keyLinks, keyQuery } from "../../../../lib/paging";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -46,9 +46,15 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 const manage = viewerCan(repo, "members:admin");
 const isPublic = repo.visibility === "public";
 const here = repoSettingsPath(name, "access");
-// The direct grants page by login (the Tenant's cursor); where you are is kept through Change…, Remove… and posts.
+// Everyone, each role's first; or one role a page at a time (the Tenant's cursor); or those a name or `everywhere` finds.
+// Where you are is kept through Change…, Remove… and posts.
 const at = keyAt(Astro.url, peopleKey);
-const keep: Record<string, string> = keyQuery(at);
+const roleAsked = Astro.url.searchParams.get("role") ?? "";
+const role = Object.hasOwn(GROUP_TITLE, roleAsked) ? (roleAsked as GroupKey) : undefined;
+const find = (Astro.url.searchParams.get("find") ?? "").trim().slice(0, 100);
+const everywhere = Astro.url.searchParams.get("everywhere") === "1";
+const listed: Record<string, string> = { ...(find === "" ? {} : { find }), ...(everywhere ? { everywhere: "1" } : {}) };
+const keep: Record<string, string> = { ...listed, ...(role === undefined ? {} : { role, ...keyQuery(at) }) };
 const withQ = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keep, ...q })}`;
 const back = Object.keys(keep).length > 0 ? `${here}?${new URLSearchParams(keep)}` : here;
 const owner = repo.owner ?? name.slice(0, name.indexOf("/"));
@@ -112,13 +118,18 @@ if (Astro.request.method === "POST" && manage) {
 }
 
 const order: Record<Permission, number> = { admin: 0, maintain: 1, push: 2, triage: 3, pull: 4 };
-const [view, allows] = await Promise.all([accessView(services, found, at.after), forkAllows(services, found)]);
-// By login, as the Tenant pages them: a page sorted by role would reorder across pages.
-// People first, then agents: a person reading "who can do what" looks for people, and an agent row reads
-// with the person it works for above it. Stable within each, in the order the Tenant gives.
-const collaborators = [...view.collaborators].sort((a, b) => Number(a.type === "Bot") - Number(b.type === "Bot"));
-// An org's repository is reached by more than its direct grants: its owners administer it, and every
-// member has the base role. The page says so in a line, so "who can do what" isn't only half told.
+const q = Astro.url.searchParams;
+// One login asked for by name (Change…, Remove…, a link from another page, a form refused) is read by that name, so it's
+// found however many are here; on a page of one role it's there already.
+const named = typed.login !== "" ? typed.login : ((q.get("add") === "1" || q.get("confirm") === "remove" ? q.get("login") : q.get("edit")) ?? "").trim();
+const finding = find === "" && role === undefined && !everywhere ? named.slice(0, 100) : find;
+const [view, allows] = await Promise.all([accessView(services, found, { role, after: role === undefined ? null : at.after, find: finding, everywhere }), forkAllows(services, found)]);
+const { groups } = view;
+const collaborators = groups.flatMap((g) => g.collaborators);
+/** Those given a role here themselves, whose role is changed here. */
+const given = collaborators.filter((c) => c.given);
+/** Here by a role on every repository of the owner's. */
+const isEverywhere = (c: Collaborator) => c.sources.some((x) => x.kind === "all");
 const org = view.orgTeams !== null ? name.split("/")[0]! : null;
 // GitHub's names for this page: "Collaborators and teams" where an org owns the repository.
 const heading = org !== null ? "Collaborators and teams" : "Collaborators";
@@ -129,38 +140,36 @@ const teams = view.teams;
 const ownsOrg = manage && view.orgOwner;
 const orgTeams = view.orgTeams ?? [];
 const orgTeamsMore = view.orgTeamsMore;
-const links = keyLinks(Astro.url, at, view.next);
-const directCount = at.after === null && view.next === null ? exactly(collaborators.length) : atLeast(collaborators.length + (view.next === null ? 0 : 1));
-
-const q = Astro.url.searchParams;
+const links = role === undefined ? { previous: undefined, next: undefined } : keyLinks(Astro.url, at, groups[0]?.next ?? null);
+/** Everyone listed who has a role here; undefined where they weren't all read. */
+const total = groups.filter((g) => g.key !== "none").reduce<number | undefined>((n, g) => (n === undefined || g.total === undefined ? undefined : n + g.total), 0);
+const some = role !== undefined || finding !== "" || everywhere;
 // Someone added meanwhile is changed from here on, not added.
-const taken = changedMeanwhile ? collaborators.find((c) => c.login.toLowerCase() === typed.login.toLowerCase()) : undefined;
+const taken = changedMeanwhile ? given.find((c) => c.login.toLowerCase() === typed.login.toLowerCase()) : undefined;
 if (changedMeanwhile) {
   Astro.response.status = 409;
   const limits = [taken?.refPatterns?.length ? `pushes to ${taken.refPatterns.join(", ")}` : "", taken?.paths?.length ? `changes to ${taken.paths.join(", ")}` : ""].filter(Boolean).join(" and ");
   formError = taken === undefined
-    ? failed === "add"
-      ? `${typed.login} has access here already, on another page of the list below. Change it there.`
-      : `${typed.login}'s access here was removed after you opened this form. Nothing is saved yet. The form has what you chose: add them again if you still want to.`
+    ? `${typed.login}'s access here was removed after you opened this form. Nothing is saved yet. The form has what you chose: add them again if you still want to.`
     : `${failed === "add" ? `${typed.login} has access here already` : `Someone changed ${typed.login}'s access after you opened this form`}: it's ${permissionLabel(taken.permission)} now${limits ? `, limited to ${limits}` : ", with no limits"}. Nothing is saved yet. The form has what you chose: save again to replace what's there.`;
 }
 const asked = q.get("add") === "1" ? (q.get("login") ?? "").trim() : "";
-const askedHere = formError === null ? collaborators.find((c) => c.login.toLowerCase() === asked.toLowerCase()) : undefined;
+const askedHere = formError === null ? given.find((c) => c.login.toLowerCase() === asked.toLowerCase()) : undefined;
 if (asked !== "" && Astro.request.method !== "POST") typed.login = asked;
 const editLogin = taken !== undefined ? taken.login : formError && failed === "change" ? typed.login : (askedHere?.login ?? q.get("edit"));
 // One shut out is let back in with a role, so it opens the same form.
 const readmit = view.shutOut.find((a) => a.login === editLogin);
 const editing = !manage
   ? undefined
-  : (collaborators.find((c) => c.login === editLogin) ?? (readmit && { login: readmit.login, permission: "push" as Permission, refPatterns: null, paths: null }));
+  : (given.find((c) => c.login === editLogin) ?? (readmit && { login: readmit.login, permission: "push" as Permission, refPatterns: null, paths: null }));
 // Who brought the agent being changed, writing here and not administering; null for anyone else.
 const editingBrought = typeof editing === "object" && editing !== null && "broughtBy" in editing ? editing.broughtBy : null;
 // An agent here only through its maker has no access of its own yet for the form to start from.
-const given = collaborators.some((c) => c.login === editing?.login);
+const hasRole = given.some((c) => c.login === editing?.login);
 /** What lets the person being changed write here anyway, whatever limits the form gives them. */
 const editingLifted = collaborators.find((c) => c.login === editing?.login)?.lifted;
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
-const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => c.login === q.get("login")) : undefined;
+const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => (c.given || isEverywhere(c)) && c.login === q.get("login")) : undefined;
 // What they saved and gave here stays when they go, so the question lists it, a page at a time.
 const keysAfter = q.get("keys");
 const left = removing === undefined ? null : await leftIn(services, found, removing.login, keysAfter);
@@ -172,6 +181,8 @@ const note = flash(Astro.url);
 // Only the viewer's own agent or the owner's is given a role here (a person's of another account is invited), and
 // only its person, or an owner of its organization, may change where it works.
 const writes = (p: Permission) => order[p] <= order.push;
+/** Past this many, there's a box to find one. */
+const FEW = 10;
 ---
 <SettingsLayout title={heading} repo={{ name, detail: repo, openPulls: found.openPulls }} current="access">
   <PageHeader title={heading} description="Who can access this repository and what each can do. A writer can be limited to some branches, which keeps an agent on its own.">
@@ -191,7 +202,7 @@ const writes = (p: Permission) => order[p] <= order.push;
             {editing ? (
               <>
                 <input type="hidden" name="login" value={editing.login} />
-                {given && <>
+                {hasRole && <>
                   <input type="hidden" name="permission_was" value={editing.permission} />
                   <input type="hidden" name="patterns_was" value={editing.refPatterns?.join("\n") ?? ""} />
                   <input type="hidden" name="paths_was" value={editing.paths?.join("\n") ?? ""} />
@@ -242,74 +253,93 @@ const writes = (p: Permission) => order[p] <= order.push;
 
     <section aria-labelledby="direct-h" class="set-sec">
       <div class="set-head">
-        <h2 id="direct-h">People and agents</h2>
-        <p class="set-count"><Count n={directCount} why="Counted to this page: the rest are on the pages after it" /> given access here</p>
+        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
+        {total !== undefined && total > 0 && !some && <p class="set-count">{total === 1 ? "1 can reach it" : `${String(total)} can reach it`}</p>}
       </div>
-      {org !== null && <p class="set-sub ink-links">Besides these, {org}'s owners administer it, and every person in {org} has {ownsOrg ? <a href={`${orgSettingsPath(org)}/member-privileges`}>its base permissions</a> : "its base permissions"} on it. <a href={peoplePath(name)}>Everyone who can reach it</a> is on People.</p>}
-      <Pagination label="Pages of users and agents" previous={links.previous} following={links.next}>
+      {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
+      {!some && (view.everywhere === null || view.everywhere > 0) && (
+        <p class="ac-every"><span class="ac-every-icon"><Icon name="alert" /></span> <span>{view.everywhere === null ? `Some agents may have a role on every repository of ${owner}'s, new ones included.` : view.everywhere === 1 ? `1 agent is here because it has a role on every repository of ${owner}'s, new ones included.` : `${String(view.everywhere)} agents are here because they have a role on every repository of ${owner}'s, new ones included.`} <a href={`${here}?everywhere=1#direct-h`}>{view.everywhere === 1 ? "See it" : "See them"}</a></span></p>
+      )}
+      {(some || total === undefined || total > FEW) && (
+        <div class="ac-tools">
+          <form method="get" action={here} class="ac-find" role="search" aria-label="People and agents">
+            <span class="ac-find-icon"><Icon name="search" /></span>
+            <input type="search" name="find" value={finding} placeholder="Find by login…" aria-label="Find by login" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
+            <button type="submit" class="btn btn-sm">Find</button>
+          </form>
+          {some && <a class="small" href={here}>Everyone who can reach it</a>}
+        </div>
+      )}
+      <Pagination label={role === undefined ? "Pages of users and agents" : `Pages of ${GROUP_TITLE[role]}`} previous={links.previous} following={links.next}>
         <div class="set-sheet">
-          {collaborators.length === 0 ? (
-            <p class="set-empty">Nobody has been given access here{org !== null ? `: it's reached through ${org}` : allows !== null ? " yet" : ` yet: only ${owner} reaches it`}.</p>
-          ) : (
-            <ul class="set-rows" aria-labelledby="direct-h">
-              {collaborators.map((c) => {
-                const may = c.limitedBy === null ? c.permission : c.limitedBy.permission;
-                return <li class="ac-row">
-                  <div class="set-row">
-                    <div class="set-who">
-                      <IdentityMark name={c.login} kind={c.type} size={32} />
-                      <div class="set-row-main">
-                        <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}</p>
-                        {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
-                        {may === null ? (
-                          <p class="set-row-d"><Label variant="attention" size="sm">{isPublic ? "only reads" : "no access"}</Label></p>
-                        ) : (
-                          <p class="set-row-d">
-                            <span class="ac-perm">{permissionLabel(may)}</span>
-                            {" · "}
-                            {!writes(may) ? PERMISSIONS.find((p) => p.key === may)?.hint : c.refPatterns?.length && c.lifted === undefined ? (
-                              <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
-                            ) : "pushes to any branch"}
-                            {c.paths?.length && writes(may) && c.lifted === undefined ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
-                          </p>
+          {groups.length === 0 ? (
+            <p class="set-empty">{finding !== "" ? `Nobody with “${finding}” in their login can reach this repository.` : everywhere ? `No agent has a role on every repository of ${owner}'s.` : "Nobody here."}</p>
+          ) : groups.map((g) => (
+            <section class="sheet-group" aria-labelledby={`ac-${g.key}`}>
+              <h3 id={`ac-${g.key}`} class="sheet-group-h">{g.title}{g.total !== undefined && <span class="count-quiet">{g.total}</span>}</h3>
+              <ul class="set-rows" aria-labelledby={`ac-${g.key}`}>
+                  {g.collaborators.map((c) => {
+                    const may = c.acts;
+                    const every = isEverywhere(c);
+                    const by = c.sources[0];
+                    // The heading says the role; the row, only what's other than that: 160 rows that repeat it hide the few that differ.
+                    const limited = may !== null && writes(may) && c.lifted === undefined && ((c.refPatterns?.length ?? 0) > 0 || (c.paths?.length ?? 0) > 0);
+                    return <li class="ac-row">
+                      <div class="set-row">
+                        <div class="set-who">
+                          <IdentityMark name={c.login} kind={c.type} size={32} />
+                          <div class="set-row-main">
+                            <p class="set-row-h"><a href={accountPath(c.login, c.type)} class="set-name">{c.login}</a>{c.type === "Bot" && <> <Label size="sm">Agent</Label></>}{every && <> <Label variant="attention" size="sm">Every repository</Label></>}</p>
+                            {/* What it can do here, which for an agent its person's own role may hold below what it was given. */}
+                            {may === null ? (
+                              <p class="set-row-d"><Label variant="attention" size="sm">{isPublic ? "only reads" : "no access"}</Label></p>
+                            ) : limited && (
+                              <p class="set-row-d">
+                                {c.refPatterns?.length ? <>Limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</> : "Any branch"}{c.paths?.length ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
+                              </p>
+                            )}
+                            {/* Where it comes from, unless it was given here. */}
+                            {by !== undefined && by.kind !== "direct" && <p class="set-row-d ink-links">{by.kind === "all" ? <>Has <a href={`${accountPath(c.login, "Bot")}#may-h`}>{by.role === undefined ? "a role" : ROLE_NAME[by.role]} on every repository of {owner}'s</a>, new ones included</> : by.kind === "team" && by.team !== undefined ? <>Through the <a href={teamPath(owner, by.team)}>{by.team}</a> team</> : by.kind === "owner" ? "Owns it" : by.owns === true ? `An owner of ${owner}` : <>Through {ownsOrg ? <a href={`${orgSettingsPath(owner)}/member-privileges`}>{owner}'s base permissions</a> : `${owner}'s base permissions`}</>}{c.given && `, and was given ${permissionLabel(c.permission)} here`}.</p>}
+                            {/* Roles add up: a limit does nothing while a team or the base permission lets them write. */}
+                            {c.lifted !== undefined && writes(c.permission) && (c.refPatterns?.length || c.paths?.length) && (
+                              <p class="set-row-d ink-links">
+                                {c.login}'s limit to {c.refPatterns?.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}{c.refPatterns?.length && c.paths?.length ? " and to " : null}{c.paths?.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)} does nothing now: <LiftedBy by={c.lifted} org={owner} link={ownsOrg} /> also {c.lifted.kind === "org" && c.lifted.owns !== true ? "let" : "lets"} them write here.
+                              </p>
+                            )}
+                            {/* Who answers for an agent, and what that leaves it, in one sentence. */}
+                            {c.limitedBy !== null && may === null ? (
+                              <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null, isPublic })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
+                            ) : c.limitedBy !== null && may !== null ? (
+                              <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has only {permissionLabel(may)} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
+                            ) : (c.maker !== null || c.person !== null) && c.broughtBy !== (c.maker ?? c.person)?.login && (
+                              <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
+                            )}
+                            {/* Brought by its person, who writes here: theirs to answer for until an administrator sets its role. */}
+                            {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>{c.limitedBy === null && ", who can write here"}. It's held to what they may do here. Its reviews count as {c.broughtBy}'s, so neither's approval counts on the other's work.</p>}
+                          </div>
+                        </div>
+                        {manage && removing !== c && (c.given || every) && (
+                          <div class="set-row-side">
+                            {c.given && <Button size="sm" href={`${withQ({ edit: c.login })}#grant`} aria-label={`Change ${c.login}'s access`}>Change…</Button>}
+                            <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}'s access`}>Remove…</Button>
+                          </div>
                         )}
-                        {/* Roles add up: a limit does nothing while a team or the base permission lets them write. */}
-                        {c.lifted !== undefined && writes(c.permission) && (c.refPatterns?.length || c.paths?.length) && (
-                          <p class="set-row-d ink-links">
-                            {c.login}'s limit to {c.refPatterns?.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}{c.refPatterns?.length && c.paths?.length ? " and to " : null}{c.paths?.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)} does nothing now: <LiftedBy by={c.lifted} org={owner} link={ownsOrg} /> also {c.lifted.kind === "org" && c.lifted.owns !== true ? "let" : "lets"} them write here.
-                          </p>
-                        )}
-                        {/* Who answers for an agent, and what that leaves it, in one sentence. */}
-                        {c.limitedBy !== null && may === null ? (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, and given {permissionLabel(c.permission)}. {heldWords({ login: c.login, heldTo: c.limitedBy.login, personRole: null, isPublic })}{manage && <> <a href={withQ({ add: "1", login: c.limitedBy.login })}>Add {c.limitedBy.login}</a></>}</p>
-                        ) : c.limitedBy !== null && may !== null ? (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.limitedBy} />, who has only {permissionLabel(may)} here, so it can't use the {permissionLabel(c.permission)} it was given.</p>
-                        ) : (c.maker !== null || c.person !== null) && c.broughtBy !== (c.maker ?? c.person)?.login && (
-                          <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
-                        )}
-                        {/* Brought by its person, who writes here: theirs to answer for until an administrator sets its role. */}
-                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>{c.limitedBy === null && ", who can write here"}. It's held to what they may do here. Its reviews count as {c.broughtBy}'s, so neither's approval counts on the other's work.</p>}
                       </div>
-                    </div>
-                    {manage && removing !== c && (
-                      <div class="set-row-side">
-                        <Button size="sm" href={`${withQ({ edit: c.login })}#grant`} aria-label={`Change ${c.login}'s access`}>Change…</Button>
-                        <Button size="sm" href={`${withQ({ confirm: "remove", login: c.login })}#remove`} aria-label={`Remove ${c.login}'s access`}>Remove…</Button>
-                      </div>
-                    )}
-                  </div>
-                  {removing === c && (
-                    <Confirm id="remove" title={`Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
-                      {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
-                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
-                      <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
-                      <input slot="fields" type="hidden" name="login" value={c.login} />
-                    </Confirm>
-                  )}
-                </li>;
-              })}
-            </ul>
-          )}
+                      {removing === c && (
+                        <Confirm id="remove" title={every ? `Remove ${c.login} from ${name} only?` : `Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={every ? "Remove from this repository" : `Remove ${c.login}`} cancel={back}>
+                          {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
+                          {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike.${isPublic ? " Like anyone, they can still read it, since it's public." : ""}${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team or the organization stays${isPublic ? ", and anyone can read a public repository" : ""}.`}
+                          {every && <> {c.login} keeps its role on every other repository of {owner}'s, and on any made later. <a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}
+                          <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
+                          <input slot="fields" type="hidden" name="login" value={c.login} />
+                        </Confirm>
+                      )}
+                    </li>;
+                  })}
+              </ul>
+              {role === undefined && g.next !== null && <p class="ac-more"><a href={`${here}?${new URLSearchParams({ ...listed, role: g.key })}#direct-h`}>{g.total === undefined ? `Show more with ${g.title}` : `Show all ${String(g.total)} with ${g.title}`}</a></p>}
+            </section>
+          ))}
         </div>
       </Pagination>
     </section>
@@ -368,7 +398,7 @@ const writes = (p: Permission) => order[p] <= order.push;
       <section aria-labelledby="teams-h" class="set-sec">
         <div class="set-head">
           <h2 id="teams-h">Teams</h2>
-          {teams.length > 0 && <p class="set-count"><Count n={exactly(teams.length)} one="team" /></p>}
+          {teams.length > 0 && <p class="set-count">{plural(teams.length, "team")}</p>}
         </div>
         <div class="set-sheet">
           {teams.length === 0 ? (
@@ -429,6 +459,13 @@ const writes = (p: Permission) => order[p] <= order.push;
   </div>
 </SettingsLayout>
 <style>
+  .ac-every { display: flex; align-items: flex-start; gap: var(--space-inline); margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); }
+  .ac-every-icon { display: inline-flex; flex: none; color: var(--fg-attention); }
+  .ac-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
+  .ac-find { position: relative; display: flex; flex: 1 1 14rem; align-items: center; gap: var(--space-inline); max-inline-size: 28rem; }
+  .ac-find-icon { position: absolute; display: inline-flex; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; }
+  .ac-find > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
+  .ac-more { margin: 0; padding: var(--space-inline) var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
   .ac-perm {
     color: var(--fg-default);
     font-weight: var(--fw-medium);

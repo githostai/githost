@@ -28,6 +28,7 @@ const PAGES_FORWARD = 3;
  *  (relative to apps/web/src/pages, as the pages are). */
 const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
+const STILL_ON_FILE = "../components/agents/StillOn.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -35,6 +36,7 @@ const ISLANDS = new Map([
   ["/_server-islands/DocsHeader", ISLAND_FILE],
   ["/_server-islands/IssueSpent", ISSUE_SPENT_FILE],
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
+  ["/_server-islands/StillOn", STILL_ON_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -213,6 +215,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 8), plus the shell's 2.
   "agents/[...name]/messages.astro": 10,
+  // The goals an agent has had (lib/account/goals-had.ts, 8), plus the shell's 2.
+  "agents/[...name]/goals.astro": 10,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
   "agents/[...name]/left.ts": 4,
   // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.
@@ -231,6 +235,7 @@ export const CEILINGS: Record<string, number> = {
   "agents/index.astro": 23, // a message refused because its readers changed: the agent by login, its chain, their names (3) and its issue's repository (1), with no stops; at most, whatever the number of agents: your organizations (2), what each agent last said (its owners, up to four of their lists, the names: 6; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), what stopped by itself (6), the titles of what the page names (1), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), what agents asked you and can't go on without (3, lib/home/ready.ts readQuestions), plus the shell's 2 (lib/account/spoke.ts): 23
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
+  "agents/spend.astro": 11, // your organizations (2), then where their agents' money went, whatever the number of agents: whom you answer for (1), up to four owners' Tenants (4), their names (1), and the titles of the issues it names (1), plus the shell's 2 (lib/account/spent.ts)
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the agents that stopped (1) and which goals' repositories the viewer reads (1), plus the shell's 2; a restart is its stop taken off (2) and the start (2), then a redirect (lib/account/start-again.ts)
   "agents/tree.astro": 11, // your organizations (2), whether the viewer has agents of their own (1, when nothing was asked), below one agent its name (1), the team with its newest statuses (1), which of their issues' repositories the viewer reads (1), whom those that wait are waiting on and where, named (2, none when nobody waits), and for an agent its person (1), plus the shell's 2 (lib/account/team.ts readMembers)
   "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)
@@ -438,6 +443,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
   "join/claim.astro": 3,
@@ -470,6 +476,72 @@ export const PRERENDERED = new Set([
   "changelog/feed.atom.ts",
   "manifest.webmanifest.ts",
 ]);
+/** Pages the suite needn't request. Most render inside another page's invocation (a rewrite, a throw), so they're
+ *  counted there, and their ceilings bind only a direct request. */
+const NOT_ASKED = new Set([
+  "404.astro",
+  "429.astro",
+  "500.astro",
+  "-/refused.astro",
+  "-/unanswered.astro",
+  "-/kept.astro",
+  "-/unsure.astro",
+  "-/sent.astro",
+  "-/deleted-org/[org].astro",
+  "-/edit-conflict.astro",
+  "-/issue-deleted.astro",
+  LATE_FORK_FILE, // only when a comparison is slow (ui.test.ts)
+  LATE_FRONT_FILE, // only when a README is slow, which this suite can't make one (ui.test.ts does)
+]);
+/** Pages the suite reaches by a link or a redirect another page gives, so its source has no address of theirs. */
+const FOLLOWED = new Set([
+  "-/docs-missing.astro",
+  "[owner]/[repo]/actions/runs/[id]/job/[job].ts",
+  "[owner]/[repo]/rules/[...id].astro",
+]);
+
+/** Pages with no ceiling, and ceilings with no page. */
+function ceilingProblems(files: readonly string[]): readonly string[] {
+  return [
+    ...files
+      .filter((f) => CEILINGS[f] === undefined)
+      .map(
+        (f) =>
+          `unaudited page: ${f} (add it to CEILINGS in tests/web/budget.ts)`,
+      ),
+    ...Object.keys(CEILINGS)
+      .filter((f) => !files.includes(f))
+      .map((f) => `a ceiling for a page that doesn't exist: ${f}`),
+  ];
+}
+
+/**
+ * What a whole run would say at its end, as far as the files alone tell: the ceilings, and a page whose address has a
+ * part that's nowhere in the suite's source (`asks`). A page it does name may still go unrequested, which only the run
+ * sees.
+ */
+export function pageProblems(
+  pages: readonly string[],
+  asks: string,
+): readonly string[] {
+  const problems = [...ceilingProblems([...pages, ...ISLANDS.values()])];
+  for (const f of pages) {
+    if (NOT_ASKED.has(f) || FOLLOWED.has(f) || PRERENDERED.has(f)) continue;
+    const unnamed = f
+      .replace(/\.(astro|ts)$/, "")
+      .split("/")
+      .filter((s) => !s.includes("[") && s !== "index")
+      .find(
+        (s) => !new RegExp(`/${s.replaceAll(".", "\\.")}(?![\\w-])`).test(asks),
+      );
+    if (unnamed !== undefined)
+      problems.push(
+        `never requested: ${f} (nothing in tests/web/run.ts asks for /${unnamed}: request it at its worst case)`,
+      );
+  }
+  return problems;
+}
+
 /** A /docs address that isn't a page reaches the Worker only to be rewritten to the docs 404. */
 const docsMiss = (url: string, status: number): boolean =>
   status === 404 && /^\/docs\//.test(url);
@@ -680,34 +752,9 @@ export function budgetRecorder(pagesDir: string) {
     report(whole: boolean) {
       const problems: string[] = [];
       for (const m of missing) problems.push(`no ${HEADER} header: ${m}`);
+      problems.push(...ceilingProblems(files));
       for (const f of files)
-        if (CEILINGS[f] === undefined)
-          problems.push(
-            `unaudited page: ${f} (add it to CEILINGS in tests/web/budget.ts)`,
-          );
-      for (const f of Object.keys(CEILINGS))
-        if (!files.includes(f))
-          problems.push(`a ceiling for a page that doesn't exist: ${f}`);
-      // 404, 429, 500, -/refused, -/kept.astro, -/deleted-org, -/edit-conflict.astro and -/issue-deleted.astro render inside another page's invocation
-      // (a rewrite, a throw), so they're counted there; their ceilings bind only a direct request.
-      for (const f of files)
-        if (
-          whole &&
-          !max.has(f) &&
-          f !== "404.astro" &&
-          f !== "429.astro" &&
-          f !== "500.astro" &&
-          f !== "-/refused.astro" &&
-          f !== "-/unanswered.astro" &&
-          f !== LATE_FORK_FILE && // only when a comparison is slow (ui.test.ts)
-          f !== LATE_FRONT_FILE && // only when a README is slow, which this suite can't make one (ui.test.ts does)
-          f !== "-/kept.astro" &&
-          f !== "-/unsure.astro" &&
-          f !== "-/sent.astro" &&
-          f !== "-/deleted-org/[org].astro" &&
-          f !== "-/edit-conflict.astro" &&
-          f !== "-/issue-deleted.astro"
-        )
+        if (whole && !max.has(f) && !NOT_ASKED.has(f))
           problems.push(
             `never requested: ${f} (request it at its worst case in tests/web/run.ts)`,
           );

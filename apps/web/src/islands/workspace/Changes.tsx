@@ -1,7 +1,7 @@
 // What's changed in the folder, at the side: each clone's files that aren't in a commit yet, which is what somebody
 // about to commit wants first, then its commits that aren't pushed, then what else its branch holds. Pressing a file
 // opens it on what changed in it.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   isLeft,
   isOwn,
@@ -126,6 +126,17 @@ export function Changes({
   );
   /** The last commit or push made here, until the next. */
   const [went, setWent] = useState<Went | undefined>();
+  const good = useRef<HTMLParagraphElement>(null);
+  // The box the message was written in goes with the commit, so the keyboard is on what came of it, unless it's been
+  // taken somewhere else since.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (
+      went !== undefined &&
+      (at === document.body || at?.closest(".ws-commit") != null)
+    )
+      good.current?.focus();
+  }, [went]);
   const some = (clones ?? []).filter(
     (c) => c.files.length > 0 || c.commits.length > 0,
   );
@@ -133,7 +144,7 @@ export function Changes({
     <section className="ws-changes" aria-label="Changes" hidden={!shown}>
       <div role="status">
         {went !== undefined && (
-          <p className="ws-good">
+          <p ref={good} className="ws-good" tabIndex={-1}>
             {went.text}{" "}
             {went.commit !== null &&
               (went.pushed && repo !== undefined && went.clone === "" ? (
