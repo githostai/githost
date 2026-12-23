@@ -2997,7 +2997,10 @@ describe("each tool", () => {
     expect(goalCalls(hers)).toEqual([
       {
         path: "/goal/answered",
-        body: { wrote: [{ by: PERSON.id, at: 9, on: null }] },
+        body: {
+          wrote: [{ by: PERSON.id, at: 9, on: null }],
+          goalAt: null,
+        },
       },
     ]);
     const none = fakeWorld({ inbox: answerFor });
