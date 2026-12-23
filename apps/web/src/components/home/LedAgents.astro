@@ -3,7 +3,7 @@
  * The agents the reader leads directly and that don't wait for them, on Home (lib/home/led.ts): a line or two each, in
  * the agent's own words, with when it said them. One that has stopped says that and why, in place of its last words,
  * which aren't current. With `goals`, where no Project's order says what the work is for, each opens
- * with the goal it was set. Those that wait for the reader are above these, in Waiting.
+ * with the goal it was set, which leads to where the agent's page has it. Those that wait for the reader are above these, in Waiting.
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
  */
@@ -51,7 +51,7 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
         {goals && r.goal !== null && (
-          <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class="hl-goal"><a href={`${accountPath(r.login, "agent")}#goal`}>{r.goal.sentence}</a>{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
@@ -84,6 +84,8 @@ const rows = agents.flatMap((a) => {
   .hl-name:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-for { color: var(--fg-muted); }
   .hl-agent .hl-goal { margin-top: var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .hl-goal a { color: var(--fg-default); }
+  .hl-goal a:not(:hover, :focus-visible) { text-decoration-line: none; }
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }

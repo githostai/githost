@@ -499,6 +499,11 @@ void describe("server rendering", () => {
       section("agents-h"),
       /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    assert.match(
+      section("agents-h"),
+      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+    );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
