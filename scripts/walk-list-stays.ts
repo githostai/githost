@@ -141,10 +141,13 @@ export default async function walk(w: Walk): Promise<void> {
     const before = await names();
     // The first may wait for something else than an answer, such as a computer.
     const close = { name: /^Close without answering/ };
-    const asks = await page
+    const asking = await page
       .locator("[data-live-row]")
       .filter({ has: page.getByRole("button", close) })
-      .evaluateAll<string[]>("(rows) => rows.map((r) => r.dataset.liveKey)");
+      .all();
+    const asks = await Promise.all(
+      asking.map(async (row) => (await row.getAttribute("data-live-key")) ?? ""),
+    );
     const closed = asks.find((k) => before.indexOf(k) < before.length - 1);
     if (closed === undefined) {
       check(`Home has rows to try this on, at ${String(width)}`, false, before);
