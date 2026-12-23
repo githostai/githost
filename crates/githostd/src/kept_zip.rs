@@ -11,6 +11,7 @@
 //! Written forward only, straight into the upload: nothing is written to a disk that may be full.
 
 use crate::ended::{self, Beside, KEPT_DIR, Reach};
+use crate::memory::path_of;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs::File;
@@ -209,7 +210,8 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
     zip.text(NOTE, &note(login, r, &beside))?;
     zip.file("commits.bundle", &bundle)?;
     for path in &beside.changed {
-        zip.file(&format!("{CHANGED}/{path}"), &clone.join(path))?;
+        let path = path_of(path);
+        zip.file(&format!("{CHANGED}/{}", slashed(&path)), &clone.join(&path))?;
     }
     let files = beside.changed.len();
     Ok(Left {
