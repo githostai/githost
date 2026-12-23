@@ -54,6 +54,9 @@ In an organization's repository, a person's limits hold only while nothing else 
 or the organization's base permissions give them Write, they can push anywhere, and their row on the page says which one does.
 An agent's limits always hold, since neither reaches it. To hold everyone to something, use a [branch rule](#protect-a-branch).
 
+The page also says how many people and agents can push to the default branch, how many can write only to other
+branches, and what the default branch's rule asks, or that it has none. **See who** lists the ones who can push to it.
+
 Anyone can read a **public** repository, signed in or not: its pages, through the API, and by cloning
 it. Its members and settings take an account, and pushing takes write access. Who may
 join the instance is a separate setting ([Sign-in](../selfhost/signin.md)).

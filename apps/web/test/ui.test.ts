@@ -9535,6 +9535,14 @@ void describe("server rendering", () => {
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
     assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
+    // Who can push to main isn't everyone who can write: scout can't, and those who can are a press away.
+    assert.match(
+      page.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /\d+ can push to main\. 1 other can write, but only to other branches\. See who\./,
+    );
+    const pushers = await get("/acceptance/atlas/settings/access?main=1");
+    assert.match(pushers, /\d+ can push to <code[^>]*>main</);
+    assert.doesNotMatch(pushers, /class="set-name"[^>]*>acceptance\/scout</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
