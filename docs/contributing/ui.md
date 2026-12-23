@@ -155,6 +155,12 @@ Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which ho
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.
 
+### Finding an agent, and lists of them
+
+Where somebody may arrive with an agent's name, put `agents/FindAgent.astro`, whose answer is `/agents/find`. Agents in a list
+are `agents/AgentStatus.astro` rows: a name alone doesn't tell bench-1 from bench-14, and what each last said does. Who may be
+told that an agent is there is decided in one place, `tellable` ([Agents](search.md#agents)), so a new way to find one goes through it.
+
 ## Voice
 
 Say the thing in the words people already use for it: GitHub's, where it has one. "Open questions", "Reviewers", "Checks".

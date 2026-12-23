@@ -193,6 +193,7 @@ function parseReview(body: unknown): Pulls.ReviewCreate {
       b["commitOid"] === undefined
         ? undefined
         : oid(b["commitOid"], "commitOid"),
+    base: Parse.optStr(b["base"], "base"),
     comments: comments?.map((c: unknown, i) =>
       lineComment(c, "comments[" + String(i) + "]"),
     ),
@@ -206,6 +207,8 @@ function parseReview(body: unknown): Pulls.ReviewCreate {
 function parseSubmit(body: unknown): {
   readonly event: Pulls.ReviewVerdict;
   readonly body: string | undefined;
+  /** The base branch the reviewer's page showed (Pulls.ReviewCreate). */
+  readonly base: string | undefined;
   /** What the whole review mentions: told at submit, not per draft. */
   readonly mentions: readonly Repo.AccountId[];
   readonly teams: readonly string[];
@@ -214,6 +217,7 @@ function parseSubmit(body: unknown): {
   return {
     event: Parse.oneOf(VERDICTS, b["event"], "event"),
     body: Parse.optStr(b["body"], "body"),
+    base: Parse.optStr(b["base"], "base"),
     mentions: Parse.mentionIds(b["mentions"], "mentions") ?? [],
     teams: Parse.teamSlugs(b),
   };

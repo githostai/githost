@@ -750,11 +750,12 @@ fn join(
         return;
     }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
-    // Claude Code missing or too old doesn't stop the join: it's said before the question, and again by the
+    // Claude Code missing, too old or refusing to start doesn't stop the join: it's said before the question, and again by the
     // githost-runner that goes on running, or at the end where none does.
     let env: Vec<_> = std::env::vars().collect();
     let claude = config::Config::load(home).unwrap_or_default().claude;
-    let ready = githostd::claude_code::claude_ready(&claude, &env);
+    let ready = githostd::claude_code::claude_ready(&claude, &env)
+        .and_then(|()| githostd::claude_code::wont_start(&claude, &env).map_or(Ok(()), Err));
     // A project's own home is for the folder it was joined in, which may be above this one
     // (config::joins_for).
     let project = config::person_of(home).map(|_| {

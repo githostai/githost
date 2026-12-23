@@ -20,13 +20,14 @@ export function unknownFields(
     "unknown field " +
     unknown.map((k) => JSON.stringify(k.slice(0, 64))).join(", ") +
     ": this takes " +
-    fields.join(", ")
+    (fields.length === 0 ? "none" : fields.join(", "))
   );
 }
 
 /**
- * 422 for a field not in `fields`. For every request that gives access: a limit its sender
- * misspelled, dropped without a word, would give more than they asked.
+ * 422 for a field not in `fields`. For every request that gives access, where a limit its sender misspelled, dropped
+ * without a word, would give more than they asked; and for one that starts, ends or changes what an agent does,
+ * where a client newer than this githost would be told all is well and lose what it asked to keep.
  */
 export function onlyFields(b: Body, fields: readonly string[]): void {
   const why = unknownFields(b, fields);
