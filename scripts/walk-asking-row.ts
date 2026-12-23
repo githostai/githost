@@ -199,13 +199,15 @@ export default async function walk(w: Walk): Promise<void> {
   const notices = await words("/notifications");
   check(
     "Notifications doesn't offer Answer for it once she's answered (githost#388)",
-    !notices.includes("ledger-check asked you") && !notices.includes(LEDGER),
+    !notices.includes("ledger-check (agent) asked you") &&
+      !notices.includes(LEDGER),
     around(notices, "ledger-check"),
   );
   check(
     "and says that night-build waits for her computer, not that it asked something",
-    notices.includes("night-build is waiting for you to start mara-laptop") &&
-      !notices.includes("night-build asked you"),
+    notices.includes(
+      "night-build (agent) is waiting for you to start mara-laptop",
+    ) && !notices.includes("night-build (agent) asked you"),
     around(notices, "night-build"),
   );
   await views("notifications-answered", "/notifications");

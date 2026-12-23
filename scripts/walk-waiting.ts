@@ -1,5 +1,5 @@
 // Home's Waiting for you (githost/githost#388), walked on a served githost signed in as mara (scripts/look.ts --walk):
-// whether everything that waits for her is in the one list, the longest first, each question in its agent's words with
+// whether everything that waits for her is in the one list, those stopped for her first, each question in its agent's words with
 // a way to the comment it's in; whether the heading counts what the list holds; and whether one she has answered leaves
 // at once, on Home and on Agents, though the agent hasn't read it. Only made-up people and work.
 import { session as agentSession } from "../plugins/githost/test/live.ts";
@@ -249,7 +249,7 @@ export default async function walk(w: Walk): Promise<void> {
   const ours = (names: readonly string[]) =>
     names.filter((n) => questions.some(([name]) => name === n)).join(" ");
   await until(
-    "each has a place in the list, the longest waiting first, and the one that works on is last",
+    "each has a place in the list, the longest stopped first, and the one that works on is last",
     ({ rows, also }) =>
       ours([...rows, ...also]) ===
         "kelp-reader harbor-surveyor-north moon-keeper wind-watcher" &&
