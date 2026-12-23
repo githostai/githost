@@ -150,9 +150,11 @@ An app you start in a codespace, such as a dev server on port 3000, opens in you
 you can open it, and githost signs you in on the way. Each app is a site of its own, apart from githost, so a page
 there can't act as you.
 
-Without a domain for apps, the codespace's page shows the app beside your files. Press the app's name above the
-terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
-browser's picture: save a file, and if the app updates itself, the picture changes. You can press, scroll and type in it,
+Without a domain for apps, the codespace's page shows the app beside your files. Press **Open** beside its name above
+the terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
+browser's picture: save a file, and if the app updates itself, the picture changes. An app that reads its
+files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
+and the picture follows. You can press, scroll and type in it,
 go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
 page. If the connection drops, the app is as you left it for three minutes.
 
