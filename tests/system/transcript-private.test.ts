@@ -222,12 +222,12 @@ void describe("an agent's transcript, read from outside its chain", () => {
   }
 
   /** The agent whose token this is keeps a timer, its words out of its conversation (githost#861). */
-  async function setsTimer(who: Who, of: string): Promise<void> {
+  async function setsTimer(who: Who): Promise<void> {
     const kept = await mcp(who, "tools/call", {
       name: "keep_timers",
       arguments: {
         process: "p1",
-        session: of,
+        no_data_rule: true,
         timers: [
           {
             id: "tides",
@@ -407,7 +407,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
     );
     strictEqual(did1.status, 200, await did1.text());
 
-    await setsTimer(asAgent(), session);
+    await setsTimer(asAgent());
 
     // The agent acts in the public repository, so its pages link to the session.
     const issue = await did(asAgent(), "POST", `/api/v3/repos/${REPO}/issues`, {
@@ -657,19 +657,16 @@ void describe("an agent's transcript, read from outside its chain", () => {
       strictEqual(put.status, 200, await put.text());
     };
     await runs(id);
-    await setsTimer(
-      {
-        name: "helper",
-        token: String(
-          field(
-            await did(asRunner, "POST", `/api/runner/sessions/${id}/token`),
-            "token",
-          ),
+    await setsTimer({
+      name: "helper",
+      token: String(
+        field(
+          await did(asRunner, "POST", `/api/runner/sessions/${id}/token`),
+          "token",
         ),
-        cookie: null,
-      },
-      id,
-    );
+      ),
+      cookie: null,
+    });
     // A runner is a program on somebody's machine and may say anything: nobody is shown the error's own words.
     await did(asRunner, "POST", `/api/runner/sessions/${id}/state`, {
       state: "asleep",
