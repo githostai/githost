@@ -63,7 +63,7 @@ export function standsOf(of: {
   if (goal.goal === null && goal.met !== null) return "finished";
   if (is !== "asleep") return is;
   if (asked || asksOf(goal.rest, viewerId)) return "asks";
-  return started || waitsOn(goal.rest).length > 0 ? "waits" : is;
+  return started || waitsOn(goal.rest, viewerId).length > 0 ? "waits" : is;
 }
 
 const WAITS: Readonly<Record<string, string>> = {
@@ -77,8 +77,14 @@ const WAITS: Readonly<Record<string, string>> = {
   wake: "a time it set",
 };
 
-/** What it waits for besides its person, each once, in words that follow "waiting for". */
-export function waitsOn(rest: Goal.Read["rest"]): readonly string[] {
+/**
+ * What it waits for besides its person, each once, in words that follow "waiting for". An answer none of which is the
+ * viewer's to give is said to be somebody else's, so nobody looks for a question to them.
+ */
+export function waitsOn(
+  rest: Goal.Read["rest"],
+  viewerId: number,
+): readonly string[] {
   if (rest === null || rest.as !== "waiting") return [];
   // What only somebody who has answered was asked is waited for no more.
   const over = (on: string): boolean => {
@@ -89,7 +95,15 @@ export function waitsOn(rest: Goal.Read["rest"]): readonly string[] {
     ...new Set(
       rest.on.flatMap((on) => {
         const words = WAITS[on];
-        return words === undefined || over(on) ? [] : [words];
+        if (words === undefined || over(on)) return [];
+        const owed = rest.what.filter(
+          (w) => w.on === on && w.answeredAt === undefined,
+        );
+        return owed.length > 0 &&
+          words === "an answer" &&
+          owed.every((w) => w.account !== null && w.account !== viewerId)
+          ? ["somebody else's answer"]
+          : [words];
       }),
     ),
   ];
