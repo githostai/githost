@@ -1921,8 +1921,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so.",
-    rows: { read: 10, written: 1 },
+      "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so, unless this turn, ten minutes long or more, took it up again.",
+    // Written past 1 only where an idle goal is taken up again: its state, and its home told.
+    rows: { read: 20, written: 3 },
   },
   {
     aspect: "goal",

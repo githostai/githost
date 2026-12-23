@@ -10437,6 +10437,60 @@ describe("what's ready (GET /ready)", () => {
     ).toEqual([]);
   });
 
+  it("offers an assignment only while its issue is open, and tells of the close as news", async () => {
+    const name = await fresh("person");
+    const threads = async () =>
+      (await threadsOf(name, "person", "")).threads.map((t) => [
+        t.subject.number,
+        t.reason,
+        t.unread,
+        t.waits,
+        t.asks,
+      ]);
+    for (const n of [1, 2])
+      await deliver(
+        name,
+        on(
+          REPOS.personRepo,
+          n,
+          10 + n,
+          "assign",
+          { assigned: "1" },
+          { assigned: "0" },
+        ),
+      );
+    await settle(name);
+    expect(kinds(await ready(name)).toSorted()).toEqual([
+      "assigned:1",
+      "assigned:2",
+    ]);
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        20,
+        "state_change",
+        { state: "closed" },
+        { state: "open" },
+      ),
+    );
+    await settle(name);
+    expect(kinds(await ready(name))).toEqual(["assigned:2"]);
+    // Still unread, and no longer theirs to do: its thread says so, as Home does.
+    expect(
+      (await threads()).toSorted(([a], [b]) => Number(a) - Number(b)),
+    ).toEqual([
+      [1, "assign", true, true, undefined],
+      [2, "assign", true, undefined, "assigned"],
+    ]);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads.map(
+        (t) => t.subject.number,
+      ),
+    ).toEqual([2]);
+  });
+
   it("asks for a review again when the author answers the one they gave, quietly, until they're asked by name", async () => {
     const turn = (v: number, value: string): Inbox.Delivery => ({
       ...on(REPOS.personRepo, 1, v, "subscribed", { turn: value }),

@@ -1,6 +1,7 @@
 // The ci aspect's workflows, runs and a run's jobs (migrations/ci). A job is a ci_checks
 // row of kind `job`, written through CiSql.insertCheck so the newest per name at its head counts as a
 // check does. Every read is bounded: by primary key, by one index range, or by RUN_WINDOW index entries.
+import { firstSince } from "../repo/first-since.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -543,32 +544,6 @@ function runKeys(f: RunFilter): RunKey[] {
   return keys;
 }
 
-/**
- * The first run made at or after `at` (one past the newest when none was). Runs are numbered as they're
- * made, so a time is a place in the key, found by halving it: a seek for each halving, about 20 for a
- * million runs.
- */
-function firstRunSince(sql: SqlStorage, at: Repo.Millis): number {
-  let low = 1;
-  let high = sql
-    .exec<{ n: number }>(
-      "SELECT COALESCE(MAX(run_id), 0) + 1 AS n FROM ci_runs",
-    )
-    .one().n;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    const next = sql
-      .exec<{ runId: number; createdAt: number }>(
-        "SELECT run_id AS runId, created_at AS createdAt FROM ci_runs WHERE run_id >= ? ORDER BY run_id LIMIT 1",
-        mid,
-      )
-      .toArray()[0];
-    if (next === undefined || next.createdAt >= at) high = mid;
-    else low = next.runId + 1;
-  }
-  return low;
-}
-
 /** The runs a time and a check suite leave: from `from`, and before `below`. */
 function runBounds(
   sql: SqlStorage,
@@ -576,8 +551,10 @@ function runBounds(
 ): { readonly from: number; readonly below: number } {
   let from = 0;
   let below = Number.MAX_SAFE_INTEGER;
-  if (f.createdFrom !== undefined) from = firstRunSince(sql, f.createdFrom);
-  if (f.createdTo !== undefined) below = firstRunSince(sql, f.createdTo + 1);
+  if (f.createdFrom !== undefined)
+    from = firstSince(sql, "ci_runs", f.createdFrom);
+  if (f.createdTo !== undefined)
+    below = firstSince(sql, "ci_runs", f.createdTo + 1);
   if (f.suiteId !== undefined) {
     const run =
       sql
