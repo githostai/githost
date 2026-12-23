@@ -485,7 +485,7 @@ fn decompress(b: &[u8]) -> Res<Vec<u8>> {
 /// A path or a link's target as the manifest, which is JSON, can hold it. Linux takes any bytes for a name, so a
 /// byte that isn't UTF-8 is written as a NUL, which no path has, and its two hex digits.
 #[cfg(unix)]
-fn name_of(p: &Path) -> Option<String> {
+pub fn name_of(p: &Path) -> Option<String> {
     use std::os::unix::ffi::OsStrExt;
     let mut out = String::new();
     for c in p.as_os_str().as_bytes().utf8_chunks() {
@@ -520,7 +520,7 @@ pub fn path_of(name: &str) -> PathBuf {
 }
 
 #[cfg(not(unix))]
-fn name_of(p: &Path) -> Option<String> {
+pub fn name_of(p: &Path) -> Option<String> {
     p.to_str().map(str::to_string)
 }
 

@@ -16,7 +16,9 @@
 // - A second save at once is refused by the platform, so they take turns.
 // - Starting one again restarts Cloudflare's 30 days for it.
 // - Every 32nd start, the next save is the whole disk again and stands on nothing. With 2 GB it took 22 s,
-//   against 2 to 7 s for the others, so nothing may put a short limit on a save.
+//   against 2 to 7 s for the others, so nothing may put a short limit on a save. It has a long one,
+//   SAVE_LIMIT_MS: without it, one that Cloudflare never answered held up every save, sleep and start after it
+//   (githost/githost#882).
 // - Anything in the codespace may ask for a save (agent-egress.ts), so one starts no sooner than SAVE_GAP_MS
 //   after the one before it started: asked in a loop, it's a save a minute at most, never one always under way.
 import type { SyncKvStorage } from "@cloudflare/workers-types";
@@ -82,6 +84,11 @@ const FORGOTTEN = "disk-forgotten";
 const LISTED_AT_ONCE = 20;
 /** The least time from one save's start to the next's. */
 const SAVE_GAP_MS = 60_000;
+/**
+ * How long Cloudflare has to answer a save before it's taken as failed. At the 2 GB in 22 s measured, the largest
+ * disk (20 GB) takes about four minutes. Shorter than the 15 minutes an alarm may run, as a sleep waits for its save in one.
+ */
+const SAVE_LIMIT_MS = 10 * 60_000;
 
 class SavedDisk {
   readonly #ports: DiskPorts;
@@ -89,9 +96,13 @@ class SavedDisk {
   #next: Promise<SavedAt> | null = null;
   /** When the last save started, ms, while this object has been in memory. */
   #started = -Infinity;
+  /** How many starts this object has given a disk to. */
+  #starts = 0;
+  readonly #limitMs: number;
 
-  constructor(ports: DiskPorts) {
+  constructor(ports: DiskPorts, limitMs = SAVE_LIMIT_MS) {
     this.#ports = ports;
+    this.#limitMs = limitMs;
   }
 
   /**
@@ -118,18 +129,46 @@ class SavedDisk {
   }
 
   async #save(): Promise<SavedAt> {
-    const { container, kv, now, wait } = this.#ports;
+    const { container, now, wait } = this.#ports;
     const gap = this.#started + SAVE_GAP_MS - now();
     if (gap > 0) await wait(gap);
     const at = now();
     this.#started = at;
-    const { id, size } = await container.snapshotContainer();
+    const starts = this.#starts;
+    const kept = container
+      .snapshotContainer()
+      .then((made) => this.#keep(made, at, starts));
+    const limit = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      limit.reject(new Error("Cloudflare hasn't answered the save"));
+    }, this.#limitMs);
+    try {
+      return await Promise.race([kept, limit.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Keep a disk Cloudflare has saved, asked for at `at` and after `starts` starts. One answered past its limit is
+   * kept too, unless it's older than what's there: a newer save's, or a container started since.
+   */
+  #keep(
+    { id, size }: { readonly id: string; readonly size: number },
+    at: number,
+    starts: number,
+  ): SavedAt {
+    const { kv, now } = this.#ports;
     const forgotten = this.#forgotten();
     if (forgotten !== undefined) {
       this.#owe([id], forgotten);
       throw new Error("the codespace was deleted while its disk was saved");
     }
     const before = kv.get<DiskRecord>(DISK);
+    if (starts !== this.#starts || (before?.newest.at ?? -Infinity) > at) {
+      this.#owe([id], { why: "replaced", at: now() });
+      throw new Error("the disk was saved too late to be the newest");
+    }
     const under = before?.under ?? [];
     kv.put(DISK, { newest: { id, size, at }, under } satisfies DiskRecord);
     // One nothing was started from has nothing standing on it, and nobody needs it any more.
@@ -149,7 +188,7 @@ class SavedDisk {
   /**
    * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
    * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a
-   * save under way, which is newer. Asked as the container starts: from then on this disk has another
+   * save under way, which is newer, until its limit. Asked as the container starts: from then on this disk has another
    * standing on it.
    */
   async startFrom(): Promise<
@@ -159,6 +198,7 @@ class SavedDisk {
     const { kv } = this.#ports;
     if (kv.get(FORGOTTEN) !== undefined)
       throw new Error("the codespace is deleted");
+    this.#starts++;
     const disk = kv.get<DiskRecord>(DISK);
     if (disk === undefined) return undefined;
     const { id } = disk.newest;

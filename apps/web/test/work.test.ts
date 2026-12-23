@@ -80,3 +80,42 @@ void test("a comment it wrote is quoted in plain words, and opens whole in its M
   const two = "**Tried on** the 40 oldest orders.\n\n- none failed";
   assert.deepEqual(row(two), ["Said", "Tried on the 40 oldest orders.", two]);
 });
+
+void test("a branch it deleted says so once, and what it pushed there before says nothing", () => {
+  const ref = (at: number, branch: string, now = "a".repeat(40)): GitEvent => ({
+    cursor: "",
+    repo: "harbor/host",
+    agent: "harbor/lead",
+    kind: "agent",
+    id: at,
+    at,
+    type: "ref.updated",
+    ref: `refs/heads/${branch}`,
+    old: null,
+    new: now,
+    reason: "push",
+  });
+  const gone = "0".repeat(40);
+  const rows = (events: GitEvent[]) =>
+    workOf(events).map((r) => [r.kind, r.title, r.times, r.href]);
+  const main = ["Pushed", "main", 1, "/harbor/host/commits?ref=main"];
+  assert.deepEqual(
+    rows([ref(1, "main"), ref(2, "try-1"), ref(3, "try-1", gone)]),
+    [["Deleted", "try-1", 1, "/harbor/host/branches"], main],
+  );
+  assert.deepEqual(
+    rows([
+      ref(1, "main"),
+      ref(2, "try-1"),
+      ref(3, "try-1", gone),
+      ref(4, "try-2", gone),
+      ref(5, "try-3", gone),
+    ]),
+    [["Deleted", "3 branches", 1, "/harbor/host/branches"], main],
+  );
+  // Pushed again since: it's there.
+  assert.deepEqual(
+    rows([ref(3, "try-1", gone), ref(4, "try-1")])[0]?.[0],
+    "Pushed",
+  );
+});

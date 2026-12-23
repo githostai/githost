@@ -30,6 +30,8 @@ class Platform {
   away = false;
   busy = false;
   failNext = false;
+  /** Holds the next snapshot's answer until it's resolved. */
+  holdNext: Promise<void> | undefined;
   made = 0;
   /** How long each save waited for the one before. */
   waited: number[] = [];
@@ -37,9 +39,9 @@ class Platform {
   clock = 1_000;
 
   /** A new object over the same storage, as after a deploy. */
-  open(): SavedDisk {
+  open(limitMs?: number): SavedDisk {
     const { stored } = this;
-    return new SavedDisk({
+    const ports: ConstructorParameters<typeof SavedDisk>[0] = {
       container: { snapshotContainer: () => this.#snapshot() },
       kv: {
         get: <T>(key: string) => structuredClone(stored.get(key)) as T,
@@ -61,7 +63,8 @@ class Platform {
         this.clock += ms;
         return Promise.resolve();
       },
-    });
+    };
+    return new SavedDisk(ports, limitMs);
   }
 
   async #snapshot(): Promise<{ id: string; size: number }> {
@@ -71,8 +74,10 @@ class Platform {
       throw new Error("no");
     }
     this.busy = true;
-    const { disk, from } = this;
+    const { disk, from, holdNext } = this;
+    this.holdNext = undefined;
     await tick();
+    await holdNext;
     this.busy = false;
     this.clock += 1;
     const id = "s" + String(++this.made);
@@ -149,6 +154,46 @@ void describe("a codespace's saved disk", () => {
     await assert.rejects(disk.save());
     await p.restart(disk);
     assert.equal(p.disk, "two");
+  });
+
+  void it("gives up on a save Cloudflare never answers: the one before still starts, and the next call asks again", async () => {
+    const p = new Platform();
+    const disk = p.open(50);
+    p.disk = "one";
+    await disk.save();
+    p.disk = "two";
+    p.holdNext = new Promise(() => undefined);
+    const [silent, waiting] = [disk.save(), disk.save()];
+    await assert.rejects(silent, /hasn't answered/);
+    // Cloudflare refuses a second while it still has the first.
+    await assert.rejects(waiting, /already in progress/);
+    await p.restart(disk);
+    assert.equal(p.disk, "one");
+    p.busy = false;
+    p.disk = "three";
+    await disk.save();
+    await p.restart(disk);
+    assert.equal(p.disk, "three");
+  });
+
+  void it("keeps a save answered past its limit, but not over a container started since", async () => {
+    for (const startedSince of [false, true]) {
+      const p = new Platform();
+      const disk = p.open(50);
+      p.disk = "one";
+      await disk.save();
+      p.disk = "two";
+      const held = Promise.withResolvers<void>();
+      p.holdNext = held.promise;
+      await assert.rejects(disk.save(), /hasn't answered/);
+      if (startedSince) await p.restart(disk);
+      held.resolve();
+      await tick();
+      await p.restart(disk);
+      assert.equal(p.disk, startedSince ? "one" : "two");
+      await p.listAll(disk);
+      assert.deepEqual(p.listed, [startedSince ? "s2" : "s1"]);
+    }
   });
 
   void it("starts from a save that was under way when the start was asked for", async () => {

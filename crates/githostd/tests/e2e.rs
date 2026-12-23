@@ -4156,11 +4156,14 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             &["ONE=", "TWO=again", "TZ=America/Denver", "ZERO="][..],
         ),
     ] {
-        // Taken together, so the machine is up for both.
+        // As githost gives them, one once the other is answered. A visit keeps the machine up in between.
         if session == "s-2" {
+            fake.push_job(json!({ "id": "visit", "kind": "open", "agent": agent }));
+            ack_of(&fake, "visit", 60);
             fake.push_job(
                 json!({ "id": "stop", "kind": "stop", "agent": agent, "session": "s-1" }),
             );
+            assert_eq!(ack_of(&fake, "stop", 60)["ok"], true);
         }
         fake.push_job(
             json!({ "id": session, "kind": "start", "agent": agent, "session": session, "repos": [] }),
@@ -5084,6 +5087,55 @@ fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
             "{name} is in its saved folder"
         );
         assert_eq!(ended_in(&fake, "work"), "");
+        drop(c);
+    }
+}
+
+/// A file too large to save with the rest of a clone's work would go with a retired agent's machine (githost#876): its
+/// person downloads it, whether anything else was saved there, and whether its session was stopped there first.
+#[test]
+fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired() {
+    for (stopped, clean) in [(false, false), (true, false), (false, true), (true, true)] {
+        let fake = Fake::start();
+        let mut script = if clean {
+            json!({ "waitFor": ["work"], "idleMs": 500 })
+        } else {
+            unpushed()
+        };
+        script["sh"] = json!(["dd if=/dev/zero of=work/video.raw bs=1000000 count=60"]);
+        let person = asleep_with_its_home_saved(&fake, "ivy", once(script));
+        let agent = json!({ "login": "ivy", "name": "ivy" });
+        if stopped {
+            fake.push_job(json!({ "id": "j2", "kind": "stop", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        }
+        let c = Contained::start(&fake, &person);
+        if stopped {
+            ack_of(&fake, "j2", 60);
+        }
+        fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        let a = ack_of(&fake, "j3", 60);
+        assert_eq!(a["ok"], false, "stopped {stopped}, clean {clean}: {a}");
+        let k = &a["kept"][0];
+        assert_eq!(
+            (&k["repo"], &k["result"]),
+            (&json!("work"), &json!("failed")),
+            "{a}"
+        );
+        assert!(k["notes"][0].as_str().unwrap().contains("video.raw"), "{a}");
+        assert_eq!(k["download"]["files"], 1, "{a}");
+        let name = k["download"]["name"].as_str().unwrap();
+        assert!(
+            fake.state.0.lock().unwrap().disk.contains_key(name),
+            "{name} is in its saved folder"
+        );
+        // The rest of it is on githost all the same, and the answer still names its branch.
+        let branch = a["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["result"] == "kept");
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
+        assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
         drop(c);
     }
 }
