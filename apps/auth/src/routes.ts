@@ -1936,7 +1936,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, and 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
   },
   {
     aspect: "question",

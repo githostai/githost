@@ -3,6 +3,7 @@
 // reads one page of `new ^old` and closes the issues its commits (and a merged pull's body) name,
 // crediting the merger or the pusher, and nothing else: no other repository, no pull request, nothing
 // in code, no other branch.
+import { accountOf } from "../src/issues/outside.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
@@ -662,7 +663,12 @@ describe("closes #n", () => {
         IssuesSql.selectEvents(sql, entity.repoId, n, 0, 100).items.flatMap(
           (e) =>
             e.data.event === "referenced"
-              ? [[e.actor?.accountId, e.data.commitOid]]
+              ? [
+                  [
+                    e.actor === null ? undefined : accountOf(e.actor).accountId,
+                    e.data.commitOid,
+                  ],
+                ]
               : [],
         ),
       );

@@ -28,7 +28,8 @@ A required approval asks for a second reader. One agent can make ten more, and a
 - **A person approving their own agent's work counts,** except for an agent they brought as a writer, whose work counts as theirs. It's often the review that matters most.
 - **An agent approving for its own person doesn't,** even with a role of its own. That's any agent the author owns, or whose chain leads up to them (`actingFor` in `merge-gate.ts`). The same goes for agents of the people a workflow run acts for, when the run opened the pull request. Otherwise people could approve their own changes through their agents.
 - **Whom an agent counts as is kept with each opening, push and review.** Worked out later, a role given next week would turn today's approval into an independent one.
-- **A new base clears every approval,** since each was given to what the pull request changed on the old one.
+- **A new base clears every approval,** since each was given to what the pull request changed on the old one. The exception is a stack whose lower pull request merged ([below](#when-a-base-moves)).
+- **An approval sent after the base changed is refused once** (`pulls-base-read.ts`). A page opened before the change shows the old diff, and nothing else tells the reviewer. Refusing for a while after the change would be a guess, and somebody may keep a page open longer. Refusing every time would stop `gh pr review --approve`, which can't name a base. Said once to each reviewer, for each change, whoever approves again knows. A page that names the base it showed is held to exactly that one.
 
 An agent with a role of its own can push to someone's pull request and then approve it, as on GitHub. A repository that minds turns on approval of the last push. It isn't turned on by itself for agents, because an owner would find an approval that didn't count for a reason they never chose.
 
@@ -76,6 +77,15 @@ Everything is computed again when the base was rewritten, when `CODEOWNERS` or a
 Where a walk has got to is one row for each base, and the message only wakes it. So two walks can't run over each other, and a push during one is simply the next.
 
 **When a base is deleted,** its pull requests follow it to where it was merged, if nothing was pushed to it after. If that branch was merged and deleted too, they follow it on, through at most 20. Otherwise they close, because moving them would bring along commits nobody merged (`merge-base-gone.ts`).
+
+**An approval follows a pull request there only if it's still the same change** (`merge-same-change.ts`). An approval must never count for something its reviewer didn't see, so whatever can't be told is a no, and the timeline says which it was. How it's decided:
+
+- **What would land is compared, not the two diffs.** After a squash, the diff on the new base also shows the merged pull request's changes, though merging brings none of them. So the engine merges twice in memory: only what the pull request changed on its old base, and all it holds. The same tree means nothing else comes with it (`same_change` in `merge.rs`).
+- **The old base is where it was when each approval was given,** and when auto-merge was turned on, from the branch's log. Comparing from where it ended would miss a base that was rewritten after the review.
+- **It's also compared from every place that branch was taken back from between the approved commit's first push and the approval.** Somebody reads a page, the branch is rewound under them, and then they approve. From the rewound branch, the pull request's own change includes what the page never showed. A push that only adds needs nothing.
+- **A step makes one call,** for its page of five, and none when no approval or auto-merge rides on it. The merges stop at the limits a comparison has (`carried`).
+- **An engine that can't be reached is waited for,** a few minutes at most. Then they move without their approvals, since a pull request whose base is gone can't merge at all.
+- **A base somebody changes by hand always dismisses.** Whoever approved a change into one branch may not want it in another, and here nothing says they knew.
 
 **When a branch is deleted,** the pull requests that come from it close, five a step (`merge-head-gone.ts`). The step looks for the branch again first, and closes nothing if it's back. That's for a step that ran late: on githost.ai it runs in about a second, sooner than a script's next push. For a fork's branch, the fork is asked. Only a deletion queues the step, so a pull request whose branch went before githost did this stays open.
 
