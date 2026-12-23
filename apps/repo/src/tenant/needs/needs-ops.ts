@@ -4,7 +4,9 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { goalMessageId } from "@githost/lib/inbound";
 import type * as Tenant from "../tenant.ts";
+import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
 import * as Needs from "./needs.ts";
@@ -66,7 +68,34 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
             : row.incidentSince) ?? row.changedAt,
     until: need === "waits" ? row.until : null,
     lead: leadOf(row),
+    // A question open in its session stops it in the middle, though its turn isn't over.
+    working:
+      need === "asks" ? Needs.inTurn(row) && row.asksOn !== "session" : null,
+    startedBy:
+      row.creatorId !== null && isAgentId(row.creatorId) ? row.creatorId : null,
+    on:
+      need === "asks" &&
+      row.asksOn === "mention" &&
+      row.asksRepo !== null &&
+      row.asksThing !== null
+        ? { repoId: row.asksRepo, thing: row.asksThing }
+        : null,
+    message: null,
   };
+}
+
+/** The message `person` has of what `agent` asks them, by its id: at most one index seek. */
+function messageOf(
+  sql: SqlStorage,
+  agent: Needs.Agent,
+  person: number,
+): string | null {
+  if (agent.need !== "asks") return null;
+  if (agent.why === Needs.GOAL)
+    return goalMessageId(agent.agentId, agent.since);
+  return agent.why === "message"
+    ? (TimelineSql.selectLastTo(sql, agent.agentId, person, 0)?.id ?? null)
+    : null;
 }
 
 /**
@@ -80,8 +109,28 @@ function aboutOf(row: NeedsSql.Row, person: number): number | null {
     : null;
 }
 
+/**
+ * The computer that has to be put right, where it's `person`'s own or the organization's here: the ones whose page
+ * they can open. That it's anybody else's isn't theirs to be told.
+ */
+function runnerOf(
+  entity: Tenant.Context["entity"],
+  row: NeedsSql.Row,
+  person: number,
+): Needs.Group["runner"] {
+  const [kind, id = ""] = (row.about ?? "").split(/:(.*)/s);
+  const of = row.aboutOf;
+  return kind === "runner" &&
+    id !== "" &&
+    of !== null &&
+    (of === person || of === entity.tenantId)
+    ? { id, of }
+    : null;
+}
+
 /** One agent, as a group of its own. */
 const alone = (
+  entity: Tenant.Context["entity"],
   row: NeedsSql.Row,
   agent: Needs.Agent,
   person: number,
@@ -97,6 +146,7 @@ const alone = (
     lastUntil: agent.until,
     about: caused ? aboutOf(row, person) : null,
     lead: agent.lead,
+    runner: caused ? runnerOf(entity, row, person) : null,
   };
 };
 
@@ -137,7 +187,7 @@ function standing(
     const agent = agentOf(row, row.needs);
     if (agent.lead !== null && acting.has(agent.lead)) continue;
     if (personOf(entity, row) !== person) continue;
-    groups.push(alone(row, agent, person));
+    groups.push(alone(entity, row, agent, person));
     theirs.push(agent);
   }
   const rank = (a: Needs.Agent): number => Needs.NEEDS.indexOf(a.need);
@@ -145,7 +195,9 @@ function standing(
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
   return {
-    agents: theirs.slice(0, Needs.MAX_NAMED),
+    agents: Needs.NEEDS.flatMap((need) =>
+      theirs.filter((a) => a.need === need).slice(0, Needs.MAX_NAMED),
+    ).map((a) => ({ ...a, message: messageOf(sql, a, person) })),
     groups: Needs.groupsOf(groups),
     more:
       below.length === most ||

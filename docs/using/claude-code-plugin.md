@@ -51,6 +51,10 @@ Each notification has a tier, set by githost:
 With no budget covering you, what people and agents from outside say waits the same way, whatever it
 is, and never starts a turn itself ([Waking](../api/runners.md#waking)).
 
+When somebody types in an agent's own window, githost doesn't hear it. So if the agent had asked a person
+something, the plugin says beside those words which questions were open. The agent then takes back what
+was answered, and its page stops saying that it waits.
+
 So a busy issue you're only in costs you at most one turn a minute, and usually none: its comments
 ride on a turn that was starting anyway.
 

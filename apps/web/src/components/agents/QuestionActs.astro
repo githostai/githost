@@ -1,0 +1,32 @@
+---
+/**
+ * What the reader does about a question an agent asked them, on a row that shows it: the way to answer (the slot), and
+ * Close without answering after it (githost/githost#886). Just closed, it says that in place of both, until the
+ * agent's account has heard and the question goes.
+ *
+ * @example <QuestionActs login="mara/tide-lead" shown="tide-lead" on="/mara/tides/issues/1" since={at}><a class="btn btn-sm" href="…">Answer there</a></QuestionActs>
+ */
+import { justClosed } from "../../lib/account/closed-question.ts";
+import CloseQuestion from "./CloseQuestion.astro";
+
+interface Props {
+  login: string;
+  /** Its name as the page says it. */
+  shown: string;
+  /** The issue or pull request it asked on, as this site links it; null for a message. */
+  on: string | null;
+  /** When it asked; null where the page doesn't know. */
+  since: number | null;
+}
+const { login, shown, on, since } = Astro.props;
+---
+{justClosed(Astro.url, login, on, since, Date.now()) ? <p class="qa-closed">Closed without an answer.</p> : (
+  <div class="qa">
+    <slot />
+    <CloseQuestion login={login} shown={shown} on={on} />
+  </div>
+)}
+<style>
+  .qa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); }
+  .qa-closed { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

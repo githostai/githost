@@ -1394,8 +1394,16 @@ export const READY: Inbox.ReadyAnswer = {
       asks: [
         // Her helper mentions someone else last, and her before that.
         readyAsk("review", KIOSK, "PullRequest", "/pulls/4", "Fix it", 2, [
-          { by: AGENT, passages: ["@monalisa your turn"] },
-          { by: AGENT, passages: ["@hubber see this", "@mona went with one"] },
+          {
+            by: AGENT,
+            passages: ["@monalisa your turn"],
+            wrote: { what: "comment", id: 41 },
+          },
+          {
+            by: AGENT,
+            passages: ["@hubber see this", "@mona went with one"],
+            wrote: { what: "comment", id: 40 },
+          },
         ]),
       ],
       more: true,
@@ -1465,7 +1473,11 @@ export const READY: Inbox.ReadyAnswer = {
       repoId: UNASKED,
       asks: [
         readyAsk("mention", UNASKED, "Issue", "/issues/9", "Unasked", 6, [
-          { by: AGENT, passages: ["@mona unseen"] },
+          {
+            by: AGENT,
+            passages: ["@mona unseen"],
+            wrote: { what: "comment", id: 42 },
+          },
         ]),
       ],
       more: false,

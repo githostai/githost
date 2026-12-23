@@ -1090,6 +1090,8 @@ interface ReadyAsk {
 interface ReadyMention {
   readonly by: number;
   readonly passages: readonly string[];
+  /** Which comment, review comment or review it is: a link opens there. Null where the Inbox doesn't say. */
+  readonly wrote: { readonly what: WroteWhat; readonly id: number } | null;
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
@@ -1109,6 +1111,11 @@ interface ReadyGroup {
 interface ReadyAnswer {
   readonly groups: readonly ReadyGroup[];
   readonly more: boolean;
+  /**
+   * With `waiting`: the repository of each unread mention it left out, since whoever wrote it doesn't say that they
+   * wait. A list of what waits says how many there are, and doesn't guess which of them ask something (githost#388).
+   */
+  readonly mentioned?: readonly number[] | undefined;
 }
 
 /** An issue or pull request someone asked the owner on, as `GET /asked` takes it. */
@@ -1121,19 +1128,34 @@ interface AskedOn {
 /** What was written on one of them that @mentions someone, newest first, whether or not the owner has read it. */
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
+  /**
+   * Since when nobody waits on the owner's answer there, and whether they wrote there; else they put the question
+   * away, or it was closed or taken back. Null while somebody waits, and where that isn't known.
+   */
+  readonly over: { readonly at: number; readonly answered: boolean } | null;
 }
 
-/** `GET /asked`: those of the asked that hold any such words. */
+/** A message to the owner, by its id, in the words it was sent in, cut to MAX_ASKED_TEXT. */
+interface AskedMessage {
+  readonly id: string;
+  readonly text: string;
+}
+
+/** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */
 interface AskedAnswer {
   readonly asked: readonly AskedThere[];
+  readonly messages: readonly AskedMessage[];
 }
 
-/** The most `GET /asked` takes. */
+/** The most `GET /asked` takes of each. */
 const MAX_ASKED = 50;
+/** The most of a message it gives, in characters. */
+const MAX_ASKED_TEXT = 1_200;
 
 export type {
   AskedOn,
   AskedThere,
+  AskedMessage,
   AskedAnswer,
   AskKind,
   ReadyAsk,
@@ -1235,6 +1257,7 @@ const TAKEN_BACK = "-";
 export {
   TAKEN_BACK,
   MAX_ASKED,
+  MAX_ASKED_TEXT,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,
