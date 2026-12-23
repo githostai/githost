@@ -2434,6 +2434,8 @@ function night(): void {
       commit(author, act.title, act.files, ago(m));
       push(author, act.push === "main" ? "main" : own);
     });
+    // The clock spreads what an act recorded up to the next act, so each has one a minute on to hold its time.
+    at(m - 1, "a minute goes by", async () => undefined);
   }
 }
 if (NIGHT) night();
