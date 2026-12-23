@@ -14,7 +14,8 @@
 // repository decides for itself.
 //
 // Subrequests: with a goal, the directory (1) and its repository (1). Where that doesn't settle it, the home (1), at most
-// Views.WRITES_NAMED repositories (5) and the directory (1).
+// Views.WRITES_NAMED repositories (5) and the directory (1). A repository the directory doesn't find is asked for once more (1).
+// At most 10.
 import {
   repoByName,
   reposByIds,

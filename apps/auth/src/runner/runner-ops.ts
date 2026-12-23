@@ -1253,7 +1253,7 @@ function pickContainer(
  * Whether the agent's model calls would have a credential, decided as api decides each one (runner-protocol.ts
  * claude()), so a start never says yes to an agent whose first call is refused: the owner's Codespaces secret that's
  * for this agent, and an organization's for where it works, as `works` says. One call, to the owner's keys object; where
- * an organization's is only for some repositories, a second, and what works-in.ts asks between them (at most 9). It not
+ * an organization's is only for some repositories, a second, and what works-in.ts asks between them (at most 10). It not
  * answering is said as that, never as there being none.
  */
 async function credentialFor(

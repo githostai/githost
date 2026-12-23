@@ -231,7 +231,7 @@ describe("the engine's call for a container", () => {
         headers: { "x-githost-owner": "1" },
         ...(o.body === undefined ? {} : { body: o.body }),
       });
-      expect(w.subrequests()).toBeLessThanOrEqual(13);
+      expect(w.subrequests()).toBeLessThanOrEqual(14);
       return { body: r.body, calls: w.subrequests() };
     };
     try {

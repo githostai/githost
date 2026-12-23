@@ -273,8 +273,8 @@ async function keysAccess(
  * off the secret, applies at its next call. None, or one that isn't for this agent, is a refusal saying which.
  *
  * An organization's is for the repositories chosen for it. Where that isn't all of them, where the agent works is worked
- * out (workedAt, at most 10) and the keys object asked again (1): each call too, so a goal that moves, or a choice of
- * repositories that changes, applies at the next. At most 13. A container's start calls no Claude, and may be only to
+ * out (workedAt, at most 11) and the keys object asked again (1): each call too, so a goal that moves, or a choice of
+ * repositories that changes, applies at the next. At most 14. A container's start calls no Claude, and may be only to
  * save the work of an agent that was stopped, so it isn't held to that: its start's pick was, and each call is.
  */
 async function claude(call: ProtocolCall): Promise<Response> {
@@ -337,7 +337,7 @@ async function claude(call: ProtocolCall): Promise<Response> {
 
 /**
  * Where a container's agent works, as its goal and those above it are now: auth's word at the owner (1, which reads the
- * agent), then works-in.ts (at most 9). None for one that was stopped or has no session.
+ * agent), then works-in.ts (at most 10). None for one that was stopped or has no session.
  */
 async function workedAt(
   call: ProtocolCall,
