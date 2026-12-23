@@ -8,6 +8,7 @@ import type * as Budget from "@githost/auth/budget";
 import type * as WaitingStart from "@githost/auth/waiting-start";
 import * as WaitingClient from "@githost/auth/waiting-start-client";
 import { HttpError } from "@githost/lib/http-error";
+import { agentPath } from "../format.ts";
 import { usdExact } from "../money.ts";
 import type { Services } from "../services/request";
 
@@ -18,7 +19,9 @@ export interface WillStart {
   readonly login: string;
   /** What it starts on, and who asked. */
   readonly on: string;
-  readonly href: string | null;
+  /** The issue, or what was written to it, on its page. */
+  readonly href: string;
+  readonly message: boolean;
   readonly at: number;
   /** What may be spent; undefined where that wasn't read. */
   readonly spend: string | undefined;
@@ -102,8 +105,9 @@ export async function waitingAt(
         on: onWords(w, viewer),
         href:
           w.on === null
-            ? null
+            ? agentPath(w.login)
             : `/${w.on.repo}/${w.on.pull ? "pull" : "issues"}/${String(w.on.number)}`,
+        message: w.on === null,
         at: w.at,
         spend:
           a === undefined || a.spendWithheld

@@ -21,14 +21,15 @@ const here = `${list}/join/${encodeURIComponent(id)}`;
 const page = await joinPage(services, o.id, id, Astro.request, Astro.url);
 if ("response" in page) return page.response;
 Astro.response.status = page.status;
-// Said while the computer can still be added.
-const waiting = page.view !== null && page.view.state !== "added" && page.view.state !== "refused" ? await waitingAt(services, o.id, Astro.locals.me?.name ?? "") : null;
+// Said beside the yes that adds it.
+const waiting = page.view?.state === "ready" ? await waitingAt(services, o.id, Astro.locals.me?.name ?? "") : null;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Add a computer · Runners" current="runners">
   <BackLink href={list} to="Runners" />
   <PageHeader title={`Add a computer to ${o.login}`} />
   <div class="stack-lg">
-    <WhoStarts waiting={waiting} once="once this computer is added" />
-    <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={list} whose={o.login} agents={`/orgs/${encodeURIComponent(o.login)}/agents`} />
+    <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={list} whose={o.login} agents={`/orgs/${encodeURIComponent(o.login)}/agents`}>
+      <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
+    </JoinComputer>
   </div>
 </SettingsLayout>

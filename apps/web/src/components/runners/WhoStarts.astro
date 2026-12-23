@@ -24,7 +24,7 @@ const only = waiting?.total === 1 ? waiting.starts[0] : undefined;
   <Flash variant="attention" title={only !== undefined ? `${short(only.login)} starts by itself ${once}.` : `${String(waiting.total)} agents start by themselves ${once}.`} class="who-starts">
     <ul class="who-list">
       {waiting.starts.map((w) => (
-        <li><a href={agentPath(w.login)} target="_blank" rel="noopener">{short(w.login)}</a> starts on {w.href === null ? <>{w.on} from</> : <a href={w.href} target="_blank" rel="noopener">{w.on}</a>} <Time at={w.at} />.{w.spend !== undefined && <>{" "}{w.spend}</>}{w.unlimited && <>{" "}<a href={sessionsPath(w.login, { give: "1" })} target="_blank" rel="noopener" aria-label={`Set a budget for ${short(w.login)}`}>Set a budget</a></>}</li>
+        <li>{only === undefined ? <a href={agentPath(w.login)} target="_blank" rel="noopener">{short(w.login)}</a> : "It"} starts on <a href={w.href} target="_blank" rel="noopener">{w.on}</a>{w.message && " from"} <Time at={w.at} />.{w.spend !== undefined && <>{" "}{w.spend}</>}{w.unlimited && <>{" "}<a href={sessionsPath(w.login, { give: "1" })} target="_blank" rel="noopener" aria-label={`Set a budget for ${short(w.login)}`}>Set a budget</a></>}</li>
       ))}
     </ul>
     {waiting.total > waiting.starts.length && <p class="who-more">And {String(waiting.total - waiting.starts.length)} more.</p>}
