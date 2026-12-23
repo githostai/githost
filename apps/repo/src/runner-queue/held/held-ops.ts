@@ -316,4 +316,5 @@ export {
   note,
   queueSweep,
   sweep,
+  waitsForRoom,
 };
