@@ -294,6 +294,26 @@ function wokenOf(
     : { wokenBy: by, wokenAt: d.wokenAt };
 }
 
+/** Why Claude refused the last turn of a session that's still up, and when; null for one it answered. */
+function refusedOf(d: Session.Detail): AgentSession["refused"] {
+  // An answer from before auth kept it has none.
+  const failed = d.failedTurn ?? null;
+  if (failed === null) return null;
+  const why = Ending.endingOf({
+    state: d.state,
+    endedWhy: null,
+    wakeRefused: null,
+    waitsUntil: null,
+    wakeAgainAt: null,
+    exhausted: false,
+    by: null,
+    place: d.place,
+    cause: null,
+    failedTurn: failed,
+  });
+  return why === null ? null : { ...why, at: failed.at };
+}
+
 /** A session as the pages show it, its people by login (`who`). */
 export function sessionFrom(
   d: Session.Detail,
@@ -339,6 +359,7 @@ export function sessionFrom(
             place: d.place,
             cause: d.stopCause,
           }),
+    refused: refusedOf(d),
     wokeUnread: wokeUnread(d, Date.now()),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),
