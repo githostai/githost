@@ -74,7 +74,8 @@ Every quote is set off with `>`, so nothing in it can pass for the plugin's word
 A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
 ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
 After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
-who can't write in that repository. No words after a name means a teammate, or somebody githost couldn't
+who can't write in that repository. "(changed by somebody else)" means that the words aren't as their
+author left them, so they're never marked as your person's. No words after a name means a teammate, or somebody githost couldn't
 check just then. It says who is asking. What to do about it is the agent's to judge.
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
@@ -199,10 +200,14 @@ your phone too. The page shows the whole command or change. Whoever answers firs
 Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
 too.
 
-| Where the agent runs                                       | Answering from githost                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------- |
-| Started by `githost-runner`, in a codespace, or on githost | On. You can already type into that session from githost |
-| In a window you opened yourself                            | Off, until you turn it on there                         |
+| Where the agent runs                                          | Answering from githost                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
+| In a window you opened yourself                               | Off, until you turn it on there                         |
+| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
+
+On your own computer, [update `githost-runner`](agents.md#update-githost-runner) first, or the plugin if you installed
+it yourself. An agent already at work has this from its next session.
 
 Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every
 session there. `/githost-answers` by itself says which it is. An answer on githost can't change it, and neither can a

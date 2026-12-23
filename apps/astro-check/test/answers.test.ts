@@ -159,6 +159,17 @@ void test("each kind of answer is held to its own counterpart", () => {
   assert.deepEqual(names(changed.added), ["size"]);
 });
 
+void test("a union that keeps the last release's shape beside the new one takes its answer", () => {
+  const then = `export interface Thing { key: string; name: string; one: string; open: boolean }`;
+  const now = (more: string) =>
+    `export type Thing = { key: string; name: string; many: string[]; open: boolean }${more};`;
+  assert.deepEqual(
+    between([then, GET], [now(` | { one: string; open: boolean }`), GET]).added,
+    [],
+  );
+  assert.deepEqual(names(between([then, GET], [now(""), GET]).added), ["many"]);
+});
+
 void test("a read stays itself when it's given a name, or another comes before it, and a new one is listed", () => {
   const types = `export interface Thing { id: number }
 export interface Other { name: string }`;

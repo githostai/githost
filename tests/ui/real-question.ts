@@ -159,6 +159,14 @@ try {
     }
   })();
 
+  const writes = (text: string) =>
+    api(
+      pia.token,
+      `/api/v3/users/${encodeURIComponent(agent.login)}/messages`,
+      { text },
+    );
+  if (ways.includes("token")) await writes("Written before it asks.");
+
   writeFileSync(
     join(config, ".claude.json"),
     JSON.stringify({
@@ -292,10 +300,21 @@ try {
         async () => (await first("ended"))?.["ended"] === how,
       );
     if (ways.includes("token")) {
+      // Its person writes to it first: that waits for the question, and doesn't keep the answer from it.
+      await until("it's asked, and listens", async () => {
+        const { open, there } = await api(pia.token, at);
+        return arr(open).length === 1 && there === true;
+      });
+      await writes("Written while it waits.");
+      await sleep(5000);
       await answers(allowedBy("token"), { answer: "yes" });
       await until("the command ran", () => made("token-allowed"));
       await printed("token");
       await ended("allowed");
+      for (const text of ["Written before it asks.", "Written while it waits."])
+        await until(`the agent reads "${text}"`, () =>
+          model.asked.some((m) => m.includes(text)),
+        );
       await answers(refusedBy("token"), {
         answer: "no",
         words: "Not that file, please.",

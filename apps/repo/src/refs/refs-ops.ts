@@ -33,6 +33,7 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
 import { isEnded, isStarts, isRefName, keptName, ZERO_OID } from "./refs.ts";
+import * as RefsActor from "./refs-actor.ts";
 import * as RefsSql from "./refs-sql.ts";
 import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
@@ -386,10 +387,13 @@ function withoutTakenBack(
     }
     if (u.seq > last) return u;
     const old = of(u.ref, u.old);
+    const now = u.seq < last ? of(u.ref, u.new) : u.new;
     return {
       ...u,
       old,
-      new: u.seq < last ? of(u.ref, u.new) : u.new,
+      new: now,
+      // Its words went with its id.
+      ...(now === null ? { title: undefined } : {}),
       kept: u.kept && old !== null,
     };
   });
@@ -432,6 +436,7 @@ async function removeKept(
       by,
       at: now,
     });
+    RefsActor.clearTitles(sql);
     ReclaimOps.noteExpired(sql, now);
     ReclaimOps.askReclaim(sql, now);
   });
@@ -446,7 +451,10 @@ async function removeAllKept(
   const { sql, storage } = access.context;
   return storage.transactionSync(() => {
     const tips = RefsSql.askExpireKept(sql, now, by, now);
-    if (tips > 0) ReclaimOps.noteExpired(sql, now);
+    if (tips > 0) {
+      RefsActor.clearTitles(sql);
+      ReclaimOps.noteExpired(sql, now);
+    }
     return tips;
   });
 }

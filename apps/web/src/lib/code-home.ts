@@ -59,13 +59,14 @@ export interface SideReads {
 
 /**
  * The people added directly to the repository, for someone who holds a role here; null for anyone
- * who reads it only because it's public, who isn't shown who else has access.
+ * who reads it only because it's public, who isn't shown who else has access. Null for a wiki, which has no
+ * access of its own: its repository's page says who has it, and the Tenant knows no repository by a wiki's id.
  */
 async function readAdded(
   s: Services,
   found: FoundRepo,
 ): Promise<Tenant.Reach.PeopleAnswer | null> {
-  if (!found.detail.inside) return null;
+  if (!found.detail.inside || found.view.repo.wikiOf !== null) return null;
   try {
     return await s.withSeal(async (on) => {
       s.budget.spend("tenant people");

@@ -172,6 +172,8 @@ export interface Written {
   mentionsYou: boolean;
   /** Its author is the agent's own person, or can't write in the repository; undefined for anybody else, and where githost couldn't check. */
   from: "your_person" | "cannot_write" | undefined;
+  /** Somebody other than its author changed the words since. */
+  changedByAnother: boolean;
   url: string;
   /** When it was written; undefined where githost doesn't say. */
   at: number | undefined;
@@ -237,6 +239,7 @@ function parseSaid(x: unknown): Written[] {
           s.from === "your_person" || s.from === "cannot_write"
             ? s.from
             : undefined,
+        changedByAnother: s.changed_by_another === true,
         url,
         at: timeOf(s, "at"),
       },
@@ -656,14 +659,16 @@ export function renderSaid(
       ? [`  > (${earlier} earlier ${earlier === 1 ? "one" : "ones"}${at})`]
       : []),
     ...shown.map((s) => {
-      const stands =
-        s.from === "your_person"
-          ? " (your person)"
-          : s.from === "cannot_write"
-            ? " (can't write here)"
-            : "";
+      const stands = [
+        // Never on words somebody else changed: "your person" gives them that person's weight.
+        s.from === "your_person" && !s.changedByAnother ? "your person" : "",
+        s.from === "cannot_write" ? "can't write here" : "",
+        s.changedByAnother ? "changed by somebody else" : "",
+      ].filter((x) => x !== "");
       const who =
-        flat(s.author, 60) + stands + (s.mentionsYou ? ", naming you" : "");
+        flat(s.author, 60) +
+        (stands.length === 0 ? "" : ` (${stands.join(", ")})`) +
+        (s.mentionsYou ? ", naming you" : "");
       const kind = s.kind === "comment" ? "" : ` (${flat(s.kind, 20)})`;
       const time = s.at === undefined ? "" : when(s.at);
       // Cut short: its own link has the rest.
@@ -3368,6 +3373,12 @@ export class Courier {
   /** A runner's session that githost had called asleep is running there again (githost#936). */
   onAwake: (() => void) | undefined;
   private busy = false;
+  /** Submissions on their way into the session. */
+  private handing = 0;
+  /** A delivery on its way in: another is only put by until it's there. */
+  private receiving = false;
+  /** Lets the tick that waits for a submission end. */
+  private goOn: (() => void) | undefined;
   private failures = 0;
   private skip = 0;
   private readonly warned = new Set<string>();
@@ -3429,6 +3440,9 @@ export class Courier {
 
   /** One tick of the loop: settle owed acks, then one long-poll and what it brings. */
   async tick(): Promise<void> {
+    // A submission goes in at the turn's next step, which at a question to a person is only once that's settled. The
+    // answer comes by a take, so the takes go on without waiting for it (githost#841).
+    if (this.handing > 0) this.goOn?.();
     if (this.busy || this.forPerson) return;
     if (this.skip > 0) {
       this.skip--;
@@ -3482,7 +3496,13 @@ export class Courier {
           "shape",
           "take_delivery answered in a shape this plugin doesn't know",
         );
-      else if (d !== null) await this.receive(d);
+      else if (d !== null)
+        await Promise.race([
+          this.receive(d),
+          new Promise<void>((go) => {
+            this.goOn = go;
+          }),
+        ]);
     } catch (err) {
       // githost isn't reachable, or the session hasn't connected it yet: back
       // off, doubling to a minute, and try again.
@@ -3665,7 +3685,7 @@ export class Courier {
     // Its goal only taken away is no prompt of its own: the line about it says so, with who and why.
     const said = s.goal !== undefined || s.message.trim() !== "";
     if (changed(s) && said && !(await this.port.holds(goalMark(s)))) {
-      this.goalRefused = (await this.port.submit(renderGoal(s))) !== undefined;
+      this.goalRefused = (await this.submit(renderGoal(s))) !== undefined;
       if (this.goalRefused) return false;
       this.goalsSaid++;
       this.goalSaid?.();
@@ -3674,7 +3694,7 @@ export class Courier {
     // A role set at the start came with it: the system prompt carries it, and nothing is said.
     if (g === undefined || g.setAt === s.startedAt) return true;
     if (await this.port.holds(roleMark(s, g))) return true;
-    this.goalRefused = (await this.port.submit(renderRole(s, g))) !== undefined;
+    this.goalRefused = (await this.submit(renderRole(s, g))) !== undefined;
     if (!this.goalRefused) this.goalsSaid++;
     return !this.goalRefused;
   }
@@ -3709,6 +3729,21 @@ export class Courier {
   /** A delivery taken: into the inbox, and into the session at once if anything in it is ready. */
   private async receive(d: Delivery): Promise<void> {
     this.counts.taken++;
+    if (this.receiving) {
+      const lines = this.linesOf(d);
+      if (lines.length === 0 && d.more === 0) await this.acknowledge(d.id);
+      else this.keep(d, lines);
+      return;
+    }
+    this.receiving = true;
+    try {
+      await this.takeIn(d);
+    } finally {
+      this.receiving = false;
+    }
+  }
+
+  private async takeIn(d: Delivery): Promise<void> {
     // The goal may have changed while this waited: said first, and the rest held until it's taken.
     const said = this.goalsSaid;
     const begun = await this.begin();
@@ -3891,13 +3926,22 @@ export class Courier {
       }
   }
 
+  private async submit(text: string): Promise<string | undefined> {
+    this.handing++;
+    try {
+      return await this.port.submit(text);
+    } finally {
+      this.handing--;
+    }
+  }
+
   /** Submits what piled up as the plugin's own message. True once it went in. */
   private async flush(): Promise<boolean> {
     const p = this.pile();
     if (p === undefined) return false;
     let drop: string | undefined;
     try {
-      drop = await this.port.submit(p.text);
+      drop = await this.submit(p.text);
     } catch (err) {
       p.release();
       throw err;
