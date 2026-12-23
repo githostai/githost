@@ -64,7 +64,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import GoalForms from "../../components/agents/GoalForms.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
@@ -633,15 +633,16 @@ const newCodespace =
     ? `/codespaces/new?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`
     : null;
 // One that has never started, with nothing of its owner's to run it on: whether githost could, asked once, so its page
-// says what it needs before anybody writes to it (githost#870). Only of the viewer's own, whose computers they always read.
-const mayLack = tab === "overview" && startOwner?.mine === true && head?.state.unbegun === true && head.startsByWriting && !runners.some((r) => r.kind !== "container") && codespaces.length === 0;
+// says what it needs before anybody writes to it (githost#870). Whoever may ask that reads its owner's computers too.
+const mayLack = tab === "overview" && startOwner !== null && head?.state.unbegun === true && head.startsByWriting && !runners.some((r) => r.kind !== "container") && codespaces.length === 0;
 const startClaude = (mayLack || sessionForm === "start" || sessionForm === "where") && startOwner !== null ? await claudeHere(s, startOwner.id, a!.agent.id) : null;
-const maySet = sessionForm !== null && startOwner !== null && asPerson && (startClaude?.credential?.state === "none" || startClaude?.credential?.state === "not-chosen") && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 // Where it runs, read on the Sessions tab for whoever may start it (1).
 const place = tab === "sessions" && canAct && startOwner !== null && a?.revoked !== true ? await placeOf(s, startOwner.id, a!.agent.id) : null;
 // Its own answer where there is one: it goes back to the codespace its conversation is in, or says why not.
 const inCodespaces = place?.codespaces ?? a?.inCodespaces ?? null;
 const noWay = mayLack && nowhereToRun({ runners, codespaces, inCodespaces, claude: startClaude });
+// Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
+const maySet = (sessionForm !== null || noWay) && startOwner !== null && asPerson && startClaude !== null && startClaude.credential?.state !== "kept" && startClaude.credential?.state !== "unsure" && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
@@ -1018,8 +1019,8 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {noWay && (
     <Flash title={needsAWay(short)} class="profile-flash">
-      A codespace, your own computer or an Anthropic API key will do.{sess !== null && sess.waitsToStart !== null && <>{" "}Then it starts by itself, on what it was asked.</>}
-      <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>Set one up</Button>
+      {startOwner?.org !== true ? "A codespace, your own computer or an Anthropic API key will do." : maySet ? `A computer of ${startOwner.login}'s or an Anthropic API key will do.` : <>An <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> can connect a computer or add an Anthropic API key.</>}{sess !== null && sess.waitsToStart !== null && <>{" "}Then it starts by itself, on what it was asked.</>}
+      <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>{startOwner?.org === true && !maySet ? "What should it do?" : "Set one up"}</Button>
     </Flash>
   )}
   {idleNew && !noWay && (
