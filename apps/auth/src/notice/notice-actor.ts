@@ -24,6 +24,7 @@ type NoticeMessage = NoticePageMessage | NoticeOverMessage;
 const noticePolicies: Queue.Policies<NoticeMessage> = {
   "notice/page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A failed payment or a lapsed plan reaches the people who pay only through this: nothing else sends it to their Inboxes. Queued because an organization's owners are delivered a page at a time, each page its own message, and an Inbox or Tenant that's away is tried again with backoff. Each delivery is idempotent by the notice's event, so a retried page repeats nothing.",
     cost: NoticeOps.PAGE_COST,
     // 5 s doubling to an hour, about six and a half hours in all: a notice is worth a long wait.
@@ -34,6 +35,7 @@ const noticePolicies: Queue.Policies<NoticeMessage> = {
   },
   "notice/over": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A month's limit starts again when the month turns, with nobody asking and nothing used yet to say so: lost, its people go on being told that they're at it. Queued for the moment the month turns, when the notice is recorded.",
     cost: 0,
     // As POST /notices/usage: what was said last, the notice, and its page queued.

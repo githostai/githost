@@ -59,6 +59,7 @@ const NAME_MAX = 60;
 
 const drainPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "untold",
   why:
     "A queued push for a principal who gets nothing else would wait forever. Scheduled: at the " +
     "earliest due row (quiet hours, a push service's Retry-After). Each send's failure is recorded " +

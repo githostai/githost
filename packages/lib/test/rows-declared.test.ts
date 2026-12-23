@@ -5,7 +5,12 @@ import { describe, it } from "node:test";
 import { undeclaredProblems, undeclaredRows } from "../src/rows-declared.ts";
 
 const rows = { read: 5, written: 1 };
-const policy = { kind: "must-not-be-lost", why: "w", cost: 1 } as const;
+const policy = {
+  kind: "must-not-be-lost",
+  ifStuck: "tidying",
+  why: "w",
+  cost: 1,
+} as const;
 const CLASSES = {
   ADomain: {
     routes: [

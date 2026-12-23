@@ -19,6 +19,7 @@ interface RelayAskMessage {
 const relayPolicies: Queue.Policies<RelayAskMessage> = {
   "relay/ask": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued as a terminal or a tunnel into a machine opens, and each minute while any is open: how one closes once the sign-in or token that opened it has ended, or its person has left the agent's organization, which only other objects know. In a lane of its own, so nothing else's failure holds it up. The receiver never throws: one that can't be asked is asked again at the next.",
     cost: ShellRelay.ASKED_MOST * ShellRelay.ASK_COST,
     // Measured: 3 R and 2 W, however many are open. Each one it closes is recorded on the agent's stream besides, as

@@ -253,12 +253,14 @@ async function receiveImagesMessage(
 const imagesPolicies: Queue.Policies<ImagesMessage> = {
   "images/delete-objects": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Deletes the R2 bytes of images whose rows are gone, after the transaction that removed them (R2 isn't in it). Lost, the bytes would stay in the bucket for good. Its receiver never throws: a failed delete queues the same keys again, backing off.",
     cost: 1,
     rows: { read: 6, written: 6 },
   },
   "images/expire-upload": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from its payer's storage. Lost, a dead upload would hold up to 10 MiB of that plan for good.",
     cost: 0,
     // One image's row (and its index entry), its payer's, and the count and the delete it queues.
@@ -266,6 +268,7 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
   },
   "images/forget": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Deletes a removed image's row once its uploader's day has passed; until then the row is kept, gone from every read, so the daily cap still counts the upload. Lost, one small row would stay for good.",
     cost: 0,
     // One image's row and its index entry.
@@ -273,6 +276,7 @@ const imagesPolicies: Queue.Policies<ImagesMessage> = {
   },
   "images/count": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "Tells an uploader's payer how many bytes of its images are here, after the transaction that added or removed one (the Tenant isn't in it). Lost, that payer's storage would be wrong until its next image here. It says the total, so a repeat changes nothing; its receiver never throws: a failed one is queued again, backing off.",
     cost: 1,
     rows: { read: 8, written: 6 },

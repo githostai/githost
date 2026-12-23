@@ -542,6 +542,8 @@ interface CodespaceAsk {
   readonly standing: boolean | null;
   /** What their Stop held there goes on too; false, it stays held. */
   readonly letGo: boolean;
+  /** Its stop is githost's, as its person's access ended, and not one somebody pressed. */
+  readonly kept: boolean;
   readonly asks: number;
 }
 

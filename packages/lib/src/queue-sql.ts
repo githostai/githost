@@ -26,6 +26,7 @@ import type {
   SqlStorageValue,
 } from "@cloudflare/workers-types";
 import migration0003 from "../migrations/actor/0003-tables.sql";
+import migration0004 from "../migrations/actor/0004-failing.sql";
 import type { Migration } from "./migrate.ts";
 import type * as Queue from "./queue.ts";
 import { PRIORITIES, PRIORITY_IDLE } from "./queue.ts";
@@ -33,10 +34,11 @@ import { noteQueued } from "./row-meter-part.ts";
 
 const queueMigrations: readonly Migration[] = [
   { aspect: "actor", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "actor", version: 4, name: "failing", sql: migration0004 },
 ];
 
 const COLUMNS =
-  "type, payload, messageId, priority, scheduled, latest, attempts, heldUntil, lane";
+  "type, payload, messageId, priority, scheduled, latest, attempts, heldUntil, failing, lane";
 
 /** A queue row as stored. */
 interface QueueRow {
@@ -48,6 +50,7 @@ interface QueueRow {
   readonly latest: number | null;
   readonly attempts: number;
   readonly heldUntil: number | null;
+  readonly failing: number | null;
   readonly lane: string;
 }
 
@@ -106,12 +109,16 @@ interface QueueRerun {
   readonly priority: Queue.Priority;
   /** A replace set its time: the later time the run had kept goes, as a replace's does on a row. */
   readonly replaced: boolean;
+  /** Since when it has been failing, asked by a receiver that failed (EnqueueParams.failing). */
+  readonly failing: number | null;
 }
 
 /** The message the drain is running: claimed in memory, and what's asked of it meanwhile. */
 interface QueueRunning {
   readonly type: string;
   readonly key: string;
+  /** Since when it had been failing as it was claimed: what it queues as its next try keeps that. */
+  readonly failing: number | null;
   rerun: QueueRerun | undefined;
   /** Set for a group's step, which has no row of its own. */
   readonly of: QueueGroupStep | undefined;
@@ -140,6 +147,19 @@ interface QueueMemory {
    * this wake, and again after a hold is set or lifted.
    */
   held: Map<string, number> | undefined;
+  /**
+   * What the directory was last told is stuck here, and when (queue-ops.ts drain): undefined until it's
+   * told this wake.
+   */
+  told:
+    | {
+        /** The kinds of step, or nothing once none was. */
+        readonly what: string;
+        readonly at: number;
+        /** When the first of it stops counting. */
+        readonly until: number;
+      }
+    | undefined;
   /** The last messageId given. */
   seq: number;
 }
@@ -159,6 +179,7 @@ function queueMemory(sql: SqlStorage): QueueMemory {
       next: undefined,
       armed: undefined,
       held: undefined,
+      told: undefined,
       seq: 0,
     };
     memories.set(sql, memory);
@@ -224,13 +245,37 @@ function askRerun(memory: QueueMemory, ask: QueueRerun): void {
   const was = running.rerun;
   running.rerun =
     was === undefined || ask.replaced
-      ? ask
+      ? { ...ask, failing: earlier(was?.failing ?? null, ask.failing) }
       : {
           scheduled: Math.min(was.scheduled, ask.scheduled),
           latest: Math.max(was.latest, ask.latest),
           priority: Math.min(was.priority, ask.priority) as Queue.Priority,
           replaced: was.replaced,
+          failing: earlier(was.failing, ask.failing),
         };
+}
+
+/** The earlier of two times, either of which may be missing. */
+function earlier(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  return b === null ? a : Math.min(a, b);
+}
+
+/**
+ * Since when a message queued with `params` has been failing: null for one that isn't the next try of
+ * something that failed. Told only that it failed, it's since the running message began to, so a next
+ * try with another payload goes on from the first failure.
+ */
+function failingSince(
+  memory: QueueMemory,
+  params: Queue.EnqueueParams,
+  now: number,
+): number | null {
+  if (params.failing === undefined) return null;
+  if (params.failing === "still") return memory.running?.failing ?? null;
+  return params.failing === true
+    ? (memory.running?.failing ?? now)
+    : params.failing;
 }
 
 /**
@@ -272,8 +317,10 @@ function noteDue(memory: QueueMemory, scheduled: number): void {
 //   due, and keeping its old one would run it ahead of work queued before it in the same instant;
 // - (?7) later than it will run by, and than any later time kept: kept as `latest`;
 // - otherwise nothing is written.
+// ?8 is since when it has been failing, or null: the earliest is kept, and a trigger that didn't fail
+// leaves it.
 const JOIN =
-  "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?1, ?2, ?3, ?4, ?5) " +
+  "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled, failing) VALUES (?1, ?2, ?3, ?4, ?5, ?8) " +
   "ON CONFLICT (type, payload) DO UPDATE SET " +
   "priority = MIN(priority, excluded.priority), " +
   "scheduled = CASE WHEN attempts = 0 AND excluded.scheduled < scheduled AND scheduled > ?6 " +
@@ -285,11 +332,13 @@ const JOIN =
   "WHEN NOT ?7 THEN latest " +
   "WHEN excluded.scheduled < scheduled AND scheduled > ?6 THEN MAX(COALESCE(latest, scheduled), scheduled) " +
   "WHEN excluded.scheduled > MAX(scheduled, ?6, COALESCE(latest, 0)) THEN excluded.scheduled " +
-  "ELSE latest END " +
+  "ELSE latest END, " +
+  "failing = MIN(COALESCE(failing, ?8), COALESCE(?8, failing)) " +
   "WHERE excluded.priority < priority " +
   "OR (attempts > 0 AND (latest IS NULL OR excluded.scheduled > latest)) " +
   "OR (attempts = 0 AND excluded.scheduled < scheduled AND scheduled > ?6) " +
   "OR (attempts = 0 AND ?7 AND excluded.scheduled > MAX(scheduled, ?6, COALESCE(latest, 0))) " +
+  "OR (?8 IS NOT NULL AND (failing IS NULL OR ?8 < failing)) " +
   "RETURNING scheduled";
 
 function joinQueueMessage<M extends Queue.Message>(
@@ -301,6 +350,7 @@ function joinQueueMessage<M extends Queue.Message>(
   const memory = queueMemory(sql);
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
+  const failing = failingSince(memory, params, now);
   const key = JSON.stringify(message);
   noteQueued(message.type, key);
   // A step has no row to keep a later time on: one asked for waits in a row of its own.
@@ -310,12 +360,14 @@ function joinQueueMessage<M extends Queue.Message>(
       latest: scheduled,
       priority: params.priority,
       replaced: false,
+      failing,
     };
     askRerun(memory, ask);
     if (keepLatest && scheduled > now) keepLater(sql, message.type, key, ask);
     return;
   }
-  if (scheduled <= now) {
+  // A group keeps no time for a step that has been failing: that one has a row of its own.
+  if (scheduled <= now && failing === null) {
     if (memory.together !== undefined && params.priority !== PRIORITY_IDLE) {
       gather(memory.together, {
         message,
@@ -331,7 +383,13 @@ function joinQueueMessage<M extends Queue.Message>(
     )
       return;
   }
-  writeQueueMessage(sql, message, key, { ...params, scheduled }, keepLatest);
+  writeQueueMessage(
+    sql,
+    message,
+    key,
+    { priority: params.priority, scheduled, failing },
+    keepLatest,
+  );
 }
 
 /**
@@ -378,8 +436,11 @@ function writeQueueMessage(
   sql: SqlStorage,
   message: Queue.Message,
   key: string,
-  params: Queue.EnqueueParams & {
+  params: {
+    readonly priority: Queue.Priority;
     readonly scheduled: number;
+    /** Since when it has been failing, or null. */
+    readonly failing: number | null;
     /** Its place in line, when it had one: else a new message's. */
     readonly messageId?: number | undefined;
   },
@@ -397,6 +458,7 @@ function writeQueueMessage(
       params.scheduled,
       now,
       keepLatest ? 1 : 0,
+      params.failing,
     )
     .toArray()[0];
   if (written !== undefined) noteDue(memory, written.scheduled);
@@ -447,6 +509,7 @@ function replaceQueueMessage<M extends Queue.Message>(
   const memory = queueMemory(sql);
   const now = Date.now();
   const scheduled = params.scheduled ?? now;
+  const failing = failingSince(memory, params, now);
   const key = JSON.stringify(message);
   noteQueued(message.type, key);
   if (runsAgain(memory, message.type, key, scheduled > now)) {
@@ -455,6 +518,7 @@ function replaceQueueMessage<M extends Queue.Message>(
       latest: scheduled,
       priority: params.priority,
       replaced: true,
+      failing,
     };
     askRerun(memory, ask);
     if (scheduled > now) keepLater(sql, message.type, key, ask);
@@ -463,20 +527,22 @@ function replaceQueueMessage<M extends Queue.Message>(
   takeOut(sql, key);
   const written = sql
     .exec<{ scheduled: number }>(
-      "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES (?1, ?2, ?3, ?4, ?5) " +
+      "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled, failing) VALUES (?1, ?2, ?3, ?4, ?5, ?6) " +
         "ON CONFLICT (type, payload) DO UPDATE SET " +
         "scheduled = CASE WHEN attempts = 0 THEN excluded.scheduled ELSE scheduled END, " +
         "messageId = CASE WHEN attempts = 0 THEN excluded.messageId ELSE messageId END, " +
         "priority = CASE WHEN attempts = 0 THEN excluded.priority ELSE priority END, " +
         "latest = CASE WHEN attempts = 0 THEN NULL " +
-        "ELSE MAX(COALESCE(latest, excluded.scheduled), excluded.scheduled) END " +
+        "ELSE MAX(COALESCE(latest, excluded.scheduled), excluded.scheduled) END, " +
+        "failing = MIN(COALESCE(failing, ?6), COALESCE(?6, failing)) " +
         "WHERE attempts > 0 OR scheduled != excluded.scheduled OR priority != excluded.priority " +
-        "OR latest IS NOT NULL RETURNING scheduled",
+        "OR latest IS NOT NULL OR (?6 IS NOT NULL AND (failing IS NULL OR ?6 < failing)) RETURNING scheduled",
       message.type,
       key,
       nextMessageId(memory, now),
       params.priority,
       scheduled,
+      failing,
     )
     .toArray()[0];
   if (written === undefined) return;
@@ -579,7 +645,7 @@ function writeStep(sql: SqlStorage, step: QueueStep, scheduled: number): void {
     sql,
     message,
     key,
-    { priority, scheduled, messageId },
+    { priority, scheduled, messageId, failing: null },
     keepLatest,
   );
 }
@@ -869,6 +935,7 @@ function claimQueueMessage<M extends Queue.Message>(
       memory.running = {
         type: head.type,
         key: head.payload,
+        failing: head.failing,
         rerun: undefined,
         of: undefined,
         finished: false,
@@ -886,6 +953,7 @@ function claimQueueMessage<M extends Queue.Message>(
           claimedAt: now,
           latest: head.latest,
           heldUntil: head.heldUntil,
+          failing: head.failing,
         },
         next: now,
       };
@@ -915,6 +983,7 @@ function claimStep<M extends Queue.Message>(
   memory.running = {
     type,
     key: step.key,
+    failing: null,
     rerun: undefined,
     of,
     finished: false,
@@ -930,6 +999,7 @@ function claimStep<M extends Queue.Message>(
     claimedAt: now,
     latest: null,
     heldUntil: null,
+    failing: null,
   };
 }
 
@@ -957,6 +1027,7 @@ function rerunOf(
       latest: later,
       priority: claimed.priority,
       replaced: false,
+      failing: null,
     };
   // Both run: the time asked as it ran, and the later one it kept, whichever comes first.
   return {
@@ -964,6 +1035,7 @@ function rerunOf(
     latest: Math.max(asked.latest, later),
     priority: asked.priority,
     replaced: false,
+    failing: asked.failing,
   };
 }
 
@@ -1014,7 +1086,7 @@ function ackQueueMessage(
           sql,
           message,
           key,
-          { priority: rerun.priority, scheduled },
+          { priority: rerun.priority, scheduled, failing: rerun.failing },
           true,
         );
     endStep(sql, running.of);
@@ -1041,12 +1113,13 @@ function ackQueueMessage(
     return;
   }
   sql.exec(
-    "UPDATE actor_queue SET messageId = ?, scheduled = ?, latest = ?, priority = ?, attempts = 0, heldUntil = NULL " +
+    "UPDATE actor_queue SET messageId = ?, scheduled = ?, latest = ?, priority = ?, attempts = 0, heldUntil = NULL, failing = ? " +
       "WHERE type = ? AND payload = ?",
     nextMessageId(memory, Date.now()),
     rerun.scheduled,
     rerun.latest > rerun.scheduled ? rerun.latest : null,
     rerun.priority,
+    rerun.failing,
     claimed.type,
     claimed.key,
   );
@@ -1071,6 +1144,8 @@ interface QueueHoldParams {
   readonly until: number;
   /** Its failures, with this one if it's one. */
   readonly attempts: number;
+  /** When it failed, for one that says so when it's stuck (queue-ops.ts drain): undefined for another. */
+  readonly failed?: number | undefined;
 }
 
 /**
@@ -1090,7 +1165,7 @@ function holdQueueMessage(
   ownRow(sql, running);
   memory.held = undefined;
   sql.exec(
-    "UPDATE actor_queue SET heldUntil = ?1, scheduled = MAX(scheduled, ?1), attempts = ?2, " +
+    "UPDATE actor_queue SET heldUntil = ?1, scheduled = MAX(scheduled, ?1), attempts = ?2, failing = COALESCE(failing, ?6), " +
       "latest = CASE WHEN ?3 IS NULL THEN latest ELSE MAX(COALESCE(latest, ?3), ?3) END " +
       "WHERE type = ?4 AND payload = ?5",
     params.until,
@@ -1098,6 +1173,7 @@ function holdQueueMessage(
     asked?.latest ?? null,
     claimed.type,
     claimed.key,
+    params.failed ?? null,
   );
   noteDue(memory, params.until);
 }
@@ -1105,14 +1181,15 @@ function holdQueueMessage(
 /**
  * Put the claimed message off until `until`, its lane left free: its type is one this code doesn't
  * know, so it waits for code that does (queue.ts, unknown types); or it must not be lost and has
- * failed every attempt, so it's kept and tried again then, its failures so far `attempts`. A hold an
+ * failed every attempt, so it's kept and tried again then, its failures so far in `failed`. A hold an
  * attempt marked goes; triggers while it was claimed are kept as its latest time.
  */
 function postponeQueueMessage(
   sql: SqlStorage,
   claimed: Queue.Claimed<Queue.Message>,
   until: number,
-  attempts: number = claimed.attempts,
+  /** Its failures so far, and when the last was: undefined for one that didn't run. */
+  failed?: { readonly attempts: number; readonly at: number },
 ): void {
   const memory = queueMemory(sql);
   const { running } = memory;
@@ -1121,14 +1198,15 @@ function postponeQueueMessage(
   ownRow(sql, running);
   if (claimed.heldUntil !== null) memory.held = undefined;
   sql.exec(
-    "UPDATE actor_queue SET heldUntil = NULL, scheduled = MAX(scheduled, ?1), attempts = ?2, " +
+    "UPDATE actor_queue SET heldUntil = NULL, scheduled = MAX(scheduled, ?1), attempts = ?2, failing = COALESCE(failing, ?6), " +
       "latest = CASE WHEN ?3 IS NULL THEN latest ELSE MAX(COALESCE(latest, ?3), ?3) END " +
       "WHERE type = ?4 AND payload = ?5",
     until,
-    attempts,
+    failed?.attempts ?? claimed.attempts,
     asked?.latest ?? null,
     claimed.type,
     claimed.key,
+    failed?.at ?? null,
   );
   noteDue(memory, until);
 }
@@ -1140,7 +1218,7 @@ function postponeQueueMessage(
 function markQueueAttempt(
   sql: SqlStorage,
   claimed: Queue.Claimed<Queue.Message>,
-  params: QueueHoldParams,
+  params: Omit<QueueHoldParams, "failed">,
 ): void {
   queueMemory(sql).held = undefined;
   sql.exec(
@@ -1190,6 +1268,41 @@ function dropQueueMessage(
     claimed.key,
   );
   return true;
+}
+
+/** At most this many failing messages are read for what's stuck, those failing longest first. */
+const STUCK_READ_MAX = 200;
+
+/** One kind of step that has been failing, here: since when, and when it's next tried. */
+interface QueueFailing {
+  readonly type: string;
+  readonly since: number;
+  readonly next: number;
+}
+
+/**
+ * What has been failing since `by` or before, a kind of step each: the longest first. Reads no row
+ * while nothing fails, and at most STUCK_READ_MAX otherwise.
+ */
+function selectQueueFailing(sql: SqlStorage, by: number): QueueFailing[] {
+  const kinds = new Map<string, QueueFailing>();
+  for (const row of sql.exec<{
+    type: string;
+    failing: number;
+    scheduled: number;
+  }>(
+    "SELECT type, failing, scheduled FROM actor_queue WHERE failing <= ? ORDER BY failing LIMIT ?",
+    by,
+    STUCK_READ_MAX,
+  )) {
+    const was = kinds.get(row.type);
+    kinds.set(row.type, {
+      type: row.type,
+      since: was?.since ?? row.failing,
+      next: Math.min(was?.next ?? row.scheduled, row.scheduled),
+    });
+  }
+  return [...kinds.values()];
 }
 
 /**
@@ -1269,6 +1382,7 @@ export type {
   QueueMemory as Memory,
   QueueClaim as Claim,
   QueueHoldParams as HoldParams,
+  QueueFailing as Failing,
 };
 /**
  * Take `message` back, if it waits: what it was for is over. Named by itself, as it was queued. One
@@ -1323,4 +1437,5 @@ export {
   selectQueuePending as pending,
   selectQueueMessages as messages,
   selectQueueWaits as waits,
+  selectQueueFailing as failing,
 };

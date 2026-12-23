@@ -700,6 +700,7 @@ function receiveProjectItemsMessage(
 const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   "project-items/facts": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "One Project told that its item's issue changed (one call, idempotent: it carries the issue as it is when it runs). Queued so the write makes no call and a burst is one message per Project, its membership marked waiting meanwhile. Lost, the item's copy would be stale until the issue's next change.",
     cost: 1,
     // 9 read and 3 written measured: the membership taken and rejoined, the issue, and the message's own
@@ -709,6 +710,7 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/offer": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "An issue offered to one Project (one call, idempotent: the Project answers the item it already has): one that adds from here by itself, at most MAX_AUTO_ADD_PROJECTS an event; or, a new sub-issue, each Project holding its parent, as project-items/facts queues one per Project holding an issue. Queued so the write makes no call, one message per Project, so each alarm step makes what its budget allows whatever the number. Lost, the issue would be missing from the Project until its next change.",
     cost: 1,
     // What a facts message reads, and the membership recorded when it's added. A Project that's gone
@@ -717,6 +719,7 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/settle": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "After a point-in-time recovery, one page of what one Project holds from here (one call, idempotent), its memberships made again and each queued to be told. Lost, the Project would go on showing issues that aren't here, and hear no more of those it added after the moment gone back to.",
     cost: 1,
     // Its page is HELD_PAGE items: for each, the issue's row, its membership and its message.
@@ -724,6 +727,7 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/carried": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A label or milestone changed: a page of the issues carrying it (CARRIED_PAGE, and CARRIED_ITEMS of their items) queued for their Projects, and the next page after them (idempotent: one already waiting isn't queued again). Queued so the edit costs the same however many carry it. Lost, their cards would show the old name until each issue's next change.",
     cost: 0,
     // At most 500 read and 302 written, whether 60 issues carry it or 230, and whether each is in 2

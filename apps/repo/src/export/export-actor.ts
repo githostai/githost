@@ -31,6 +31,7 @@ function receiveExportMessage(
 const exportPolicies: Queue.Policies<ExportMessage> = {
   "export/expire": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Scheduled: a snapshot left open keeps its triggers on every exported table and its packs from collection, and only this drops one nobody ended. Its receiver is one SQL transaction and never throws.",
     cost: 0,
     // The schema's reads, whatever the repository holds (DROP_ROWS). The writes are 3 for each pack
@@ -40,6 +41,7 @@ const exportPolicies: Queue.Policies<ExportMessage> = {
   },
   "export/prepare": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Its export's client waits for its manifest until every step has run, and each step queues the next. Its receiver is one SQL transaction and never throws: an export gone or prepared meanwhile is left.",
     cost: 0,
     // A step reads about PREPARE_ROWS of the moment's rows and adds at most as many people, whatever

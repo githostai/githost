@@ -291,16 +291,18 @@ function parseKeptRestore(body: unknown): Refs.KeptRestore {
     });
   const ref: unknown = (body as Record<string, unknown>)["ref"];
   const name: unknown = (body as Record<string, unknown>)["name"];
+  const absent: unknown = (body as Record<string, unknown>)["absent"];
   if (
     (ref !== undefined && typeof ref !== "string") ||
-    (name !== undefined && typeof name !== "string")
+    (name !== undefined && typeof name !== "string") ||
+    (absent !== undefined && typeof absent !== "boolean")
   )
     throw new HttpError({
       status: 400,
       type: "contract",
-      message: "ref and name must be strings",
+      message: "ref and name must be strings, and absent true or false",
     });
-  return { ref, name };
+  return { ref, name, absent };
 }
 
 /** POST /refs/kept/expire's body: `{}` (now), or `{"before"}` in ms, at most now. */

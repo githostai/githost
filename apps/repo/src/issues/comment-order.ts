@@ -5,7 +5,9 @@
 // A page's cursor is where its last comment stood: its id, and in the changed order its time before it
 // (`<ms>.<id>`). A comment edited between two pages moves to the newest end, as it does on GitHub.
 
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import { firstSince, pastLast } from "../repo/first-since.ts";
 
 interface CommentOrder {
   readonly sort: "created" | "updated";
@@ -33,24 +35,49 @@ interface CommentPage {
 const CHANGED = "COALESCE(updated_at, created_at)";
 
 /**
+ * Whether a page in the order comments were made is shorter read from what changed since `since`, then
+ * sorted, than by id. By id it passes over the comments made before `since`, few of which match; by
+ * change it reads everything that changed after. Either gives the same page, so this only weighs rows.
+ */
+function shorterByChange(
+  sql: SqlStorage,
+  table: "issue_comments" | "review_comments",
+  order: CommentOrder,
+  after: CommentPlace | null,
+  since: number,
+): boolean {
+  if (order.sort !== "created" || since <= 0) return false;
+  const made = firstSince(sql, table, since);
+  const end = pastLast(sql, table);
+  const passed =
+    order.direction === "asc"
+      ? made - (after?.commentId ?? 0)
+      : Math.min(made, after?.commentId ?? end);
+  return passed > end - made;
+}
+
+/**
  * The page of a list in `order` after the comment at `after`, of those changed at or after `since` (0 for
  * all). In the changed order the time is bound on both sides besides the pair: SQLite takes a plain bound
  * for its place in the index before the pair's, so with `since` alone a later page would start from the
- * list's end and pass over every comment before it.
+ * list's end and pass over every comment before it. `byChange` (shorterByChange) reads the order comments
+ * were made from the changed index: the `+` keeps SQLite from walking the ids.
  */
 function commentPage(
   order: CommentOrder,
   after: CommentPlace | null,
   since: number,
+  byChange = false,
 ): CommentPage {
   const desc = order.direction === "desc";
   const past = desc ? "<" : ">";
   const way = desc ? " DESC" : "";
+  const id = byChange ? "+comment_id" : "comment_id";
   if (order.sort === "created")
     return {
-      where: "comment_id " + past + " ? AND " + CHANGED + " >= ?",
+      where: id + " " + past + " ? AND " + CHANGED + " >= ?",
       args: [after?.commentId ?? (desc ? Number.MAX_SAFE_INTEGER : 0), since],
-      order: "comment_id" + way,
+      order: id + way,
     };
   const at = after?.at ?? (desc ? Number.MAX_SAFE_INTEGER : 0);
   return {
@@ -115,4 +142,10 @@ function commentOrderOf(url: URL): {
 }
 
 export type { CommentOrder, CommentPage, CommentPlace };
-export { OLDEST_FIRST, commentOrderOf, commentPage, cursorAfter };
+export {
+  OLDEST_FIRST,
+  commentOrderOf,
+  commentPage,
+  cursorAfter,
+  shorterByChange,
+};

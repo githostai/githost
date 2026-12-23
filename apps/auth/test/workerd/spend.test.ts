@@ -2,6 +2,7 @@
 // budget used up once and funded back, handed on down the tree and returned, its ledger paged; and each
 // route's calls counted against its row in routes.ts.
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { getAuthClaims, importIssuerKeys } from "@githost/lib/claims";
@@ -2033,10 +2034,10 @@ describe("a budget running low", () => {
 describe("an Account's alarm", () => {
   it("has enough calls for its costliest message, which would otherwise never run", () => {
     expect(maxCost(AccountActor.policies, FOUND_RETRIES)).toBe(
-      ALARM_BUDGETS.AccountDomain,
+      ALARM_BUDGETS.AccountDomain - TELL_STUCK_COST,
     );
     expect(ALARM_BUDGETS.AccountDomain).toBe(
-      Transcript.WHOLE_COST + FOUND_RETRIES,
+      Transcript.WHOLE_COST + FOUND_RETRIES + TELL_STUCK_COST,
     );
   });
 
@@ -2325,6 +2326,114 @@ describe("a team spending one budget", () => {
     });
     // Its Inbox drops what it has already.
     expect(await deliveries(LEAF)).toEqual([first]);
+  });
+
+  /** `id`'s context, whose calls to a binding's object are answered by `answer` where it answers. */
+  const withAnswers = <T>(
+    id: number,
+    binding: "AccountDomain" | "InboxDomain",
+    answer: (name: string) => Response | undefined,
+    run: (context: Account.Context) => Promise<T>,
+  ): Promise<T> =>
+    inAgent(id, async (context) => {
+      const real = context.env[binding];
+      const answering = new Proxy(real, {
+        get: (of, name) =>
+          name === "getByName"
+            ? (at: string) => ({
+                fetch: async (...sent: Parameters<typeof fetch>) =>
+                  answer(at) ?? (await of.getByName(at).fetch(...sent)),
+              })
+            : (Reflect.get(of, name) as unknown),
+      });
+      return await run({
+        ...context,
+        env: { ...context.env, [binding]: answering },
+      });
+    });
+  /** What `id` has queued of `type`, with how long it waits. */
+  const waiting = (
+    id: number,
+    type: string,
+  ): Promise<{ readonly message: unknown; readonly inMs: number }[]> =>
+    inAgent(id, (context) =>
+      context.sql
+        .exec<{ payload: string; scheduled: number }>(
+          "SELECT payload, scheduled FROM actor_queue WHERE type = ?",
+          type,
+        )
+        .toArray()
+        .map((r) => ({
+          message: JSON.parse(r.payload) as unknown,
+          inMs: r.scheduled - Date.now(),
+        })),
+    );
+  const HOUR = 3_600_000;
+
+  it("a raise goes on being told to an agent that doesn't answer, and to nobody who did or refused (githost#854)", async () => {
+    await world();
+    await funded(20e6);
+    for (const id of [MID, LEAF, LEAF + 1]) {
+      await child(id, ACCOUNTS.agent);
+      await spends(id, 1);
+    }
+    await withAnswers(
+      ACCOUNTS.agent,
+      "AccountDomain",
+      (name) =>
+        name === Account.objectName({ accountId: LEAF })
+          ? Response.json({}, { status: 503 })
+          : name === Account.objectName({ accountId: LEAF + 1 })
+            ? Response.json({}, { status: 404 })
+            : undefined,
+      async (context) => {
+        await BudgetSpendOps.tellRaised(context, {
+          type: "budget/raised",
+          after: 0,
+          tries: 40,
+          at: 7,
+        });
+      },
+    );
+    expect(await titles(MID)).toHaveLength(1);
+    const [left, ...more] = await waiting(ACCOUNTS.agent, "budget/raised");
+    expect(more).toEqual([]);
+    expect(left?.message).toMatchObject({ only: [LEAF], at: 7, tries: 41 });
+    expect(left?.inMs).toBeGreaterThan(HOUR / 2);
+    expect(left?.inMs).toBeLessThanOrEqual(HOUR);
+    await raises(ACCOUNTS.agent);
+    expect(await titles(LEAF)).toHaveLength(1);
+    expect(await titles(MID)).toHaveLength(1);
+  });
+
+  it("an agent's news of its budget waits for an Inbox that doesn't answer, and not for one that refuses it (githost#854)", async () => {
+    for (const [status, kept] of [
+      [503, 1],
+      [404, 0],
+    ] as const) {
+      await world();
+      await funded(1e6);
+      await runs(ACCOUNTS.agent, "budget/tell");
+      await withAnswers(
+        ACCOUNTS.agent,
+        "InboxDomain",
+        () => Response.json({}, { status }),
+        async (context) => {
+          await BudgetOps.receiveTell(context, {
+            type: "budget/tell",
+            to: ACCOUNTS.agent,
+            news: "funded",
+            by: ACCOUNTS.person,
+            title: "Budget: funded",
+            at: Date.now(),
+            tries: 40,
+          });
+        },
+      );
+      const left = await waiting(ACCOUNTS.agent, "budget/tell");
+      expect(left).toHaveLength(kept);
+      for (const w of left) expect(w.inMs).toBeGreaterThan(HOUR / 2);
+    }
   });
 
   it("hears a raise only from the budget it spends from", async () => {

@@ -22,6 +22,7 @@ const RETRY: Queue.Retry = { attempts: 3, baseMs: 1_000, capMs: 1_000 };
 const POLICIES: Queue.Policies<Message> = {
   "leaks/end": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "a test's",
     cost: 1,
     retry: RETRY,
@@ -34,6 +35,7 @@ const POLICIES: Queue.Policies<Message> = {
   },
   "leaks/later": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "a test's",
     cost: 1,
     retry: RETRY,

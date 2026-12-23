@@ -22,6 +22,7 @@
 // - Every write runs in one transactionSync.
 //
 // Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
@@ -285,11 +286,22 @@ class RunnerQueueDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "runner-queue:" + RunnerQueue.objectName(context.entity),
         ...QueueOps.drainBudget<Ctx.Context, RunnerQueueMessage>(
-          ALARM_BUDGETS.RunnerQueueDomain,
+          ALARM_BUDGETS.RunnerQueueDomain - TELL_STUCK_COST,
           POLICIES,
           receive,
         ),
         policies: POLICIES,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "computers",
+              number: context.entity.ownerId,
+            },
+            stuck,
+            Date.now(),
+          ),
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
@@ -956,13 +968,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
       if (row.revokedAt !== null || !CodespaceOps.isItsPerson(row, opened, by))
         return notFound();
       const now = Date.now();
-      if (op === "down" && !(await CodespaceOps.stopping(context, now)))
+      // Auth says when nobody pressed it: their access ended, and what was there is kept.
+      const pressed = request.headers.get("x-githost-shut") !== "access-ended";
+      if (
+        op === "down" &&
+        !(await CodespaceOps.stopping(context, now, pressed))
+      )
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
       if (op === "down") {
         if (answer.ok) await CodespaceOps.stopHeard(context, answer);
-        else CodespaceOps.notStopped(context, now);
+        else CodespaceOps.notStopped(context, now, pressed);
       }
       return answer;
     }

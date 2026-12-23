@@ -39,6 +39,7 @@ type UsageMessage = UsageNoticeQueued | UsageExpiredQueued;
 const usagePolicies: Queue.Policies<UsageMessage> = {
   "usage/notice": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued with the change that crossed the level, which happens once: lost, the payer's people never hear that they are near or past it, or go on being told so once it's over. A failed send throws, and the drain tries it again; auth keeps one notice per key.",
     cost: 1,
     // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 1 written past the floor.
@@ -46,6 +47,7 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
   },
   "usage/expired": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "An expired reservation counts toward the payer's storage and repositories until it's released, so past a page of them a payer could be refused room nobody holds. Each reading of the meters releases RELEASE first; this releases the rest, a page at a time, when there are more. Queued so no call releases more than a page.",
     cost: 0,
     // A page of PRUNE_PAGE reservations released, the total's row, and the queue's own.

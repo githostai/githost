@@ -17,6 +17,8 @@ interface Sent {
   readonly body: unknown;
   /** Who a machine call says it's by (x-githost-by), when it says. */
   readonly by?: string;
+  /** Why a stop nobody pressed is made (x-githost-shut), when it says. */
+  readonly shut?: string;
   /** A file's digest (RFC 9530), when a machine call carries one. */
   readonly digest?: string;
 }
@@ -54,6 +56,9 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         : {}),
       ...(request.headers.has("x-githost-by")
         ? { by: request.headers.get("x-githost-by") ?? "" }
+        : {}),
+      ...(request.headers.has("x-githost-shut")
+        ? { shut: request.headers.get("x-githost-shut") ?? "" }
         : {}),
     };
     const before = (await this.ctx.storage.get<Sent[]>("sent")) ?? [];
@@ -757,7 +762,16 @@ class FakeTenantDomain extends FakeRepoDomainBase {
     });
   }
 }
-class FakeInboxDomain extends FakeRepoDomainBase {}
+/** An Inbox: it answers after `slowMs`, where a test set it, having kept what it was sent at once. */
+class FakeInboxDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    const answer = await super.fetch(request);
+    const slow = await this.ctx.storage.get<number>("slowMs");
+    if (slow !== undefined)
+      await new Promise((resolve) => setTimeout(resolve, slow));
+    return answer;
+  }
+}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 /** A runner's queue: a retired agent's downloads (GET and DELETE /left…) too, or 503 while a test set `leftDown`. */
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {

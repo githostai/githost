@@ -45,6 +45,7 @@ type Message = GoalAnswered | GoalMessage | GoalLook;
 const goalPolicies: Queue.Policies<Message> = {
   "goal/answered": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A question on the goal's issue stands until whoever it was put to answers there, and calling the goal done answers it: lost, it asks them for good about work that's over. Queued so the call never waits on, or fails for, their Inbox. Never throws: a try that may pass later queues its own successor. A repeat finds nothing left to settle.",
     cost: 2,
     // Nothing of its own, or its successor queued: the directory names the repository, and the Inbox keeps the question.
@@ -52,12 +53,14 @@ const goalPolicies: Queue.Policies<Message> = {
   },
   "goal/look": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Scheduled for when an agent's last word to another agent stops counting as waiting: nothing else looks at an agent that rested on it, so if this is lost it rests, its goal unmet, until something else happens to wake it. The receiver makes no call: it queues the line and the wake, which have their own tries.",
     cost: 0,
     rows: { read: 20, written: 10 },
   },
   "goal/message": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "An agent that says its goal is done waits on its supervisor, and only this tells them: lost, both wait for good. Queued so the claim and the call make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later queues its own successor; one refused for good is logged and let go. Its id makes a repeat land once.",
     cost: 1,
     // The message itself, or its successor queued: the word goes to its reader's Inbox.

@@ -174,6 +174,13 @@ async function picture(p: Tab, name: string): Promise<void> {
   console.log(`PICTURE ${name} ${png.toString("base64")}`);
 }
 
+/** Its terminal: a page of an agent's machine opens one when it's pressed, and joins one that's there. */
+const opened = async (p: Tab): Promise<void> => {
+  const press = p.getByRole("button", { name: "Open a terminal" });
+  await press.or(p.locator(".mc-xterm .xterm-rows")).first().waitFor();
+  if (await press.isVisible()) await press.click();
+};
+
 let failed = false;
 /** What a failed step leaves: the page as it was. */
 let onFail: ((what: string) => Promise<void>) | undefined;
@@ -337,6 +344,7 @@ try {
         await p.goto(`${BASE}${codespacePath(agent)}`);
         await p.locator(".ws-tree .mc-row").first().waitFor();
         if (phone) await side(/^Terminal/).click();
+        await opened(p);
         await p.locator(".mc-xterm .xterm-rows").waitFor();
         // Connecting says so; once it's open, nothing is said over it.
         await p
@@ -464,6 +472,108 @@ try {
         await shot("running");
         shell.type(`kill %1\r`);
         return href;
+      },
+    );
+
+    // githost was updated since the page was opened, so the scripts of what opens later are gone (githost/githost#867).
+    await step(
+      `${name}: a terminal and an editor whose scripts are gone say so, and the files stay`,
+      async () => {
+        const old = await ctx.newPage();
+        try {
+          await old.route(/\/_astro\/(?:MachineShell|CodeEditor)\./, (r) =>
+            r.fulfill({ status: 404, body: "" }),
+          );
+          await old.goto(`${BASE}${codespacePath(agent)}`);
+          await old.locator(".ws-tree .mc-row").first().waitFor();
+          const missing = old.locator(".late-missing:visible");
+          if (phone)
+            await old
+              .locator(".ws-one")
+              .getByRole("button", { name: /^Terminal/ })
+              .click();
+          await missing.first().waitFor();
+          await picture(old, `${name}-terminal-gone`);
+          if (phone)
+            await old
+              .locator(".ws-one")
+              .getByRole("button", { name: /^Files/ })
+              .click();
+          await old.getByRole("button", { name: /^Find a file/ }).click();
+          await old.keyboard.type(`shop/look${String(i)}`);
+          await old.locator(".ws-find li").first().waitFor();
+          await old.keyboard.press("Enter");
+          await old.locator(".ws-file:not([hidden]) .late-missing").waitFor();
+          must(
+            (await old.locator(".ws-tree .mc-row").count()) > 0,
+            "the files went",
+          );
+          await picture(old, `${name}-editor-gone`);
+          return await missing.first().innerText();
+        } finally {
+          await old.close();
+        }
+      },
+    );
+
+    await step(
+      `${name}: a fix for something harmful is said above the terminal, which carries on`,
+      async () => {
+        const kept = await ctx.newPage();
+        try {
+          await kept.clock.install();
+          let next = false;
+          const say = async (
+            route: Parameters<Parameters<Tab["route"]>[1]>[0],
+          ): Promise<void> => {
+            try {
+              const res = await route.fetch();
+              if (!next) return await route.fulfill({ response: res });
+              await route.fulfill({
+                response: res,
+                headers: { ...res.headers(), "x-githost-version": "next" },
+                body: (await res.text()).replace(
+                  /(name="githost-version" content=")[^"]*(" data-fixes=")[^"]*/,
+                  "$1next$21",
+                ),
+              });
+            } catch (e) {
+              console.log(`route: ${String(e).split("\n")[0] ?? ""}`);
+            }
+          };
+          const path = codespacePath(agent);
+          await kept.route((u) => u.pathname === path, say);
+          await kept.route((u) => u.pathname === "/-/machine/ports", say);
+          await kept.goto(`${BASE}${path}`);
+          await kept.locator(".ws-tree .mc-row").first().waitFor();
+          if (phone)
+            await kept
+              .locator(".ws-one")
+              .getByRole("button", { name: /^Terminal/ })
+              .click();
+          await opened(kept);
+          await kept.locator(".mc-xterm .xterm-rows").waitFor();
+          next = true;
+          const words = kept.getByText(/^githost was updated to fix/);
+          for (let m = 0; m < 24 && (await words.count()) === 0; m++) {
+            await kept.clock.runFor(30_000);
+            await sleep(200);
+          }
+          await words.waitFor();
+          const text = await words.innerText();
+          const over = await kept.evaluate(
+            "document.documentElement.scrollHeight - innerHeight",
+          );
+          must(
+            Number(over) <= 0,
+            `it's ${String(over)} px taller than the screen`,
+          );
+          must(text.includes("carries on"), text);
+          await picture(kept, `${name}-updated`);
+          return text;
+        } finally {
+          await kept.close();
+        }
       },
     );
 

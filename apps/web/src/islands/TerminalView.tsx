@@ -18,7 +18,8 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { shutFor } from "../lib/machine-view";
-import { copyOf, linkOf } from "../lib/terminal-copy";
+import { RENEWING } from "../lib/newer";
+import { copyOf, linkOf, localPortOf } from "../lib/terminal-copy";
 import { type Typed, typedIn } from "../lib/typed-in";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
@@ -62,6 +63,9 @@ const LOST: Record<Reach, (place: string) => string> = {
     "This terminal can't be reached while the computer is offline. This page joins the terminal again by itself once the computer is back.",
 };
 
+/** The lines above its screen that a terminal joined again brings back: githostd's HISTORY (screen.rs). */
+const KEPT_LINES = 5_000;
+
 interface Props {
   /** The socket's address on this site, without which terminal or its size. */
   url: string;
@@ -86,6 +90,8 @@ interface Props {
   /** Whether what's typed gets there now: not while it opens, after a drop, or once it has ended. */
   onJoined?: ((joined: boolean) => void) | undefined;
   onEnded: (why: string | undefined) => void;
+  /** A press on an address of the machine's own, which this browser can't open: the page shows what's on that port. */
+  onLocal?: ((port: number) => void) | undefined;
 }
 
 /** Bytes drawn between one `ack` and the next: the machine sends 512 KB past the last. */
@@ -186,7 +192,12 @@ function endedWords(why: string | undefined): string {
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 /** Opens a link from the terminal in a tab of its own, which can't reach back to this one. */
-function open(text: string): void {
+function open(
+  text: string,
+  onLocal: ((port: number) => void) | undefined,
+): void {
+  const port = localPortOf(text);
+  if (port !== null && onLocal !== undefined) return onLocal(port);
   const url = linkOf(text);
   if (url !== null) window.open(url, "_blank", "noopener,noreferrer");
 }
@@ -205,6 +216,7 @@ export default function TerminalView({
   onList,
   onJoined,
   onEnded,
+  onLocal,
 }: Props): ReactNode {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
@@ -214,8 +226,8 @@ export default function TerminalView({
   const box = useRef<HTMLDivElement>(null);
   /** The foot, which says how to give the keyboard back: read out as typing begins. */
   const foot = useId();
-  const on = useRef({ onHere, onList, onEnded });
-  on.current = { onHere, onList, onEnded };
+  const on = useRef({ onHere, onList, onEnded, onLocal });
+  on.current = { onHere, onList, onEnded, onLocal };
   /** It has been joined, so there's one there to join again. */
   const [been, setBeen] = useState(false);
   const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
@@ -229,6 +241,7 @@ export default function TerminalView({
   /** What became of anything typed that the machine hasn't said it has (lib/typed-in.ts). */
   const [typed, setTyped] = useState<Typed>("none");
   const typeAgain = useRef(() => {});
+  const answered = useRef<() => boolean>(() => false);
   const type = useRef<(text: string) => void>(() => {});
   /** Its computer was found offline, and nothing has come from it since, though the connection still looks open. */
   const [silent, setSilent] = useState(false);
@@ -255,7 +268,7 @@ export default function TerminalView({
       allowProposedApi: false,
       // Links a program marks itself. Left to itself, xterm asks first, in a browser's warning box.
       linkHandler: {
-        activate: (_, text) => open(text),
+        activate: (_, text) => open(text, on.current.onLocal),
         hover: over,
         leave: away,
       },
@@ -264,7 +277,10 @@ export default function TerminalView({
     t.loadAddon(f);
     // Addresses a program only prints, wrapped or not.
     t.loadAddon(
-      new WebLinksAddon((_, text) => open(text), { hover: over, leave: away }),
+      new WebLinksAddon((_, text) => open(text, on.current.onLocal), {
+        hover: over,
+        leave: away,
+      }),
     );
     t.open(el);
     f.fit();
@@ -346,6 +362,7 @@ export default function TerminalView({
       // Ended, there's nothing it could go to.
       if (!ended) keep.typed(text);
     };
+    answered.current = keep.settled;
     typeAgain.current = () => {
       keep.again();
       t.focus();
@@ -522,6 +539,27 @@ export default function TerminalView({
     tell.current?.(state === "open");
   }, [state]);
 
+  // The page may read itself again under a terminal (lib/renew.ts) only where joining it again shows all that's
+  // here now: not what the page says of typing that didn't go in, nor one that's over, nor where they'd scrolled to.
+  const settled = useRef(false);
+  settled.current = state === "open" && said === null;
+  useEffect(() => {
+    const hold = (e: Event): void => {
+      const b = term.current?.buffer.active;
+      if (
+        !settled.current ||
+        !answered.current() ||
+        b === undefined ||
+        b.viewportY < b.baseY ||
+        b.baseY > KEPT_LINES ||
+        term.current?.hasSelection() === true
+      )
+        e.preventDefault();
+    };
+    document.addEventListener(RENEWING, hold);
+    return () => document.removeEventListener(RENEWING, hold);
+  }, []);
+
   // Said once it's joined, and again if the connection dropped before it was heard.
   useEffect(() => {
     if (end && state === "open") sock.current?.send('{"end":true}');
@@ -543,7 +581,11 @@ export default function TerminalView({
     state === "open" && !silent && typed !== "unsent" && typed !== "unsure";
 
   return (
-    <div className="mc-shellbox" hidden={!shown}>
+    <div
+      className="mc-shellbox"
+      hidden={!shown}
+      data-renew-keeps="What's running in a terminal here carries on."
+    >
       {/* Named, since on a touch screen giving the keyboard back lands here. */}
       <div
         ref={box}

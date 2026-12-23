@@ -2855,7 +2855,12 @@ function selectRepoComments(
   skip = 0,
   since = 0,
 ): Repo.Page<Issues.CommentVal> {
-  const page = CommentOrder.commentPage(order, after, since);
+  const page = CommentOrder.commentPage(
+    order,
+    after,
+    since,
+    CommentOrder.shorterByChange(sql, "issue_comments", order, after, since),
+  );
   const rows = sql
     .exec<CommentRow>(
       "SELECT " +
