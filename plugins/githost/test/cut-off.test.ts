@@ -86,6 +86,7 @@ void test("a window opened while githost is out of reach begins its session once
       waitUntil: () => undefined,
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: (_ms: number, f: () => unknown) => void (tick = f),
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),
