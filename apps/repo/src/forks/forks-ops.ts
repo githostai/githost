@@ -1157,7 +1157,12 @@ function tellForks(
   // An organization's deletion is no event here, so a telling's number can be ahead of the log's.
   const last = ForksSql.selectTelling(sql);
   const seq = Math.max(told.seq, last.seq + 1);
-  ForksSql.putTelling(sql, { ...last, seq });
+  ForksSql.putTelling(sql, {
+    ...last,
+    seq,
+    // Back by itself, as with the fork it was made from: its organization is back too, or it couldn't be.
+    orgBy: told.stands === "restored" ? null : last.orgBy,
+  });
   // Gone for good while its organization is deleted: that's why, and what its forks' people hear.
   const org =
     told.org ??
