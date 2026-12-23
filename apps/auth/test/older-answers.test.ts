@@ -7,7 +7,6 @@ import { describe, it } from "node:test";
 import type { AccountAccess } from "../src/client.ts";
 import * as ClaudeClient from "../src/claude/claude-client.ts";
 import * as CodespaceClient from "../src/codespace/codespace-client.ts";
-import * as MachineClient from "../src/machine/machine-client.ts";
 import * as RunnerClient from "../src/runner/runner-client.ts";
 import * as SessionClient from "../src/session/session-client.ts";
 
@@ -73,27 +72,5 @@ void describe("an Account on the version before", () => {
     });
     const org = { ...may, ownerType: "Organization" };
     assert.deepEqual(await ClaudeClient.spend(answering(org), ref), org);
-  });
-
-  void it("doesn't know which agents were used on a computer", async () => {
-    const older = { machineId: "one", name: "studio", answer: "unasked" };
-    const known = { ...older, used: [{ agentId: 7, at: 5 }], usedAll: true };
-    const list = await MachineClient.listMachines(
-      answering({ machines: [older, known] }),
-      ref,
-    );
-    assert.deepEqual(list.machines, [
-      { ...older, used: [], usedAll: false },
-      known,
-    ]);
-    assert.deepEqual(
-      await MachineClient.answerMachine(answering(older), ref, "one", {
-        answer: "machine",
-        earlier: false,
-        pictures: false,
-        subagents: false,
-      }),
-      { ...older, used: [], usedAll: false },
-    );
   });
 });

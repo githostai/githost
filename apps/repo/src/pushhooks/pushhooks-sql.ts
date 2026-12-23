@@ -1,9 +1,8 @@
-// The push hooks' tables (migrations/pushhooks): the registration a push judges by, its runs, and
+// The push hooks' tables (migrations/pushhooks): the mods a push is judged by, their runs, and
 // the day's registrations. Synchronous, called inside RepoDomain's transactions.
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
-import * as AuditStart from "../audit/audit-start.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -12,7 +11,7 @@ import {
   MODS_DEFAULT_PERMISSIONS,
   type ModsPermissions,
   type RegisteredHook,
-  type Registration,
+  type Mod,
   type Run,
   type RunCause,
   type Schedule,
@@ -27,6 +26,7 @@ import migration0017 from "../../migrations/pushhooks/0017-secrets.sql";
 import migration0018 from "../../migrations/pushhooks/0018-failed.sql";
 import migration0019 from "../../migrations/pushhooks/0019-start-words.sql";
 import migration0020 from "../../migrations/pushhooks/0020-trials.sql";
+import migration0021 from "../../migrations/pushhooks/0021-mods.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -34,7 +34,7 @@ import {
   TRIED_PER_DAY,
   type Landing,
   type Registering,
-  type RegistrationWrite,
+  type ModsWrite,
   type RunRow,
 } from "./pushhooks.ts";
 
@@ -58,16 +58,16 @@ const pushhooksMigrations: readonly Migration[] = [
     aspect: "pushhooks",
     version: 15,
     name: "audit-start",
-    run: (storage) =>
-      AuditStart.alreadyThere(storage, (repoId) =>
-        audit(storage.sql, repoId, null),
-      ),
+    // Wrote what stood when the log began recording mods, in every repository there was: done, and a new one
+    // has nothing standing.
+    run: () => undefined,
   },
   { aspect: "pushhooks", version: 16, name: "running", sql: migration0016 },
   { aspect: "pushhooks", version: 17, name: "secrets", sql: migration0017 },
   { aspect: "pushhooks", version: 18, name: "failed", sql: migration0018 },
   { aspect: "pushhooks", version: 19, name: "start-words", sql: migration0019 },
   { aspect: "pushhooks", version: 20, name: "trials", sql: migration0020 },
+  { aspect: "pushhooks", version: 21, name: "mods", sql: migration0021 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -75,170 +75,150 @@ const HOUR_MS = 3_600_000;
 /** A page of runs, at most (and one more says there are more). */
 const RUNS_PAGE_MAX = 100;
 
-type RegistrationRow = {
-  readonly tree: string;
-  readonly bundle: string | null;
+type ModRow = {
+  readonly file: string;
+  readonly bundle: string;
   readonly hooks: string;
   readonly permissions: string | null;
 };
 
+const modOf = (row: ModRow): Mod => ({
+  file: row.file,
+  bundle: row.bundle,
+  // Written only by writeMods, from a checked Mod.
+  hooks: JSON.parse(row.hooks) as RegisteredHook[],
+  permissions:
+    row.permissions === null
+      ? null
+      : (JSON.parse(row.permissions) as ModsPermissions),
+});
+
 /**
- * The stored registration, or null. Read afresh each time, one row, and never held in memory: a push
- * that lands a register.ts matches its own events against it before its transaction commits, and a
- * copy that outlived a rollback would judge pushes by rules nobody landed.
+ * The mods registered here, by file: at most MODS_MAX. Read afresh each time and never held in memory: a push
+ * that lands a mod matches its own events against it before its transaction commits, and a copy that outlived a
+ * rollback would judge pushes by rules nobody landed.
  */
-function selectRegistration(sql: SqlStorage): Registration | null {
+const selectMods = (sql: SqlStorage): Mod[] =>
+  sql
+    .exec<ModRow>(
+      "SELECT file, bundle, hooks, permissions FROM push_hook_mods ORDER BY file",
+    )
+    .toArray()
+    .map(modOf);
+
+/** The mod in `file`, or null. */
+function selectMod(sql: SqlStorage, file: string): Mod | null {
   const row = sql
-    .exec<RegistrationRow>(
-      "SELECT tree, bundle, hooks, permissions FROM push_hook_registration WHERE id = 1",
+    .exec<ModRow>(
+      "SELECT file, bundle, hooks, permissions FROM push_hook_mods WHERE file = ?",
+      file,
     )
     .toArray()[0];
-  if (row === undefined) return null;
-  return {
-    tree: row.tree,
-    bundle: row.bundle,
-    // Written only by writeRegistration, from a checked Registration.
-    hooks: JSON.parse(row.hooks) as RegisteredHook[],
-    permissions:
-      row.permissions === null
-        ? null
-        : (JSON.parse(row.permissions) as ModsPermissions),
-  };
+  return row === undefined ? null : modOf(row);
 }
 
-/** The registered register.ts's stripped code (up to 128 KiB), read only to run it; null: none. */
-function selectCode(sql: SqlStorage): string | null {
-  return (
-    sql
-      .exec<{ code: string | null }>(
-        "SELECT code FROM push_hook_registration WHERE id = 1",
-      )
-      .toArray()[0]?.code ?? null
-  );
-}
-
-/** Where the registered register.ts landed, without who; null when nothing is registered. */
-function selectLanded(sql: SqlStorage): Omit<Landing, "act"> | null {
-  const row = sql
-    .exec<{ landing: string }>(
-      "SELECT landing FROM push_hook_registration WHERE id = 1",
+/** The stripped code of the mod in `file` (up to 128 KiB), read only to run it; null: there's none. */
+const selectCode = (sql: SqlStorage, file: string): string | null =>
+  sql
+    .exec<{ code: string }>(
+      "SELECT code FROM push_hook_mods WHERE file = ?",
+      file,
     )
-    .toArray()[0];
-  // Written only by writeRegistration, from a typed value.
-  return row === undefined
-    ? null
-    : (JSON.parse(row.landing) as Omit<Landing, "act">);
-}
+    .toArray()[0]?.code ?? null;
 
-/** How the registered register.ts landed, or null when nothing is registered. */
+/** How the mod in `file` landed, or null when there's none. */
 function selectLanding(
   sql: SqlStorage,
+  file: string,
 ): (Landing & { readonly act: Acts.Val }) | null {
   const row = sql
     .exec<{ act: number; landing: string }>(
-      "SELECT act, landing FROM push_hook_registration WHERE id = 1",
+      "SELECT act, landing FROM push_hook_mods WHERE file = ?",
+      file,
     )
     .toArray()[0];
   if (row === undefined) return null;
   return {
-    // Written only by writeRegistration, from a typed value.
+    // Written only by writeMods, from a typed value.
     ...(JSON.parse(row.landing) as Omit<Landing, "act">),
     act: ActsSql.select(sql, row.act),
   };
 }
 
 /**
- * What a log entry says of the mods registered now; null: none. What they may do is what they get, the default
- * written out where register.ts declares nothing (`declared` false), so an entry goes on saying it if the
- * default changes. `starts`: the agents its hooks name, each as it's written, or how an event picks one.
+ * What a log entry says of one mod. What it may do is what it gets, the default written out where the file
+ * declares nothing (`declared` false), so an entry goes on saying it if the default changes. `starts`: the
+ * agents its hooks name, each as it's written, or how an event picks one.
  */
-function audited(sql: SqlStorage): Audit.State | null {
-  const r = selectRegistration(sql);
-  const landing = selectLanded(sql);
-  if (r === null || r.bundle === null || landing === null) return null;
+function audited(m: Mod, landing: Omit<Landing, "act">): Audit.State {
   const starts = new Set(
-    r.hooks.flatMap((h) =>
+    m.hooks.flatMap((h) =>
       h.start === undefined ? [] : [JSON.stringify(h.start)],
     ),
   );
   return {
-    file: r.bundle,
-    permissions: r.permissions ?? MODS_DEFAULT_PERMISSIONS,
-    declared: r.permissions !== null,
+    name: m.file,
+    file: m.bundle,
+    permissions: m.permissions ?? MODS_DEFAULT_PERMISSIONS,
+    declared: m.permissions !== null,
     starts: [...starts].sort().map((s): unknown => JSON.parse(s)),
     commit: landing.new,
     pull: landing.pull,
   };
 }
 
-/** Write the change of register.ts, if it's another one than `before` had, in the audit log. */
-function audit(
-  sql: SqlStorage,
-  repoId: number,
-  before: Audit.State | null,
-): void {
-  const after = audited(sql);
-  if (before?.["file"] === after?.["file"]) return;
-  AuditSql.entry(sql, {
-    what: "mods",
-    who: null,
-    on: { kind: "repository", id: repoId },
-    before,
-    after,
-  });
-}
-
 /**
- * Write (or, for `.githost/` removed, delete) the registration, in the update's transaction. A
- * register.ts the update didn't change keeps how it landed: whoever changed only the config answers
- * for none of it. One it did change is in the audit log, by whoever landed it.
+ * Write the mods an update of the default branch leaves, in its transaction. A file the update didn't change
+ * keeps its row whole: its code, when and how it landed, and so who answers for it. Each one added, changed or
+ * taken out is in the audit log, by whoever landed that.
  */
-const writeRegistration = (
+const writeMods = (
   sql: SqlStorage,
-  w: RegistrationWrite,
+  w: ModsWrite,
   landing: Landing,
   now: number,
 ): void =>
   AuditActs.byAct(sql, landing.act, now, (repoId) => {
-    const before = audited(sql);
-    put(sql, w, landing, now);
-    audit(sql, repoId, before);
+    const { act, ...moved } = landing;
+    const before = new Map(selectMods(sql).map((m) => [m.file, m]));
+    const was = (m: Mod | undefined): Audit.State | null => {
+      const landed = m === undefined ? null : selectLanding(sql, m.file);
+      return m === undefined || landed === null ? null : audited(m, landed);
+    };
+    const entry = (had: Audit.State | null, has: Audit.State | null): void => {
+      AuditSql.entry(sql, {
+        what: "mods",
+        who: null,
+        on: { kind: "repository", id: repoId },
+        before: had,
+        after: has,
+      });
+    };
+    for (const m of w.mods) {
+      const had = before.get(m.file);
+      before.delete(m.file);
+      if (m.code === null) continue;
+      const state = was(had);
+      sql.exec(
+        `INSERT OR REPLACE INTO push_hook_mods (file, bundle, hooks, permissions, act, landing, at, code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        m.file,
+        m.bundle,
+        JSON.stringify(m.hooks),
+        m.permissions === null ? null : JSON.stringify(m.permissions),
+        ActsSql.put(sql, act),
+        JSON.stringify(moved),
+        now,
+        m.code,
+      );
+      entry(state, audited(m, moved));
+    }
+    for (const gone of before.values()) {
+      const state = was(gone);
+      sql.exec("DELETE FROM push_hook_mods WHERE file = ?", gone.file);
+      entry(state, null);
+    }
   });
-
-function put(
-  sql: SqlStorage,
-  w: RegistrationWrite,
-  landing: Landing,
-  now: number,
-): void {
-  if (w.registration === null) {
-    sql.exec("DELETE FROM push_hook_registration");
-    return;
-  }
-  const r = w.registration;
-  const { act, ...moved } = landing;
-  sql.exec(
-    `INSERT INTO push_hook_registration (id, tree, bundle, code, hooks, permissions, at, act, landing)
-     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET tree = excluded.tree, bundle = excluded.bundle,
-       code = CASE WHEN excluded.code IS NULL AND excluded.bundle = push_hook_registration.bundle
-         THEN push_hook_registration.code ELSE excluded.code END, hooks = excluded.hooks,
-       permissions = excluded.permissions,
-       at = excluded.at,
-       act = CASE WHEN excluded.bundle = push_hook_registration.bundle
-         THEN push_hook_registration.act ELSE excluded.act END,
-       landing = CASE WHEN excluded.bundle = push_hook_registration.bundle
-         THEN push_hook_registration.landing ELSE excluded.landing END`,
-    r.tree,
-    r.bundle,
-    w.code,
-    JSON.stringify(r.hooks),
-    r.permissions === null ? null : JSON.stringify(r.permissions),
-    now,
-    ActsSql.put(sql, act),
-    JSON.stringify(moved),
-  );
-}
 
 /** Runs looked back over for each hook's last one (selectLastOutcomes). */
 const LOOK_BACK = 100;
@@ -311,7 +291,16 @@ function selectOutcome(sql: SqlStorage, seq: number): string | undefined {
     .toArray()[0]?.outcome;
 }
 
-/** The register.ts a run that was waiting runs. */
+/** Whose run it is: the hook's name here; undefined: it isn't kept any more. */
+const selectHook = (sql: SqlStorage, seq: number): string | undefined =>
+  sql
+    .exec<{ hook: string }>(
+      "SELECT hook FROM push_hook_runs WHERE seq = ?",
+      seq,
+    )
+    .toArray()[0]?.hook;
+
+/** The version of its file a run that was waiting runs. */
 function setRunBundle(sql: SqlStorage, seq: number, bundle: string): void {
   sql.exec("UPDATE push_hook_runs SET bundle = ? WHERE seq = ?", bundle, seq);
 }
@@ -514,7 +503,7 @@ function answerStart(
 }
 
 /**
- * What a hook's hour is counted by, past its time, whichever hook's: one register.ts no longer has
+ * What a hook's hour is counted by, past its time, whichever hook's: one no mod has anymore
  * drops none of its own. At most a day of starts and an hour of wakes for each.
  */
 function dropStale(sql: SqlStorage, now: number): void {
@@ -589,37 +578,39 @@ const FAILED_MS = 7 * DAY_MS;
 const FAILED_LOOK_BACK = 10;
 
 /**
- * Each of `r`'s hooks' latest run that failed, or didn't start its agent, within FAILED_MS and by the register.ts
- * registered now: one an edited file has had is no news of this one. Later runs don't end it. A hook hears more
+ * Each of the mods' hooks' latest run that failed, or didn't start its agent, within FAILED_MS and by the file as
+ * it's registered now: one an edited file has had is no news of this one. Later runs don't end it. A hook hears more
  * than it acts on, so a run that ended well may only have had nothing to do. One indexed look a hook.
  */
 function selectFailed(
   sql: SqlStorage,
-  r: Registration | null,
+  mods: readonly Mod[],
   drafts: boolean,
   now: number,
 ): RunRow[] {
-  return (r?.hooks ?? []).flatMap((h) => {
-    const row = sql
-      .exec<RunDbRow & { readonly draft: number }>(
-        `SELECT ${RUN_COLUMNS}, draft FROM push_hook_runs
+  return mods
+    .flatMap((m) => m.hooks.map((h) => ({ h, bundle: m.bundle })))
+    .flatMap(({ h, bundle }) => {
+      const row = sql
+        .exec<RunDbRow & { readonly draft: number }>(
+          `SELECT ${RUN_COLUMNS}, draft FROM push_hook_runs
          WHERE hook = ?
            AND (outcome IN ('threw', 'cut', 'timeout') OR substr(message, 1, 12) = 'didn''t start')
          ORDER BY seq DESC LIMIT ?`,
-        h.name,
-        drafts ? 1 : FAILED_LOOK_BACK,
+          h.name,
+          drafts ? 1 : FAILED_LOOK_BACK,
+        )
+        .toArray()
+        .find((x) => drafts || x.draft === 0);
+      if (
+        row === undefined ||
+        row.bundle !== bundle ||
+        row.at < now - FAILED_MS
       )
-      .toArray()
-      .find((x) => drafts || x.draft === 0);
-    if (
-      row === undefined ||
-      row.bundle !== r?.bundle ||
-      row.at < now - FAILED_MS
-    )
-      return [];
-    const { draft: _, ...kept } = row;
-    return [runOf(kept)];
-  });
+        return [];
+      const { draft: _, ...kept } = row;
+      return [runOf(kept)];
+    });
 }
 
 /**
@@ -660,13 +651,14 @@ function selectRegistering(sql: SqlStorage, now: number): Registering {
   return { count, limit: REGISTERING_PER_DAY, resets: (day + 1) * DAY_MS };
 }
 
-/** Count one registration today, in the caller's transaction; keeps a week. */
-function countRegistering(sql: SqlStorage, now: number): void {
+/** Count `n` files registered today, in the caller's transaction; keeps a week. */
+function countRegistering(sql: SqlStorage, n: number, now: number): void {
   const day = dayOf(now);
   sql.exec(
-    `INSERT INTO push_hook_registering (day, count) VALUES (?, 1)
-     ON CONFLICT (day) DO UPDATE SET count = count + 1`,
+    `INSERT INTO push_hook_registering (day, count) VALUES (?, ?)
+     ON CONFLICT (day) DO UPDATE SET count = count + excluded.count`,
     day,
+    n,
   );
   sql.exec("DELETE FROM push_hook_registering WHERE day < ?", day - 7);
 }
@@ -802,6 +794,7 @@ function setScheduleRun(
 export type { PushHooksFinished as Finished };
 export {
   finishRun,
+  selectHook,
   selectOutcome,
   selectStopped,
   selectFailed,
@@ -833,7 +826,8 @@ export {
   RUNS_PAGE_MAX,
   selectLanding,
   selectRegistering,
-  selectRegistration,
+  selectMod,
+  selectMods,
   selectRuns,
-  writeRegistration,
+  writeMods,
 };
