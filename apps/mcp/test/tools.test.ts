@@ -13,6 +13,7 @@ import {
   VIEW_TOOLS,
 } from "../src/tools/tools.ts";
 import { type Tool, named, object } from "../src/tools/tool.ts";
+import { ASKED } from "./asked.ts";
 import type * as Account from "@githost/auth/account";
 import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import type * as Agents from "@githost/auth/agents";
@@ -205,6 +206,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     turn_end: {},
     turn_rest: { version: 1, as: "idle" },
     keep_timers: { process: "p1", timers: [] },
+    carry_question: { take: "0123456789abcdef0123" },
+    questions: { agent: "scout" },
     watches: {},
     watch: { repo: "mona/kiosk", id: "agents", paths: ["**/AGENTS.md"] },
     unwatch: { repo: "mona/kiosk", id: "agents" },
@@ -703,6 +706,10 @@ function accountAnswer(s: Sent): Answer {
     };
   if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
     return { status: 204, body: null };
+  if (s.path === "/questions")
+    return { status: 200, body: { open: [ASKED], ended: [], there: true } };
+  if (s.path === "/questions/0123456789abcdef0123/take")
+    return { status: 200, body: { answer: null } };
   if (s.path === "/timers")
     return {
       status: 200,
@@ -1939,6 +1946,7 @@ function callerOf(t: (typeof ALL_TOOLS)[number]) {
     t.name === "turn_end" ||
     t.name === "turn_rest" ||
     t.name === "keep_timers" ||
+    t.name === "carry_question" ||
     t.name === "goal_done"
     ? "agent"
     : "person";
@@ -8421,6 +8429,87 @@ describe("keep_timers", () => {
       const no = await callTool(w, w.accounts.agent.token, "keep_timers", bad);
       expect(at(no.body, "result", "isError")).toBe(true);
     }
+  });
+});
+
+describe("carry_question", () => {
+  const ID = "0123456789abcdef0123";
+  const question = {
+    step: "toolu_1",
+    tool: "Bash",
+    input: '{"command":"ls"}',
+    digest: "ab".repeat(32),
+  };
+
+  it("carries what Claude Code asks to the agent's Account, takes the answer, and says how it ended", async () => {
+    const answer = { answer: "no", words: "Not now.", digest: question.digest };
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/questions"
+          ? { status: 200, body: { moved: false, id: ID } }
+          : s.path.endsWith("/take")
+            ? { status: 200, body: { answer } }
+            : { status: 204, body: null },
+    });
+    const send = async (args: Record<string, unknown>): Promise<unknown> =>
+      at(
+        (await callTool(w, w.accounts.agent.token, "carry_question", args))
+          .body,
+        "result",
+      );
+    expect(
+      await send({ open: question, live: 7, no_data_rule: true }),
+    ).toMatchObject({ structuredContent: { moved: false, id: ID } });
+    expect(await send({ take: ID, live: 7 })).toMatchObject({
+      structuredContent: { answer },
+    });
+    expect(await send({ over: ID, how: "refused" })).toMatchObject({
+      structuredContent: { over: true },
+    });
+    expect(w.repoCalls().map((s) => [s.method, s.path, s.body])).toEqual([
+      [
+        "POST",
+        "/questions",
+        {
+          ...question,
+          hidden: null,
+          reason: null,
+          folder: null,
+          helper: null,
+          live: 7,
+          noRule: true,
+        },
+      ],
+      ["POST", "/questions/" + ID + "/take", { live: 7 }],
+      ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
+    ]);
+    for (const bad of [
+      {},
+      { take: ID, over: ID, how: "refused" },
+      { over: ID, how: "started" },
+      { open: { ...question, digest: "ab" } },
+      { open: { ...question, hidden: "some" } },
+    ])
+      expect(await send(bad)).toMatchObject({ isError: true });
+  });
+
+  it("says whether its token is a runner's session's, and asks nobody", async () => {
+    const w = fakeWorld();
+    for (const [who, runner] of [
+      ["agent", false],
+      ["running", true],
+    ] as const)
+      expect(
+        at(
+          (
+            await callTool(w, w.accounts[who].token, "carry_question", {
+              here: true,
+            })
+          ).body,
+          "result",
+        ),
+      ).toMatchObject({ structuredContent: { runner } });
+    expect(w.repoCalls()).toEqual([]);
   });
 });
 
