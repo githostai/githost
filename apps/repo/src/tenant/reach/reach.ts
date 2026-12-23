@@ -926,10 +926,12 @@ interface PeopleByRoleAnswer {
   readonly everywhere: number | null;
   /**
    * Of those who can write here, how many can write to `ref`, and how many only elsewhere: their limit on refs leaves it
-   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Null
+   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Absent
    * without `ref`, where they weren't all read, and on a trimmed page.
    */
-  readonly writers: { readonly ref: number; readonly elsewhere: number } | null;
+  readonly writers?:
+    | { readonly ref: number; readonly elsewhere: number }
+    | undefined;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;

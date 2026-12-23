@@ -4877,7 +4877,7 @@ describe("lists", () => {
       a.groups.flatMap((g) => g.people.map((p) => p.accountId));
     const main = "&ref=refs/heads/main";
     const all = await asked("");
-    expect(all.writers).toBeNull();
+    expect(all.writers).toBeUndefined();
     expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
     // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
     const there = await asked(main);
@@ -4893,7 +4893,7 @@ describe("lists", () => {
       elsewhere: 0,
     });
     // Asked for a name, it wasn't everyone, so nothing is counted.
-    expect((await asked(main + "&find=lead")).writers).toBeNull();
+    expect((await asked(main + "&find=lead")).writers).toBeUndefined();
     // Nor does looking for helper alone hide lead's limit, which still holds it.
     expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
     expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
