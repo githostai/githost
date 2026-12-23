@@ -47,6 +47,10 @@ const REFUSED_TEXT: readonly (readonly [RegExp, string])[] = [
     "a curly apostrophe: write ' (curly quotation marks around somebody's words are fine)",
   ],
   [
+    /^(?:<{7}|>{7}) /m,
+    "a merge left unfinished: keep the lines you want, and take the markers out",
+  ],
+  [
     /\bAstro\.slots\.has\(/,
     "Astro.slots.has is true for a slot that comes out empty: ask filled(Astro.slots, name) (apps/web/src/lib/slots.ts)",
   ],
@@ -60,7 +64,7 @@ const REFUSED_TEXT: readonly (readonly [RegExp, string])[] = [
 export function textRefusals(text: string): string[] {
   const found: { line: number; order: number; why: string }[] = [];
   REFUSED_TEXT.forEach(([re, why], order) => {
-    for (const m of text.matchAll(new RegExp(re.source, "g")))
+    for (const m of text.matchAll(new RegExp(re.source, `g${re.flags}`)))
       found.push({
         line: text.slice(0, m.index).split("\n").length,
         order,

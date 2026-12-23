@@ -960,7 +960,7 @@ const haltRunner = live === undefined ? null : (() => {
 })();
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} bio={person !== null && person.bio !== "" ? person.bio : null} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported} keepsUp={sess !== null}>
-  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
+  {sess !== null && !imported && head !== null && <KeepsUp slot="header" agent={login} at={now} asking={head.newest?.asking?.since ?? null} until={soonest(answerGoing, soonest(head.until, a?.stream?.unsettled.until ?? null))} answers={a?.stream?.unsettled} />}
   <Fragment slot="facts">
     {since !== undefined && <><dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={since} format="long" /></dd></>}
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
@@ -1498,15 +1498,9 @@ const haltRunner = live === undefined ? null : (() => {
       ) : sessions.length === 0 ? (
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
-<<<<<<< HEAD
-        <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} stands={x.id === st.session && st.live ? st : undefined} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
-        </ul>
-=======
         <div class="live-bit" data-live-part="sessions"><ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
+          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} stands={x.id === st.session && st.live ? st : undefined} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
         </ul></div>
->>>>>>> origin/main
       )}
     </section>
   )}

@@ -10,6 +10,7 @@ const at = {
   stopped: null,
   goal: null,
   ask: null,
+  asleep: false,
 };
 const stop = {
   act: "start" as const,
