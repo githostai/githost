@@ -63,6 +63,8 @@ const HARNESS = "claude-code";
 const MAX_TURNS = 20;
 /** Most models one usage report names, across its turns. */
 const MAX_MODELS = 8;
+/** A prompt over this many tokens is long: a turn says what its long calls used apart (UsageTurnUse). */
+const LONG_PROMPT = 100_000;
 /** The goals GET /usage/goals lists when none is asked, and the most it lists. */
 const GOALS_TOP = 10;
 const MAX_GOALS_TOP = 50;
@@ -782,6 +784,12 @@ interface SessionLost {
   readonly movesAt: number | null;
 }
 
+/** What a start by hand asked, while it waits for somewhere to run (githost#870). */
+interface SessionWaitsOn {
+  readonly goal: SessionGoal | null;
+  readonly message: string | null;
+}
+
 interface SessionList {
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
@@ -812,6 +820,11 @@ interface SessionList {
    * assigned, null when nothing waits.
    */
   readonly waitsToStart: number | null;
+  /**
+   * What the start by hand that waits asked, so its page shows that it was kept; null when none does. Its words are
+   * null for whoever couldn't read them on the session it starts.
+   */
+  readonly waitsOn: SessionWaitsOn | null;
   readonly next: number | null;
 }
 
@@ -1068,15 +1081,28 @@ interface UsageModelTokens extends UsageTokens {
   readonly model: string;
 }
 
-/** One model's use in a turn or a call, in the Messages API's terms. */
-interface UsageTurnTokens {
-  readonly model: string;
+/** Tokens by what they cost, in the Messages API's terms. */
+interface UsageTokenCounts {
   readonly input: number;
   readonly output: number;
   readonly cacheCreation: number;
   readonly cacheRead: number;
   /** The part of `cacheCreation` written to the one-hour cache, which costs more. */
   readonly cacheCreation1h: number;
+}
+
+/** One model's use in a turn or a call. */
+interface UsageTurnTokens extends UsageTokenCounts {
+  readonly model: string;
+}
+
+/** One model's use in a turn, which is many calls added up. */
+interface UsageTurnUse extends UsageTurnTokens {
+  /**
+   * The part of it from calls whose prompt was over LONG_PROMPT tokens, cached ones included, which some
+   * models charge more for. Absent where there was none, or where its plugin didn't say.
+   */
+  readonly long?: UsageTokenCounts | undefined;
 }
 
 /** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
@@ -1095,7 +1121,7 @@ interface UsageTurn {
   readonly turn: string;
   readonly state: UsageActivity;
   readonly at: number;
-  readonly usage: readonly UsageTurnTokens[];
+  readonly usage: readonly UsageTurnUse[];
   /** At an idle turn's end, what it still has going of its own. */
   readonly waits?: UsageWaits | undefined;
   /** What it started that still runs, where its plugin counted it. */
@@ -2135,6 +2161,7 @@ export type {
   SessionRun as Run,
   SessionTold as Told,
   SessionStartBody as StartBody,
+  SessionWaitsOn as WaitsOn,
   SessionStarted as Started,
   SessionShort as Short,
   SessionStartWaits as StartWaits,
@@ -2182,7 +2209,9 @@ export type {
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
   UsageCallTokens as CallTokens,
+  UsageTokenCounts as TokenCounts,
   UsageTurnTokens as TurnTokens,
+  UsageTurnUse as TurnUse,
   UsageDay as Day,
   UsageDays as Days,
   UsageTurn as Turn,
@@ -2266,6 +2295,7 @@ export {
   MAX_GOALS_TOP,
   DAYS,
   MAX_DAYS,
+  LONG_PROMPT,
   MAX_MODELS,
   MAX_TURNS,
 };

@@ -311,7 +311,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.boot")],
     subrequests: 6,
     summary:
-      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end. A person's own codespace (`kind: codespace`, sealed for them) starts with no key or secret and asks nothing about Claude.",
+      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end; and what's stuck sent to githost-stuck (1), when something is. A person's own codespace (`kind: codespace`, sealed for them) starts with no key or secret and asks nothing about Claude.",
   },
   {
     aspect: "container",

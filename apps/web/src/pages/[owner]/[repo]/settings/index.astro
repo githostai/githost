@@ -17,8 +17,9 @@ import PageHeader from "../../../../components/PageHeader.astro";
 import Ref from "../../../../components/Ref.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { viewerCan } from "../../../../lib/can";
-import { cloneUrl, plural, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
+import { cloneUrl, longDate, plural, repoPath, reposPath, repoSettingsPath, repoParam } from "../../../../lib/format";
 import { box, unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
@@ -36,6 +37,8 @@ const here = repoSettingsPath(name);
 const fullName = repo.full_name ?? `acceptance/${repo.name}`;
 const canDelete = viewerCan(repo, "administration:write");
 const deletable = (repo.owner ?? "acceptance") !== "acceptance";
+// Until when it can be restored, if it's deleted now.
+const until = longDate(Date.now() + RESTORE_WINDOW_MS);
 // Where a deleted repository is restored: its owner's settings, Repositories (an org's, by its owners).
 const restoreWhere = found.view.repo.ownerId === services.viewerId ? "Settings › Repositories" : `${repo.owner ?? "its owner"}'s settings, under Deleted repositories`;
 const visibility = repo.visibility === "public" ? "public" : "private";
@@ -500,9 +503,11 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               <div class="set-row">
                 <div class="set-row-main">
                   <p class="set-row-h">Delete this repository</p>
-                  <p class="set-row-d">
-                    {deletable ? `Deleting removes ${fullName} for everyone at once. For 90 days it can be restored, its name stays taken and it still counts toward storage; after that it's gone for good, or sooner from there. It's restored from ${restoreWhere}.` : "Acceptance repositories can't be deleted: the host's acceptance tests use them."}
-                  </p>
+                  {!(deletable && confirm === "delete") && (
+                    <p class="set-row-d">
+                      {deletable ? `Nobody can open ${fullName} once it's deleted. For 90 days it can be restored from ${restoreWhere}.` : "Acceptance repositories can't be deleted: the host's acceptance tests use them."}
+                    </p>
+                  )}
                 </div>
                 {deletable && confirm !== "delete" && (
                   <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=delete#danger`}>Delete this repository…</Button></div>
@@ -510,7 +515,13 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               </div>
               {deletable && confirm === "delete" && (
                 <Confirm id="delete" title={`Delete ${fullName}?`} action={here} value="delete" confirm={`Delete ${fullName}`} cancel={`${here}#danger`}>
-                  This deletes {fullName}, its branches, tags, pull requests, issues and runs. Clones elsewhere keep their copies. For 90 days it can be restored, its name stays taken and it still counts toward storage; after that it's gone for good, or sooner from there. It's restored from {restoreWhere}.{found.view.repo.visibility !== "public" && <> Its private forks are deleted with it, and come back if it's restored.</>}
+                  {fullName} is gone for everyone at once. It can be restored until {until}, from {restoreWhere}. After that, nobody can bring it back.
+                  <Fragment slot="facts">
+                    <li><strong>Deleted:</strong> its code with every branch and tag, its issues, pull requests, releases and wiki, and its workflow runs.</li>
+                    {found.view.repo.visibility !== "public" && <li><strong>Goes with it:</strong> any private forks of it. They come back if {fullName} is restored.</li>}
+                    <li><strong>Until {until}:</strong> the name {fullName} stays taken, and what it holds still counts toward storage. Deleting it for good before then ends both.</li>
+                    <li><strong>Stays:</strong> clones people and agents have elsewhere.</li>
+                  </Fragment>
                   <Fragment slot="fields">
                     <div class="field">
                       <label for="verify">To confirm, type <strong class="mono">{fullName}</strong></label>

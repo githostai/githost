@@ -10437,7 +10437,7 @@ describe("what's ready (GET /ready)", () => {
     ).toEqual([]);
   });
 
-  it("offers an assignment only while its issue is open, and tells of the close as news", async () => {
+  it("lists an assignment as ready only while it asks something, and an agent hears of it as soon as ever", async () => {
     const name = await fresh("person");
     const threads = async () =>
       (await threadsOf(name, "person", "")).threads.map((t) => [
@@ -10477,12 +10477,26 @@ describe("what's ready (GET /ready)", () => {
     );
     await settle(name);
     expect(kinds(await ready(name))).toEqual(["assigned:2"]);
-    // Still unread, and no longer theirs to do: its thread says so, as Home does.
+    // Somebody writes on one they assigned themselves, which asked nothing of them.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        3,
+        30,
+        "assign",
+        { comments: "1" },
+        { comments: "0" },
+      ),
+    );
+    await settle(name);
+    // Each is still unread and none waits for later: how soon an agent hears it is its reason's.
     expect(
       (await threads()).toSorted(([a], [b]) => Number(a) - Number(b)),
     ).toEqual([
-      [1, "assign", true, true, undefined],
+      [1, "assign", true, undefined, undefined],
       [2, "assign", true, undefined, "assigned"],
+      [3, "assign", true, undefined, undefined],
     ]);
     expect(
       (await threadsOf(name, "person", "?ready=true")).threads.map(

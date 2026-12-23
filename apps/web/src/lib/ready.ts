@@ -99,6 +99,18 @@ export function standing(t: {
 }
 
 /**
+ * Whether a thread's place is Ready for you (its `tier`). Whatever happens where they're assigned comes as `assign`,
+ * so an agent hears it soon: to a person it's news, unless the assignment still asks something of them
+ * (githost#793).
+ */
+export const forYou = (t: {
+  readonly tier: string;
+  readonly reason: string;
+  readonly asks: string | null;
+}): boolean =>
+  t.tier === "ready_for_you" && !(t.reason === "assign" && t.asks === null);
+
+/**
  * Whether a thread belongs under Ready for you: unread, or somebody still waits on its reader though they've
  * read it (githost#793). An assignment or a mention that asks nothing is information once it's read.
  */
