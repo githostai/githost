@@ -14,12 +14,11 @@ import type {
   ModsPermissions,
   Outcome,
   RegisteredHook,
-  Registration,
   Run,
   Schedule,
   StartPick,
 } from "@githost/hooks/types";
-import type { RegistrationWrite, Verdict } from "./pushhooks.ts";
+import type { ModsWrite, ModWrite, Verdict } from "./pushhooks.ts";
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -85,7 +84,7 @@ function schedule(v: unknown, at: string): Schedule {
   return { every: v.every as Schedule["every"], at: str(v.at, at + ".at") };
 }
 
-/** Where it may call: what register.ts may say is checked as it registers (pushhooks-check.ts). */
+/** Where it may call: what a mod may say is checked as it registers (pushhooks-check.ts). */
 const fetchTo = (v: unknown, at: string): FetchTarget[] =>
   list(v, at, (x, i) =>
     isFetchTarget(x) ? x : contract(i + " must be githost or https"),
@@ -94,7 +93,6 @@ const fetchTo = (v: unknown, at: string): FetchTarget[] =>
 function hook(v: unknown, at: string): RegisteredHook {
   if (!isRecord(v)) return contract(at + " must be an object");
   return {
-    module: str(v.module, at + ".module"),
     name: str(v.name, at + ".name"),
     event: event(v.event, at + ".event"),
     ref: nullableStrings(v.ref, at + ".ref"),
@@ -115,32 +113,29 @@ function hook(v: unknown, at: string): RegisteredHook {
   };
 }
 
-function registration(v: unknown, at: string): Registration {
+function mod(v: unknown, at: string): ModWrite {
   if (!isRecord(v)) return contract(at + " must be an object");
   return {
-    tree: str(v.tree, at + ".tree"),
-    bundle: nullableStr(v.bundle, at + ".bundle"),
+    file: str(v.file, at + ".file"),
+    bundle: str(v.bundle, at + ".bundle"),
     hooks: list(v.hooks, at + ".hooks", hook),
     permissions: permissions(v.permissions, at + ".permissions"),
+    code: nullableStr(v.code, at + ".code"),
   };
 }
 
-/** What register.ts declares; null when it declares nothing. */
+/** What a file declares; null when it declares nothing. */
 function permissions(v: unknown, at: string): ModsPermissions | null {
   if (v === undefined || v === null) return null;
   const problem = permissionsProblem(v);
   return problem === null ? v : contract(`${at}: ${problem}`);
 }
 
-function registrationWrite(v: unknown, at: string): RegistrationWrite {
+function modsWrite(v: unknown, at: string): ModsWrite {
   if (!isRecord(v)) return contract(at + " must be an object");
   return {
     ref: str(v.ref, at + ".ref"),
-    registration:
-      v.registration === null
-        ? null
-        : registration(v.registration, at + ".registration"),
-    code: nullableStr(v.code, at + ".code"),
+    mods: list(v.mods, at + ".mods", mod),
   };
 }
 
@@ -169,17 +164,8 @@ function run(v: unknown, at: string): Run {
 function parseVerdict(v: unknown): Verdict | null {
   if (v === null) return null;
   if (!isRecord(v)) return contract("hooks must be an object or null");
-  const by = v.judgedBy;
   return {
-    judgedBy:
-      by === null
-        ? null
-        : isRecord(by)
-          ? {
-              tree: str(by.tree, "hooks.judgedBy.tree"),
-              bundle: nullableStr(by.bundle, "hooks.judgedBy.bundle"),
-            }
-          : contract("hooks.judgedBy must be an object or null"),
+    judgedBy: strings(v.judgedBy, "hooks.judgedBy"),
     refused: list(v.refused, "hooks.refused", (x, at) =>
       Array.isArray(x) && x.length === 2
         ? ([str(x[0], at + "[0]"), str(x[1], at + "[1]")] as const)
@@ -187,11 +173,11 @@ function parseVerdict(v: unknown): Verdict | null {
     ),
     lines: strings(v.lines, "hooks.lines"),
     runs: list(v.runs, "hooks.runs", run),
-    registration:
-      v.registration === null
-        ? null
-        : registrationWrite(v.registration, "hooks.registration"),
-    registered: bool(v.registered, "hooks.registered"),
+    write: v.write === null ? null : modsWrite(v.write, "hooks.write"),
+    registered:
+      typeof v.registered === "number" && Number.isSafeInteger(v.registered)
+        ? v.registered
+        : contract("hooks.registered must be a count"),
   };
 }
 

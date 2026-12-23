@@ -17,6 +17,7 @@ import Time from "../Time.astro";
 import { agentPath, pullPath, runPath, treePath } from "../../lib/format";
 import type { AgentHalt } from "../../lib/account/profile";
 import type { CompactState } from "../../lib/sessions";
+import { isWikiRepo, PUBLISH_GUIDE } from "../../lib/wiki";
 
 interface Props {
   /** Its short name, in sentences. */
@@ -57,7 +58,7 @@ const heading = hadSession ? "Stopped" : "Stopped on githost";
 /** Something wasn't saved, or its codespace was deleted since with something in it (githost#860). */
 const unsaved = halt.work?.failed === true || (halt.work !== null && halt.work.went !== null && work?.warn === true);
 /** Something it saved is its wiki's, whose readers never see that branch (githost/program#477). */
-const wiki = halt.saved.some((k) => k.repo.toLowerCase().endsWith(".wiki"));
+const wiki = halt.saved.some((k) => isWikiRepo(k.repo));
 const byYou = halt.by === viewer;
 const left = halt.left;
 const self = here.slice("/agents/".length).toLowerCase();
@@ -82,7 +83,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
       : `It does nothing on githost ${stopping ? "now" : "until it's started again"}.`}
     {stopping && !silent && " What it hadn't pushed from its repositories is kept."}
     {!stopping && !unsaved && halt.saved.length > 0 && ` What it hadn't pushed from its repositories is saved${wiki ? ", with changes to the wiki that aren't published" : ""}.`}
-    {!stopping && !unsaved && wiki && <> <a href="/docs/using/wikis#publish-what-an-agent-left">How to publish them</a>.</>}
+    {!stopping && !unsaved && wiki && <> <a href={PUBLISH_GUIDE}>How to publish them</a>.</>}
     {!stopping && unsaved && work !== null && <>{" "}{work.line}{work.more !== null && <> <a href={work.at}>{work.more}</a></>}</>}
     {!stopping && !hadSession && " If somebody runs it outside githost, that goes on, and it can do nothing here."}
   </p>

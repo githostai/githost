@@ -24,7 +24,7 @@ const list = keysPath(place);
 const whose = place.kind === "user" ? "your" : `${place.login}'s`;
 ---
 {view.mode === "list" ? (
-  <AccountKeys here={list} keys={view.keys} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
+  <AccountKeys here={list} keys={view.keys} elsewhere={view.elsewhere} canSave={view.canSave} whose={whose} owns={view.owns} did={view.did}>
     <KeyAsks slot="asks" list={list} asks={view.asks} />
     <ClaudeKept slot="claude" whose={whose} kept={view.claude.kept} add={view.claude.add} />
   </AccountKeys>

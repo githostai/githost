@@ -415,6 +415,15 @@ async function tenantNameAgentKeys(
   await callTenant(access, ref, "PUT", "/reach/agent-key-names", body);
 }
 
+/** `PUT /reach/repo-keys` (repo `authorize`), at whoever has the repository. */
+async function tenantCountRepoKeys(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.RepoKeys,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/reach/repo-keys", body);
+}
+
 /** `POST /reach/key-names` (repo `authorize`), at the agents' home: what each has of a key's name. */
 async function tenantKeyNames(
   access: Tenant.DomainAccess,
@@ -429,15 +438,20 @@ async function tenantKeyNames(
 const accountKeyPath = (key: number | string): string =>
   "/account-keys/" + encodeURIComponent(String(key));
 
+const NOT_SAID: AccountKeys.Keeping = { repositories: [], more: null };
+
 /** `/account-keys…` (the person themself, or an owner in person): the keys an account keeps for its agents. */
 const accountKeys = {
   list: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
-  ): Promise<AccountKeys.Answer> =>
-    (
+  ): Promise<AccountKeys.Answer> => {
+    const answer = await (
       await callTenant(access, ref, "GET", "/account-keys")
-    ).json<AccountKeys.Answer>(),
+    ).json<Older<AccountKeys.Answer, "keeping">>();
+    // As one that counts none and can't say there are none.
+    return { ...answer, keeping: answer.keeping ?? NOT_SAID };
+  },
   view: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -757,9 +771,16 @@ async function tenantAgentKeyUses(
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<Older<Reach.AgentKeyUses, "through">>();
+  ).json<
+    Omit<Reach.AgentKeyUses, "repos"> & {
+      readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
+    }
+  >();
   // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
-  return { ...uses, through: uses.through ?? null };
+  return {
+    ...uses,
+    repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
+  };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
@@ -3263,6 +3284,7 @@ export {
   tenantAccountKeyStanding as accountKeyStanding,
   tenantAdmitAccountKeys as admitAccountKeys,
   tenantNameAgentKeys as nameAgentKeys,
+  tenantCountRepoKeys as countRepoKeys,
   tenantKeyNames as keyNames,
   accountKeys,
   tenantMembersWhich as membersWhich,

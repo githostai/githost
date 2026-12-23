@@ -11,6 +11,7 @@ import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
 import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
 import migration0011 from "../../../migrations/timeline/0011-heard-as.sql";
 import migration0012 from "../../../migrations/timeline/0012-questions.sql";
+import migration0013 from "../../../migrations/timeline/0013-covers.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -27,6 +28,7 @@ const timelineMigrationsAfterListing: readonly Migration[] = [
   { aspect: "timeline", version: 10, name: "heard-again", sql: migration0010 },
   { aspect: "timeline", version: 11, name: "heard-as", sql: migration0011 },
   { aspect: "timeline", version: 12, name: "questions", sql: migration0012 },
+  { aspect: "timeline", version: 13, name: "covers", sql: migration0013 },
 ];
 
 type MessageRow = {
@@ -61,8 +63,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
     sql
       .exec(
         "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, " +
-          "from_kind, to_id, to_kind, text, session, via, steering, asks) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "from_kind, to_id, to_kind, text, session, via, steering, asks, answers, covers) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (message_id, account_id, direction) DO NOTHING RETURNING seq",
         m.id,
         m.accountId,
@@ -78,9 +80,59 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.via,
         m.direction === "received" && m.steering ? 1 : 0,
         m.direction === "received" || m.asks === undefined ? 0 : m.asks ? 1 : 2,
+        m.direction === "received" ? (m.answers ?? null) : null,
+        m.direction === "received" ? (m.covers ?? null) : null,
       )
       .toArray().length > 0
   );
+}
+
+/** Questions one message ends at most: the oldest, so the next message ends any that are left. */
+const MAX_ENDED = 50;
+
+/**
+ * What a message just kept ends (githost#955). One the agent received ends the question it was written under, or those
+ * asked by the time it covers; one that takes back ends all the agent had asked them; and a question whose answer came
+ * first is over as it's kept. `+q.at`: a plain column's affinity would keep the comparison from the index, whose last
+ * column is an expression, and it would read all they ever wrote to the agent.
+ */
+function endQuestions(sql: SqlStorage, m: Timeline.Recorded): void {
+  if (m.direction === "sent" && m.asks === true) {
+    sql.exec(
+      "UPDATE timeline_message AS q SET over_at = ? WHERE message_id = ? AND account_id = ? AND direction = 'sent' AND (" +
+        "EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_answers " +
+        "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' AND r.answers = q.message_id) " +
+        "OR EXISTS (SELECT 1 FROM timeline_message r INDEXED BY timeline_message_covers " +
+        "WHERE r.account_id = q.account_id AND r.other_id = q.other_id AND r.direction = 'received' " +
+        "AND coalesce(r.covers, CASE WHEN r.answers IS NULL THEN r.at END) >= +q.at))",
+      m.at,
+      m.id,
+      m.accountId,
+    );
+    return;
+  }
+  if (m.direction === "sent" && m.asks !== false) return;
+  const other = m.direction === "sent" ? m.toId : m.fromId;
+  if (m.direction === "received" && m.answers !== undefined)
+    sql.exec(
+      "UPDATE timeline_message SET over_at = ? WHERE message_id = ? AND account_id = ? AND direction = 'sent' " +
+        "AND other_id = ? AND asks = 1 AND over_at IS NULL",
+      m.at,
+      m.answers,
+      m.accountId,
+      other,
+    );
+  else
+    sql.exec(
+      "UPDATE timeline_message SET over_at = ? WHERE seq IN (SELECT seq FROM timeline_message INDEXED BY timeline_message_open_to " +
+        "WHERE account_id = ? AND other_id = ? AND direction = 'sent' AND asks = 1 AND over_at IS NULL AND at <= ? " +
+        "ORDER BY at, seq LIMIT ?)",
+      m.at,
+      m.accountId,
+      other,
+      m.covers ?? m.at,
+      MAX_ENDED,
+    );
 }
 
 /** Whether a message of `accountId`'s, either way, is kept here from before `at`. */
@@ -348,6 +400,25 @@ function selectQuestionTo(
     .toArray()[0];
 }
 
+/** The message `id` agent `accountId` sent, its text cut to `max`: one index seek. */
+function selectSent(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      "SELECT message_id AS id, at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+        "FROM timeline_message WHERE message_id = ? AND account_id = ? AND direction = 'sent'",
+      max,
+      max,
+      id,
+      accountId,
+    )
+    .toArray()[0];
+}
+
 /** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
 function selectFirstTo(
   sql: SqlStorage,
@@ -391,7 +462,9 @@ export {
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
+  endQuestions,
   selectQuestionTo,
+  selectSent,
   selectRuns,
   selectActsOf,
   selectMessages,

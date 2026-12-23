@@ -43,7 +43,7 @@ import Menu from "../Menu.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { filled } from "../../lib/slots";
-import { justClosed } from "../../lib/account/closed-question.ts";
+import { justClosed, messageAsked } from "../../lib/account/closed-question.ts";
 
 interface Props {
   /** `owner/name`. */
@@ -206,7 +206,7 @@ const asksLine = asksNow ?? (restAsks !== null && restAsks.asked.kind === "menti
 /** The question the viewer may close without answering (githost#886), and the page it's on; undefined where there's none. */
 const closes = (() => {
   const mine = asksNow?.login === viewer ? asksNow : restAsks;
-  return mine === null ? undefined : mine.asked.kind === "message" ? { on: null, since: mine.since } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href, since: mine.since } : undefined;
+  return mine === null ? undefined : mine.asked.kind === "message" ? { on: mine.asked.message === null ? null : messageAsked(mine.asked.message), since: mine.since } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href, since: mine.since } : undefined;
 })();
 const askedOn = closes === undefined ? null : closes.on;
 /** They've just closed it: nothing to answer, though its account hasn't heard yet. */
