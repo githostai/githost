@@ -16,6 +16,7 @@ import SpentOn from "../../components/agents/SpentOn.astro";
 import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
+import { switches } from "../../lib/account/billing";
 import { readSpent } from "../../lib/account/spent";
 import { PERIODS, dateWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
@@ -50,6 +51,12 @@ const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
 /** An agent by its name alone where every one here is one owner's, or the reader's own. */
 const owner = s === null ? undefined : ownerOf(s.agents);
 const short = (login: string) => agentShown(login, owner ?? me?.name);
+/** Who started whom shows one owner's agents: those that spent the most, where the reader picked nobody's. */
+const theirs = org ?? (mine ? undefined : orgs.find((o) => o.org === agents.find((a) => a.agent.login !== null)?.agent.login?.split("/")[0]));
+const tree = `/agents/tree?${theirs === undefined ? "mine=1" : new URLSearchParams({ org: theirs.org }).toString()}`;
+/** Where the machines' part is: a githost whose agents run on their own computers has none. */
+const on = await switches(services);
+const usage = !on.machines ? null : org === null ? "/settings/billing" : `/orgs/${org.org}/settings/billing`;
 const unknown = [...goals, ...agents.flatMap((a) => a.goals)].some((g) => g.on.kind === "unknown" && shows(g.usd));
 const unread = s?.left_out.filter((l) => l.reason === "unread").map((l) => l.owner) ?? [];
 const past = s?.left_out.filter((l) => l.reason === "past-the-last").map((l) => l.owner) ?? [];
@@ -82,11 +89,11 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{usd(s.total_usd)} <span>{over}</span></p>
             {period.days > 1 && <SpendDays days={s.days} />}
-            <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+            <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
           <div class="sp-two">
             <section aria-labelledby="who-h">
-              <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={`/agents/tree${org !== null ? `?org=${encodeURIComponent(org.org)}` : ""}`}>Who started whom</a></div>
+              <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={tree}>Who started whom</a></div>
               <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords="Other agents, which spent less each">
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
                   const when = period.days === 1 ? null : whenWords(dates, a.days);
@@ -96,9 +103,9 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                       <div class="sp-line">
                         <span class="sp-who">
                           {a.agent.login === null
-                            ? <span class="muted">An agent that isn't listed anymore</span>
+                            ? <span class="muted">A deleted agent</span>
                             : <><IdentityMark name={a.agent.login} kind="agent" size={20} /><a class="sp-name" href={agentPath(a.agent.login)} title={a.agent.login}>{short(a.agent.login)}</a></>}
-                          {when !== null && <span class="sp-when">{when}</span>}
+                          {(a.retired || when !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && when !== null && " · "}{when}</span>}
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>

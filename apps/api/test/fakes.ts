@@ -2458,6 +2458,7 @@ async function fakeTenant(
           {
             accountId: 2 ** 40 + 77,
             login: "scout",
+            retired: true,
             ...today(2.5),
             below: 750_000,
             on: [
@@ -2468,6 +2469,7 @@ async function fakeTenant(
           {
             accountId: 2 ** 40 + 78,
             login: null,
+            retired: false,
             ...today(0.5),
             below: 0,
             on: [],

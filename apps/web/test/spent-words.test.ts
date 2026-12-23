@@ -37,6 +37,7 @@ void describe("where the money went, in words", () => {
     const agent = (login: string, usd: number) => ({
       agent: { login, id: 1, type: "Bot" as const, html_url: null },
       usd,
+      retired: false,
       below_usd: 0,
       days: [],
       goals: [{ on, usd, days: [] }],

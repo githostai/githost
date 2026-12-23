@@ -226,14 +226,24 @@ function goals(
   return new Map(rows.map((r) => [r.goal, quartersOf(r.quarters)]));
 }
 
-/** An agent's name as its listing row has it. */
-const loginOf = (sql: SqlStorage, accountId: number): string | null =>
-  sql
-    .exec<{ login: string }>(
-      "SELECT login FROM agent_listing WHERE account_id = ?",
+/** An agent's name, without its owner's, as the directory has it, and whether it's retired. None once it's deleted. */
+const nameOf = (
+  sql: SqlStorage,
+  accountId: number,
+): { readonly login: string | null; readonly retired: boolean } => {
+  const row = sql
+    .exec<{ login: string; retired: number }>(
+      "SELECT login, retired_at IS NOT NULL AS retired FROM accounts WHERE account_id = ?",
       accountId,
     )
-    .toArray()[0]?.login ?? null;
+    .toArray()[0];
+  return row === undefined
+    ? { login: null, retired: false }
+    : {
+        login: row.login.slice(row.login.indexOf("/") + 1),
+        retired: row.retired === 1,
+      };
+};
 
 export type { Both, Look, Quarters };
 export {
@@ -245,7 +255,7 @@ export {
   addOn,
   agents,
   goals,
-  loginOf,
+  nameOf,
   spentMigrations as migrations,
   prune,
   team,

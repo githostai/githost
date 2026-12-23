@@ -334,6 +334,7 @@ describe("GET /api/v3/user/home/stops", () => {
       agents: [
         {
           agent: { login: "mona/scout" },
+          retired: true,
           usd: 2.5,
           below_usd: 0.75,
           goals: [

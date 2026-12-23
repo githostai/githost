@@ -177,7 +177,7 @@ function readOf(
     since: SpendSql.total(sql).since,
     agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
       accountId,
-      login: SpentSql.loginOf(sql, accountId),
+      ...SpentSql.nameOf(sql, accountId),
       ...s,
       below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
       on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),

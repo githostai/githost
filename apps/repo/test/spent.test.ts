@@ -177,9 +177,9 @@ describe("where the money went", () => {
     };
     const went = await read<Spent.Val>("/agents/spent");
     expect(went.team.microUsd).toBe(6_865);
-    expect(went.agents.map((a) => [a.accountId, a.microUsd])).toEqual([
-      [HELPER, 5_865],
-      [LEAD, 1_000],
+    expect(went.agents.map((a) => [a.login, a.retired, a.microUsd])).toEqual([
+      ["helper", true, 5_865],
+      ["lead", false, 1_000],
     ]);
     expect(sums(went.goals)).toEqual([
       [issue, 5_860],
