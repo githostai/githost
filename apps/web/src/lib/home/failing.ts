@@ -25,7 +25,9 @@ export interface Failing {
     readonly url: string | null;
     readonly run: number | null;
   } | null;
-  /** The newest open issue or pull request that names the failure; null when nothing does. */
+  /** The commit that turned it, where its checks are and what they said. */
+  readonly commit: string | null;
+  /** The newest open issue or pull request found to be about the failure; null when none was, which doesn't say that nobody's on it. */
   readonly on: {
     readonly number: number;
     readonly title: string;
@@ -50,6 +52,7 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           branch: r.defaultBranch ?? "main",
           since: c.since,
           check: c.check,
+          commit: c.commit,
           on: c.on,
           checking: c.newer === "checking",
         },

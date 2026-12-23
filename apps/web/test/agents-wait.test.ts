@@ -4,7 +4,13 @@ import { test } from "node:test";
 import { waitOf } from "../src/lib/home/led.ts";
 import { agentOf } from "../src/lib/inbox/subject.ts";
 
-const at = { asksYou: null, saysDone: null, stopped: null, goal: null };
+const at = {
+  asksYou: null,
+  saysDone: null,
+  stopped: null,
+  goal: null,
+  ask: null,
+};
 const stop = {
   act: "start" as const,
   budget: null,
@@ -29,6 +35,7 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
       since: 4,
       says: "says its goal is done: “Radius search ships”",
       act: "answer",
+      at: null,
     },
   );
   assert.deepEqual(waitOf({ ...at, asksYou: 3, stopped: stop }), {
@@ -36,6 +43,7 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
     since: 5,
     says: "stopped: its budget is spent",
     act: "start",
+    at: null,
   });
   // Out of money, it says how much, and what gets it going is funding it.
   assert.deepEqual(
@@ -45,6 +53,7 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
       since: 5,
       says: "used up its budget of $3.00",
       act: "fund",
+      at: null,
     },
   );
 });
@@ -60,4 +69,24 @@ void test("a notice's agent is the one whose page it opens", () => {
   assert.equal(of("https://githost.ai/agents/Ines/scout?fund=1"), "ines/scout");
   assert.equal(of("/settings/runners"), undefined);
   assert.equal(of("/agents/ines/scout", "Issue"), undefined);
+});
+
+void test("one whose start waits for the reader's computer says that, and not that it asked something", () => {
+  const ask = {
+    id: 1,
+    since: 3,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "r1", displayName: "mara-laptop" },
+  };
+  assert.deepEqual(waitOf({ ...at, asksYou: 3, ask }), {
+    kind: "question",
+    since: 3,
+    says: "is waiting for you to start mara-laptop",
+    act: "open",
+    at: { href: "/settings/runners", label: "Open mara-laptop" },
+  });
+  const open = { ...ask, on: "session", thing: "question", machine: null };
+  assert.equal(waitOf({ ...at, asksYou: 3, ask: open })?.act, "session");
 });

@@ -1744,6 +1744,15 @@ async function tenantWaitsForKey(
   await callTenant(access, ref, "PUT", "/waiting/key", body);
 }
 
+/** `POST /waiting/closed`: the person asked closes it, without answering. */
+async function closeQuestions(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Waiting.Closed,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/waiting/closed", body);
+}
+
 /** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
@@ -2188,11 +2197,15 @@ async function tenantSpent(
   ).json<Spent.Val>();
 }
 
-/** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
+/**
+ * `GET /agents/home?at=&month=&since=`: what `spend` answers, what was spent on each day between `month`'s bounds, and
+ * what a merge got done since `since`, in one call.
+ */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
   return (
@@ -2200,7 +2213,12 @@ async function tenantHome(
       access,
       ref,
       "GET",
-      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+      "/agents/home?at=" +
+        bounds.join(",") +
+        "&month=" +
+        month.join(",") +
+        "&since=" +
+        String(since),
     )
   ).json<Listing.Home>();
 }
@@ -3074,6 +3092,7 @@ export {
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
   waitingOfAgent as waiting,
+  closeQuestions,
   tenantWaitsForKey as waitsForKey,
   tenantReposByName as reposByName,
   shownTenantRepos as shownRepos,

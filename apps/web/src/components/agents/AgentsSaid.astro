@@ -4,9 +4,11 @@
 // (`stopped`, where the reader may put it right), and on its own row. A failed read says so, with
 // Reload; an empty list says so in the `empty` slot. The page reads (lib/account/spoke.ts) and
 // passes them in, with where its own pages are (`here`).
-import { NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
+import { asLeft, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import AgentStatus from "./AgentStatus.astro";
+import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
+import { flash } from "../../lib/page";
 import Follow from "../Follow.astro";
 import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
@@ -63,7 +65,10 @@ const steerOf = (a: Spoke) => ({
   anyone: steer.anyone,
   sent: steer.sent !== null && same(steer.sent.agent, a.login) ? steer.sent : null,
 });
-const rows = page?.rows ?? [];
+/** What came of closing a question from here (QuestionActs). */
+const note = flash(Astro.url);
+// A question the reader has answered isn't theirs any more, though the agent hasn't read it yet (githost#388).
+const rows = (page?.rows ?? []).map((r) => asLeft(r, askedIn, selfId));
 const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 // Whose an agent is, said only where this page holds more than one owner's.
 const several = new Set(rows.map((r) => ownerOf(r.login).toLowerCase())).size > 1;
@@ -156,6 +161,7 @@ const stopsUnread = stopped === null || stopped === "unread" ? [] : stopped.unre
 const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(names);
 const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 ---
+{note !== null && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 {stops.length > 0 && (
   <div class="ags-stops">
     <Icon name="alert" />

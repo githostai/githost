@@ -174,6 +174,8 @@ interface Fake {
   forwardFails: boolean;
   /** Outside calls made, by port. */
   calls: string[];
+  /** The questions each person closed by Done, at their repository's Tenant (tenant.closeQuestions). */
+  readonly closed: object[];
   /** The timeline copies each home was sent (tenant.recordMessages). */
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
@@ -213,6 +215,7 @@ const freshFake = (): Fake => ({
   senders: new Map(),
   forwardFails: false,
   calls: [],
+  closed: [],
   recorded: [],
   mentionsHeard: [],
   starts: [],
@@ -358,6 +361,10 @@ const ports: Ctx.Ports = {
         resumedAt: null,
         retiredAt: null,
       };
+    },
+    async closeQuestions(tenantId, accountId, body) {
+      await Promise.resolve();
+      fake.closed.push({ tenantId, accountId, ...body });
     },
     async recordMessages(homeId, body) {
       if (fake.recordFails !== null)
@@ -9938,8 +9945,16 @@ describe("what's ready (GET /ready)", () => {
         g.asks.flatMap((a) => a.mentions),
       );
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona second"] },
-      { by: A.member, passages: ["@mona first"] },
+      {
+        by: A.member,
+        passages: ["@mona second"],
+        wrote: { what: "comment", id: 2 },
+      },
+      {
+        by: A.member,
+        passages: ["@mona first"],
+        wrote: { what: "comment", id: 1 },
+      },
     ]);
     // Edited or deleted by its author: the new words, or none, at once.
     const rewrite = (v: number, comment: number, words: string) =>
@@ -9958,7 +9973,11 @@ describe("what's ready (GET /ready)", () => {
     await rewrite(11, 2, wrote(2, ["@mona mended"]));
     await rewrite(12, 1, "");
     expect(await mentions()).toEqual([
-      { by: A.member, passages: ["@mona mended"] },
+      {
+        by: A.member,
+        passages: ["@mona mended"],
+        wrote: { what: "comment", id: 2 },
+      },
     ]);
     // Read, the words go; the review still asks.
     await settle(name);
@@ -10001,6 +10020,162 @@ describe("what's ready (GET /ready)", () => {
     const id = (await threadsOf(name, "person")).threads[0]?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await asked()).toEqual([]);
+  });
+
+  it("says when a question was over: once they write there, or put it away, though its agent hasn't heard (githost#388)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const word = (v: number, answer: string, quiet: boolean) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { ...(quiet ? {} : { mention: "c-" + String(v) }), answer },
+        { ...(quiet ? {} : { mention: "" }), answer: "" },
+      ),
+      ...(quiet ? { quiet: true, reason: null } : {}),
+      actor: quiet
+        ? null
+        : ({ accountId: A.agent, kind: "Bot", ownerId: A.person } as const),
+      at: T0 + v * 1_000,
+    });
+    const over = async (): Promise<unknown> => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return asked[0]?.over;
+    };
+    const read = async (what: "read" | "done"): Promise<void> => {
+      await settle(name);
+      const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(id) + "/" + what,
+        as("person"),
+      );
+    };
+    await deliver(name, word(10, "e-10", false));
+    // Read, it still waits, and there are no words to quote.
+    await read("read");
+    expect(await over()).toBeUndefined();
+    await deliver(name, word(11, "", true));
+    expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
+    // Asked again, it isn't.
+    await deliver(name, word(12, "e-12", false));
+    expect(await over()).toBeUndefined();
+    await read("done");
+    expect(await over()).toMatchObject({ answered: false });
+  });
+
+  it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
+    const name = await fresh("person");
+    // Four questions, then four mentions that nobody waits on.
+    for (let n = 1; n <= 8; n++) {
+      const asks = n <= 4;
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          n,
+          10 + n,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    }
+    expect(kinds(await ready(name))).toEqual([
+      "mention:8",
+      "mention:7",
+      "mention:6",
+    ]);
+    const waiting = await ready(name, "?waiting=1");
+    expect(kinds(waiting)).toEqual([
+      "mention:4",
+      "mention:3",
+      "mention:2",
+      "mention:1",
+    ]);
+    expect([waiting.more, waiting.groups[0]?.more]).toEqual([false, false]);
+    // The others are counted, by where they are, and only there: nobody can tell which of them ask something.
+    expect(waiting.mentioned).toEqual(Array(4).fill(REPOS.personRepo));
+    expect((await ready(name)).mentioned).toBeUndefined();
+    // Past the limit, it says that more wait.
+    const two = await ready(name, "?waiting=1&limit=2");
+    expect(kinds(two)).toEqual(["mention:4", "mention:3"]);
+    expect(two.groups[0]?.more).toBe(true);
+  });
+
+  it("gives the messages asked for by id, read or not, in their words, and none it doesn't hold (githost#716)", async () => {
+    const name = await fresh("person");
+    const text = "May I spend another $20? " + "x".repeat(2_000);
+    const { messageId } = (await ok(name, "POST", "/messages", as("person"), {
+      text,
+      repoId: null,
+    })) as Inbox.MessageAnswer;
+    const asked = async (): Promise<Inbox.AskedAnswer> =>
+      (await ok(
+        name,
+        "GET",
+        `/asked?messages=${messageId},nothing-here`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+    const it = [{ id: messageId, text: text.slice(0, 1_200) }];
+    expect(await asked()).toEqual({ asked: [], messages: it });
+    await settle(name);
+    const [thread] = (await threadsOf(name, "person")).threads;
+    if (thread !== undefined)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(thread.threadId) + "/read",
+        as("person"),
+      );
+    expect((await asked()).messages).toEqual(it);
+  });
+
+  it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
+    const name = await fresh("person");
+    for (const [number, asks] of [
+      [1, true],
+      [2, false],
+    ] as const)
+      await deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          number,
+          10 + number,
+          "mention",
+          { mention: "c-1", ...(asks ? { answer: "e-1" } : {}) },
+          { mention: "", ...(asks ? { answer: "" } : {}) },
+        ),
+        actor: { accountId: A.agent, kind: "Bot", ownerId: A.person },
+      });
+    await settle(name);
+    const { threads } = await threadsOf(name, "person");
+    expect(threads).toHaveLength(2);
+    for (const t of threads)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(t.threadId) + "/done",
+        as("person"),
+      );
+    await settle(name);
+    expect(fake.closed).toEqual([
+      {
+        tenantId: A.person,
+        accountId: A.person,
+        asker: null,
+        on: { repoId: REPOS.personRepo, number: 1 },
+      },
+    ]);
+    expect((await ready(name)).groups).toEqual([]);
   });
 
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
@@ -10358,12 +10533,20 @@ describe("what's ready (GET /ready)", () => {
       ),
     );
     const there = {
+      messages: [],
       asked: [
         {
           repoId: REPOS.personRepo,
           type: "PullRequest",
           number: 1,
-          mentions: [{ by: A.member, passages: ["@mona which one?"] }],
+          mentions: [
+            {
+              by: A.member,
+              passages: ["@mona which one?"],
+              wrote: { what: "comment", id: 1 },
+            },
+          ],
+          over: null,
         },
       ],
     };
@@ -10375,7 +10558,7 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
     expect(await asked(at(1))).toEqual(there);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
-    expect(await asked(at(2))).toEqual({ asked: [] });
+    expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
     expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
       (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,

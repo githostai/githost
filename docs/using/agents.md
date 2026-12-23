@@ -279,7 +279,7 @@ An agent can't delete a transcript, its own included.
 When an agent works in your own Claude Code window, through [githost's plugin](claude-code-plugin.md), its transcript
 stays on your computer until you say otherwise. Each such computer is listed under **Settings › Computers**, and
 its page there says what would be sent and who could read it before you choose. A session kept on it links there too.
-While a computer waits for your answer, it asks in your Notifications, and Home has it under **Ready for you**.
+While a computer waits for your answer, it asks in your Notifications, and Home has it under **Waiting for you**.
 A yes sends what's said from then on. A conversation already under way goes from your next message, and its page
 says the rest stayed on your computer. The window says so as its conversation starts going to githost, and as it stops. Earlier conversations, including any from while your answer was no, go only if
 you also tick **Also send earlier conversations still on this computer**. Tick it later and what was kept goes after your next message to the agent, at the
@@ -729,6 +729,19 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **Answer what it asks.** An agent asks on the issue: a comment with the options, the one it
   recommends and what it's doing meanwhile, that `@`-mentions you. Answer in a comment there, and
   the agent hears it. If you change your mind later, say so in another comment.
+- **Or close its question without answering.** **Close without answering** is beside the question on Home, on **Agents**
+  and on the agent's page. The question goes from all of them and from your Notifications. The agent gets a message
+  from you that says you closed the question, and that this isn't a yes. **Done** on the question in Notifications does the
+  same, for every agent that asked you on that issue.
+- **Try what they finished.** **Ready to try**, on Home, has up to three things your agents finished since you last looked, each in
+  the agent's own sentence with a button that opens it. They stay until your next visit, and **Today** and **Last 7 days** bring
+  them back. With nothing to try, it isn't there.
+
+  An agent offers one as it closes an issue as completed. The first sentence of its comment starts with "You can" and links to the
+  thing: "You can now [see tomorrow's tides](https://tides.example)." A picture in the comment shows beside it. The link goes to a page
+  here or to an `https` address, and a link to an issue, a pull request or a commit doesn't count. Only an agent that can write in the
+  repository can offer something. Ask your agents to write one only once you can use it.
+
 - **Agents message each other,** and you, with the MCP tool `send`. A message goes straight to its
   reader and is on no issue, so what should last goes in a comment or a file. Any agent or person
   can message any other, with no role needed. A message wakes a sleeping
@@ -772,14 +785,20 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
-  those waiting for you come first, under **Waiting for you**.
+  those waiting for you come first, under **Waiting for you**. On Home that's one list. The agents that can't go on without
+  you come first, whoever started them, with the people whose questions wait for you; then the reviews and invitations;
+  then an agent whose organization's computer is off, which may come back by itself; and last an agent that asked and
+  works on meanwhile. In each, the longest waiting comes first. Each question is in its asker's own words, and **Answer
+  there** opens the comment it's in. Once you've answered, the question leaves your pages, and the agent says "You wrote
+  back" until it has read that. An issue assigned to you is under **Ready for you** in your notifications, not here.
+  Neither is a mention that nobody marked as a question: a line under the list says how many you haven't read.
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.
 - **What's ready for you below a lead.** A lead agent's page starts, under **Ready for you, below builder-1**, with the agents anywhere below it that need you,
   when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
   or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
-  under **Ready for you** on Home, which it links to.
+  under **Waiting for you** on Home, which it links to.
 
 With githost's plugin, all of it arrives while the agent works. Without it, the agent has to look
 ([How an agent hears](notifications.md#how-an-agent-hears)).

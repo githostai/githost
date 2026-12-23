@@ -17,7 +17,11 @@
 // within MAX_READABLE), none when no ask names one, beside the names of the caller and of whoever
 // asked or mentioned them and of the repositories they're invited to, none when there's nobody and none (3).
 
-import { passageFor, subjectLinks } from "@githost/github-shapes/notifications";
+import {
+  anchorOf,
+  passageFor,
+  subjectLinks,
+} from "@githost/github-shapes/notifications";
 import { iso } from "@githost/github-shapes/time";
 import {
   isAskKind,
@@ -48,6 +52,8 @@ export interface ReadyQuery {
   readonly kinds?: readonly string[] | undefined;
   /** Only what became ready after it. */
   readonly since?: number | undefined;
+  /** Only what somebody waits on the caller for, every one up to `limit`: Home's, which the public API doesn't take. */
+  readonly waiting?: true | undefined;
 }
 
 /** Kinds as the Inbox has them; 422 for one it doesn't, rather than an empty list. */
@@ -100,6 +106,8 @@ function askShape(
     /** Null where their account is gone. */
     readonly author: string | null;
     readonly quote: string;
+    /** The page they're on, opened at them. */
+    readonly html_url: string;
   } | null;
   /** Read already, and still waiting on the caller. */
   readonly read: boolean;
@@ -107,12 +115,19 @@ function askShape(
   readonly asks: boolean;
 } {
   const { reader, names } = said;
+  const links = subjectLinks(origin, fullName, a.subject.type, a.subject.url);
   const mentions = a.mentions.flatMap((m) => {
     const quote =
       reader === undefined ? undefined : passageFor(m.passages, reader);
     return quote === undefined
       ? []
-      : [{ author: names?.accounts.get(m.by)?.login ?? null, quote }];
+      : [
+          {
+            author: names?.accounts.get(m.by)?.login ?? null,
+            quote,
+            html_url: links.html_url + anchorOf(m.wrote),
+          },
+        ];
   });
   return {
     kind: a.kind,
@@ -120,7 +135,7 @@ function askShape(
     subject: {
       title: a.subject.title,
       type: a.subject.type,
-      ...subjectLinks(origin, fullName, a.subject.type, a.subject.url),
+      ...links,
     },
     ready_since: iso(a.at),
     by: a.by === null ? null : (names?.accounts.get(a.by)?.login ?? null),
@@ -154,6 +169,8 @@ export interface ReadyShape {
   readonly groups: readonly ReadyGroupShape[];
   /** Groups past these weren't read. Never a count. */
   readonly more: boolean;
+  /** With `waiting`: how many issues and pull requests the caller reads mention them, unread, where nobody says they wait. */
+  readonly mentioned?: number | undefined;
 }
 
 /** The repositories the caller reads now, by id; and which couldn't be asked. */
@@ -169,6 +186,7 @@ export interface ReadyPort {
     readonly since: number | undefined;
     readonly times: true;
     readonly kinds: readonly AskKind[] | undefined;
+    readonly waiting: true | undefined;
   }) => Promise<ReadyAnswer>;
   readonly readable: (ids: readonly number[]) => Promise<ReadableAnswer>;
   /** The caller. */
@@ -232,11 +250,13 @@ export async function readyThrough(
     since: q.since,
     times: true,
     kinds,
+    waiting: q.waiting,
   });
   const ids = [
-    ...new Set(
-      answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
-    ),
+    ...new Set([
+      ...answer.groups.flatMap((g) => (g.repoId === null ? [] : [g.repoId])),
+      ...(answer.mentioned ?? []),
+    ]),
   ];
   const people = answer.groups.flatMap((g) =>
     g.asks.flatMap((a) => [
@@ -312,5 +332,15 @@ export async function readyThrough(
       },
     ];
   });
-  return { groups, more: answer.more };
+  return {
+    groups,
+    more: answer.more,
+    ...(answer.mentioned === undefined
+      ? {}
+      : {
+          mentioned: answer.mentioned.filter(
+            (id) => found.get(id)?.archived === false,
+          ).length,
+        }),
+  };
 }

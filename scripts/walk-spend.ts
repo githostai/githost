@@ -3,7 +3,30 @@
 import type { Walk } from "./look.ts";
 
 export default async function walk({ page, base, shot, check }: Walk) {
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(base);
+      await shot(`home-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
   await page.goto(base);
+  // The seed's last days cost several times the ones before: a usual day is one from before they rose.
+  const card = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  check(
+    "Home says since when spending is high, or what a usual day was",
+    /high since|usual/i.test(card),
+    /.{0,120}(?:high since|usual).{0,120}/i.exec(card)?.[0] ?? card.slice(-600),
+  );
+  const high = page.locator("h1 a", { hasText: "the usual" });
+  check("the heading's words on spending are a link", (await high.count()) > 0);
+  if ((await high.count()) > 0) {
+    await high.click();
+    await page.waitForURL("**/agents/spend");
+    await page.goto(base);
+  }
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
   await page.waitForURL("**/agents/spend");
   const dollars = (text: string): number =>

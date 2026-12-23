@@ -167,7 +167,8 @@ Say the thing in the words people already use for it: GitHub's, where it has one
 Plain labels beat clever ones.
 
 - **On an issue or pull request, state the fact about the work,** not who is waiting on whom: "Required checks are failing".
-- **"Ready for you" heads a list of things addressed to the reader.** Never "needs you".
+- **"Ready for you" heads a list of things addressed to the reader, and "Waiting for you" one where something stands still
+  until they act.** Home has only the second: a newcomer couldn't tell the two apart on one page. Never "needs you".
 - **On an agent's own page, what it's waiting for is the fact,** so it's said: "Waiting for a review from hooks-lead".
 - **Name who did something,** not whose turn it is.
 - **A button says what it does.**
