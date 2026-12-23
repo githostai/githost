@@ -3617,6 +3617,15 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
  */
 const SERVICE_ROUTES: readonly Route[] = [
   {
+    aspect: "github",
+    method: "POST",
+    path: "/service/github/page",
+    accepts: [service(["repo"], "github-page")],
+    subrequests: 4,
+    summary:
+      "{url}: a page of a public repository on GitHub, asked for as githost's own app, for a copy that was given no token. The account the claim is for and then the app are charged for it (2), then GitHub (1) and, where it says to stop, the app closed (1). 200 with GitHub's own status in `x-github-status`, and the body where that's 200; its 429 where githost has stopped asking. 404 no-app where nobody signs in here with an app at github.com, 422 for an address no copy reads, 502 github-down.",
+  },
+  {
     aspect: "join",
     method: "POST",
     path: "/service/join",
