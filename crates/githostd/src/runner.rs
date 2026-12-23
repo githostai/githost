@@ -2920,7 +2920,17 @@ impl Runner {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             m.only(conversations(&st, &self.home, &claude_dir()));
         }
-        Some(match m.save() {
+        let saved = m.save().and_then(|s| {
+            // The rest is saved. These may be readable at the next try, so this one isn't the last.
+            if s.unread > 0 {
+                return Err(format!(
+                    "{} of its files or folders couldn't be read, and are kept as last saved",
+                    s.unread
+                ));
+            }
+            Ok(s)
+        });
+        Some(match saved {
             Ok(s) => {
                 if s.sent > 0 {
                     crate::warn!(
@@ -7046,7 +7056,10 @@ impl Runner {
                     }
                 };
                 if let Some(e) = why
-                    && let Some(home) = r.coming.as_ref().map(|c| c.root().join(rel))
+                    && let Some(home) = r
+                        .coming
+                        .as_ref()
+                        .map(|c| c.root().join(crate::memory::path_of(rel)))
                 {
                     r.not_back
                         .lock()
