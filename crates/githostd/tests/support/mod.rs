@@ -89,6 +89,8 @@ pub struct State {
     pub too_large: BTreeSet<String>,
     /// The size of each push taken or refused for its size, by repository (`<name>.git`), in order.
     pub pushed: Vec<(String, usize)>,
+    /// Repositories (`<name>.git`) that don't tell a push of saved work, as a public one doesn't (githost#776).
+    pub hides_saved: BTreeSet<String>,
     /// How many more pushes a repository (`<name>.git`) takes before it answers each 507, as one out of storage.
     pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
@@ -281,6 +283,12 @@ impl Fake {
     pub fn takes(&self, name: &str, n: usize) {
         let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
         g.takes.insert(format!("{name}.git"), n);
+    }
+
+    /// Tell a push to `name` nothing of saved work, as a public repository does.
+    pub fn hide_saved(&self, name: &str) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.hides_saved.insert(format!("{name}.git"));
     }
 
     /// The sizes of the pushes to `name` since this was last asked.
@@ -1065,9 +1073,12 @@ fn handle(
     };
     let mut cmd = Command::new("git");
     cmd.env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .arg(sub)
-        .arg("--stateless-rpc");
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let hides = |g: &State| g.hides_saved.contains(repo);
+    if op == "info/refs" && hides(&st.0.lock().unwrap_or_else(PoisonError::into_inner)) {
+        cmd.args(["-c", "receive.hideRefs=refs/heads/ended"]);
+    }
+    cmd.arg(sub).arg("--stateless-rpc");
     if op == "info/refs" {
         cmd.arg("--advertise-refs");
     }

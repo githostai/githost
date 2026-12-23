@@ -134,6 +134,12 @@ pub struct Kept {
     /// refused the keep's token at its refs. Asked again, it would say the same.
     #[serde(skip)]
     pub elsewhere: bool,
+    /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
+    #[serde(skip)]
+    pub because: Option<&'static str>,
+    /// The files left out for their size, or past the caps, as people read them.
+    #[serde(skip)]
+    pub left_out: Vec<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]
     pub remote: Option<String>,
@@ -181,6 +187,8 @@ impl Kept {
             bundle: None,
             bundle_bytes: None,
             elsewhere: false,
+            because: None,
+            left_out: Vec::new(),
             remote: None,
             holds: None,
         }
@@ -679,6 +687,8 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         bundle: None,
         bundle_bytes: None,
         elsewhere: false,
+        because: None,
+        left_out: Vec::new(),
         remote: None,
         // Before anything is read to save: what changes meanwhile then differs from it.
         holds: ctx
@@ -1018,6 +1028,7 @@ fn keep_inner(
         &mut k.notes,
     )?;
     let left_out = std::mem::take(&mut snap.left_out);
+    k.left_out = left_out.iter().map(|n| said_path(n)).collect();
     let left = Beside {
         changed: snap
             .files
@@ -1099,6 +1110,12 @@ fn keep_inner(
     } else {
         let without = big.iter().map(|(id, _, _)| *id).collect();
         notes.push(big_said(&big));
+        for (_, name, _) in &big {
+            let name = said_path(name);
+            if !k.left_out.contains(&name) {
+                k.left_out.push(name);
+            }
+        }
         let slim = work.ready(&repo, &without, &notes)?;
         Some(slim)
     };
@@ -1135,6 +1152,9 @@ fn keep_inner(
             if n == 1 { "is" } else { "are" }
         ),
     };
+    if let Err(why) = &pushed {
+        k.because = because(why);
+    }
     if let Err(why) = &pushed
         && !ctx.bundle
     {
@@ -1359,6 +1379,17 @@ impl Ready<'_> {
         }
     }
 
+    /// What the work is, whenever it's saved and whyever: the same for the same work.
+    fn what(&self) -> String {
+        match &self.top {
+            Err(tip) => tip.to_string(),
+            Ok((tree, parents, _)) => parents.iter().fold(tree.to_string(), |mut all, p| {
+                all += &format!(" {p}");
+                all
+            }),
+        }
+    }
+
     /// The commit the branch ends at, after `parts` of it, the last at `before`; and its bytes where it's made here.
     fn last(&self, before: Option<ObjectId>, parts: usize) -> Res<(ObjectId, Option<Vec<u8>>)> {
         let (tree, mut parents, msg) = match &self.top {
@@ -1422,7 +1453,17 @@ fn send<N: Fn(&[(String, ObjectId)]) -> String>(
     ready: &Ready,
     advertised: &[(String, ObjectId)],
 ) -> Res<ObjectId> {
+    let what = ready.what();
     if let Some(half) = Halfway::read(to.git_dir, to.url) {
+        // Asked again for another clone's sake, a codespace's keep has this one saved. A public repository doesn't say
+        // so to a push, and it would go to a branch of its own each time. One deleted since stays deleted.
+        if !to.ctx.bundle
+            && half.whole.as_deref() == Some(&what)
+            && let Ok(at) = ObjectId::from_hex(half.sent.as_bytes())
+        {
+            *to.branch = half.branch;
+            return Ok(at);
+        }
         for from in half.tips() {
             *to.branch = half.branch.clone();
             match one_try(to, ready, Some(from)) {
@@ -1454,6 +1495,23 @@ fn send<N: Fn(&[(String, ObjectId)]) -> String>(
     }
 }
 
+/// Why a save that has nothing against it stopped where it is.
+const TOO_LARGE_AT_ONCE: &str = "it's too large to save all at once";
+
+/// What `why` comes to, where somebody can do something about it: githost's own words for each (apps/repo
+/// git-receive.ts STORAGE_LIMIT and PUSH_DECLINED).
+fn because(why: &str) -> Option<&'static str> {
+    if why.contains("storage limit") {
+        Some("storage")
+    } else if why.contains("push declined due to repository rule violations") {
+        Some("secrets")
+    } else if why.contains(TOO_LARGE_AT_ONCE) {
+        Some("parts")
+    } else {
+        None
+    }
+}
+
 fn one_try<N>(
     to: &mut Sending<N>,
     ready: &Ready,
@@ -1481,7 +1539,7 @@ fn one_try<N>(
             }
             // One push at least each time, so every try gets further.
             if !first && Instant::now() > to.ctx.until {
-                return Err(Ended::Why("it's too large to save all at once".into()));
+                return Err(Ended::Why(TOO_LARGE_AT_ONCE.into()));
             }
             if !part.last || at.is_some() {
                 Halfway {
@@ -1489,6 +1547,7 @@ fn one_try<N>(
                     branch: to.branch.clone(),
                     at: at.map(|a| a.to_string()),
                     sent: part.tip.to_string(),
+                    whole: None,
                 }
                 .note(to.git_dir);
             }
@@ -1510,13 +1569,25 @@ fn one_try<N>(
                     branch: to.branch.clone(),
                     at: Some(part.tip.to_string()),
                     sent: part.tip.to_string(),
+                    whole: None,
                 }
                 .note(to.git_dir);
             }
             Ok(())
         },
     )?;
-    Halfway::done(to.git_dir);
+    if to.ctx.bundle {
+        Halfway::done(to.git_dir);
+    } else {
+        Halfway {
+            url: to.url.to_string(),
+            branch: to.branch.clone(),
+            at: None,
+            sent: target.to_string(),
+            whole: Some(ready.what()),
+        }
+        .note(to.git_dir);
+    }
     Ok(target)
 }
 

@@ -355,7 +355,11 @@ function codespaceSave(
   }
   record(
     context,
-    "codespace-save:" + n.ref + ":" + n.kind,
+    "codespace-save:" +
+      n.ref +
+      ":" +
+      n.kind +
+      (n.because === undefined ? "" : ":" + n.because),
     n.kind === "deleted"
       ? lead +
           "couldn't be saved to it at " +
@@ -365,9 +369,20 @@ function codespaceSave(
           (n.kind === "soon" ? "still can't" : "couldn't") +
           " be saved to it at " +
           branch +
-          ". githost tries again until the codespace is deleted with that work, " +
+          (n.because === "storage"
+            ? ", because " + entity.login + "'s storage is used up"
+            : n.because === "secrets"
+              ? ", because it has keys in it that push protection refuses"
+              : "") +
+          ". githost tries again each day until the codespace is deleted with that work, " +
           inDays(n.at, now) +
-          ". Letting the push through, or giving " +
+          ". " +
+          (n.because === "storage"
+            ? "Freeing some storage"
+            : n.because === "secrets"
+              ? "Turning push protection off there until then"
+              : "Letting the push through") +
+          ", or giving " +
           n.login +
           " access again, keeps it.",
     ownersPage(entity),

@@ -208,7 +208,7 @@ fn a_save_that_stops_halfway_says_so_and_the_next_goes_on_from_there() {
     // A later save, by a runner that knows only the clone, with work done since.
     h.fake.takes(h.name, usize::MAX);
     h.write("later.txt", b"after the first try\n");
-    let k = h.save("ended/alice/20261223T110000Z", small(), false);
+    let k = h.save("ended/alice/20261223T110000Z", small(), true);
     assert_eq!(k.result, "kept", "{k:?}");
     assert_eq!(k.ref_name.as_deref(), Some(BRANCH));
     let sha = k.sha.unwrap();
@@ -274,8 +274,9 @@ fn a_save_whose_branch_was_deleted_or_whose_clone_changed_goes_whole_to_a_new_on
 }
 
 #[test]
-fn a_part_whose_answer_was_lost_is_gone_on_from() {
+fn a_part_whose_answer_was_lost_is_gone_on_from_though_no_push_is_told_of_the_branch() {
     let h = Here::new("lost");
+    h.fake.hide_saved(h.name);
     a_lot(&h);
     h.fake.takes(h.name, 2);
     assert_eq!(h.save(BRANCH, small(), false).result, "failed");
@@ -291,6 +292,28 @@ fn a_part_whose_answer_was_lost_is_gone_on_from() {
     let k = h.save("ended/alice/20261223T110000Z", small(), false);
     assert_eq!(k.ref_name.as_deref(), Some(BRANCH), "{k:?}");
     assert!(h.is_in(&second, &k.sha.unwrap()));
+}
+
+#[test]
+fn a_keep_asked_again_makes_no_other_branch_of_what_it_saved() {
+    let h = Here::new("again");
+    h.fake.hide_saved(h.name);
+    h.write("new.txt", b"new\n");
+    let first = h.save(BRANCH, small(), false);
+    assert_eq!(first.result, "kept", "{first:?}");
+    h.fake.pushed(h.name);
+    let again = h.save(BRANCH, small(), false);
+    assert_eq!((again.ref_name, again.sha), (first.ref_name, first.sha));
+    assert_eq!(h.fake.pushed(h.name).len(), 0);
+    // What changed since is saved, beside the first, whose name is taken.
+    h.write("new.txt", b"newer\n");
+    let changed = h.save(BRANCH, small(), false);
+    assert_eq!(changed.result, "kept", "{changed:?}");
+    assert_eq!(
+        changed.ref_name.as_deref(),
+        Some(&*format!("{BRANCH}-work"))
+    );
+    h.holds(&changed.sha.unwrap(), &[("new.txt", b"newer\n")]);
 }
 
 #[test]
@@ -395,4 +418,18 @@ fn a_file_as_it_was_committed_is_never_left_out_whatever_its_size() {
         ended::left_out(&h.wd, &h.repo, small()).unwrap(),
         [Path::new("changed.bin")]
     );
+}
+
+#[test]
+fn saving_doesnt_look_like_a_change_to_the_clone() {
+    let h = Here::new("unchanged");
+    h.write("new.txt", b"new\n");
+    let holds = || {
+        let until = Instant::now() + Duration::from_secs(20);
+        githostd::clone_state::digest(&h.wd, &h.repo, until).unwrap()
+    };
+    let before = holds();
+    assert_eq!(h.save(BRANCH, small(), false).result, "kept");
+    assert!(h.repo.join(".git/githost-saving.json").exists());
+    assert_eq!(holds(), before);
 }

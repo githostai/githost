@@ -604,12 +604,15 @@ pub struct Halfway {
     /// The part the branch is at, once githost has said it took one.
     #[serde(default)]
     pub at: Option<String>,
-    /// The part last sent, whose answer may not have come.
+    /// The part last sent, whose answer may not have come; or once it's all there, where it ends.
     pub sent: String,
+    /// Once it's all there: what that was, for a save asked for again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
 }
 
 /// Its file, in the clone's git folder, where git looks at nothing it doesn't know.
-const HALFWAY: &str = "githost-saving.json";
+pub const HALFWAY: &str = "githost-saving.json";
 
 impl Halfway {
     fn file(git_dir: &Path) -> PathBuf {
@@ -648,6 +651,9 @@ impl Halfway {
     /// The parts it may have got to, likeliest first.
     pub fn tips(&self) -> Vec<ObjectId> {
         let mut out: Vec<ObjectId> = Vec::new();
+        if self.whole.is_some() {
+            return out;
+        }
         for hex in self.at.iter().chain([&self.sent]) {
             if let Ok(id) = ObjectId::from_hex(hex.as_bytes())
                 && !out.contains(&id)
