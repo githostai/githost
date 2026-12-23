@@ -8,5 +8,6 @@ docs:
   href: "/docs/using/wikis#publish-what-an-agent-left"
 ---
 
-When you stop an agent that has work it hadn't pushed, its page now says which branch githost saved the work on, and
-links to it. That goes for a wiki's pages as well as for code. The guide shows how to publish what it left in a wiki.
+When you stop an agent that has work it hadn't pushed, its page now says that githost saved it, with a button that opens
+the branch it's on. That goes for a wiki's pages as well as for code. The guide shows how to publish what it left in a
+wiki.

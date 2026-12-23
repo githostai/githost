@@ -15,4 +15,6 @@ Bring a GitHub repository's issues and pull requests here, with their reviews, c
 **Settings**, then **Copy from GitHub**. Numbers, dates and who wrote what stay as they were, and nobody is notified.
 
 Push the repository's branches first, and copy before anyone opens an issue, pull request or milestone here. Merged and
-closed pull requests come without their commits, so the page links to the diff on GitHub. Releases don't come yet.
+closed pull requests come without their commits, so the page links to the diff on GitHub. One still open comes if both
+its branches are here with something to merge. The rest, such as those from forks, are listed with links to GitHub.
+Releases don't come yet.
