@@ -276,6 +276,19 @@ export default async function walk(w: Walk): Promise<void> {
         }
         await box.input.scrollIntoViewIfNeeded();
         await box.input.focus();
+        // A note beside it ("in harbor") once squeezed a login to a letter a line in the narrowest boxes.
+        await type(tab, "mar", "marlow");
+        const lines = await tab.evaluate(
+          "[...document.querySelectorAll('.suggest:not([hidden]) .suggest-l')].map((l) => { const r = document.createRange(); r.selectNodeContents(l); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; })",
+        );
+        check(
+          `${name}, ${size}: every login suggested stands on one line`,
+          Array.isArray(lines) &&
+            lines.length > 0 &&
+            lines.every((n) => n === 1),
+          lines,
+        );
+        await shot(`${name}-list-${size}-light`, false, tab);
         await type(tab, "marc", "marcel");
         await box.rows.filter({ hasText: "marcel" }).click();
         await box.picked.filter({ hasText: "marcel" }).waitFor();
