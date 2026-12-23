@@ -167,7 +167,8 @@ function moveSession(
     o.remoteControlUrl === undefined
       ? undefined
       : SessionsSql.setRemoteControlUrl(sql, id, o.remoteControlUrl);
-  // So are whether the link is live, what it ran on, what it asks, how its setup went and how its last turn failed: the row read last has them all.
+  // So are whether the link is live, what it ran on, what it asks, how its setup went and how its last turn failed:
+  // the row read last has them all.
   const link =
     o.remoteControlLink === undefined
       ? undefined
@@ -180,11 +181,12 @@ function moveSession(
       : SessionsSql.setAsking(sql, id, o.asking);
   const setUp =
     o.setup === undefined ? undefined : SessionsSql.setSetup(sql, id, o.setup);
+  // It's of the session as it was: asleep or up again, its runner says anew. Few have one, so most moves read no row for it.
   const failed =
-    o.failedTurn === undefined && before.state === state
+    (o.failedTurn === undefined && before.state === state) ||
+    (before.failedTurn === null && (o.failedTurn ?? null) === null)
       ? undefined
-      : // It's of the session as it was: asleep or up again, its runner says anew.
-        SessionsSql.setFailedTurn(sql, id, o.failedTurn ?? null);
+      : SessionsSql.setFailedTurn(sql, id, o.failedTurn ?? null);
   const noted = failed ?? setUp ?? asked ?? ran ?? link ?? linked;
   if (before.state === "stopping" && state !== "ended" && o.unstop !== true) {
     if (o.nativeId !== undefined) {

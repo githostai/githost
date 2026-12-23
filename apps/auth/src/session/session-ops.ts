@@ -10329,6 +10329,8 @@ function noteFailedTurn(
   alone: boolean,
 ): void {
   const { doing } = session;
+  // A move between states has cleared it, in its own update.
+  const kept = body.state === session.state ? session.failedTurn : null;
   const said = body.state === "running" ? (body.failedTurn ?? null) : null;
   const past =
     said !== null &&
@@ -10336,6 +10338,8 @@ function noteFailedTurn(
     doing.activityAt > said.at;
   const failed =
     said === null || past ? null : { ...said, at: Math.min(said.at, now) };
+  // Most moves say nothing new of it: no row for those.
+  if (JSON.stringify(failed) === JSON.stringify(kept)) return;
   if (SessionSql.setFailedTurn(context.sql, session, failed) && alone)
     recordNow(context);
 }

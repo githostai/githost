@@ -1018,6 +1018,8 @@ function moveSession(
           ? "stoppingAt = coalesce(stoppingAt, ?), stopsBy = coalesce(stopsBy, ?), "
           : "") +
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
+        // How its last turn failed is of the session while it's up: asleep, wakeRefused says it.
+        (to === before.state ? "" : "failedTurn = NULL, ") +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
