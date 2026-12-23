@@ -4,7 +4,7 @@
 //! to a day unless CODE_CACHE_VERSION is raised with it. This asks a small repository every such read and says so when
 //! an answer changed and the version didn't.
 //!
-//! The recording is tests/kept-answers.json. To make it again, once the version is raised where it has to be:
+//! The recording is tests/kept-answers.jsonl: the version, then a read a line, so a diff shows which changed. To make it again, once the version is raised where it has to be:
 //!
 //!     GITHOST_RECORD=1 cargo test -p githost-engine kept_answers
 //!
@@ -21,7 +21,7 @@ use crate::api::Out;
 use crate::upload_bench::{Net, gateway};
 use crate::{Cfg, View, code};
 
-const RECORDED: &str = "tests/kept-answers.json";
+const RECORDED: &str = "tests/kept-answers.jsonl";
 const CACHE: &str = include_str!("../../../apps/repo/src/code/code-cache.ts");
 const READS: &str = include_str!("../../../apps/repo/src/code/code-ops.ts");
 
@@ -193,13 +193,20 @@ fn answers() -> BTreeMap<String, Value> {
     out
 }
 
+/// The recording: the version it was made at, and each read's answer.
+fn recorded(at: &Path) -> (u64, BTreeMap<String, Value>) {
+    let text = std::fs::read_to_string(at).unwrap_or_default();
+    let mut lines = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
+    let version = lines.next().map_or(0, |v| v["version"].as_u64().unwrap());
+    (version, lines.map(|mut v| (v["read"].as_str().unwrap().to_owned(), v["answer"].take())).collect())
+}
+
 #[test]
 fn an_answer_that_changes_raises_the_code_caches_version() {
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join(RECORDED);
-    let recorded: Value = std::fs::read(&at).map_or(json!({"version": 0, "answers": {}}), |b| serde_json::from_slice(&b).unwrap());
-    let (was, now) = (recorded["version"].as_u64().unwrap(), version());
+    let ((was, before), now) = (recorded(&at), version());
     let answers = answers();
-    let changed: Vec<&str> = answers.iter().filter(|(name, a)| recorded["answers"].get(name).is_some_and(|r| r != *a)).map(|(name, _)| name.as_str()).collect();
+    let changed: Vec<&str> = answers.iter().filter(|(read, a)| before.get(*read).is_some_and(|b| b != *a)).map(|(read, _)| read.as_str()).collect();
     assert!(
         changed.is_empty() || now > was,
         "the engine answers these differently than when they were recorded: {changed:?}. Answers are kept for a day under \
@@ -207,10 +214,15 @@ fn an_answer_that_changes_raises_the_code_caches_version() {
          apps/repo/src/code/code-cache.ts, then record the new ones: GITHOST_RECORD=1 cargo test -p githost-engine kept_answers",
         was + 1
     );
-    let fresh = json!({"version": now, "answers": answers});
     if std::env::var("GITHOST_RECORD").is_ok_and(|v| v == "1") {
-        std::fs::write(&at, format!("{}\n", serde_json::to_string_pretty(&fresh).unwrap())).unwrap();
+        let lines = answers.iter().map(|(read, answer)| json!({"read": read, "answer": answer}));
+        let text: String = std::iter::once(json!({"version": now})).chain(lines).map(|l| format!("{l}\n")).collect();
+        std::fs::write(&at, text).unwrap();
         return;
     }
-    assert!(recorded == fresh, "crates/engine/{RECORDED} is behind (version {was}, the cache's is {now}): GITHOST_RECORD=1 cargo test -p githost-engine kept_answers, and commit it");
+    assert!(
+        now == was && before == answers,
+        "crates/engine/{RECORDED} is behind (made at version {was}, and the cache's is {now}): run \
+         GITHOST_RECORD=1 cargo test -p githost-engine kept_answers, and commit it"
+    );
 }
