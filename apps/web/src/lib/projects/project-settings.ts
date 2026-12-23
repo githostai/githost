@@ -68,7 +68,12 @@ export async function settingsPage(
         ? { deleted: [] }
         : await onProject(s, "project deleted fields", (a) =>
             ProjectsClient.deletedFields(a, found.id),
-          );
+          ).catch((e: unknown) => {
+            // The Project just answered, so this 404 is one whose object is still on the version before a
+            // deploy, which keeps no deleted fields.
+            if (is404(e)) return { deleted: [] };
+            throw e;
+          });
     return { view, deletedFields: deleted, base, here: `${base}/settings` };
   } catch (e) {
     if (is404(e)) return undefined;

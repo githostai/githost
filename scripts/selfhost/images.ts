@@ -9,8 +9,8 @@
 // (the Dockerfile, everything it COPYs from the build context, and the toolchain files below if
 // present), as `git ls-tree` sees them at HEAD. So a deploy whose engine didn't change finds its
 // image already in the registry, and builds nothing. CI (.github/workflows/images.yml) builds and
-// pushes each image on every push to main that changes it, under the same tag, so a deploy usually
-// finds it there.
+// pushes each under the same tag when started for a commit, so a deploy that did that first finds it
+// there.
 //
 //   node scripts/selfhost/images.ts tag <dockerfile>   prints the tag (used by the workflow)
 import { execFileSync } from "node:child_process";
