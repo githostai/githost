@@ -1,7 +1,10 @@
 /** What stops every agent from starting on a computer now, as its githost-runner says it (`Runner::cannot_start`). */
 
 const CANNOT_START = [
-  /** Claude Code isn't there, or is too old. */
+  /**
+   * Claude Code can't be used: it isn't there, is too old, or refuses to start by its person's own settings. Which one
+   * is in the computer's `conditions`.
+   */
   "claude-missing",
   /** Claude Code doesn't trust the agents' folder. */
   "not-trusted",
