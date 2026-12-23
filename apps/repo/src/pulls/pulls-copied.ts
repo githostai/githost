@@ -5,6 +5,7 @@
 //   it's let go of (let_go_at) from the start, so nothing asks for a commit githost doesn't have.
 // - One still open there comes open where both its branches are here, at the tips they have here. Where they
 //   aren't it doesn't come: its number stays kept, and it's never said to be closed.
+//   Its code owners count as asked at that commit: a copy asks nobody, and the next push asks them.
 // - No copied verdict counts toward a merge: nobody here gave it, so its act is nobody's.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Acts from "../acts/acts.ts";
@@ -12,8 +13,11 @@ import type * as GithubRead from "../github-import/github-read.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import type * as Issues from "../issues/issues.ts";
 import { NOBODY } from "../issues/issues.ts";
+import * as MergeSql from "../merge/merge-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as PullsOps from "./pulls-ops.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import type * as Pulls from "./pulls.ts";
 
@@ -34,10 +38,19 @@ function tipsHere(
   repoId: number,
   pull: GithubRead.Pull,
 ): Tips | undefined {
-  if (!pull.head.here || pull.head.ref === pull.base.ref) return undefined;
-  const head = RefsSql.select(sql, "refs/heads/" + pull.head.ref)?.oid;
-  const base = RefsSql.select(sql, "refs/heads/" + pull.base.ref)?.oid;
-  if (head === undefined || base === undefined || head === base)
+  const refs = [pull.head.ref, pull.base.ref].map((r) => "refs/heads/" + r);
+  // Saved work is nobody's branch.
+  if (!pull.head.here || refs.some(isEnded)) return undefined;
+  const [head, base] = refs.map((r) => RefsSql.select(sql, r)?.oid);
+  if (
+    head === undefined ||
+    base === undefined ||
+    PullsOps.carriesNothing(
+      sql,
+      { ref: pull.base.ref, oid: base, repoId },
+      head,
+    )
+  )
     return undefined;
   const same = PullsSql.selectOpenPullsWithHead(sql, repoId, pull.head.ref, 1);
   return same.length > 0 ? undefined : { head, base };
@@ -96,8 +109,10 @@ function putPull(
     at.head,
     at.base,
     Acts.NOBODY,
-    issue.createdAt,
+    // When githost first had these commits as its head: a push from before then didn't merge it.
+    tips === undefined ? issue.createdAt : now,
   );
+  if (tips !== undefined) MergeSql.markOwnersAsked(sql, issue.number, at.head);
   return at.head === head.oid ? "came" : "moved";
 }
 

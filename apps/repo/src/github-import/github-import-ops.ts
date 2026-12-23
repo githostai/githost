@@ -26,6 +26,7 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
+import * as MergeOps from "../merge/merge-ops.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
@@ -344,6 +345,7 @@ function writePulls(
   const known = new Map<string, number>();
   const put = pulls.map((pull) => ({
     issue: pull.issue,
+    base: pull.base.ref,
     went: PullsCopied.putPull(
       context.sql,
       context.entity.repoId,
@@ -352,6 +354,11 @@ function writePulls(
       now,
     ),
   }));
+  // Listed under its base and checked for conflicts, as one opened here is.
+  const access = { context, claims: undefined, iss: undefined };
+  for (const { issue, went, base } of put)
+    if (issue.state === "open" && (went === "came" || went === "moved"))
+      MergeOps.opened(access, issue.number, base, now);
   const of = (went: PullsCopied.Put): GithubRead.Issue[] =>
     put.filter((p) => p.went === went).map((p) => p.issue);
   const moved = of("moved");

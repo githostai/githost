@@ -1229,6 +1229,19 @@ function selectBaseAt(
   );
 }
 
+/** When pull `number` was opened here: its first revision's time, which for a copied one is the copy's. */
+function selectOpenedHereAt(
+  sql: SqlStorage,
+  number: number,
+): Repo.Millis | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_revisions WHERE number = ? AND revision = 1",
+      number,
+    )
+    .toArray()[0]?.at;
+}
+
 /** The revision at which `head` was pull `number`'s head, or null: one indexed read. */
 function selectRevisionOf(
   sql: SqlStorage,
@@ -3458,6 +3471,7 @@ export {
   insertReview,
   selectReviewRow,
   selectReviews,
+  selectOpenedHereAt,
   selectReviewerVerdicts,
   selectReview,
   selectDraft,

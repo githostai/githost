@@ -70,7 +70,7 @@ const MISSED: Readonly<
   "open-pull-requests": [
     "pull request still open on GitHub",
     "pull requests still open on GitHub",
-    "One comes only when both its branches are here. Each number is kept for its own.",
+    "A pull request comes open only when both its branches are here, with something between them to merge. It keeps its number either way.",
   ],
   "other-commits": [
     "open pull request with other commits here",

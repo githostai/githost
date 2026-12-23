@@ -7,6 +7,7 @@ import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import { describe, expect, it } from "vitest";
+import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
@@ -14,6 +15,8 @@ import type * as GithubImport from "../src/github-import/github-import.ts";
 import type * as GithubRead from "../src/github-import/github-read.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
+import * as MergeOps from "../src/merge/merge-ops.ts";
+import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -813,7 +816,12 @@ describe("copying a GitHub repository's issues", () => {
       ),
       comments: Array.from({ length: 100 }, (_, i) => comment(i + 1, i + 1)),
       pulls: Array.from({ length: 100 }, (_, i) =>
-        pull(i + 101, { labels, merged_at: at(20), merge_commit_sha: oid(9) }),
+        pull(i + 101, {
+          labels,
+          ...(i % 2 === 0
+            ? { merged_at: at(20), merge_commit_sha: oid(9) }
+            : { state: "open", closed_at: null }),
+        }),
       ),
       lines: Array.from({ length: 100 }, (_, i) =>
         line(i + 1, 101, {
@@ -828,6 +836,15 @@ describe("copying a GitHub repository's issues", () => {
     const { each } = rows;
     await inNew(async (context) => {
       const github = githubOf(world, 100);
+      for (const name of [
+        "main",
+        ...world.pulls.map((_, i) => "topic-" + String(i + 101)),
+      ])
+        context.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/" + name,
+          oid(name.length * 1000 + Number(name.slice(6))),
+        );
       await start(context, github);
       const used: Record<string, { read: number; written: number }> = {};
       for (;;) {
@@ -865,6 +882,24 @@ describe("copying a GitHub repository's pull requests", () => {
       "INSERT INTO refs (name, oid) VALUES (?, ?)",
       "refs/heads/" + name,
       at,
+    );
+  };
+  /** A push by the owner that left `name` at `to`. */
+  const moved = (
+    context: Repo.Context,
+    name: string,
+    to: string,
+    when: number,
+  ): void => {
+    context.sql.exec(
+      "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "refs/heads/" + name,
+      oid(899),
+      to,
+      OWNER,
+      OWNER,
+      ActsSql.put(context.sql, act),
+      when,
     );
   };
   const copied = async (context: Repo.Context): Promise<void> => {
@@ -951,6 +986,61 @@ describe("copying a GitHub repository's pull requests", () => {
         merged: null,
       });
       expect(PullsSql.letGoWhy(context.sql, 3)).toBeUndefined();
+      // Looked at for conflicts, as one opened here is, and its code owners aren't asked for having come.
+      expect(
+        context.sql
+          .exec(
+            "SELECT json_extract(payload, '$.number') AS n FROM actor_queue WHERE type = 'merge/compute'",
+          )
+          .toArray(),
+      ).toEqual([{ n: 3 }]);
+      expect(MergeSql.ownersAskedAt(context.sql, 3, oid(903))).toBe(true);
+      expect(MergeSql.ownersAskedAt(context.sql, 3, oid(904))).toBe(false);
+    });
+  });
+
+  it("leaves one with nothing to merge here open on GitHub", async () => {
+    await inNew(async (context) => {
+      // main went through what topic-3 is at, and on.
+      moved(context, "main", oid(903), ms(2));
+      moved(context, "main", oid(900), ms(3));
+      await copied(context);
+      expect(pullAt(context, 3)).toBeUndefined();
+      expect(viewOf(context)?.elsewhere.map((x) => x.number)).toEqual([3, 4]);
+    });
+  });
+
+  it("isn't merged by a push from before it was copied, and is by one from after", async () => {
+    await inNew(async (context) => {
+      const access = { context, claims: undefined, iss: undefined };
+      const refused = {
+        state: "unavailable",
+        reason: "not computed",
+        conflicts: [],
+        conflictCount: 0,
+      } as const;
+      // The engine found every commit of its head on the base already.
+      const nothingLeft = () =>
+        MergeOps.recordCheck(
+          access,
+          3,
+          {
+            head: oid(903),
+            tip: oid(900),
+            methods: { merge: refused, squash: refused, rebase: refused },
+            owners: null,
+            at: Date.now(),
+          },
+          { commits: 0, files: 0, additions: 0, deletions: 0 },
+        );
+      // Pushed here after it was opened on GitHub, and before it came.
+      moved(context, "main", oid(900), Date.now() - 1000);
+      await copied(context);
+      nothingLeft();
+      expect(pullAt(context, 3)?.issue.state).toBe("open");
+      moved(context, "main", oid(900), Date.now() + 1000);
+      nothingLeft();
+      expect(pullAt(context, 3)?.issue.state).toBe("closed");
     });
   });
 
