@@ -6,7 +6,7 @@
  *
  * @example <KeyHolders here={here} name={key.name} held={key} taken={null} taking={undefined} giving={false} />
  */
-import { type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
+import { beforeTakingAll, type AccountKey, type KeyHolder, type KeyLastUse, type KeyPassed, type KeyRepository, ended, notSetText, outOfReach, passedText, whoHas } from "../../lib/keys-held";
 import { accountPath, dateValue, longDate, plural, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
@@ -52,7 +52,7 @@ const taken = held.taken?.agent !== undefined && held.taken.agent !== null && !h
     <h2 id="who-h">Who has it</h2>
     {several && taking !== "everyone" && <Button size="sm" href={`${here}?confirm=take-all#take`}>Take it from everyone…</Button>}
   </div>
-  {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} />}
+  {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} {...beforeTakingAll(has.agents, now)} />}
   <div class="set-sheet">
     {has.nobody && <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {taken !== null ? <>{taken.byViewer ? "You" : (taken.by ?? "Someone who's gone")} took it from {taken.agent?.login ?? "an agent that's gone"} <Time at={taken.at} />.</> : held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>}
     {(has.agents.length > 0 || held.repositories.length > 0) && (

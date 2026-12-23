@@ -59,7 +59,10 @@ export default async function walk(w: Walk): Promise<void> {
   await press(/^CLOUDFLARE_API_TOKEN/);
   await four("key");
   await press(/^Take it from everyone/);
-  await says("it says what taking it does", /The next use of it fails for/);
+  await says(
+    "it says what taking it does",
+    /The next use of it fails for 19 agents.*used it in the last 7 days/,
+  );
   await four("key-asked");
   await press(/^Take CLOUDFLARE_API_TOKEN from everyone/);
   await says("it says it's done", /Taken from everyone/);
