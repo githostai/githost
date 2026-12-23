@@ -785,11 +785,13 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
-  those waiting for you come first, under **Waiting for you**. On Home that's one list, the longest waiting first: the agents
-  that asked you, whoever started them, then the reviews, invitations and people's questions that wait for you too. Each
-  question is in the agent's own words, and **Answer there** opens the comment it's in. An agent that asked and works on
-  meanwhile comes last. Once you've answered, the question leaves both pages, and the agent says "You wrote back" until it
-  has read that. An issue assigned to you is under **Ready for you** in your notifications, not here.
+  those waiting for you come first, under **Waiting for you**. On Home that's one list. The agents that can't go on without
+  you come first, whoever started them, with the people whose questions wait for you; then the reviews and invitations;
+  then an agent whose organization's computer is off, which may come back by itself; and last an agent that asked and
+  works on meanwhile. In each, the longest waiting comes first. Each question is in its asker's own words, and **Answer
+  there** opens the comment it's in. Once you've answered, the question leaves your pages, and the agent says "You wrote
+  back" until it has read that. An issue assigned to you is under **Ready for you** in your notifications, not here.
+  Neither is a mention that nobody marked as a question: a line under the list says how many you haven't read.
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.

@@ -2,8 +2,9 @@
 // list. The agents that asked them something or say their goal is done, whoever started them, then the reviews,
 // invitations and people's questions their Inbox holds. From what Home has read already, so it costs no call. Pure.
 //
-// The longest waiting come first, whichever kind they are; an agent that asked and works on comes after those, since
-// nothing has stopped for it (githost#157). What the reader has answered isn't here, whether or not the agent has
+// First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
+// stopped anything (a review, an invitation), then a start that waits for an organization's computer, which may come back
+// by itself, and last an agent that asked and works on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
 // read the answer.
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
@@ -29,6 +30,10 @@ import type { ReadyLine } from "./ready.ts";
 /** As many as have a row; the rest are named, or counted, under them. */
 export const WAITING_SHOWN = 5;
 
+/** Stopped until the reader answers or acts; asked, and nobody says that anything has stopped; or its computer may come back by itself. */
+export type Stands = "until-you" | "asked" | "may-pass";
+const STANDS: readonly Stands[] = ["until-you", "asked", "may-pass"];
+
 /** One thing that waits for the reader. */
 export interface WaitingRow {
   readonly key: string;
@@ -39,6 +44,8 @@ export interface WaitingRow {
   readonly since: number | null;
   /** An agent that asked, and works on meanwhile. */
   readonly going: boolean;
+  /** How surely it stands still until the reader does something: its place in the list. */
+  readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
   /** What it waits for, before `on`; "" where that says it all. */
@@ -204,6 +211,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     startedBy: null,
     since,
     going: goesOn(a),
+    stands: "until-you" as const,
     repo: null,
   };
   const itsPage = (why: string | null): WaitingRow => ({
@@ -252,6 +260,8 @@ function needsRow(
     startedBy: a.started_by?.login ?? null,
     since,
     going: a.working === true,
+    // Only one held on a machine that isn't the reader's own may go on without them.
+    stands: held !== null && ask?.id !== from.self ? "may-pass" : "until-you",
     repo: null,
     ...(held !== null
       ? heldRow(held, login)
@@ -283,6 +293,7 @@ function readyRow(l: ReadyLine): WaitingRow {
     startedBy: null,
     since: l.since,
     going: false,
+    stands: l.kind === "mention" ? "until-you" : "asked",
     quote: l.quote,
     words: l.who === null ? l.words : quoted ? "On" : ASKED[l.kind],
     on,
@@ -316,10 +327,12 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     else if (!agents.has(row.who))
       agents.set(row.who, { ...row, key: row.who });
   }
-  // What works on meanwhile comes last; what nobody knows the age of comes after what has waited longest.
+  // What nobody knows the age of comes after what has waited longest.
+  const place = (r: WaitingRow): number =>
+    r.going ? STANDS.length : STANDS.indexOf(r.stands);
   return [...agents.values(), ...things].sort((a, b) =>
-    a.going === b.going
+    place(a) === place(b)
       ? (a.since ?? LAST) - (b.since ?? LAST)
-      : Number(a.going) - Number(b.going),
+      : place(a) - place(b),
   );
 }

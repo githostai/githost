@@ -1,5 +1,5 @@
 // Home's Waiting for you (lib/home/waiting.ts, githost/githost#388): one list of what stands still until the reader does
-// something, whoever waits, the longest waiting first; and what they've answered already isn't in it.
+// something, whoever waits, those who have stopped for it first; and what they've answered already isn't in it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
@@ -114,20 +114,43 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
 });
 const keys = (f: Partial<WaitingFrom>) => waitingOf(from(f)).map((r) => r.key);
 
-void test("the longest waiting comes first, whichever kind it is, and one that works on comes after them all", () => {
+void test("those stopped until the reader answers come first, then what was asked, then a computer that may come back, then who works on", () => {
   assert.deepEqual(
     keys({
-      led: [led("mara/lead", { asksYou: T0 + 3 * HOUR })],
+      led: [
+        led("mara/lead", { asksYou: T0 + 3 * HOUR }),
+        led("mara/reef", {
+          asksYou: null,
+          ask: {
+            id: 3,
+            since: T0,
+            on: "computer",
+            repoId: null,
+            thing: "offline",
+            machine: { name: "r1", displayName: "Harbor laptop" },
+          },
+        }),
+      ],
       needs: needs(
         asks("mara/going", { since: at(-9), working: true }),
         asks("mara/ebb", { since: at(1) }),
+        asks("mara/reef", { since: at(-8), why: "computer", asked_on: null }),
       ),
       ready: [
         line("review", { who: "nora", href: "/r", since: T0 + 2 * HOUR }),
         line("invitation", { href: "/i", since: null }),
+        line("mention", { who: "nora", href: "/q", since: T0 + 4 * HOUR }),
       ],
     }),
-    ["mara/ebb", "review /r", "mara/lead", "invitation /i", "mara/going"],
+    [
+      "mara/ebb",
+      "mara/lead",
+      "mention /q",
+      "review /r",
+      "invitation /i",
+      "mara/reef",
+      "mara/going",
+    ],
   );
 });
 
