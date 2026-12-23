@@ -2199,6 +2199,53 @@ void describe("server rendering", () => {
     assert.notEqual(stop.status, 200);
   });
 
+  void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    // Home and the Agents page lead to it.
+    for (const from of ["/", "/agents"])
+      assert.match(
+        await (await fetch(`${base}${from}`, { headers })).text(),
+        /href="\/agents\/spend"/,
+        from,
+      );
+    const page = async (q: string) => {
+      const res = await fetch(`${base}/agents/spend${q}`, { headers });
+      assert.equal(res.status, 200, q);
+      return res.text();
+    };
+    const week = await page("?mine=1");
+    assert.match(week, /\$20\.00 <span[^>]*>in the last 7 days, /);
+    // Seven bars, today's last; the agent by name, how much of it all, and the issue it was on.
+    assert.equal(week.match(/class="sd-day/g)?.length, 7);
+    assert.match(week, /href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a>/);
+    assert.match(week, /\$12\.00 <span[^>]*>60%<\/span>/);
+    assert.match(
+      week,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
+    );
+    // One removed since still counts, a goal's words are words, and the rest says it's the rest.
+    assert.match(
+      week,
+      /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
+    );
+    assert.match(week, /Tidy the &lt;docs/);
+    assert.match(
+      week,
+      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+    );
+    assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
+    assert.match(week, /No goal set/);
+    assert.match(week, /Goal not recorded: /);
+    // Today has no bars; an organization that isn't hers to answer for has no page.
+    const today = await page("?mine=1&days=1");
+    assert.match(today, /today so far/);
+    assert.doesNotMatch(today, /class="sd-day/);
+    assert.equal(
+      (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
+      404,
+    );
+  });
+
   void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     // The Agents page leads to it.
@@ -2322,7 +2369,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/signin?next=%2Frepos");
     // Your agents' pages under /agents/, beside the agents' public profiles, ask you to sign in too.
-    for (const path of ["/agents/stopped", "/agents/tree"]) {
+    for (const path of ["/agents/spend", "/agents/stopped", "/agents/tree"]) {
       const mine = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(mine.status, 303, path);
       assert.equal(

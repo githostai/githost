@@ -36,6 +36,7 @@ import * as Needs from "../needs/needs.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
+import * as Spent from "../spent/spent.ts";
 import * as RetiredSql from "./retired-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -257,7 +258,7 @@ const COLUMNS =
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
   "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, " +
   "incident_since AS incidentSince, incident_until AS incidentUntil, " +
-  "spend_own AS spendOwn, spend_pending AS spendPending, " +
+  "spend_own AS spendOwn, spend_pending AS spendPending, spend_pending_on AS spendPendingOn, " +
   "goal_state AS goalState, goal_sentence AS goalSentence, " +
   "goal_set_by AS goalSetBy, goal_set_at AS goalSetAt, claimed_at AS claimedAt, " +
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
@@ -315,6 +316,7 @@ type Row = {
   readonly incidentUntil: number | null;
   readonly spendOwn: number | null;
   readonly spendPending: number;
+  readonly spendPendingOn: string | null;
   readonly goalState: Listing.GoalState | null;
   readonly goalSentence: string | null;
   readonly goalSetBy: number | null;
@@ -1108,6 +1110,17 @@ function setSpend(
         exhausted_at: spend.exhaustedAt,
         spend_own: own,
         spend_pending: held.spendPending + grew,
+        ...(grew === 0
+          ? {}
+          : {
+              spend_pending_on: JSON.stringify(
+                Spent.shared(
+                  Spent.onOf(held.spendPendingOn),
+                  spend.on,
+                  held.spendPending + grew,
+                ),
+              ),
+            }),
       };
     },
     (held) => held.exhaustedAt !== spend.exhaustedAt,

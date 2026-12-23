@@ -38,6 +38,8 @@ import { claimFirstAdminSession, signInByLink } from "../tests/signin/claim.ts";
 import {
   before as saidBefore,
   body as longBody,
+  decided,
+  linked,
   since as saidSince,
   title as longTitle,
 } from "./seed-long-issue.ts";
@@ -61,7 +63,8 @@ const MORNING = process.env.SEED_MORNING === "1";
 /** Who can change what, and who has which key, at the size of a real program (below). */
 const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
-const LONG_ISSUE = process.env.SEED_LONG_ISSUE === "1";
+const PINNED = process.env.SEED_LONG_ISSUE === "pinned";
+const LONG_ISSUE = PINNED || process.env.SEED_LONG_ISSUE === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -1222,14 +1225,23 @@ if (LONG_ISSUE) longIssue();
 function longIssue(): void {
   const from = 995;
   const opened = 560;
-  const comment = async (by: string, text: string): Promise<void> => {
-    await call(
+  const comment = async (by: string, text: string): Promise<number> => {
+    const made = await call(
       "POST",
       `/api/v3/repos/${HOST}/issues/${String(issueNumbers.get("deleted"))}/comments`,
       tok(by === "mara" ? P : by),
       { body: text },
     );
+    return Number(made.id);
   };
+  const pin = async (id: number): Promise<void> => {
+    await call(
+      "PUT",
+      `/api/v3/repos/${HOST}/issues/comments/${String(id)}/pin`,
+      tok("lead"),
+    );
+  };
+  let first = 0;
   at(from, "issue deleted", async () => {
     const made = await call(
       "POST",
@@ -1240,8 +1252,16 @@ function longIssue(): void {
     issueNumbers.set("deleted", Number(made.number));
   });
   saidBefore.forEach(([by, text], i) =>
-    at(from - 5 - i * 4.5, `issue deleted, comment ${String(i + 1)}`, () =>
-      comment(by, text),
+    at(
+      from - 5 - i * 4.5,
+      `issue deleted, comment ${String(i + 1)}`,
+      async () => {
+        const changes = PINNED && i + 1 === decided.changed;
+        const id = await comment(by, changes ? linked(text, first) : text);
+        if (!PINNED) return;
+        if (i + 1 === decided.first) first = id;
+        if (i + 1 === decided.first || changes) await pin(id);
+      },
     ),
   );
   // What the page itself posts: once it's in view (components/collab/Opened.astro), and how far she got as she leaves
@@ -1274,9 +1294,9 @@ function longIssue(): void {
     }
   });
   saidSince.forEach(([by, text], i) =>
-    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, () =>
-      comment(by, text),
-    ),
+    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, async () => {
+      await comment(by, text);
+    }),
   );
 }
 
