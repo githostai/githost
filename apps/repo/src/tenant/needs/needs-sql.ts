@@ -3,11 +3,9 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/needs/0001-tables.sql";
-import migration0002 from "../../../migrations/needs/0002-tell-again.sql";
 
 const needsMigrations: readonly Migration[] = [
   { aspect: "needs", version: 1, name: "tables", sql: migration0001 },
-  { aspect: "needs", version: 2, name: "tell-again", sql: migration0002 },
 ];
 
 /** An agent that needs somebody, with what says whose move it is. */
