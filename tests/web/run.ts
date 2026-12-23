@@ -11972,13 +11972,18 @@ jobs:
       );
       const giving = await get(`${page}?give=1`);
       expect(
-        giving.html.includes('<option value="ada/ada-bot"'),
+        /<input id="key-agent" name="to"/.test(giving.html) &&
+          (
+            await me.get(
+              "/-/read/agents?repo=ada%2Fe2e-new&readers=1&text=ada-b",
+            )
+          ).html.includes('"ada/ada-bot"'),
         "the form doesn't offer ada-bot",
       );
       await audited(`${page}?give=1`, giving.html);
       expect(
-        (await get(`${page}?give=1&to=ada%2Fada-bot`)).html.includes(
-          '<option value="ada/ada-bot" selected',
+        /<input id="key-agent" [^>]*value="ada\/ada-bot"/.test(
+          (await get(`${page}?give=1&to=ada%2Fada-bot`)).html,
         ),
         "Give it opened for ada-bot doesn't choose her",
       );
@@ -18839,6 +18844,14 @@ jobs:
       await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
         aheadOfMain,
       ]);
+      // The agents who can work in a repository of ada's; one nobody can see has none.
+      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200);
+      await asked(
+        "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
+        200,
+      );
+      await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
+      await asked("/-/read/agents?of=ada&text=ada", 200, [adaRuns]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read

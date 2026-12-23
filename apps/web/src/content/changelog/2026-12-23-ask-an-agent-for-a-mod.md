@@ -8,7 +8,7 @@ docs:
   href: "/docs/using/mods#see-a-repositorys-mods"
 shot:
   name: ask-for-a-mod
-  alt: "Add a mod, with the request: when somebody changes docs/on-call.md, tell mara. Under it, the agent harbor/architect is chosen to write it, beside a button that says Write the issue."
+  alt: "Add a mod, with the request: when somebody changes docs/on-call.md, tell mara. Under it, the agent harbor/architect is chosen to write it, above a button that says Write the issue."
 ---
 
 A mod is code in your repository that githost runs when something happens there, or on a schedule. Open **Mods** in a
