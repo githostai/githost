@@ -2,7 +2,7 @@
 // agent answers where it reads, in its session, and auth keeps where in the conversation it did (GET /answers).
 import type * as Session from "@githost/auth/session";
 
-type Answer = Session.Answers[number];
+type Answer = Session.Answers["answers"][number];
 type Words = NonNullable<Answer["first"]>;
 
 /** A message to it, as its pages have it. */
@@ -106,7 +106,12 @@ export function unsettled(
     if (a === undefined) return false;
     const last = a.last ?? a.first;
     // Nothing said, and nothing to say when: until the page is next read whole.
-    return !a.over || last === undefined || last.at === null || now - last.at < SETTLES_MS;
+    return (
+      !a.over ||
+      last === undefined ||
+      last.at === null ||
+      now - last.at < SETTLES_MS
+    );
   });
   return { of, stamp: answersStamp(of.flatMap((key) => byKey.get(key) ?? [])) };
 }

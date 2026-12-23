@@ -15,10 +15,10 @@ export async function readAnswers(
   s: Services,
   accountId: number,
   of: readonly string[],
-): Promise<Session.Answers> {
+): Promise<Session.Answers["answers"]> {
   if (of.length === 0) return [];
   try {
-    return await onAccount(s, "auth answers", (a) =>
+    const { answers } = await onAccount(s, "auth answers", (a) =>
       SessionClient.getAnswers(
         a,
         { accountId },
@@ -28,6 +28,7 @@ export async function readAnswers(
         }),
       ),
     );
+    return answers;
   } catch (e) {
     if (e instanceof HttpError) return [];
     throw e;
