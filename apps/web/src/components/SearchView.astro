@@ -75,10 +75,12 @@ interface Props {
   start: { title: string; text: string };
   /** This type can't be searched yet: the sheet says `start` whatever the query, shows no results, and the form offers no hint. */
   unavailable?: boolean;
+  /** The `first` slot has an answer: something was found, whatever the kinds have. */
+  answered?: boolean;
   /** The field's visible label. */
   label: string;
 }
-const { kinds, type, q, action, hidden = {}, tabHref, pageHref, pageNo, perPage, lastPage: most = 50, cursor, code = null, repos = null, commits = null, issues = null, pages = null, error = null, scopeHint = null, scopeLinks = [], within = null, start, label, unavailable = false, ranked } = Astro.props;
+const { kinds, type, q, action, hidden = {}, tabHref, pageHref, pageNo, perPage, lastPage: most = 50, cursor, code = null, repos = null, commits = null, issues = null, pages = null, error = null, scopeHint = null, scopeLinks = [], within = null, start, label, unavailable = false, answered = false, ranked } = Astro.props;
 // The engine's regex errors come as a parser's report over several lines ("regex parse error:",
 // the pattern with a caret, "error: unclosed character class"): its last line says what's wrong.
 const errorWords = (e: string) => {
@@ -88,6 +90,8 @@ const errorWords = (e: string) => {
 const K = kinds.find((k) => k.key === type) ?? kinds[0]!;
 const result = (code ?? repos ?? commits ?? issues ?? pages) as { total_count: number; incomplete_results: boolean; items: readonly unknown[] } | null;
 const total = result?.total_count ?? 0;
+/** On a phone, what was found comes before how to ask: the help is for an empty box, and for nothing found. */
+const found = answered || (result?.items.length ?? 0) > 0;
 const waiting = (code?.unindexed ?? pages?.unindexed ?? []).map((r) => r.replace(/^acceptance\//, ""));
 /** A search of code not indexed yet, or of a wiki whose newest edits aren't read: what it doesn't find may still be there. */
 const early = waiting.length > 0 || (pages !== null && pages.incomplete_results);
@@ -127,9 +131,12 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
       <Button variant="primary" type="submit" size="lg">Search</Button>
     </div>
     {/* No hint for a search that isn't served: its qualifiers would do nothing. */}
-    {!unavailable && <p id="q-hint" class="sr-hint">{K.hint.split("`").map((t, i) => (i % 2 === 1 ? <code>{t}</code> : t))}</p>}
+    {!unavailable && <p id="q-hint" class:list={["sr-hint", { "sr-hint-found": found }]}>{K.hint.split("`").map((t, i) => (i % 2 === 1 ? <code>{t}</code> : t))}</p>}
     <slot name="scope" />
   </form>
+
+  {/* What was found that isn't one of the kinds, before them. */}
+  <slot name="first" />
 
   {/* A cursor pages ranked results forward (Previous, Next) and the rest newest first; a count of
      results pages by number. */}
@@ -384,6 +391,7 @@ const countText = (c: { count: number; capped: boolean }) => `${c.count.toLocale
   @media (max-width: 47.99rem) { .sr-list { grid-template-columns: 1fr; padding: 0; } }
   @media (max-width: 33.99rem) {
     .sr-row :global(.btn) { padding-inline: var(--space-3) /* spacing: a control's own padding */; }
+    .sr-hint-found { display: none; }
     .sr-file, .sr-hit { padding-inline: var(--gap-rows); }
     .sr-hit { grid-template-columns: 1.25rem minmax(0, 1fr); }
     .sr-side { grid-column: 2; padding-top: 0; }
