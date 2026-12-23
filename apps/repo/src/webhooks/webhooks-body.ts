@@ -34,6 +34,11 @@ import {
   type ForkNaming,
   type PullShaping,
 } from "@githost/github-shapes/pulls";
+import type {
+  BuiltBody,
+  Changes,
+  PushProvenance,
+} from "@githost/github-shapes/bodies";
 import {
   createPayload,
   deletePayload,
@@ -58,6 +63,7 @@ import {
   reviewCommentPayload,
   type EventFacts,
   type WebhookEvent,
+  type WebhookEventName,
 } from "@githost/github-shapes/webhooks";
 import { isRole } from "@githost/github-shapes/permissions";
 import { HttpError } from "@githost/lib/http-error";
@@ -95,7 +101,9 @@ const AT_COMMIT = 10;
 const HEADS = "refs/heads/";
 
 /** The event's own part of a body, for a lookup of names. Null when its subject has gone. */
-type Shaped = (s: PullShaping) => Readonly<Record<string, unknown>> | null;
+type Shaped<E extends WebhookEventName = WebhookEventName> = (
+  s: PullShaping,
+) => BuiltBody<E> | null;
 
 type Payload = Events.Val["payload"];
 
@@ -412,14 +420,14 @@ function detail(
  * An edit's old values: its own `changes`, with the title and the body it replaced read from where
  * the edit kept them (events/words.ts), or the base branch a pull moved from.
  */
-function changesIn(sql: SqlStorage, ev: Events.Val): unknown {
+function changesIn(sql: SqlStorage, ev: Events.Val): Changes | undefined {
   const from = ev.type === "pulls.base_changed" && text(ev.payload, "from");
   return typeof from === "string"
     ? { base: { ref: { from: from.replace(/^refs\/heads\//, "") } } }
     : editIn(sql, ev);
 }
 
-function editIn(sql: SqlStorage, ev: Events.Val): unknown {
+function editIn(sql: SqlStorage, ev: Events.Val): Changes | undefined {
   const changes = changesOf(ev);
   if (changes === undefined) return undefined;
   const title = Words.replacedTitle(sql, ev);
@@ -436,7 +444,7 @@ async function issues(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Promise<Shaped> {
+): Promise<Shaped<"issues">> {
   const { context } = access;
   const row = IssuesSql.select(
     context.sql,
@@ -482,7 +490,7 @@ async function subIssues(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Promise<Shaped> {
+): Promise<Shaped<"sub_issues">> {
   const { context } = access;
   const here = Number(ev.subject.id);
   const other = num(ev.payload, "issue");
@@ -545,7 +553,7 @@ async function issueDependencies(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Promise<Shaped> {
+): Promise<Shaped<"issue_dependencies">> {
   const { context } = access;
   const here = Number(ev.subject.id);
   const other = num(ev.payload, "issue");
@@ -596,7 +604,7 @@ async function issueComment(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string | null,
-): Promise<Shaped> {
+): Promise<Shaped<"issue_comment">> {
   const { context } = access;
   const { sql, entity } = context;
   const id = Number(ev.subject.id);
@@ -622,7 +630,7 @@ function pullRequest(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"pull_request"> {
   const number = Number(ev.subject.id);
   const pull = pullOf(access, number, action, ev);
   if (pull === null) return () => null;
@@ -648,7 +656,7 @@ function review(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"pull_request_review"> {
   const { sql, entity } = access.context;
   // A dismissal is recorded on the pull, naming the review; the rest are the review's own.
   const dismissed = ev.subject.kind === "pull";
@@ -683,7 +691,7 @@ function reviewComment(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string | null,
-): Shaped {
+): Shaped<"pull_request_review_comment"> {
   const { sql, entity } = access.context;
   const comment = PullsSql.selectKeptReviewComment(
     sql,
@@ -706,7 +714,10 @@ function reviewComment(
 const THREAD_COMMENTS = 100;
 const THREAD_BYTES = 1 << 20;
 
-function reviewThread(access: Repo.ContextAccess, ev: Events.Val): Shaped {
+function reviewThread(
+  access: Repo.ContextAccess,
+  ev: Events.Val,
+): Shaped<"pull_request_review_thread"> {
   const { sql, entity } = access.context;
   const root = Number(ev.subject.id);
   const number = num(ev.payload, "pull");
@@ -772,7 +783,7 @@ function release(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"release"> {
   const { sql, entity } = access.context;
   const r =
     ReleasesSql.select(
@@ -820,7 +831,7 @@ function runRepository(s: PullShaping, r: Repo.Val) {
 async function workflowRun(
   access: Repo.ContextAccess,
   ev: Events.Val,
-): Promise<Shaped> {
+): Promise<Shaped<"workflow_run">> {
   const { context } = access;
   const { sql, entity } = context;
   const run = CiRunsSql.selectRun(sql, entity.repoId, Number(ev.subject.id));
@@ -847,7 +858,7 @@ async function workflowRun(
 async function checkSuite(
   access: Repo.ContextAccess,
   ev: Events.Val,
-): Promise<Shaped> {
+): Promise<Shaped<"check_suite">> {
   const { context } = access;
   const { sql, entity } = context;
   const suite = CiSql.selectSuite(sql, entity.repoId, Number(ev.subject.id));
@@ -858,7 +869,10 @@ async function checkSuite(
   return (s) => checkSuitePayload(s, was, { commit, pulls });
 }
 
-function checkRun(access: Repo.ContextAccess, ev: Events.Val): Shaped {
+function checkRun(
+  access: Repo.ContextAccess,
+  ev: Events.Val,
+): Shaped<"check_run"> {
   const { context } = access;
   const { sql, entity } = context;
   const check = CiSql.selectCheck(sql, entity.repoId, Number(ev.subject.id));
@@ -869,7 +883,10 @@ function checkRun(access: Repo.ContextAccess, ev: Events.Val): Shaped {
   return (s) => checkRunPayload(s, was, suite, pulls);
 }
 
-function workflowJob(access: Repo.ContextAccess, ev: Events.Val): Shaped {
+function workflowJob(
+  access: Repo.ContextAccess,
+  ev: Events.Val,
+): Shaped<"workflow_job"> {
   const { sql, entity } = access.context;
   const job = CiRunsSql.selectJob(sql, entity.repoId, Number(ev.subject.id));
   if (job === undefined) return () => null;
@@ -880,7 +897,7 @@ function workflowJob(access: Repo.ContextAccess, ev: Events.Val): Shaped {
 async function commitStatus(
   access: Repo.ContextAccess,
   ev: Events.Val,
-): Promise<Shaped> {
+): Promise<Shaped<"status">> {
   const { context } = access;
   const { sql, entity } = context;
   const status = CiSql.selectStatus(sql, entity.repoId, Number(ev.subject.id));
@@ -896,7 +913,7 @@ async function commitStatus(
 async function push(
   access: Repo.ContextAccess,
   ev: Events.Val,
-): Promise<Shaped> {
+): Promise<Shaped<"push">> {
   const { context } = access;
   const ref = text(ev.payload, "ref") ?? ev.subject.id;
   const before = text(ev.payload, "old");
@@ -923,7 +940,7 @@ async function push(
  * person, by id as the push recorded them; the push option's session; and the new commits'
  * trailer sessions (≤20, then `sessions_truncated`). Null when nobody is known to have pushed.
  */
-function pushProvenance(s: PullShaping, ev: Events.Val) {
+function pushProvenance(s: PullShaping, ev: Events.Val): PushProvenance | null {
   if (ev.actor === null) return null;
   const by = s.people(ev.actor.accountId);
   const agent = ev.payload["kind"] === "agent" || by.type === "Bot";
@@ -964,7 +981,7 @@ function provenanceAttached(ev: Events.Val) {
 }
 
 /** Ours: `spent`, the agent whose budget's it is and the issue that was being worked on. Never an amount. */
-function budgetSpent(sql: SqlStorage, ev: Events.Val): Shaped {
+function budgetSpent(sql: SqlStorage, ev: Events.Val): Shaped<"budget"> {
   const number = num(ev.payload, "issue") ?? null;
   const title =
     number === null ? undefined : IssuesSql.selectRow(sql, number)?.title;
@@ -981,7 +998,7 @@ function budgetSpent(sql: SqlStorage, ev: Events.Val): Shaped {
 }
 
 /** Who was added, changed or removed, and the role that changed. */
-function member(ev: Events.Val, action: string): Shaped {
+function member(ev: Events.Val, action: string): Shaped<"member"> {
   const { from, to } = ev.payload;
   return (s) =>
     memberPayload(action, person(s, Number(ev.subject.id)), {
@@ -994,7 +1011,7 @@ function repository(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"repository"> {
   const was = text(ev.payload, "renamedFrom");
   const from = num(ev.payload, "from");
   const name = was === undefined ? {} : { repository: { name: { from: was } } };
@@ -1016,7 +1033,7 @@ function repository(
   };
 }
 
-function fork(access: Repo.ContextAccess, ev: Events.Val): Shaped {
+function fork(access: Repo.ContextAccess, ev: Events.Val): Shaped<"fork"> {
   const id = num(ev.payload, "forkId");
   const ownerId = num(ev.payload, "ownerId");
   const name = text(ev.payload, "name");
@@ -1049,7 +1066,7 @@ function label(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"label"> {
   const { sql, entity } = access.context;
   const row = IssuesSql.selectLabelRow(sql, Number(ev.subject.id));
   if (row === undefined) return () => null;
@@ -1068,7 +1085,7 @@ function milestone(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"milestone"> {
   const { sql, entity } = access.context;
   const row = IssuesSql.selectMilestoneRow(sql, Number(ev.subject.id));
   if (row === undefined) return () => null;
@@ -1167,7 +1184,7 @@ function protection(
   access: Repo.ContextAccess,
   ev: Events.Val,
   action: string,
-): Shaped {
+): Shaped<"branch_protection_rule"> {
   const id = num(ev.payload, "id");
   const rule = eventRule(ev.payload["rule"]);
   if (id === undefined || rule === undefined) return () => null;
@@ -1186,7 +1203,7 @@ async function shapedOf(
   access: Repo.ContextAccess,
   ev: Events.Val,
   w: WebhookEvent,
-): Promise<Shaped> {
+): Promise<(s: PullShaping) => object | null> {
   const { context } = access;
   const action = w.action ?? "";
   const ref = text(ev.payload, "ref") ?? ev.subject.id;
