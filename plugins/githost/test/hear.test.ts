@@ -3,6 +3,7 @@
 //
 //   node --test plugins/githost/test/hear.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -66,6 +67,7 @@ void test("the first message after a yes is sent, and one that entered a turn un
     return tool === "take_delivery" ? { delivery: null } : {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       write: async () => undefined,
       rename: async () => undefined,

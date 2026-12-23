@@ -1158,14 +1158,13 @@ async function usedOf(
 
 /** Agents told of a raise at once: one call each. */
 const RAISED_PAGE = 8;
-/** Tries of a page before it's passed over, the wait doubling from RETRY_MS. */
-const RAISED_TRIES = 6;
 
 /**
  * The budget/raised message, at a budget that was spent and has something left again: tell a page of
  * the agents that spent from it (POST /budget/above at each, 1 call each), then queue the next page.
- * Never throws: a page that fails is tried again later, and passed over in the end. Each is told with the
- * raise's one time, so an agent that heard it on an earlier try isn't woken by it again.
+ * Never throws. Those that don't answer are asked again by themselves, up to an hour apart, until they do: an
+ * agent that isn't told stays asleep. Each is told with the raise's one time, so one that heard it on an
+ * earlier try isn't woken by it again.
  */
 async function tellRaised(
   context: Account.Context,
@@ -1175,9 +1174,10 @@ async function tellRaised(
   const books = LedgerSql.booksOf(context);
   // Spent again since, or retired: they'd hear nothing they can use.
   if (Ledger.spentAt(books) !== null) return;
-  const page = raisedPage(context, books, message.after);
+  const page = message.only ?? raisedPage(context, books, message.after);
   const at = message.at ?? Date.now();
-  let failed = false;
+  let silent: readonly number[] = [];
+  let asked = false;
   try {
     // Its own was taken away: what they spend from is what it spends from (1 call or more).
     const now = await standing(context, crypto.randomUUID());
@@ -1196,30 +1196,43 @@ async function tellRaised(
         ),
       ),
     );
-    failed = told.some((t) => t.status === "rejected");
+    asked = true;
+    silent = page.filter((_, i) => {
+      const t = told[i];
+      return t?.status === "rejected" && !BudgetOps.isRefused(t.reason);
+    });
   } catch (error) {
     console.error("budget/raised:", books.self, error);
-    failed = true;
-  }
-  const tries = (message.tries ?? 0) + 1;
-  if (failed && tries < RAISED_TRIES) {
-    QueueSql.enqueue<Budget.RaisedMessage>(
-      sql,
-      { type: "budget/raised", after: message.after, tries, at },
-      {
-        priority: Queue.PRIORITY_BACKGROUND,
-        scheduled: Date.now() + RETRY_MS * 2 ** (tries - 1),
-      },
-    );
-    return;
   }
   const last = page.at(-1);
-  if (page.length === RAISED_PAGE && last !== undefined)
+  if (
+    asked &&
+    message.only === undefined &&
+    page.length === RAISED_PAGE &&
+    last !== undefined
+  )
     QueueSql.enqueue<Budget.RaisedMessage>(
       sql,
       { type: "budget/raised", after: last, at },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
+  if (asked && silent.length === 0) return;
+  const tries = (message.tries ?? 0) + 1;
+  QueueSql.enqueue<Budget.RaisedMessage>(
+    sql,
+    {
+      type: "budget/raised",
+      after: message.after,
+      tries,
+      at,
+      only: asked ? silent : message.only,
+    },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: Date.now() + BudgetOps.newsRetryMs(tries),
+      failing: true,
+    },
+  );
 }
 
 /**
@@ -1278,7 +1291,7 @@ async function raised(
     SessionSql.setHeld(sql, entity.accountId, null);
     SessionOps.restop(context);
   });
-  const told = await BudgetOps.tell(access, {
+  const { told, refused } = await BudgetOps.tellOnce(access, {
     to: entity.accountId,
     news: "funded",
     by: body.budgetId,
@@ -1292,7 +1305,7 @@ async function raised(
     at: body.at,
   });
   // Hearing it is what wakes it, so the budget's queue has to know to ask again (tellRaised, githost#858).
-  if (!told)
+  if (!told && !refused)
     throw new HttpError({
       status: 503,
       type: "unavailable",

@@ -115,6 +115,9 @@ async function start(
       }
       const before = how.asBefore ? c.locked : null;
       const standing = before?.stood === true ? { standing: true } : {};
+      // Kept at once, as `stand` does, so its page answers the press before its queue has heard.
+      if (before?.stood === true)
+        CodespaceSql.pressStandingBy(context.sql, c.id, true);
       // It was asleep, so it stays so until something needs it, and what an earlier Stop held stays held.
       if (before?.wasUp === false)
         CodespaceActor.ask(context.sql, c.id, standing, now);
@@ -138,13 +141,15 @@ async function start(
 
 /**
  * One that's up saves and shuts, as its page says at once: `stoppedBy` an organization's owner who did it,
- * null for its person. In the caller's transaction.
+ * null for its person. `kept`: nobody pressed it, so its queue lets what it holds go on once access is back. In the
+ * caller's transaction.
  */
 function stopOne(
   context: Account.Context,
   c: Codespace.Val,
   stoppedBy: number | null,
   now: number,
+  kept = false,
 ): void {
   // One they've just asked for is on its way up, whatever its last machine's end says.
   if (
@@ -156,7 +161,7 @@ function stopOne(
     ...stateNow("ShuttingDown", now),
     stoppedBy,
   });
-  CodespaceActor.ask(context.sql, c.id, { up: false }, now);
+  CodespaceActor.ask(context.sql, c.id, { up: false, kept }, now);
 }
 
 /** POST /codespaces/stop: each that's up saves and shuts. */
@@ -242,7 +247,7 @@ function stopKept(
     return;
   const keep = CodespaceSql.selectKeepOf(context.sql, c.id);
   if (keep === undefined || keep.keptAt === null) return;
-  stopOne(context, c, null, now);
+  stopOne(context, c, null, now, true);
 }
 
 /** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
@@ -495,10 +500,11 @@ async function put(
   });
 }
 
-/** Its machine is asked to save and stop. False: it has none, so it's shut already. */
+/** Its machine is asked to save and stop. `kept`: as its person's access ended. False: it has none, so it's shut already. */
 async function down(
   context: Account.Context,
   c: Codespace.Val,
+  kept: boolean,
 ): Promise<boolean> {
   const { env, entity } = context;
   const answer = await RunnerQueueClient.machine(
@@ -514,8 +520,11 @@ async function down(
     },
     { runnerId: c.id },
     "down",
-    new Request("https://runner-queue.local/", { method: "POST" }),
-    entity.accountId,
+    new Request("https://runner-queue.local/", {
+      method: "POST",
+      headers: kept ? { "x-githost-shut": "access-ended" } : {},
+    }),
+    { person: entity.accountId, zone: null },
   );
   if (answer.status === 404) return false;
   if (!answer.ok)
@@ -545,7 +554,7 @@ async function hear(context: Account.Context, id: string): Promise<boolean> {
       if (asked.up !== false) throw error;
       unheard = { error };
     }
-    if (asked.up === false && !(await down(context, c)))
+    if (asked.up === false && !(await down(context, c, asked.kept)))
       settle(context, id, asked, stateNow("Shutdown", Date.now()));
     if (unheard !== undefined) throw unheard.error;
   } catch (error) {

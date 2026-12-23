@@ -64,8 +64,12 @@ if (Astro.request.method === "POST") {
   if (names.length === 0) return back({ failed: "Choose at least one codespace.", select: "1" });
   try {
     if (puts) {
-      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up: form.get("up") === "1" });
-      return back(did.ok ? { done: did.said } : { failed: did.said });
+      const up = form.get("up") === "1";
+      const did = backWords(new Set(names).size, await putBack(services, names), { name: formText(form, "said", "The codespace"), up });
+      const [only] = names;
+      // Up again, the agents that were let in there go on.
+      const went = up && names.length === 1 && only !== undefined ? { back: only } : {};
+      return back(did.ok ? { done: did.said, ...went, pressed: String(Date.now()) } : { failed: did.said });
     }
     const done = await actOnOwn(services, act, names, form.get("letGo") === "1");
     if (done === 0) return back({ failed: names.length === 1 ? "That codespace is gone already." : "Those codespaces are gone already." });
@@ -99,7 +103,9 @@ const wentOn = (c: OwnCodespace): string | undefined =>
     ? // Named as the line above names them, once they aren't held anymore.
       whoWentOn(note?.text ?? "")
     : undefined;
-const rows = page.rows.map((c) => (wentOn(c) !== undefined ? { ...c, held: NOBODY_HELD } : c));
+/** The one a press here just put back, up: whoever was let in there goes on, which its queue takes as long to hear. */
+const putUp = note?.kind === "ok" ? q.get("back") : null;
+const rows = page.rows.map((c) => (wentOn(c) !== undefined || (c.name === putUp && c.standingBy) ? { ...c, held: NOBODY_HELD } : c));
 /**
  * How long the page follows after a press, whatever its rows say: what a press changes can be a moment coming, and
  * one that's stopping may say it's awake again before it says it's asleep.
@@ -127,7 +133,7 @@ const [only] = of;
 const busy = of.reduce((n, c) => n + c.agents, 0);
 const asking = (what: string, name: string): string => {
   const u = new URL(Astro.url);
-  for (const k of ["done", "failed", "select", "name", "limit", "let", "pressed"]) u.searchParams.delete(k);
+  for (const k of ["done", "failed", "select", "name", "limit", "let", "back", "pressed"]) u.searchParams.delete(k);
   u.searchParams.set("ask", what);
   u.searchParams.set("name", name);
   return u.pathname + u.search;
@@ -228,12 +234,12 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
                           {c.accessEnded === null && c.locked === null && c.state === "Shutdown" && !goes(c) && offeredAt(limit?.kind, c.state).start && (
-                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
+                            <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button class="menu-item" name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
                           {([["stop-agents", c.locked === null && c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (
                             c.agents > 0
                               ? <li><a href={asking(act, c.name)}><Icon name={icon} />{words}…</a></li>
-                              : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value={act}><Icon name={icon} />{words}</button></form></li>
+                              : <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button class="menu-item" name="action" value={act}><Icon name={icon} />{words}</button></form></li>
                           ))}
                           <li><a href={codespaceSettingsPath(c.name)}><Icon name="gear" />Settings</a></li>
                           <li><a href={asking("delete", c.name)}><Icon name="trash" />Delete…</a></li>

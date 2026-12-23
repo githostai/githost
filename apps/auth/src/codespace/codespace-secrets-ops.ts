@@ -76,6 +76,7 @@ async function forAgent(
     : {
         agentId: of.agentId,
         ownerId: person.accountId,
+        zone: person.zone,
         ...start,
         // As the repository was asked just now (setAccess): it may have a new owner since the last start.
         repoOwnerId: now.on?.ownerId ?? null,

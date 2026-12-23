@@ -25,6 +25,7 @@
 //
 // Interleaving (settle): the one await is that call, between reading the due slots and firing them;
 // each slot is fired from its row as re-read in the second transaction.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import * as MentionsOps from "../mentions/mentions-ops.ts";
 import * as Inbound from "@githost/lib/inbound";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
@@ -2578,7 +2579,35 @@ function messageState(
   };
 }
 
+/**
+ * Who the agent answers to, kept as `keep` does. Where that's another person now, somebody took it over, and what
+ * it was to hear from itself goes unsaid: a timer's words are from its conversation under the person before, which
+ * isn't theirs to read (githost#861).
+ */
+function answersTo(
+  context: Ctx.Context,
+  chain: Inbox.Chain,
+  keep: (sql: SqlStorage, chain: Inbox.Chain) => boolean,
+): void {
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    const before = ChainSql.select(sql);
+    if (!keep(sql, chain) || before === undefined) return;
+    if (before.chain.at(-1) === chain.chain.at(-1)) return;
+    for (const key of SlotsSql.waitingFrom(
+      sql,
+      MESSAGE_KEY,
+      context.entity.accountId,
+    )) {
+      ThreadsSql.withdraw(sql, key);
+      SlotsSql.drop(sql, key);
+      AsksSql.forget(sql, key);
+    }
+  });
+}
+
 export {
+  answersTo,
   judgedElsewhere,
   acknowledged,
   giveAgain,

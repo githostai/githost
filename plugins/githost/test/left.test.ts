@@ -4,6 +4,7 @@
 //
 //   node --test plugins/githost/test/left.test.ts
 
+import { noTimers } from "./stub.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -141,6 +142,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
     return {};
   };
   const $: Host = {
+    tool: noTimers,
     fs: {
       exists: async () => false,
       write: async () => undefined,

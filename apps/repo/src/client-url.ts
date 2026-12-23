@@ -30,12 +30,16 @@ function pageQuery(q: {
   readonly limit?: number | undefined;
   readonly skip?: number | undefined;
   readonly since?: number | undefined;
+  readonly sort?: string | undefined;
+  readonly direction?: string | undefined;
 }): string {
   return queryString({
     cursor: q.cursor ?? null,
     limit: q.limit ?? null,
     skip: skipOf(q),
     since: q.since ?? null,
+    sort: q.sort ?? null,
+    direction: q.direction ?? null,
   });
 }
 

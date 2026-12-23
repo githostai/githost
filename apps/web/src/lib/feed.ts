@@ -86,6 +86,13 @@ export function said(e: Conversation): Said | null {
         ...pr,
         detail: { path: e.path, line: e.line, body: clip(e.body ?? "") },
       };
+    case "issues":
+      return {
+        verb: e.action,
+        href: issuePath(e.repo, n),
+        label: `issue #${n}`,
+        ...(e.action === "opened" && e.title !== "" ? { title: e.title } : {}),
+      };
     case "issue_comment":
       if (e.action !== "created") return null;
       return {

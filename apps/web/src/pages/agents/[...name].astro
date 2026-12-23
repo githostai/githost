@@ -192,7 +192,7 @@ if (Astro.request.method === "POST") {
       // The agent, or somebody else above it, changed it since this form opened: both versions, and nothing saved
       // until one is chosen.
       const stored = wasOf(form, "bio") === undefined ? null : await agentPublicRead(s, name);
-      const stale = stored === null ? null : staleLine(form, { name: "bio", label: "What it's for", stored: stored.bio, required: false }, { noun: "description", action: "bio", anchor: "for" });
+      const stale = stored === null ? null : staleLine(form, { name: "bio", label: "What it's for", stored: stored.bio, required: false }, { noun: `description of ${name.slice(name.indexOf("/") + 1)}`, action: "bio", anchor: "for" });
       if (stale !== null) {
         Astro.locals.editConflict = { ...stale, here };
         return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));

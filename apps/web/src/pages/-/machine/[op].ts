@@ -20,7 +20,9 @@ import {
 import { changeOwn } from "../../../lib/account/codespaces";
 import { ownMachineLimit } from "../../../lib/account/machine-limit";
 import { writeToAgent } from "../../../lib/account/write-to";
+import { VERSION_HEADER } from "../../../lib/newer";
 import { SEND_ID } from "../../../lib/sent";
+import { webVersion } from "../../../lib/web-version";
 import {
   agentsThere,
   ownCodespace,
@@ -293,6 +295,10 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
     }
     const headers = new Headers(res.headers);
     headers.set("cache-control", "no-store");
+    if (op === "ports") {
+      const version = webVersion(await locals.services.env());
+      if (version !== undefined) headers.set(VERSION_HEADER, version);
+    }
     // A file's bytes are never rendered as a page of githost's: shown as text, or downloaded.
     if (op === "file" || op === "tar") {
       headers.set("x-content-type-options", "nosniff");

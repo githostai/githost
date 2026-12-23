@@ -13,6 +13,7 @@
     "./codespace-shut": "./src/codespace-shut.ts",
     "./project-markdown": "./src/project-markdown.ts",
     "./bytes": "./src/bytes.ts",
+    "./known-zone": "./src/known-zone.ts",
     "./zone-days": "./src/zone-days.ts",
     "./image-sign": "./src/image-sign.ts",
     "./image-type": "./src/image-type.ts",
