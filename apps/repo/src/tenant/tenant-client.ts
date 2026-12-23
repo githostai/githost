@@ -1759,9 +1759,10 @@ async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Waiting.Waiting> {
-  return (
+  const answer = await (
     await callTenant(access, ref, "GET", "/waiting")
-  ).json<Waiting.Waiting>();
+  ).json<Older<Waiting.Waiting, "questions">>();
+  return { ...answer, questions: answer.questions ?? [] };
 }
 
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */

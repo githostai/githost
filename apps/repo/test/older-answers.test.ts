@@ -138,3 +138,24 @@ describe("a person's Inbox on the version before", () => {
     expect(await InboxClient.ready(inbox(ready), ref)).toEqual(ready);
   });
 });
+
+describe("what an agent waits on, from a Tenant on the version before", () => {
+  const read = (answer: unknown) =>
+    TenantClient.waiting(
+      { TenantDomain: answering(answer), token: undefined },
+      { tenantId: 1 },
+    );
+  const before = { waiting: [], lapsed: null, elsewhere: [] };
+
+  it("has no open questions to remind it of", async () => {
+    expect(await read(before)).toEqual({ ...before, questions: [] });
+  });
+
+  it("keeps what this version sends", async () => {
+    const answer = {
+      ...before,
+      questions: [{ account: 1, repoId: null, thing: null, at: 5 }],
+    };
+    expect(await read(answer)).toEqual(answer);
+  });
+});
