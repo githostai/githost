@@ -86,6 +86,8 @@ interface AgentReach {
    * messages, or the viewer may not read its sessions.
    */
   readonly unheard_since: string | null;
+  /** It waits for an answer to a question of its own, and reads nothing before; false too where that isn't the viewer's to know. */
+  readonly asks: boolean;
   /**
    * Whether it has read the newest time it was handed what was asked about: `at` null while it hasn't. Null
    * where that isn't kept (it took the issue itself); left out where no issue was asked about, or that couldn't be read.
@@ -270,6 +272,7 @@ async function agentReach(
         : null,
     unheard_since:
       unheardAt === null ? null : new Date(unheardAt).toISOString(),
+    asks: agentView.asks,
     ...(heard === undefined
       ? {}
       : {

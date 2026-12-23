@@ -2357,6 +2357,7 @@ async function sessionRoutes(
         held: null,
         limitedUntil: null,
         unheardAt: null,
+        asks: false,
         exhausted: false,
         manage: true,
         sees: true,
