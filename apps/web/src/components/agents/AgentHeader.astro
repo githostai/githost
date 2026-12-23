@@ -18,7 +18,7 @@ import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
 import { atRest, NOT_STARTED, UNAVAILABLE, questionWords, type AgentState, goesAlong } from "../../lib/account/agent-state";
-import type { HeldShown } from "../../lib/account/agent-header";
+import type { HeldShown, TimerShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import type { TimeUsed } from "../../lib/account/time-used";
@@ -26,7 +26,7 @@ import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import StartedBy from "../sessions/StartedBy.astro";
-import { agentPath, codespacesPath, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespacesPath, dayOf, orgPath, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
@@ -92,6 +92,8 @@ interface Props {
   startHere?: boolean | undefined;
   /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
   resting?: RestShown | null | undefined;
+  /** The next of the timers it set itself (agent-header.ts timerOf). */
+  timer?: TimerShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
   wroteBack?: { readonly login: string; readonly at: number } | null | undefined;
   /** Its last words to the viewer, with nothing back from them since, on the page that has them whole (`#said-<id>`). */
@@ -119,7 +121,7 @@ interface Props {
   /** An app it has running, or that stopped as it slept (app-line.ts), and the link to where that's seen or started. */
   app?: { readonly line: string; readonly act: { readonly text: string; readonly href: string } | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -148,7 +150,8 @@ const waitsOnGoal = goalWaits !== null && steer && !halted && state.live;
 const waits: RestShown | null = (() => {
   if (resting === null || resting.kind !== "waiting") return resting;
   const { asking } = resting;
-  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && (asking === null || c.from?.text !== asking || c.answerAt !== null));
+  // Its timer has a line of its own, with when and what for.
+  const clauses = resting.clauses.filter((c) => !(waitsOnGoal && c.kind === "call") && !(timer !== null && c.kind === "wake") && (asking === null || c.from?.text !== asking || c.answerAt !== null));
   return clauses.length === 0 ? null : { ...resting, clauses };
 })();
 // A start held on a computer that's off or full, or one that gave up waiting: said in place of Working, with
@@ -186,6 +189,7 @@ const working = goal === null ? null : { words: goalWords(goal), href: goalHref(
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
 const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep);
 // All it asks of the viewer is a key: that's answered on the ask's own page, and never by writing to it.
+const timerToday = timer !== null && dayOf(timer.at) === dayOf(Date.now());
 const asksViewer = resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
 const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== null) ? (asksViewer[0]?.answerAt ?? null) : null;
 const ending = live !== undefined && live.state === "stopping";
@@ -278,6 +282,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {app !== null && <p class="ah-need ink-links">{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
+      {timer !== null && <p class="ah-need">{timer.wakes ? "Wakes" : "Has a timer set for"}{timer.wakes && (timerToday ? " at" : " on")} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
         {forWhom !== null && <span>for <a href={profilePath(forWhom)}>{who(forWhom)}</a></span>}

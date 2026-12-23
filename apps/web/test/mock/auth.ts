@@ -2171,6 +2171,28 @@ async function sessionRoutes(
         ),
         begun: true,
         afresh: at.name === `a${String(TIDY)}`,
+        // ledger-bot, asleep, comes back for a build; builder-1, at work, looks at its open work each hour.
+        timer:
+          at.name === `a${String(2 ** 40 + 5)}`
+            ? {
+                dueAt: Date.now() + 2 * 3_600_000,
+                words:
+                  "Check whether the nightly build passed, and say so on #3.",
+                repeats: false,
+                every: "Once",
+                wakes: true,
+                more: 0,
+              }
+            : at.name === `a${String(2 ** 40 + 1)}`
+              ? {
+                  dueAt: Date.now() + 1_800_000,
+                  words: "Look at what's open.",
+                  repeats: true,
+                  every: "Every hour",
+                  wakes: true,
+                  more: 2,
+                }
+              : null,
         next: null,
       }),
     );

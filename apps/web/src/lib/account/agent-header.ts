@@ -63,6 +63,8 @@ export interface HeaderFacts extends Pick<
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`, as its home's row says it); null for none. */
   readonly machineHeld: Session.ListHeld | null;
+  /** The next of the timers it set itself, from the same list; null for none. */
+  readonly timer: Session.List["timer"];
   /** Its computer went offline under it, from the same list; null for none. */
   readonly lost: Session.Lost | null;
   readonly sessions: Pick<
@@ -93,6 +95,8 @@ export interface AgentHead {
   readonly nextOnYourLogin: boolean | undefined;
   /** Its start waits on its computer, or gave up waiting: said in place of Working (heldOf). */
   readonly held: HeldShown | null;
+  /** The next of its own timers, where it can still come to it (timerOf). */
+  readonly timer: TimerShown | null;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -310,6 +314,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     held,
+    timer: gone || halt !== null || personLeft ? null : timerOf(a.timer, shown),
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -381,6 +386,35 @@ export function headerOf(
             // Since it asked, whatever its session has done meanwhile.
             at: a.resting?.since ?? head.state.at,
           },
+  };
+}
+
+/** An agent's own next timer, as its header says it (githost#861). */
+export interface TimerShown {
+  readonly at: number;
+  /** Resting, it's brought back then. Working, or in a window githost can't wake, the timer is only set. */
+  readonly wakes: boolean;
+  /** "every hour"; null for one that comes once. */
+  readonly every: string | null;
+  /** What it's to do then, in its own words; null where they aren't the viewer's to read. */
+  readonly words: string | null;
+  /** How many more it has. */
+  readonly more: number;
+}
+
+/** The timer an agent in this state shows: none once it has no session, since nothing comes of one then. */
+export function timerOf(
+  timer: Session.List["timer"],
+  state: Pick<AgentState, "live" | "state">,
+): TimerShown | null {
+  if (timer === null || !state.live) return null;
+  const { dueAt, words, repeats, every, wakes, more } = timer;
+  return {
+    at: dueAt,
+    wakes: wakes && state.state !== "running" && state.state !== "starting",
+    every: repeats ? every.charAt(0).toLowerCase() + every.slice(1) : null,
+    words: words === null || words.trim() === "" ? null : words,
+    more,
   };
 }
 

@@ -1,5 +1,6 @@
 // The notice aspect's queued work: a notice's delivery into its people's Inboxes (notice/page), the
-// person's own, or an organization's owners a page at a time (notice-ops.ts deliverPage).
+// person's own, or an organization's owners a page at a time (notice-ops.ts deliverPage); and settling
+// what was said of a month's machine time or CI minutes once the month is over (notice/over).
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as NoticeOps from "./notice-ops.ts";
@@ -11,7 +12,14 @@ interface NoticePageMessage {
   readonly after: number;
 }
 
-type NoticeMessage = NoticePageMessage;
+/** `period` is over, and what was said of its `metric` with it. */
+interface NoticeOverMessage {
+  readonly type: "notice/over";
+  readonly metric: "machine" | "ci";
+  readonly period: string;
+}
+
+type NoticeMessage = NoticePageMessage | NoticeOverMessage;
 
 const noticePolicies: Queue.Policies<NoticeMessage> = {
   "notice/page": {
@@ -25,13 +33,26 @@ const noticePolicies: Queue.Policies<NoticeMessage> = {
     // deliveries are calls to Inboxes, not rows here.
     rows: { read: 20, written: 5 },
   },
+  "notice/over": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "A month's limit starts again when the month turns, with nobody asking and nothing used yet to say so: lost, its people go on being told that they're at it. Queued for the moment the month turns, when the notice is recorded.",
+    cost: 0,
+    // As POST /notices/usage: what was said last, the notice, and its page queued.
+    rows: { read: 20, written: 9 },
+  },
 };
 
 async function receiveNoticeMessage(
   access: Queue.ReceiveAccess<Account.Context>,
   message: NoticeMessage,
 ): Promise<void> {
-  await NoticeOps.deliverPage(access.context, message.key, message.after);
+  const { context } = access;
+  if (message.type === "notice/over") {
+    NoticeOps.monthOver(context, message.metric, message.period, Date.now());
+    return;
+  }
+  await NoticeOps.deliverPage(context, message.key, message.after);
 }
 
 export type { NoticeMessage as Message };

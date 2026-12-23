@@ -755,6 +755,9 @@ export function duration(ms: number | null | undefined): string {
   if (m < 60) return `${m} m ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} m`;
 }
+/** How long something still running has run since `ms`: a clock a few seconds behind reads "0 s". */
+export const running = (ms: number, now = Date.now()): string =>
+  duration(Math.max(0, now - ms));
 /** From `start` to `end` (ISO strings), or to `now` while running. */
 export function span(
   start: string | null | undefined,

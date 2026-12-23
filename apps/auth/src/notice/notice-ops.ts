@@ -116,83 +116,184 @@ function usingMost(
 }
 
 /**
- * The payer crossed 80% or 100% of its plan's storage or CI minutes, or of the operator's monthly
- * limit on machine time (its Tenant's githost-usage-notice): its people are told, in main's words.
- * CI's once a level a month, and machine time's once a level for each limit it had that month, so a
- * raised one is heard of before it's reached too; storage's once a crossing, since its bytes can go back
- * under and over. A repeat is the same notice.
+ * What's said of a payer's use of a metric against its limit, by key: `limit:<metric>:<at>:<level>:<period>`,
+ * `at` and the level padded, so a metric's last key is what was said of it last, and of two said in the
+ * same millisecond, the one that warns. Level 0 settles what was said before.
+ */
+const LIMIT = "limit:";
+
+interface LimitKey {
+  readonly metric: string;
+  readonly at: number;
+  readonly level: number;
+  readonly period: string;
+}
+
+const limitKey = (k: LimitKey): string =>
+  LIMIT +
+  [
+    k.metric,
+    String(k.at).padStart(15, "0"),
+    String(k.level).padStart(3, "0"),
+    k.period,
+  ].join(":");
+
+/** A limit's key read back; undefined for any other notice's. */
+function limitKeyOf(key: string): LimitKey | undefined {
+  if (!key.startsWith(LIMIT)) return undefined;
+  const [metric = "", at, level, period = ""] = key
+    .slice(LIMIT.length)
+    .split(":");
+  return { metric, at: Number(at), level: Number(level), period };
+}
+
+/** What was said last of `metric`; undefined when nothing was. */
+function lastLimit(
+  context: Account.Context,
+  metric: string,
+): LimitKey | undefined {
+  const last = NoticeSql.selectLast(context.sql, LIMIT + metric + ":");
+  return last === undefined ? undefined : limitKeyOf(last.noticeKey);
+}
+
+const monthOf = (period: string): string =>
+  MONTHS[Number(period.slice(5, 7)) - 1] ?? period;
+
+/** The month after `period` starts, ms. */
+const nextMonth = (period: string): number =>
+  Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 1);
+
+/** " (82%)"; "" of nothing. */
+const share = (used: number, included: number): string =>
+  included === 0
+    ? ""
+    : " (" + String(Math.floor((used * 100) / included)) + "%)";
+
+/** Machine time's words, after "<login>: ". */
+function machineWords(
+  context: Account.Context,
+  n: Inbound.UsageNoticeMessage,
+): string {
+  const month = monthOf(n.period);
+  if (n.included === null) return "machine time has no monthly limit now.";
+  if (n.level === 100)
+    return (
+      month +
+      "'s machine time is used up (" +
+      Budget.usd(n.included) +
+      "). What runs on githost's machines saves its work and sleeps within about 20 minutes, until the month turns or the limit is raised. Agents can go on now on a computer of your own."
+    );
+  const amount = Budget.usdDown(n.used) + " of the " + Budget.usd(n.included);
+  if (n.level === 0)
+    return (
+      "machine time is at " +
+      amount +
+      " limit for " +
+      month +
+      " now" +
+      share(n.used, n.included) +
+      "."
+    );
+  return (
+    amount +
+    " limit on machine time for " +
+    month +
+    share(n.used, n.included) +
+    "." +
+    usingMost(context, n.agents ?? [])
+  );
+}
+
+/** A plan's storage's words, or its CI minutes', after "<login>: ". */
+function planWords(n: Inbound.UsageNoticeMessage): string {
+  const storage = n.metric === "storage";
+  const what = storage ? "storage" : "CI minutes";
+  const be = storage ? " is " : " are ";
+  if (n.included === null)
+    return what + (storage ? " has" : " have") + " no limit now.";
+  const amount = (n: number): string =>
+    storage ? PlanConfig.formatBytes(n) : n.toLocaleString("en-US");
+  const over = n.level === 0;
+  return (
+    what +
+    (over ? be : " ") +
+    amount(n.used) +
+    " of " +
+    amount(n.included) +
+    (over ? " now" : "") +
+    share(n.used, n.included) +
+    (storage ? "" : " for " + monthOf(n.period)) +
+    " on the " +
+    n.plan +
+    " plan." +
+    (storage || over
+      ? ""
+      : " Agents and codespaces on githost's machines use them too.") +
+    (n.level !== 100
+      ? ""
+      : storage
+        ? " Pushes and uploads are refused once the account is past its grace; nothing stored is removed."
+        : " Once the account is past its grace, no CI run, agent or codespace starts on githost's machines until the month turns or the plan has more. What's already running goes on, and nothing saved is lost.")
+  );
+}
+
+/**
+ * The payer crossed 80% or 100% of its plan's storage or CI minutes, or of the monthly limit on machine
+ * time, or what was said of one is no longer true (its Tenant's githost-usage-notice): its people are
+ * told, in main's words, on one line a metric in their Inboxes (deliverPage). The Tenant sends each once;
+ * a repeat, or one older than what was said last, says nothing. A month's own is over when the month is.
  */
 function usage(
   context: Account.Context,
   n: Inbound.UsageNoticeMessage,
   now: number,
 ): void {
-  const month = MONTHS[Number(n.period.slice(5, 7)) - 1] ?? n.period;
-  const pct = Math.floor((n.used * 100) / n.included);
-  if (n.metric === "machine") {
-    record(
-      context,
-      "usage:machine:" +
-        String(n.level) +
-        ":" +
-        n.period +
-        ":" +
-        String(n.included),
-      n.level === 100
-        ? context.entity.login +
-            ": " +
-            month +
-            "'s machine time is used up (" +
-            Budget.usd(n.included) +
-            "). What runs on githost's machines saves its work and sleeps within about 20 minutes, until the month turns or the limit is raised. Agents can go on now on a computer of your own."
-        : context.entity.login +
-            ": " +
-            Budget.usdDown(n.used) +
-            " of the " +
-            Budget.usd(n.included) +
-            " limit on machine time for " +
-            month +
-            " (" +
-            String(pct) +
-            "%)." +
-            usingMost(context, n.agents ?? []),
-      null,
-      now,
-    );
+  const last = lastLimit(context, n.metric);
+  if (
+    last !== undefined &&
+    (limitKey(last) >= limitKey(n) || (last.level === 0 && n.level === 0))
+  )
     return;
-  }
-  const storage = n.metric === "storage";
-  const [used, included] = storage
-    ? [PlanConfig.formatBytes(n.used), PlanConfig.formatBytes(n.included)]
-    : [String(n.used), String(n.included)];
   record(
     context,
-    "usage:" +
-      n.metric +
-      ":" +
-      String(n.level) +
-      ":" +
-      (storage ? String(n.at) : n.period),
+    limitKey(n),
     context.entity.login +
-      (storage ? ": storage " : ": CI minutes ") +
-      used +
-      " of " +
-      included +
-      " (" +
-      String(pct) +
-      "%)" +
-      (storage ? "" : " for " + month) +
-      " on the " +
-      n.plan +
-      " plan." +
-      (storage
-        ? ""
-        : " Agents and codespaces on githost's machines use them too.") +
-      (n.level === 100
-        ? storage
-          ? " Pushes and uploads are refused once the account is past its grace; nothing stored is removed."
-          : " Once the account is past its grace, no CI run, agent or codespace starts on githost's machines until the month turns or the plan has more. What's already running goes on, and nothing saved is lost."
-        : ""),
+      ": " +
+      (n.metric === "machine" ? machineWords(context, n) : planWords(n)),
+    null,
+    now,
+  );
+  if (n.metric !== "storage" && n.level !== 0)
+    QueueSql.ensure(
+      context.sql,
+      { type: "notice/over", metric: n.metric, period: n.period },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: nextMonth(n.period),
+      },
+    );
+}
+
+/** `period` is over: what was said of its machine time or CI minutes is settled, unless something newer was. */
+function monthOver(
+  context: Account.Context,
+  metric: "machine" | "ci",
+  period: string,
+  now: number,
+): void {
+  const last = lastLimit(context, metric);
+  if (last === undefined || last.level === 0 || last.period !== period) return;
+  const at = nextMonth(period);
+  const next = monthOf(new Date(at).toISOString());
+  record(
+    context,
+    limitKey({ metric, at: Math.max(at, last.at + 1), level: 0, period }),
+    context.entity.login +
+      ": " +
+      monthOf(period) +
+      (metric === "machine"
+        ? "'s machine time is over, and " + next + "'s counts from zero."
+        : "'s CI minutes are over, and " + next + "'s count from zero."),
     null,
     now,
   );
@@ -313,7 +414,9 @@ async function peoplePage(
 /**
  * Deliver notice `key` into its people's Inboxes: a person's own (1); an organization's owners
  * after `after`, OWNERS_PAGE of them (the Tenant's page, 1, and a delivery each), queueing the next
- * page while more follow. A notice pruned meanwhile is dropped. Throws when a call fails, and the
+ * page while more follow. A notice pruned meanwhile is dropped, and so is a limit's once something newer
+ * was said of that metric: each metric has one line, which says the latest and is settled when that's
+ * that it's over. Throws when a call fails, and the
  * queue retries the page: each Inbox ignores an event it already has.
  */
 async function deliverPage(
@@ -324,6 +427,11 @@ async function deliverPage(
   const { sql, entity, env } = context;
   const notice = NoticeSql.selectNotice(sql, key);
   if (notice === undefined) return;
+  const limit = limitKeyOf(key);
+  if (limit !== undefined) {
+    const last = lastLimit(context, limit.metric);
+    if (last !== undefined && limitKey(last) > key) return;
+  }
   const { recipients, next } = await peoplePage(context, after);
   for (const recipient of recipients) {
     const token = await signService({
@@ -341,6 +449,9 @@ async function deliverPage(
         repo: null,
         subject: {
           type: "AccountNotice",
+          ...(limit === undefined
+            ? {}
+            : { id: LIMIT + String(entity.accountId) + ":" + limit.metric }),
           title: notice.title,
           url: notice.url ?? planPage(entity),
         },
@@ -352,6 +463,7 @@ async function deliverPage(
         state: null,
         look: false,
         admin: false,
+        ...(limit?.level === 0 ? { settled: true } : {}),
         at: notice.at,
       },
     );
@@ -459,6 +571,7 @@ export {
   current,
   deliverPage,
   list,
+  monthOver,
   peoplePage,
   planPage,
   codespaceSave,

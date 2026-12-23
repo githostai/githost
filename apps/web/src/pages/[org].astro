@@ -135,7 +135,7 @@ const repoPage: Paged<AccountRepo> | null =
   {o.viewerRole === "owner" && !o.description && <p slot="aside" class="org-describe ink-links"><a href={`${orgSettingsPath(o.login)}#org-description`}>Say what {o.login} is</a></p>}
   <div class="stack-lg">
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-  {restored && <Flash variant="success" title="Done." focus>{o.login} is restored. Its agents come back stopped, a few at a time. Nothing they were doing goes on until someone starts each one, from its page under <a href={orgAgentsPath(o.login)}>Agents</a>. It then goes on with its conversation.</Flash>}
+  {restored && <Flash variant="success" title="Done." focus>{o.login} is restored. Its agents come back stopped, a few at a time. If {o.login} had computers, add them again under <a href={`${orgSettingsPath(o.login)}/runners`}>Runners</a> before you start its agents: started first, an agent that worked on one may run on githost's own machines instead. Then start each agent from its page under <a href={orgAgentsPath(o.login)}>Agents</a>. One that ran on githost goes on with its conversation, and one that worked on a computer keeps its goal and begins a new one.</Flash>}
   {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>The base permissions you chose may not be set, and may still be Read. Look in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
   {team !== null && (
     <section aria-labelledby="org-team-h" class="stack-sm">
