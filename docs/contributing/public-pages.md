@@ -41,6 +41,27 @@ The front page is served at `/` only to someone who isn't signed in (`strangerAt
 The front page's pictures move with the scroll. Each is drawn finished and its motion leads up to
 that, so with reduced motion or no JavaScript the page is whole and still.
 
+## The changelog
+
+[githost.ai/changelog](https://githost.ai/changelog) says what a person or an agent can newly do, in two or three plain
+sentences. Speed, polish and repairs get no entry. Each entry is a file in `apps/web/src/content/changelog/`.
+
+- **Write the entry as its feature merges.** It ships with the deploy that carries the feature. The guide should
+  say how to use the feature by then too.
+- **`date` is the day it went live on githost.ai, Pacific time.** If a deploy slips past midnight, change the date.
+- **`order` places an entry in its day,** 1 at the top. What most people would want to know goes first, so a new deploy's
+  entries go above the day's earlier ones, and those are renumbered.
+- **`added` marks the entry as new** to somebody who has looked before. Set it, in UTC, just before the deploy's commit is
+  picked: an earlier time can fall before somebody's last look, and then the entry never shows as new to them.
+- **The file's name is the entry's public address.** Never rename one that's live.
+- **`docs` links to the guide's section.** Renaming that heading breaks the link quietly.
+- **`shot` names a picture** ([how they're taken](checking-pages.md#pictures-for-the-changelog-and-features)). Its `alt` has
+  to be true of the desktop's and the phone's.
+- **Say what githost does,** and never what it lacked before, how it was built, or an issue's number. When a later change
+  makes an old entry untrue, correct the entry.
+
+After the deploy, open the page signed out, and check that each new entry, its picture and its guide link are there.
+
 ## Claims that are narrower than they read
 
 Each is true in a particular sense. Keep the sense if you reword it.
