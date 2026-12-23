@@ -23,7 +23,7 @@
 //               harbor/program's main fails with nobody on it; runner-pool's budget ran out under runner-cloud;
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
 //   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
-//
+//   a night     four agents pushing to harbor/host until morning, with SEED_NIGHT=1 (scripts/seed-night.ts)
 //   access      with SEED_ACCESS=1: people beside mara, different roles, a dozen keys, and names that look alike (below)
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
@@ -43,6 +43,7 @@ import {
   since as saidSince,
   title as longTitle,
 } from "./seed-long-issue.ts";
+import { minutesSinceTwo, NIGHT_AGENTS, nightActs } from "./seed-night.ts";
 import { longTranscript } from "./seed-transcript.ts";
 import { stated } from "../tests/runner/stated.ts";
 
@@ -60,6 +61,8 @@ const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
 /** Five messages and their answers in one morning, one to an agent eight deep (below). */
 const MORNING = process.env.SEED_MORNING === "1";
+/** Four agents at work in harbor/host all night, and what they did between two and three (scripts/seed-night.ts). */
+const NIGHT = process.env.SEED_NIGHT === "1";
 /** Who can change what, and who has which key, at the size of a real program (below). */
 const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
@@ -2378,6 +2381,64 @@ function coming(): void {
 }
 
 if (MORNING) morning();
+
+// ---- SEED_NIGHT=1: a busy night in harbor/host (scripts/seed-night.ts).
+function night(): void {
+  const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
+  // The day this seeds ends now and is about 17 hours long, so the whole night has to fit in it.
+  if (two < 215 || two > 680)
+    throw new Error(
+      "SEED_NIGHT=1 needs it to be between 5:35 AM and 1:20 PM where the browser is: set LOOK_ZONE to a zone where it is",
+    );
+  for (const [i, name] of NIGHT_AGENTS.entries()) {
+    const member = mate(name, "lead", "ended");
+    at(two + 285 - i, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    at(two + 280 - i, `start ${name}`, () => start(member));
+    at(two - 211 - i, `end ${name}`, async () => {
+      const s = String(sessions.get(name));
+      await crewSpend(name, 1.6 + i * 0.3, two - 211 - i);
+      await call(
+        "POST",
+        `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+        tok("lead"),
+      );
+      await take(s, { ok: true, kept: [] });
+    });
+  }
+  for (const act of nightActs()) {
+    const m = two - act.after;
+    at(m, `${act.who} at ${String(act.after)} past two`, async () => {
+      if ("issue" in act) {
+        await call(
+          "POST",
+          `/api/v3/repos/${HOST}/issues`,
+          await asAgent(act.who),
+          { title: act.issue, body: act.body },
+        );
+        return;
+      }
+      const author = { login: login(act.who), token: tok(act.who) };
+      const own = `agents/${act.who}`;
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      const there = git("branch", "-r").includes(`origin/${own}`);
+      git(
+        "checkout",
+        "-q",
+        "-B",
+        `seed/${act.who}`,
+        act.push === "own" && there ? `origin/${own}` : "origin/main",
+      );
+      commit(author, act.title, act.files, ago(m));
+      push(author, act.push === "main" ? "main" : own);
+    });
+    // The clock spreads what an act recorded up to the next act, so each has one a minute on to hold its time.
+    at(m - 1, "a minute goes by", async () => undefined);
+  }
+}
+if (NIGHT) night();
 
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
