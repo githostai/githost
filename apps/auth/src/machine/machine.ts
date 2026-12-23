@@ -210,8 +210,11 @@ const NATIVE_ID = /^[A-Za-z0-9-]{8,64}$/;
 const RUNNER_PREFIX = "machine:";
 /** An agent at work asks at every message, so when a machine was last used is kept this often, ms. */
 const USED_EVERY = 15 * 60_000;
-/** The agents a machine keeps as used there: past it, the one that was there longest ago goes. */
-const MAX_USED = 20;
+/**
+ * The agents a machine keeps as used there (about 4 KB): past it, the one that was there longest ago goes. More than anybody
+ * runs at once on one computer, or each let go would be written again at its next message.
+ */
+const MAX_USED = 100;
 /** Machines one person keeps; past it, the oldest unasked goes, else the oldest. */
 const MAX_MACHINES = 100;
 

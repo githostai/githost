@@ -6,13 +6,12 @@
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
+import MachineAgents from "../../../../components/runners/MachineAgents.astro";
 import MachineFacts from "../../../../components/runners/MachineFacts.astro";
-import Time from "../../../../components/Time.astro";
-import Who from "../../../../components/Who.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { answerMachine, readMachine, removeMachine, usesOf } from "../../../../lib/account/machines";
 import { withAdders } from "../../../../lib/account/runners";
-import { agentsPath, settingsPath } from "../../../../lib/format";
+import { agentsPath, plural } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -51,6 +50,10 @@ if (m === null) return Astro.rewrite("/404");
 const uses = usesOf(m);
 const { nameOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
 const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId) }));
+/** Removing the computer loses who was used on it, so the question says whose tokens to end first. */
+const named = used.flatMap((u) => (u.by === null ? [] : [u.by])).slice(0, 5);
+const unnamed = used.length - named.length;
+const whose = new Intl.ListFormat("en").format([...named, ...(unnamed > 0 ? [plural(unnamed, named.length > 0 ? "other agent" : "agent")] : [])]);
 const note = flash(Astro.url);
 const removing = Astro.url.searchParams.get("confirm") === "remove";
 // What a yes given before the question named it doesn't cover: one button adds it, and nobody is asked again.
@@ -75,16 +78,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       <MachineFacts machine={m} last={used[0]} />
       <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
       <p><strong>If you don't recognize it,</strong> somebody may have {used.length === 0 ? "an agent's token" : used.length === 1 ? "the token of the agent used on it" : `the tokens of the ${String(used.length)} agents used on it`}. {used.length === 0 ? "" : used.length === 1 ? "End that token. " : "End each one's. "}Removing the computer here doesn't do that.</p>
-      {used.length > 0 && (
-        <ul class="tr-used" aria-label={`Agents used on ${m.name}`}>
-          {used.map((u) => (
-            <li>
-              <span class="tr-used-who">{u.by === null ? "An agent that's gone" : <Who name={u.by} kind="Bot" />} <span class="tr-used-at"><Time at={u.at} /></span></span>
-              {u.by !== null && <Button size="sm" href={`${settingsPath("tokens")}?${new URLSearchParams({ for: u.by })}`} aria-label={`See ${u.by}'s tokens`}>See its tokens</Button>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {used.length > 0 && <MachineAgents name={m.name} used={used} />}
       {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
     </section>
 
@@ -183,7 +177,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
                 <li><strong>Stays on githost:</strong> what was sent already, until you delete it from its session's page.</li>
                 <li><strong>Goes with it:</strong> your answer for this computer, and any yes you gave for one agent alone on it.</li>
                 <li><strong>Stays:</strong> a no for one agent alone. Change that on the agent's page, under Its transcripts.</li>
-                <li><strong>Agents there keep their access.</strong> This only takes the computer, and your answers about transcripts, off your list.</li>
+                <li><strong>Agents there keep their access,</strong> and this page's list of them goes.{used.length > 0 && <> If the computer isn't yours, first end the tokens of {whose}, <a href="#tr-known-h">listed above</a>.</>}</li>
               </Fragment>
             </Confirm>
           )}
@@ -199,11 +193,6 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-d { margin: 0; color: var(--fg-muted); }
   .tr-known > p, .tr-known > h2 { margin: 0; }
   .tr-known > p + p { margin-top: var(--space-inline); }
-  .tr-used { list-style: none; margin: var(--space-inline) 0 0; padding: 0; }
-  .tr-used > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline); padding-block: var(--space-inline); border-top: 1px solid var(--border-muted); }
-  .tr-used-who { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-  .tr-used-at { font-size: var(--text-sm); color: var(--fg-muted); }
-  .tr-used + p { margin-top: var(--space-inline); }
   /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
   .tr-facts { margin: var(--gap-section) 0 0; }
   .tr-facts > div { padding: var(--pad-sheet); }

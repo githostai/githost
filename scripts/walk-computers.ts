@@ -51,8 +51,15 @@ export default async function walk(w: Walk): Promise<void> {
     /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*See its tokens.*harbor\/reviewer.*See its tokens/,
   );
   await four("computer");
+  await main.getByRole("link", { name: "Remove computer…" }).click();
+  await page.waitForURL(/confirm=remove/);
+  await says(
+    "removing it names whose tokens to end first",
+    /first end the tokens of harbor\/release-notes-old and harbor\/reviewer, listed above/,
+  );
+  await four("remove");
   await main
-    .getByRole("link", { name: "See harbor/release-notes-old's tokens" })
+    .getByRole("link", { name: "See its tokens (harbor/release-notes-old)" })
     .click();
   await page.waitForURL(/\/settings\/tokens\?for=/);
   await says("the link lands on that agent's tokens", /release-notes-old/);
