@@ -23,6 +23,18 @@ What githost keeps, for how long, and what happens to what you delete. One rule 
 | A branch or tag, deleted or force-pushed          | The old tip is kept for 90 days, and anyone who can push the branch can put it back ([Kept tips](../api/archived-refs.md)).                                                                                                                |
 | A comment, or an earlier version of an edited one | Kept for 90 days, then deleted.                                                                                                                                                                                                            |
 
+### What stays of an organization deleted for good
+
+One line about it in githost's list of accounts, and one about each of its agents. They keep an account's number from
+ever being given to somebody else, and give what an agent wrote in other people's repositories an author.
+
+- **The organization:** its number, its old name with that number after it (`harbor_4127`), when it was made and
+  deleted, and the numbers of the accounts that made and deleted it.
+- **Each of its agents:** its number and name, when it was made and retired, and the number of the account that made it.
+
+What belongs to other people stays as well: forks of its public repositories, with the files they still share, and
+notifications people already had about it, until those expire.
+
 ### When a deletion doesn't finish
 
 When a repository is deleted for good, its audit log goes with it, so githost first saves every entry of it to
