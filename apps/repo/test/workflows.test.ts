@@ -706,14 +706,14 @@ describe("a hook on an issue", () => {
       await react(w);
       return { runs: runs(w), comments: comments(w) };
     });
-    expect(got.runs.filter((r) => r.hook === "ours")).toMatchObject([
+    expect(got.runs.filter((r) => r.hook === "triage/ours")).toMatchObject([
       {
         outcome: "skipped",
         message: expect.stringContaining('add from: "anyone"') as unknown,
       },
     ]);
     expect(
-      got.runs.filter((r) => r.hook === "everyones").map((r) => r.outcome),
+      got.runs.filter((r) => r.hook === "triage/everyones").map((r) => r.outcome),
     ).toEqual(["pass", "pass"]);
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
@@ -1214,7 +1214,7 @@ describe("making another branch the default", () => {
           "next's mods can't be registered: triage.ts",
         ) as unknown,
       },
-      null,
+      [],
     ]);
   });
 });
@@ -1572,7 +1572,7 @@ describe("a push", () => {
     expect(got).toEqual([
       ["triage/some", "pass", "some: truncated true"],
       [
-        "docs",
+        "triage/docs",
         "cut",
         expect.stringContaining("couldn't see all of this push") as unknown,
       ],
@@ -2387,7 +2387,7 @@ describe("a hook that starts the agent the event names", () => {
       await react(w);
       await starting(w);
       return {
-        message: runs(w).find((r) => r.hook === "go")?.message,
+        message: runs(w).find((r) => r.hook === "triage/go")?.message,
         sent: w.sent,
       };
     });
@@ -2411,7 +2411,7 @@ describe("a hook that starts the agent the event names", () => {
         { key: sent?.key ?? "", session: "s1", why: null },
         Date.now(),
       );
-      expect(runs(w).find((r) => r.hook === "go")?.message).toBe(
+      expect(runs(w).find((r) => r.hook === "triage/go")?.message).toBe(
         "asked githost to start octo/fixer (session s1)",
       );
     });
@@ -3180,7 +3180,7 @@ describe("who reads what a mod's run said", () => {
     await inWorld(quiet, async (w) => {
       await land(w, quiet, landedBy(ADMIN));
       const { sql } = w.access.context;
-      const registered = PushHooksSql.selectMod(sql, "triage.ts");
+      const registered = PushHooksSql.selectMods(sql);
       const now = Date.now();
       const run = {
         ref: "",
@@ -3191,7 +3191,7 @@ describe("who reads what a mod's run said", () => {
         outcome: "pass",
         message: null,
         ms: 1,
-        bundle: registered?.bundle ?? null,
+        bundle: registered[0]?.bundle ?? null,
       } as const;
       const put = (runs: readonly Partial<Run>[], at = now) =>
         PushHooksSql.insertRuns(
@@ -3203,7 +3203,7 @@ describe("who reads what a mod's run said", () => {
       const found = (
         drafts = false,
         at = now,
-        r = registered === null ? [] : [registered],
+        r = registered,
       ) => PushHooksSql.selectFailed(sql, r, drafts, at).map((x) => x.seq);
       put([
         {},
@@ -3228,9 +3228,7 @@ describe("who reads what a mod's run said", () => {
         found(
           true,
           now,
-          registered === null
-            ? null
-            : { ...registered, bundle: "e".repeat(40) },
+          registered.map((m) => ({ ...m, bundle: "e".repeat(40) })),
         ),
       ).toEqual([]);
       // Found by the hook, never by reading every run.
@@ -3932,7 +3930,7 @@ describe("a hook that may call out", () => {
       // Again, as a queue may: nothing more is done, and the run isn't begun again.
       await endWith(w, outAndIn, m.run, began);
       expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
-      expect(outcomes(w)).toEqual(["triage/here pass", "out pass"]);
+      expect(outcomes(w)).toEqual(["triage/here pass", "triage/out pass"]);
       await react(w);
       expect(comments(w).map((c) => c.body)).toEqual([
         modLine("triage/out", "issues.labeled", "wren", "ada") + "\n\nLabeled",
@@ -3969,7 +3967,7 @@ describe("a hook that may call out", () => {
         message: expect.stringContaining("isn't run again") as unknown,
       });
       await endWith(w, outAndIn, m.run, second);
-      expect(outcomes(w)).toContain("out stopped");
+      expect(outcomes(w)).toContain("triage/out stopped");
     });
   });
 
@@ -4150,7 +4148,7 @@ describe("a hook that may call out", () => {
       PushHooksRuns.end(w.access.context, { run: m.run, gaveUp: "gave up" });
       expect(outcomes(w)).toContain("triage/out running");
       await endWith(w, outAndIn, m.run, began);
-      expect(outcomes(w)).toContain("out pass");
+      expect(outcomes(w)).toContain("triage/out pass");
 
       const next = await setOff(w);
       ran(await PushHooksRuns.begin(w.access, next));
@@ -4187,7 +4185,7 @@ describe("a hook that may call out", () => {
       expect(runs(w).find((r) => r.hook === "triage/out")).toMatchObject({
         outcome: "skipped",
         message: expect.stringMatching(
-          /octo\/mate, who put register.ts in place, was stopped by octo/,
+          /octo\/mate, who put triage.ts in place, was stopped by octo/,
         ) as unknown,
       });
     });

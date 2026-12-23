@@ -276,7 +276,7 @@ describe("schedule hooks", () => {
       const m = JSON.parse(runs[0]?.payload ?? "") as ScheduleMessage;
       expect(m.due.map((d) => d.hook).sort()).toEqual([
         "triage/hourly",
-        "stale",
+        "triage/stale",
       ]);
       for (const s of PushHooksSchedule.scheduled(sql))
         expect(s.next).toBeGreaterThan(now);
