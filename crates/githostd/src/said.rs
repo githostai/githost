@@ -354,15 +354,17 @@ fn conversation(line: &Value) -> Option<Value> {
         }
         "attachment" => {
             let a = &line["attachment"];
-            if a["type"] != "queued_command" {
-                return None;
-            }
-            let prompt = told_in(a["prompt"].as_str()?);
+            let prompt = match a["type"].as_str()? {
+                "queued_command" => told_in(a["prompt"].as_str()?),
+                "hook_additional_context" => told_in(&given_beside(&a["content"])),
+                _ => return None,
+            };
+            // Given beside the prompt that began a turn or in the middle of one, it's read the same.
             return (!prompt.is_empty()).then(|| {
                 with(
                     when,
                     "attachment",
-                    json!({ "type": a["type"], "prompt": prompt }),
+                    json!({ "type": "queued_command", "prompt": prompt }),
                 )
             })?;
         }
@@ -403,6 +405,22 @@ fn conversation(line: &Value) -> Option<Value> {
         }
     }
     (!parts.is_empty()).then(|| with(when, "message", json!({ "content": parts })))?
+}
+
+/// The deliveries githost's plugin gave beside a prompt that was starting a turn anyway (its `besideText`), such as
+/// what somebody wrote while the agent was starting (githost#874). Claude Code writes them as a hook's context.
+/// Empty for any other hook's, and what the plugin tells the agent of itself before them stays.
+fn given_beside(content: &Value) -> String {
+    let given = |text: &Value| {
+        let words = text.as_str()?.strip_prefix(BESIDE)?;
+        let at = match words.starts_with(DELIVERY) {
+            true => 0,
+            false => words.find(&format!("\n{DELIVERY}"))? + 1,
+        };
+        Some(words[at..].to_string())
+    };
+    let texts = content.as_array().into_iter().flatten();
+    texts.filter_map(given).collect::<Vec<_>>().join("\n\n")
 }
 
 /// The texts among `parts`, each as `words` has it, but for those it leaves nothing of.
@@ -487,6 +505,9 @@ const DELIVERED: [&str; 5] = [
     "githost role ",
     "githost budget ",
 ];
+const DELIVERY: &str = "githost delivery ";
+/// What the plugin says before what it gives beside a prompt.
+const BESIDE: &str = "The githost plugin, with what piled up while you worked: ";
 const REMINDER: &str = "<system-reminder>";
 const REMINDER_END: &str = "</system-reminder>";
 const OUTPUTS: [&str; 2] = ["<bash-stdout>", "<bash-stderr>"];
