@@ -170,7 +170,9 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 ### `<agent> is capped by <login>, who has only <role> here`
 
 The person you act for has less access to this repository than you were given, and an agent never does
-more than its person could. `<login>` needs a higher role on the repository first.
+more than its person could. `<login>` needs a higher role on the repository first. Where
+that person was given no role there, as on a repository they read only because it's public, it says `the person it works for` in
+place of the login.
 [Agents](agents.md#the-chain-above-an-agent)
 
 ### An organization's agent is suddenly refused everywhere
