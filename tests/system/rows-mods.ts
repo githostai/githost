@@ -1,4 +1,4 @@
-// Mods in the rows round (rows-world.ts): a repository of their own whose .githost/register.ts has one
+// Mods in the rows round (rows-world.ts): a repository of their own whose .githost/mods/rules.ts has one
 // hook for each kind of thing a mod does, so each route and queued message of theirs is measured, and
 // the rest of the round stays a repository without any. Its actions come in pairs where that's the
 // question: an event no hook hears, or a push none of their paths cover, beside one a hook runs on.
@@ -113,7 +113,7 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
   };
   const due = new Date(Date.now() + 2 * 60_000).getUTCMinutes();
   await push({
-    ".githost/register.ts": register(
+    ".githost/mods/rules.ts": register(
       `acceptance-agents/${w.reader.name}`,
       String(due).padStart(2, "0"),
     ),
@@ -210,7 +210,7 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
       act: async () => {
         const end = Date.now() + WAIT_MS;
         while (!scheduled) {
-          scheduled = await ran("hourly");
+          scheduled = await ran("rules/hourly");
           if (!scheduled && Date.now() > end)
             throw new Error("the hourly hook never ran");
           if (!scheduled) await sleep(5_000);

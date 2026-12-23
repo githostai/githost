@@ -3118,7 +3118,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let names: Vec<String> = w.iter().map(|w| w.name.clone()).collect();
             hooks.refs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pushhooks::changes(db, &spec, w))).unwrap_or_else(|_| {
                 eprintln!("receive {repo}: push-hook changes panicked; every matcher cut");
-                names.into_iter().map(|name| pushhooks::RefChanges { name, changes: Vec::new(), cut: (0..n).collect() }).collect()
+                names.into_iter().map(|name| pushhooks::RefChanges { name, changes: Vec::new(), cut: (0..n).collect(), gone: false }).collect()
             });
             timing!("receive {repo}: push-hook changes of {} refs in {:?}", hooks.refs.len(), th.elapsed());
         }

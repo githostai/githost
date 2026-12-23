@@ -1,27 +1,84 @@
 // The push hooks aspect's typed client (backend-client): one function per route in
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
+import { HttpError } from "@githost/lib/http-error";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Listing, ModSecretGrant, PastTrial, Trial } from "./pushhooks.ts";
+import type { RegisteredHook, ModsPermissions } from "@githost/hooks/types";
+import type {
+  Landed,
+  Listing,
+  ModSecretGrant,
+  PastTrial,
+  Trial,
+} from "./pushhooks.ts";
 
-/** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
+// ---- a repository's object still on deploy 59, for the few minutes a deploy takes: out after 60 (githost#931) ----
+
+/** Its one file, and what its secrets and trials don't name. */
+const OLDER_FILE = "register.ts";
+
+interface OlderListing extends Omit<Listing, "mods"> {
+  readonly registration: {
+    readonly bundle: string | null;
+    readonly hooks: readonly RegisteredHook[];
+  } | null;
+  readonly permissions: ModsPermissions | null;
+  readonly landed: Landed | null;
+}
+
+/** `got` as this version answers it: the one file is one mod. */
+function listingOf(got: Listing | OlderListing): Listing {
+  if ("mods" in got) return got;
+  const { registration, permissions, landed, ...rest } = got;
+  return {
+    ...rest,
+    mods:
+      registration === null || registration.bundle === null
+        ? []
+        : [
+            {
+              file: OLDER_FILE,
+              path: `.githost/${OLDER_FILE}`,
+              bundle: registration.bundle,
+              hooks: registration.hooks,
+              permissions: permissions ?? {},
+              landed,
+            },
+          ],
+  };
+}
+
+type OlderGrant = Omit<ModSecretGrant, "mods"> &
+  Partial<Pick<ModSecretGrant, "mods">>;
+
+type OlderTrial<T extends Trial | PastTrial> = Omit<T, "file"> & {
+  readonly file: Omit<Trial["file"], "name"> &
+    Partial<Pick<Trial["file"], "name">>;
+};
+
+/** `GET /push-hooks?per_page=&before=`: the mods, the day's count, a page of runs. */
 async function listPushHooks(
   access: CollabAccess,
   repoId: number,
-  page: { readonly perPage?: number; readonly before?: number },
+  page: {
+    readonly perPage?: number;
+    readonly before?: number;
+    /** Each mod's code too, its lines and comments as the file has them. */
+    readonly code?: true;
+  },
 ): Promise<Listing> {
   const q = new URLSearchParams();
   if (page.perPage !== undefined) q.set("per_page", String(page.perPage));
   if (page.before !== undefined) q.set("before", String(page.before));
+  if (page.code === true) q.set("code", "1");
   const s = q.toString();
-  return (
-    await callRepo(
-      access,
-      repoId,
-      "GET",
-      "/push-hooks" + (s === "" ? "" : "?" + s),
-    )
-  ).json<Listing>();
+  const res = await callRepo(
+    access,
+    repoId,
+    "GET",
+    "/push-hooks" + (s === "" ? "" : "?" + s),
+  );
+  return listingOf(await res.json<Listing | OlderListing>());
 }
 
 /** `POST /push-hooks/start-answer`: auth's answer to a hook's `$.start`, recorded on its run (auth `pushhooks/start`). */
@@ -61,9 +118,10 @@ async function tryMod(
   repoId: number,
   body: unknown,
 ): Promise<Trial | PastTrial> {
-  return (await callRepo(access, repoId, "POST", "/push-hooks/try", body)).json<
-    Trial | PastTrial
-  >();
+  const got = await (
+    await callRepo(access, repoId, "POST", "/push-hooks/try", body)
+  ).json<OlderTrial<Trial> | OlderTrial<PastTrial>>();
+  return { ...got, file: { name: OLDER_FILE, ...got.file } };
 }
 
 /** `GET /push-hooks/secrets`: what the mods may send, and where; never a value. */
@@ -71,16 +129,42 @@ async function listModSecrets(
   access: CollabAccess,
   repoId: number,
 ): Promise<{ readonly secrets: readonly ModSecretGrant[] }> {
-  return (await callRepo(access, repoId, "GET", "/push-hooks/secrets")).json();
+  const { secrets } = await (
+    await callRepo(access, repoId, "GET", "/push-hooks/secrets")
+  ).json<{ readonly secrets: readonly OlderGrant[] }>();
+  return {
+    secrets: secrets.map((g) => ({ ...g, mods: g.mods ?? [OLDER_FILE] })),
+  };
 }
 
-/** `PUT /push-hooks/secrets/:name`: true when it's new. */
+/**
+ * Refuses to give a secret while the repository's object is on deploy 59, which doesn't read `mods`: it would give
+ * the secret to its one file, whichever mod was named. An object only moves on to newer code, so one that reads
+ * `mods` when it's asked still does when the secret comes.
+ */
+async function requireEachMod(
+  access: CollabAccess,
+  repoId: number,
+): Promise<void> {
+  const res = await callRepo(access, repoId, "GET", "/push-hooks/secrets");
+  const { eachMod } = await res.json<{ readonly eachMod?: true }>();
+  if (eachMod === undefined)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "githost is being updated and can't give a secret to one mod yet. Nothing was changed: try again in a few minutes",
+    });
+}
+
+/** `PUT /push-hooks/secrets/:name`: true when it's new. First requireEachMod: 2 calls. */
 async function grantModSecret(
   access: CollabAccess,
   repoId: number,
   name: string,
   body: unknown,
 ): Promise<boolean> {
+  await requireEachMod(access, repoId);
   const res = await callRepo(
     access,
     repoId,
