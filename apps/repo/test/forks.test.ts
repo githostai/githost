@@ -107,6 +107,7 @@ const tenant: Tenant.Port = {
   teamMembers: async () => ({ members: [], next: null }),
   approvers: () => Promise.resolve([]),
   owns: async () => false,
+  hasMember: async () => false,
   issueTypes: async () => [],
 };
 
@@ -2636,6 +2637,7 @@ describe("forks", () => {
                 stopped: null,
               }),
               owns: async (_org, account) => account === ORG_OWNER,
+              hasMember: async () => false,
             },
           };
           for (const [id, owner, sees] of [
