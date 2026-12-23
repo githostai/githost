@@ -553,6 +553,17 @@ function releaseHeld(sql: SqlStorage): JobRow[] {
     .toArray();
 }
 
+/** The wakes it holds, queued again: the sessions they'd have woken (link-actor.ts putDown). */
+function releaseWakes(sql: SqlStorage): string[] {
+  return sql
+    .exec<{ session: string }>(
+      "UPDATE jobs INDEXED BY jobs_leased SET state = 'queued', lease_until = NULL " +
+        "WHERE state = 'leased' AND kind = 'wake' RETURNING session",
+    )
+    .toArray()
+    .map((r) => r.session);
+}
+
 /** The keys waiting to be set in the machine (at most 100 a call: past it, the next container is asked to). */
 function selectKeys(sql: SqlStorage): JobRow[] {
   return sql
@@ -866,6 +877,7 @@ export {
   markDone,
   pruneDone,
   releaseHeld,
+  releaseWakes,
   selectDead,
   selectHeldStarts,
   selectCutWakes,
