@@ -1003,7 +1003,7 @@ describe("POST /commits", () => {
     const yes = await judge(null);
     expect(yes.made.ok).toBe(true);
     expect(yes.moved).toBe(true);
-    expect(yes.runs).toEqual([["no-notes", "pass"]]);
+    expect(yes.runs).toEqual([["triage/no-notes", "pass"]]);
   });
 
   it("tells watches each edited file's blob before and after, so an edit set back can settle as none", async () => {
