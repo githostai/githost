@@ -1623,6 +1623,28 @@ describe("RepoService POST /git/receive", () => {
     });
   });
 
+  it("keeps the first line of what a push brought beside it in the log, as the engine read it", async () => {
+    const r = await repository("private");
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        tips: [
+          { oid: A, kind: "commit", peeled: null, subject: "Show the tides" },
+        ],
+      }),
+    );
+    await push(
+      await pushClaim(OWNER),
+      r.name,
+      [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
+      engine,
+    );
+    expect(
+      await sql(r.repoId, (s) =>
+        s.exec("SELECT ref, title FROM ref_log ORDER BY seq").toArray(),
+      ),
+    ).toEqual([{ ref: "refs/heads/main", title: "Show the tides" }]);
+  });
+
   it("bounds what one push fans out to: a push of many tags records none for them, and says so", async () => {
     const r = await repository("private");
     const { engine } = fakeEngine((h) => stored(h));

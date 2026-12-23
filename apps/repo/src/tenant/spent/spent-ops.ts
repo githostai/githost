@@ -112,6 +112,23 @@ function boundsOf(params: URLSearchParams, now: number): number[] {
   return at;
 }
 
+/** `?of=`: which of the days between `bounds` the agents and goals are of, the first 0; all of them without it. */
+function ofDay(
+  params: URLSearchParams,
+  bounds: readonly number[],
+): number | undefined {
+  const text = params.get("of");
+  if (text === null) return undefined;
+  const day = Number(text);
+  if (!Number.isSafeInteger(day) || day < 0 || day > bounds.length - 2)
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "of: one of the days between at's instants, the first 0",
+    });
+  return day;
+}
+
 /** A row's quarters summed into the days between `bounds`. */
 function sumIn(
   quarters: SpentSql.Quarters,
@@ -154,25 +171,72 @@ const goalsIn = (
     ([goal, s]) => ({ goal, ...s }),
   );
 
+/** `?spent_since=`: a quarter hour's start within the days kept. */
+function sinceOf(text: string, now: number): number {
+  const at = Number(text);
+  if (
+    !Number.isSafeInteger(at) ||
+    at % SpentSql.QUARTER_MS !== 0 ||
+    at > now ||
+    at < now - SpentSql.DAYS * SpentSql.DAY_MS
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "spent_since: an instant on a quarter hour, within the days kept",
+    });
+  return at;
+}
+
+/**
+ * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, and
+ * what each of `listed` spent of it itself, for the page that lists them (githost#388). 2 rows read, and one each.
+ * Who may read it is the caller's to say.
+ */
+function spentSince(
+  sql: SqlStorage,
+  accountId: number,
+  listed: readonly number[],
+  at: number,
+): Spent.Since {
+  const spent = (quarters: SpentSql.Quarters): number =>
+    sumIn(quarters, [at, Number.POSITIVE_INFINITY]).microUsd;
+  const own = SpentSql.ownOf(sql, listed);
+  const quarters =
+    accountId === SpentSql.TEAM
+      ? SpentSql.team(sql)
+      : SpentSql.belowOf(sql, accountId);
+  return {
+    microUsd: spent(quarters),
+    own: listed.map((id) => spent(own.get(id) ?? {})),
+    since: SpentSql.since(sql),
+  };
+}
+
 /** GET /agents/spent: for the Tenant's owners, as Home's is. ≤ READ_ROWS read (spent.test.ts measures it). */
 function read(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
+  day: number | undefined,
   now: number,
 ): Spent.Val {
   StatusOps.requireAll(access);
-  return readOf(access.context.sql, bounds, now);
+  return readOf(access.context.sql, bounds, day, now);
 }
 
 function readOf(
   sql: SqlStorage,
-  bounds: readonly number[],
+  all: readonly number[],
+  day: number | undefined,
   now: number,
 ): Spent.Val {
+  // The lists are of one day where one was asked; the team's days are always all of them.
+  const bounds = day === undefined ? all : all.slice(day, day + 2);
   const agents = SpentSql.agents(sql, now, LOOK);
   const own = new Map([...agents].map(([id, a]) => [id, a.own]));
   return {
-    team: sumIn(SpentSql.team(sql), bounds),
+    team: sumIn(SpentSql.team(sql), all),
     since: SpentSql.since(sql),
     agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
       accountId,
@@ -191,8 +255,11 @@ export {
   SHOWN,
   boundsOf,
   heard,
+  ofDay,
   prune,
   read,
   readOf,
+  sinceOf,
+  spentSince,
   stepRows,
 };
