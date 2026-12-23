@@ -3583,6 +3583,148 @@ fn a_repositorys_wiki_is_cloned_beside_its_code_once_the_session_runs() {
     );
 }
 
+/// githost#942: on githost's own machine a session begins in the clone of its one repository, on its newest commits, so
+/// what the repository keeps for Claude Code is there from the first turn; the history follows. A resume goes on there
+/// though the agent was given another repository since, and in its own folder once the clone is gone.
+#[test]
+fn a_session_begins_in_the_clone_of_its_one_repository() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    let other = fake.repo("other");
+    let bare = fake.bare("work");
+    for n in 0..4 {
+        let made = git(
+            &bare,
+            &[
+                "commit-tree",
+                "main^{tree}",
+                "-p",
+                "main",
+                "-m",
+                &format!("change {n}"),
+            ],
+        );
+        git(&bare, &["update-ref", "refs/heads/main", &made]);
+    }
+    git(&bare, &["branch", "beside", "main~2"]);
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    let folder = c.folder("wren");
+    // It stays up, wherever it begins.
+    let stays = json!({ "stayAlive": true }).to_string();
+    let seed = support::tmp("stays");
+    git(&seed, &["clone", "-q", bare.to_str().unwrap(), "."]);
+    for at in [&seed, &folder] {
+        std::fs::create_dir_all(at).unwrap();
+        std::fs::write(at.join(".fake-claude.json"), &stays).unwrap();
+    }
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "change 4"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    let rows = || -> Vec<serde_json::Value> {
+        let text = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+        let all: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut all: Vec<_> = all
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| all.as_object().unwrap().values().cloned().collect());
+        all.sort_by_key(|r| r["startedAt"].as_i64());
+        all
+    };
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren-1",
+        "repos": [{ "url": code }], "begins_in": { "url": code } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let work = folder.join("work").canonicalize().unwrap();
+    let row = rows().pop().unwrap();
+    assert_eq!(row["cwd"], json!(work), "{row}");
+    let told = row.to_string();
+    assert!(told.contains("You begin in "), "{told}");
+    assert!(
+        told.contains("Wait for the history before you merge"),
+        "{told}"
+    );
+    assert_ne!(row["flags"]["strictMcp"], true, "{row}");
+    let until = Instant::now() + Duration::from_secs(60);
+    while work.join(".git/githost-history").exists() {
+        assert!(Instant::now() < until, "its history never came");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!work.join(".git/shallow").exists());
+    assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
+    assert_eq!(
+        git(&work, &["rev-parse", "origin/beside"]),
+        git(&bare, &["rev-parse", "beside"])
+    );
+
+    let stop = |id: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": id, "kind": "stop", "agent": agent, "session": session, "by": "owner" }),
+        );
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(a["ok"], true, "{a}");
+    };
+    let resume = |id: &str, session: &str, from: &str, native: &serde_json::Value| {
+        fake.push_job(json!({ "id": id, "kind": "resume", "agent": agent, "session": session, "resumes": from,
+            "native_id": native, "message": "Carry on.", "repos": [{ "url": code }, { "url": other }] }));
+        let a = ack_of(&fake, id, 60);
+        assert_eq!(
+            (&a["ok"], &a["resumed"]),
+            (&json!(true), &json!(true)),
+            "{a}"
+        );
+        a["native_id"].clone()
+    };
+    stop("b2", "s-wren-1");
+    let native = resume("b3", "s-wren-2", "s-wren-1", &a["native_id"]);
+    let at = |native: &serde_json::Value| {
+        rows()
+            .into_iter()
+            .find(|r| &r["sessionId"] == native)
+            .unwrap()["cwd"]
+            .clone()
+    };
+    assert_eq!(at(&native), json!(work));
+    stop("b4", "s-wren-2");
+    std::fs::remove_dir_all(&work).unwrap();
+    let native = resume("b5", "s-wren-3", "s-wren-2", &native);
+    assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+}
+
+/// In a repository of somebody its owner hasn't accepted, the session begins in the agent's own folder, and is told why
+/// the repository's settings aren't used (githost#942).
+#[test]
+fn a_strangers_settings_arent_used_and_the_agent_hears_why() {
+    let fake = Fake::start();
+    let code = fake.repo("work");
+    fake.agent("wren", "x");
+    let person = home();
+    let c = Contained::start_as(&fake, &person, &[("GITHOSTD_IDLE_SECS", "600")]);
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": { "login": "wren", "name": "Wren",
+        "email": "7+a@noreply.githost.test" }, "session": "s-wren-1", "repos": [{ "url": code }],
+        "begins_in": { "url": code, "stranger": "fork" } }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    assert!(told.contains("a fork of somebody else's"), "{told}");
+    assert!(
+        !told.contains("You begin in ") && !told.contains("enableAllProjectMcpServers"),
+        "{told}"
+    );
+    let folder = c.folder("wren").canonicalize().unwrap();
+    assert!(
+        told.contains(&format!("\"cwd\":\"{}\"", folder.display()))
+            || told.contains(&format!("\"cwd\": \"{}\"", folder.display())),
+        "{told}"
+    );
+}
+
 /// A wiki too large to bring unasked is said with how to get it; one an earlier session left is said and left as it
 /// is; and with none there's no folder and not a word.
 #[test]
