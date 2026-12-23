@@ -271,6 +271,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 | `--keep-live`                  | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
 | `--keep-images`                | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
 | `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,runner`. They have to be in the account's registry already.                                                               |
+| `--keep-disks`                 | Leaves [deleted codespaces' disks](#deleted-codespaces-disks) where they are this time. The next deploy without it removes them.                                                                             |
 | `--new-signing-keys`           | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
 | `--acceptance`                 | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
 | `--remove`                     | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
@@ -287,16 +288,16 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 
 The deploy checks none of this for you:
 
-- **Read every migration** between the live version and the new one. `/api/v3/meta` on the instance says which commit it
-  runs, as `githost_version`:
+- **See what it would change,** from a checkout of the commit you're about to deploy. This prints the commits since the one
+  the instance runs, each new migration, and the routes that came and went. It fails if a migration's number means something
+  else on the instance, since every object that recorded the old one would then refuse to start:
 
   ```sh
-  git log -p <githost_version>..HEAD -- ':(glob)**/migrations/**'
+  node scripts/selfhost/compare.ts githost.example.com
   ```
 
-  A new table or column is safe. One that drops or rebuilds a table needs a second look, since
-  [nothing goes back by itself](#sign-in-checked).
-
+- **Read every migration it lists.** A new table or column is safe. One that drops or rebuilds a table needs a second look,
+  since [nothing goes back by itself](#sign-in-checked).
 - **Run one deploy at a time.** Two at once can leave the Workers on different versions.
 - **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
   outage of Cloudflare's.
