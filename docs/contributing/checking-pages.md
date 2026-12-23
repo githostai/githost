@@ -63,6 +63,8 @@ each, are in `<folder>/trail`.
 `SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
 them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
 
+`LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
+
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
 of them can leave most out with `SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20`: about 30 agents, 15 pull requests and 15 issues.
 
