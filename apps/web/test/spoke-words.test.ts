@@ -199,6 +199,17 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     whenRead({ ...a, retired: true, asleep: true }, "mara"),
     "It was retired before it read this.",
   );
+  // Woken on a computer that's off, nobody has to start it: it reads this when that's back (githost#926).
+  assert.match(
+    whenRead(
+      {
+        ...a,
+        trouble: { kind: "fault", cause: "machine-lost", asleep: true, ...at },
+      },
+      "mara",
+    ),
+    /^Its computer is offline\. .*once that's back/,
+  );
   assert.match(
     whenRead(
       {
