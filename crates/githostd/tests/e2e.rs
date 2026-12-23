@@ -581,8 +581,20 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     fake.push_job(json!({ "id": "j3u", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2b", "by": "owner" }));
     assert_eq!(ack_of(&fake, "j3u", 60)["ok"], true);
 
+    // Restarted while it runs (githost/githost#888): one job ends it, and goes on with its conversation.
+    fake.push_job(json!({ "id": "j3v", "kind": "resume", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-2c", "resumes": "s-alice-2b", "native_id": native, "message": "Go on.", "by": "owner", "repos": [{ "url": url }] }));
+    assert_eq!(ack_of(&fake, "j3v", 60)["resumed"], true);
+    fake.push_job(json!({ "id": "j3w", "kind": "fresh", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-2d", "ends": "s-alice-2c", "resumes": "s-alice-2c", "native_id": native, "by": "owner", "repos": [{ "url": url }] }));
+    let a = ack_of(&fake, "j3w", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["ended"]["ok"], true, "{a}");
+    assert_eq!(a["resumed"], true, "{a}");
+    assert_eq!(a["native_id"].as_str(), Some(native.as_str()), "{a}");
+    fake.push_job(json!({ "id": "j3w2", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2d", "by": "owner" }));
+    assert_eq!(ack_of(&fake, "j3w2", 60)["ok"], true);
+
     // A resume this runner can't do starts fresh in the same folder, and says why.
-    fake.push_job(json!({ "id": "j3x", "kind": "resume", "agent": { "login": "alice" }, "session": "s-alice-3", "resumes": "s-alice-2b", "native_id": "00000000-0000-4000-8000-000000000000", "by": "owner" }));
+    fake.push_job(json!({ "id": "j3x", "kind": "resume", "agent": { "login": "alice" }, "session": "s-alice-3", "resumes": "s-alice-2d", "native_id": "00000000-0000-4000-8000-000000000000", "by": "owner" }));
     let a = ack_of(&fake, "j3x", 60);
     assert_eq!(a["ok"], true, "{a}");
     assert_eq!(a["resumed"], false, "{a}");

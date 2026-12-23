@@ -439,6 +439,17 @@ if (Astro.request.method === "POST") {
       return back({ failed: `That didn't work: ${e.message}.` });
     }
   }
+  // Restart (githost#888): running and taking nothing in, it ends and goes on with the same conversation.
+  if (action === "restart") {
+    const it = name.slice(name.indexOf("/") + 1);
+    try {
+      await agentAct(s, name, { kind: "restart" });
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Restarting ${it}. It goes on with the same conversation, and reads what was sent to it meanwhile.` })}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `${it} wasn't restarted: ${e.message}.` })}`, 303);
+    }
+  }
   // A paused agent goes on with the token it has: its owner's press, signed in (auth refuses others).
   if (action === "carry") {
     const until = longer(0, Date.now());

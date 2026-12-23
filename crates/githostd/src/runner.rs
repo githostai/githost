@@ -7951,9 +7951,19 @@ impl Runner {
                 return Ok(ended);
             }
         }
+        // Given the conversation it ends, it's restarted and goes on with it (githost/githost#888): ended here, it's
+        // resumed as one that was stopped is.
+        let next = if job.resumes.is_some() {
+            self.resume(&Job {
+                kind: "resume".into(),
+                ..job.clone()
+            })
+        } else {
+            self.start(job)
+        };
         // githost takes the old session as renewed only on `ended`, so it's said on a failed start
         // too: the old one ended all the same.
-        match self.start(job) {
+        match next {
             Ok(mut v) => {
                 v["ended"] = ended;
                 Ok(v)

@@ -1856,6 +1856,8 @@ export type AgentAct =
       readonly model: string | null | undefined;
       readonly effort: string | null | undefined;
     }
+  /** End its live session and go on at once with the same conversation, on the same goal (githost#888). */
+  | { readonly kind: "restart" }
   /** End its live session, and only that: it isn't suspended. */
   | { readonly kind: "end" }
   /** Take a person's Claude login back: end its session and turn its Remote Control off, so no later start has it. */
@@ -2118,6 +2120,18 @@ export async function agentAct(
         filesIn: started.filesIn ?? null,
         on: started.on ?? null,
       };
+    }
+    case "restart": {
+      const again = await onAccount(s, "auth restart session", (a) =>
+        SessionClient.startSession(a, ref, {
+          runner: null,
+          goal: null,
+          message: null,
+          fresh: true,
+          resume: true,
+        }),
+      );
+      return { ...none, session: again.id };
     }
     case "carry":
       await onAccount(s, "auth carry on", (a) =>
