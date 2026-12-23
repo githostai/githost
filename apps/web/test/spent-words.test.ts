@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   onWords,
+  landedWords,
   periodOf,
   refsIn,
   shareWords,
@@ -30,6 +31,37 @@ void describe("where the money went, in words", () => {
     assert.equal(periodOf("400").days, 7);
     assert.equal(shareWords(5, 12), "42%");
     assert.equal(shareWords(0.01, 12), "<1%");
+  });
+
+  void it("says what landed for an issue, and nothing where nothing did", () => {
+    const on = { kind: "issue", repository: "Ada/tides", number: 4 } as const;
+    const words = (pulls: number, commits: number, more = false) =>
+      landedWords(
+        on,
+        new Map([
+          [
+            "ada/tides#4",
+            {
+              repo: "ada/tides",
+              title: "Tides",
+              isPull: false,
+              state: "open",
+              landed: { pulls, commits, more },
+            } as const,
+          ],
+        ]),
+      );
+    assert.equal(
+      words(3, 1),
+      "3 pull requests merged, 1 commit on the default branch",
+    );
+    assert.equal(words(0, 0), undefined);
+    assert.equal(
+      words(0, 50, true),
+      "At least 50 commits on the default branch",
+    );
+    assert.equal(landedWords(on, new Map()), undefined);
+    assert.equal(landedWords({ kind: "none" }, new Map()), undefined);
   });
 
   void it("says who spent what went to a goal, and that others did too", () => {
