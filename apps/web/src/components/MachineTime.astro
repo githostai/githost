@@ -49,7 +49,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
 ---
 <section class="set-sec" id="machines" aria-labelledby="machines-h">
   <h2 id="machines-h">Cloud machines</h2>
-  <p class="set-sub">The time {whose} agents, codespaces and workflows spend on this githost's own machines. Time on {computer} isn't counted.{t.period === "2026-12" && " This month's amount has workflows from December 24 on."}</p>
+  <p class="set-sub">The time {whose} agents, codespaces and workflows spend on this githost's own machines. Time on {computer} isn't counted.{t.period === "2026-12" && " Workflows are in this month's amount since December 23, when githost began counting them."}</p>
   {reached && (
     <Flash variant="attention" title={`${month}'s limit is reached.`} live={false}>
       Nothing new starts on a cloud machine until <Time at={t.endsAt} format="moment" />, or until {ours ? <>{whose} limit is <a href="#machine-limit">raised</a></> : "whoever runs this githost raises the limit"}. Agents then carry on by themselves, and a codespace stays asleep until {org ? "someone opens" : "you open"} it. A workflow's jobs that haven't started fail, saying why, and can be re-run then. Until then, agents and jobs can run on {computer}.
