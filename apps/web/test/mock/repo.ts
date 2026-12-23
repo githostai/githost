@@ -3609,6 +3609,7 @@ export class RepoDomain {
             close: yes,
             triage: yes,
             lock: yes,
+            pin: yes,
             react: yes,
           },
           reactions: [],
@@ -3625,6 +3626,7 @@ export class RepoDomain {
           tail: [],
         },
         fresh: null,
+        pinned: [],
         freshLines: 0,
         reviews: [commented],
         // ada's standing review is her earlier approval, outside the window.
@@ -3814,6 +3816,7 @@ export class RepoDomain {
             close: yes,
             triage: yes,
             lock: yes,
+            pin: yes,
             react: yes,
           },
           reactions: [],
@@ -3834,6 +3837,7 @@ export class RepoDomain {
           tail: [],
         },
         fresh: null,
+        pinned: [],
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
@@ -6346,6 +6350,8 @@ const TENANTS: Record<
       url.pathname === `/reach/agent-keys/${String(BUILDER)}/uses`
     )
       return json({
+        accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: 7,

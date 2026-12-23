@@ -3461,6 +3461,7 @@ function readPullPage(
     },
     timeline: page.timeline,
     fresh: page.fresh,
+    pinned: page.pinned,
     reviews: windowReviews(access, number, page.timeline),
     verdicts: PullsSql.selectReviewerVerdicts(
       access.context.sql,

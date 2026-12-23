@@ -897,6 +897,10 @@ next request, and each is told why. If the repository is public, they can still 
 administrator has taken off an agent whose person doesn't administer the repository, only an administrator can give
 it a role again.
 
+**The saved keys it has** are listed there too, for whoever may see them: a repository's, and those a person or an
+organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for
+it. A key an organization gave a repository isn't listed, since every agent that writes there has it while it works there.
+
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
 From the API, give an agent that's already made more repositories:

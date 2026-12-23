@@ -1397,9 +1397,9 @@ mod carry_tests {
         let src = Repo::new("carry");
         let ours = src.commit("base.txt", "the base\n", "base");
         src.git(&["checkout", "-q", "-b", "side"]);
-        src.commit("head.txt", "the head's own file\n", "head");
         let file = "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
-        src.commit("film.mov", &format!("version https://git-lfs.github.com/spec/v1\noid sha256:{file}\nsize 12345\n"), "a file in LFS");
+        src.write("film.mov", &format!("version https://git-lfs.github.com/spec/v1\noid sha256:{file}\nsize 12345\n"));
+        src.commit("head.txt", "the head's own file\n", "head");
         let theirs = src.head();
         // The engine's copy: every object in one pack, under the repository's objects.
         let (url, seen) = crate::upload_tests::gateway();

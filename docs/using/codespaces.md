@@ -130,6 +130,18 @@ if you may, or who can. One that's running keeps running if it's your plan's min
 limit in dollars it saves its files and sleeps within about 20 minutes, so push what you'll need (see
 [Limits](limits.md#machine-time-in-a-month)).
 
+## By keyboard
+
+You can do a whole piece of work in a codespace's page without a mouse:
+
+- <kbd>Ctrl</kbd>+<kbd>`</kbd> goes to the terminal. Pressed again there, it puts the terminal away and takes you back
+  to where you were. <kbd>F6</kbd> leaves the terminal and keeps it open.
+- <kbd>Ctrl</kbd>+<kbd>P</kbd> (<kbd>⌘ P</kbd> on a Mac) finds a file by its name and opens it, ready to type in.
+- <kbd>Esc</kbd>, then <kbd>Tab</kbd>, leaves the editor. <kbd>Tab</kbd> alone indents.
+- In the files, the arrow keys move and open folders. <kbd>Shift</kbd>+<kbd>F10</kbd> opens a file's menu, to rename
+  or delete it.
+- In **Changes**, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘ Enter</kbd> on a Mac) commits.
+
 ## Your agents beside you
 
 A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the

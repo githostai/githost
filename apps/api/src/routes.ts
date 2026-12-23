@@ -5076,6 +5076,24 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "A comment pinned to the top of its conversation on the caller's seal (triage, or whoever opened it with a role there), and with Accept: …html+json its body as body_html (≤3): rest pinComment (≤6).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "204: a comment unpinned on the caller's seal: rest unpinComment (≤2).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions",
     accepts: [raw, anonymous],
