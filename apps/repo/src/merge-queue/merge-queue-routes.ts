@@ -39,7 +39,7 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 2,
     summary:
-      "Take the pull out of the queue (MANUAL): its enqueuer or author with pulls:write, anyone else with pulls:merge on the base. Every group behind it is rebuilt. 204, also when it wasn't queued.",
+      "Take the pull out of the queue (MANUAL): its enqueuer or author with pulls:write, anyone else with pulls:merge on the base. Every group behind it is rebuilt. Not in it yet, auto-merge, which would enter it, goes off. 204, also when there was nothing to take out.",
     // Rows: measured at most 126 R / 32 W past the floor (rows, system and api suites, 2026-12-20: api-2 126/32), and a quarter more.
     rows: { read: 170, written: 42 },
   },

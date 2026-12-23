@@ -20,12 +20,14 @@ interface Props {
   within?: string | undefined;
   /** It starts by itself after that, on what it was sent. */
   waits: boolean;
+  /** The owners of `org` have heard that it waits, so whoever reads this needn't tell them. */
+  told?: boolean | undefined;
 }
-const { ways, org = null, short, within = short, waits } = Astro.props;
+const { ways, org = null, short, within = short, waits, told = false } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
   <p class="ways-h">{waits ? `${short} starts as soon as it can use Claude.` : needsAWay(short)}</p>
-  {ways.length === 0 && org !== null && <p>An <a href={orgPeoplePath(org)} target="_blank" rel="noopener">owner of {org}</a> can connect a computer or add an Anthropic API key.</p>}
+  {ways.length === 0 && org !== null && <p>An <a href={orgPeoplePath(org)} target="_blank" rel="noopener">owner of {org}</a> can connect a computer or add an Anthropic API key.{waits && told && ` ${org}'s owners have been told that ${within} is waiting.`}</p>}
   {ways.length > 0 && <ul>
     {ways.map((w) => (
       <li>

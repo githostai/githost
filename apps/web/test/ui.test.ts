@@ -7542,7 +7542,7 @@ void describe("server rendering", () => {
     assert.equal(bio.status, 409);
     assert.match(
       bioPage,
-      /This description of ledger-bot changed while you were editing it\./,
+      /The description of ledger-bot changed while you were editing it\./,
     );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
@@ -9700,7 +9700,7 @@ void describe("server rendering", () => {
     assert.equal(refused.status, 422);
     assert.match(
       await refused.text(),
-      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\. Nothing was saved\. Paste the key again, whole, or make a new one\.</,
     );
   });
 

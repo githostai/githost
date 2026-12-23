@@ -184,6 +184,10 @@ function selectPending(
     .toArray();
 }
 
+/** Whether any home hasn't acked something. */
+const anyOut = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM views_out LIMIT 1").toArray().length > 0;
+
 /** Ack through `seq`: its items go. Whether any is left to send. */
 function ackThrough(sql: SqlStorage, home: number, seq: number): boolean {
   sql
@@ -792,6 +796,7 @@ function selectPublicWorkedIn(
 }
 
 export {
+  anyOut,
   REWORD_ACTED,
   latestActed,
   rewordActed,

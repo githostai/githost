@@ -201,6 +201,9 @@ async function receiveMergeAuto(
       access,
       message.number,
     );
+    // Turned off while the homes and the engine were asked: it enters nothing.
+    if (MergeSql.selectAutoMerge(access.context.sql, message.number) === null)
+      return;
     try {
       MergeQueueOps.enqueue(
         access,
@@ -237,6 +240,7 @@ async function receiveMergeAuto(
       acting: actingOf(access, answer),
       bypass: false,
       paths: answer.paths,
+      auto: true,
     },
     message.number,
     {

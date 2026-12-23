@@ -1,7 +1,7 @@
 ---
 title: "See the app your agent is running"
 date: "2026-12-22"
-order: 11
+order: 13
 added: "2026-12-22T18:16:01Z"
 docs:
   label: "Its machine"
