@@ -4,7 +4,7 @@
 // with nothing drained or waited for between.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import * as Acts from "../src/acts/acts.ts";
@@ -13,6 +13,7 @@ import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
+import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
@@ -776,6 +777,61 @@ describe("a repository that's an agent's own", () => {
     });
     expect(await remove(top, its.repoId, true)).toMatchObject({ status: 204 });
     expect(await roleOn(its.repoId, top)).toBe(404);
+  });
+
+  it("tells its person nothing of a role one of their agents gives or takes below it, which the audit log keeps", async () => {
+    const top = await begin();
+    const below = await begin([top]);
+    // Another of the person's, in no tree with them.
+    const beside = await begin();
+    const its = await create(top, "own-handed");
+    const access = `/reach/access/${String(its.repoId)}/${String(below.id)}`;
+    const said = vi.spyOn(ReachAgentToldOps, "tell").mockResolvedValue();
+    try {
+      const linesOf = (from: Reach.Role | null, by: number) =>
+        runInDurableObject(
+          env.TenantDomain.getByName("t" + String(PERSON)),
+          (instance: TenantDomain) => {
+            const context = instance.initContext(reads(env.directory));
+            if (context === undefined) throw new Error("not constructed");
+            return ReachAgentToldOps.deliveriesOf(context, {
+              type: "told/agent-role",
+              repoId: its.repoId,
+              accountId: below.id,
+              from,
+              to: from === null ? "write" : null,
+              by,
+              at: 1,
+            }).map((l) => l.to);
+          },
+        );
+      for (const from of [null, "write"] as const) {
+        expect(await linesOf(from, top.id)).toEqual([below.id]);
+        expect(await linesOf(from, beside.id)).toEqual([below.id]);
+        // From anybody else, they hear it.
+        expect(await linesOf(from, OTHER)).toEqual([below.id, PERSON]);
+      }
+    } finally {
+      said.mockRestore();
+    }
+    await asPerson(top, PERSON, "PUT", access, { role: "write" });
+    await asPerson(top, PERSON, "DELETE", access, null);
+    const kept = await inTenant((sql) =>
+      sql
+        .exec<{ entry: string }>(
+          "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'role' " +
+            "AND json_extract(entry, '$.who.id') = ? AND json_extract(entry, '$.on.id') = ? ORDER BY seq",
+          below.id,
+          its.repoId,
+        )
+        .toArray()
+        .map((r): unknown => JSON.parse(r.entry)),
+    );
+    const by = { kind: "agent", id: top.id };
+    expect(kept).toMatchObject([
+      { by, before: null, after: { role: "write" } },
+      { by, before: { role: "write" }, after: null },
+    ]);
   });
 
   it("says which agent made it, on itself and in its People list, for good; nothing for a person's", async () => {
