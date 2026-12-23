@@ -102,6 +102,7 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/org-gone": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with the organization's deletion: nobody can reach its computers' page from then on, so nothing else would remove them, and each would keep a credential that works again if the organization were restored. A page a step, each removed through revokeRow, as any removal is; the next page is queued while there may be more. Idempotent: a removed computer isn't found again, and it does nothing once the organization is restored.",
     cost: 0,
     // As runner/added-by's page, and the mark read: 31 R, 24 W for two (token-computers.test.ts).
