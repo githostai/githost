@@ -200,11 +200,11 @@ your phone too. The page shows the whole command or change. Whoever answers firs
 Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
 too.
 
-| Where the agent runs                                          | Answering from githost                                                           |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost                          |
-| In a window you opened yourself                               | Off, until you turn it on there                                                  |
-| On githost's own machines                                     | Nothing to answer: Claude Code refuses there what your settings say to ask about |
+| Where the agent runs                                          | Answering from githost                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
+| In a window you opened yourself                               | Off, until you turn it on there                         |
+| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
 
 On your own computer, [update `githost-runner`](agents.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
