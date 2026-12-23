@@ -382,6 +382,7 @@ async function main(): Promise<void> {
             base: mid.base,
             manifest,
             work: join(work, `on-${label}`),
+            partway: true,
           }),
         );
         written = await read(`snap-${label}-on`);
@@ -435,6 +436,7 @@ async function main(): Promise<void> {
         base: after.base,
         manifest,
         work: join(work, "on"),
+        partway: false,
       })),
       ...(await more.goOn()),
     ]);

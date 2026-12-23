@@ -21,6 +21,17 @@ const STATES = [
 ] as const;
 type State = (typeof STATES)[number];
 
+/** A repository whose mod keeps `kept/` as it is. */
+export const MODDED = "uporg/modded";
+/** Where a mod is before githost#573, and still answers from until it's moved. */
+const MOD_FILE = ".githost/register.ts";
+const MOD = `export function register(on) {
+  on("pre-receive", { paths: ["kept/**"] }, function keep() {
+    return { refuse: "kept/ stays as it is" };
+  });
+}
+`;
+
 const field = (o: unknown, ...keys: readonly string[]): unknown =>
   keys.reduce<unknown>((v, k) => Reflect.get(Object(v), k), o);
 
@@ -44,6 +55,7 @@ const PARTS: readonly string[] = [
   "deliveries",
   "pull request",
   "fork",
+  "mod",
   "watches",
   "granted",
   "granted-all",
@@ -440,6 +452,35 @@ export async function seedMore({
       return (await forkTip()) === now
         ? []
         : ["the fork isn't at its parent's main after taking it in"];
+    });
+
+    // ---- A repository with a mod, which carry-on.ts pushes to ----
+    const modded = `/api/v3/repos/${MODDED}`;
+    await asHal.json("POST", "/api/v3/orgs/uporg/repos", {
+      body: { name: "modded", auto_init: true },
+      ok: [201],
+    });
+    await asHal.json("PUT", `${modded}/contents/${MOD_FILE}`, {
+      body: {
+        message: "A mod",
+        content: Buffer.from(MOD).toString("base64"),
+        branch: "main",
+      },
+      ok: [200, 201],
+    });
+    // One file's hooks before githost#573, and every mod's since.
+    reads.set("mod", async () => {
+      const got = await asHal.json("GET", `${modded}/push-hooks?per_page=1`);
+      const mods = field(got, "mods") ?? [field(got, "registration")];
+      return (Array.isArray(mods) ? mods : []).flatMap((m) => {
+        const hooks = field(m, "hooks");
+        return Array.isArray(hooks)
+          ? hooks.map((h) => ({
+              hook: String(field(h, "name")).split("/").at(-1),
+              event: field(h, "event"),
+            }))
+          : [];
+      });
     });
 
     // ---- Two watches: paths, and one that answers once ----
