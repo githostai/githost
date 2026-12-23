@@ -26,6 +26,7 @@ async function questionsOut(
     named.accounts.get(by)?.login ?? null;
   return (q) => ({
     id: q.id,
+    session: q.session,
     held: q.held,
     state: q.state,
     can: q.can,

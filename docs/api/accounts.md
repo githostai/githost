@@ -470,7 +470,7 @@ somebody's own computer or codespace only that person. Never an agent.
 | `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.                                                                                                 |
 | `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?, replies?}`: `yes`, `no`, `reply` or `back`, as the question's `can` allows. `words`, only with a no, are for the agent to act on. `replies` go with a reply. |
 
-Each question has the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
+Each question has the `session` it was asked in, the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
 answered here. **A yes allows it once, and it runs at once**, so read all of `input` and `folder` first. `input` can hold
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.

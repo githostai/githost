@@ -203,7 +203,7 @@ interface QuestionNotice {
 /** One as a person who may answer it reads it. */
 interface QuestionView extends Omit<
   QuestionVal,
-  "session" | "live" | "step" | "words" | "digest"
+  "live" | "step" | "words" | "digest"
 > {
   /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
   readonly digest: string | null;
