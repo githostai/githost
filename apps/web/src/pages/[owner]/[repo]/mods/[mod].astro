@@ -7,11 +7,9 @@
  *
  * Calls: the repository (2). The trial is an island's (LateModTrial). A post: the repository, then the commit (1).
  */
-import Button from "../../../../components/Button.astro";
-import Coming from "../../../../components/Coming.astro";
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
-import LateModTrial from "../../../../components/repo/LateModTrial.astro";
+import ModOffer from "../../../../components/repo/ModOffer.astro";
 import ModsFrame from "../../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../../lib/can";
 import { failure } from "../../../../lib/collab-forms";
@@ -42,50 +40,13 @@ if (Astro.request.method === "POST") {
     error = failure(e);
   }
 }
-const lines = code.trimEnd().split("\n").length;
 ---
 <ModsFrame settings repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
-  <div class="stack-lg offer">
-    <section class="offer-sec" aria-labelledby="would">
-      <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
-      <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
-      <div class="panel panel-pad">
-        <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
-      </div>
-    </section>
-    <div>
-      <dl class="offer-facts">
-        <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
-        <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
-      </dl>
-    </div>
-    <form method="post" action={here} class="offer-add">
-      <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
-      <Button type="submit" class="offer-anyway">Add it anyway</Button>
-      <p class="small muted">{target.kind === "branch" ? <><code>{branch}</code> is protected, so this puts the file on a new branch for you to open a pull request from. Whoever merges it answers for what the mod does.</> : <>Commits <code>.githost/mods/{mod.file}</code> to <code>{branch}</code>. You answer for what the mod does, and can change it or take it out at any time.</>}</p>
-    </form>
-    <details class="offer-code">
-      <summary>Read its code, {lines} lines</summary>
-      <pre tabindex="0"><code>{code}</code></pre>
-    </details>
-  </div>
+  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} />
 </ModsFrame>
 <style>
-  .offer { margin-top: var(--space-parts); }
   .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
-  .offer-facts { display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; max-width: var(--measure); }
-  .offer-facts dt { font-weight: var(--fw-medium); }
-  .offer-facts dd { margin: 0; }
-  .offer-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
-  .offer-add { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
-  /* A trial that failed (LateModTrial): adding it is still there to press, and no longer the page's advice.
-     global: Button's own element, and the island's. */
-  .offer-add > :global(.offer-anyway) { display: none; }
-  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-go) { display: none; }
-  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-anyway) { display: inline-flex; }
-  .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
-  .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-surface); }
 </style>

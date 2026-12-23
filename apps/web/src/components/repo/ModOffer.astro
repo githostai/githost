@@ -1,0 +1,69 @@
+---
+/**
+ * What's said of one of the offered mods on its own page (githost#881): what it would do here if it ran now, what it
+ * writes, when to leave it out, the button that adds it, and its code. The page owns the POST. Where the trial
+ * fails, adding it is still there to press, and no longer what the page advises.
+ *
+ * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} />
+ */
+import Button from "../Button.astro";
+import Coming from "../Coming.astro";
+import type { Offered } from "../../lib/repo/mods-offered";
+import LateModTrial from "./LateModTrial.astro";
+
+interface Props {
+  mod: Offered;
+  /** Its file, as the reader would add it. */
+  code: string;
+  repoId: number;
+  /** owner/name. */
+  name: string;
+  /** The default branch, by its short name. */
+  branch: string;
+  /** That branch is protected, so the mod goes by a pull request. */
+  pull: boolean;
+  /** The page, which takes the POST. */
+  here: string;
+}
+const { mod, code, repoId, name, branch, pull, here } = Astro.props;
+const lines = code.trimEnd().split("\n").length;
+---
+<div class="stack-lg offer">
+  <section class="offer-sec" aria-labelledby="would">
+    <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
+    <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
+    <div class="panel panel-pad">
+      <LateModTrial server:defer repoId={repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+    </div>
+  </section>
+  <div>
+    <dl class="offer-facts">
+      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
+      <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
+    </dl>
+  </div>
+  <form method="post" action={here} class="offer-add">
+    <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
+    <Button type="submit" class="offer-anyway">Add it anyway</Button>
+    <p class="small muted">{pull ? <><code>{branch}</code> is protected, so this puts the file on a new branch for you to open a pull request from. Whoever merges it answers for what the mod does.</> : <>Commits <code>.githost/mods/{mod.file}</code> to <code>{branch}</code>. You answer for what the mod does, and can change it or take it out at any time.</>}</p>
+  </form>
+  <details class="offer-code">
+    <summary>Read its code, {lines} lines</summary>
+    <pre tabindex="0"><code>{code}</code></pre>
+  </details>
+</div>
+<style>
+  .offer { margin-top: var(--space-parts); }
+  .offer-facts { display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; max-width: var(--measure); }
+  .offer-facts dt { font-weight: var(--fw-medium); }
+  .offer-facts dd { margin: 0; }
+  .offer-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .offer-add { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
+  /* A trial that failed (LateModTrial): adding it is still there to press, and no longer the page's advice.
+     global: Button's own element, and the island's. */
+  .offer-add > :global(.offer-anyway) { display: none; }
+  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-go) { display: none; }
+  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-anyway) { display: inline-flex; }
+  .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
+</style>
