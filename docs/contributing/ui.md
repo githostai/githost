@@ -337,6 +337,8 @@ have to reload to learn what became of it, or meet a page still saying what was 
   order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
   it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
+- **Going back offers nothing that was sent.** A browser puts a page back as it was left, so a box that posts something new
+  is emptied once its words were posted, and takes a new id. Words that weren't sent are still there (`lib/box-keep.ts`).
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

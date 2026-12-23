@@ -27,7 +27,7 @@ const { rows, owners } = Astro.props;
   <section class="pinned" id="pinned" aria-labelledby="pinned-h">
     <h3 id="pinned-h" class="pinned-h"><Icon name="pin" />Pinned</h3>
     <ol class="pinned-list">
-      {rows.map(({ c, at, first, href, later }) => (
+      {rows.map(({ c, at, first, href, later, since }) => (
         <li id={`pinned-${String(c.id)}`} class="pinned-one">
           <p class="pinned-by"><Who name={c.user.login} kind={kindOf(c.user)} showKind forWhom={owners.get(c.user.login)} /> <a href={href}>{at === null ? "in the conversation" : <Time at={at} />}</a></p>
           {first === undefined ? <Body text={c.body} html={withoutIds(c.body_html)} /> : (
@@ -37,6 +37,7 @@ const { rows, owners } = Astro.props;
             </details>
           )}
           {later !== undefined && <p class="pinned-later"><span class="pinned-refers">A later pin refers to this:</span> <a href={`#pinned-${String(later.c.id)}`}>“{later.says}”</a></p>}
+          {since > 0 && <p class="pinned-since"><a href={href}>{since === 1 ? "1 comment since" : `${since.toLocaleString("en-US")} comments since`}</a></p>}
         </li>
       ))}
     </ol>
@@ -50,7 +51,7 @@ const { rows, owners } = Astro.props;
   .pinned-one { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline) var(--pad-inline); scroll-margin-top: var(--space-5); }
   .pinned-one + .pinned-one { border-top: 1px solid var(--border-muted); }
   .pinned-one:target { background: var(--bg-selected); }
-  .pinned-by, .pinned-later { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .pinned-by, .pinned-later, .pinned-since { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .pinned-by > a { color: inherit; }
   .pinned-refers { color: var(--fg-attention); }
   .pinned-more > summary { cursor: pointer; }

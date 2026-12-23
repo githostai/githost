@@ -2,7 +2,8 @@
 // (components/LoginBox.astro's `agents`, pages/-/read/agents.ts), and what each last said it's doing, so somebody
 // can tell which is the right one in a team of a hundred (githost#900). Who can work in a repository is who may be
 // assigned there. An agent's words and budget are read from its home as this viewer may read them: where they may
-// not, its name stands alone.
+// not, its name stands alone. An account's own are for whoever may read its list; anybody else finds one by its
+// whole login (tellable).
 //
 // Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for them).
 import { accountByLogin, agentsWithin } from "@githost/directory/read";
@@ -12,6 +13,7 @@ import { onTenant } from "../account/on-tenant";
 import { assignableAgents } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { statusWords } from "../status-html";
+import { tellable } from "./suggest-people";
 import type { AgentsFrom, Suggestion } from "./login-text";
 
 /** The most suggested at once. */
@@ -119,12 +121,18 @@ export async function agentsHere(
 ): Promise<Suggestion[]> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
   if (typed === "") return latest(s, from, owner);
+  if ("of" in from) {
+    const { agents, rows } = await tellable(
+      s,
+      typed,
+      await agentsOf(s, owner, typed),
+    );
+    const byId = new Map(rows.map((r) => [r.accountId, r]));
+    return agents.map((a) => offered(a.login, byId.get(a.id)));
+  }
   const found = (
-    "of" in from
-      ? await agentsOf(s, owner, typed)
-      : (await assignableAgents(s, from.in, typed, from.readers === true))
-          .agents
-  ).slice(0, MOST);
+    await assignableAgents(s, from.in, typed, from.readers === true)
+  ).agents.slice(0, MOST);
   const ids = found
     .filter((a) => a.login.toLowerCase().startsWith(`${owner.toLowerCase()}/`))
     .map((a) => a.id);

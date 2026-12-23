@@ -1016,6 +1016,8 @@ interface IssuePicker<T> {
 interface IssuePinned {
   readonly comment: CommentVal;
   readonly before: string;
+  /** How many comments were written after it: what a reader has left to read to know that it still holds. */
+  readonly after: number;
 }
 
 interface IssuePageRead {

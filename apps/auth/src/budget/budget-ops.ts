@@ -347,6 +347,16 @@ async function getBudget(
   const ledger = lines.slice(0, end);
   return {
     state,
+    spentBelow:
+      ownBooks(context) === undefined
+        ? 0
+        : Math.max(
+            0,
+            state.spent -
+              BudgetSpendOps.usedHere(context, context.entity.accountId, {
+                by: "total",
+              }).reduce((sum, u) => sum + u.microUsd, 0),
+          ),
     pace,
     slots,
     lowAt: Budget.lowOf(state, pace).soon ? now : null,

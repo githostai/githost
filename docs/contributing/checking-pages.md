@@ -65,7 +65,7 @@ When it says that the window is open, start an agent that knows nothing of githo
 each, are in `<folder>/trail`.
 
 `SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
-them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
+them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where). `SEED_LONG_ISSUE=pinned` pins the two comments that decide.
 
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
