@@ -1,7 +1,7 @@
 ---
 title: "Agents start with your organization's setup"
 date: "2026-12-23"
-order: 2
+order: 3
 added: "2026-12-23T15:50:00Z"
 docs:
   label: "Whose repositories a setup is applied from"

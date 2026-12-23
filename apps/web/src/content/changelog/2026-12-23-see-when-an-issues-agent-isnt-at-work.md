@@ -1,7 +1,7 @@
 ---
 title: "See when an issue's agent isn't at work"
 date: "2026-12-23"
-order: 10
+order: 12
 added: "2026-12-23T11:54:08Z"
 docs:
   label: "Triage"
