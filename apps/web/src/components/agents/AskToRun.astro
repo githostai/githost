@@ -61,7 +61,7 @@ const ID = `ask-${ask.id}`;
   <header class="ask-head">
     <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={stands.kind === "allowed" ? "check-circle" : open ? (runs.path === null ? "terminal" : "pencil") : "info"} /></span>
     <div class="ask-title">
-      <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{title}</h2>
+      <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{title.split(short).map((t, i) => <>{i > 0 && <span class="ask-name">{short}</span>}{t}</>)}</h2>
       <p class="ask-meta">
         {open && <>Asked <Time at={ask.since} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{by.you ? "You" : "Somebody else who may answer"} {stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
@@ -139,6 +139,8 @@ const ID = `ask-${ask.id}`;
   .ask-mark.is-allowed { color: var(--fg-success); }
   .ask-title { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
   h2 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  /* A name with a hyphen in it stays on one line where it fits. */
+  .ask-name { display: inline-block; max-width: 100%; }
   .ask-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ask-body { display: flex; flex-direction: column; gap: var(--space-parts); padding-inline: var(--pad-inline); }
   .ask-body p { margin: 0; }
