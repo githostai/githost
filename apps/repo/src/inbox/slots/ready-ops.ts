@@ -10,11 +10,12 @@
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
-import { ASK_KIND_NAMES } from "../inbox.ts";
+import { ASK_KIND_NAMES, MAX_ASKED_TEXT } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ASK_KINDS, askedBy, awaited } from "./asks.ts";
+import { ANSWER, ASK_KINDS, askedBy, awaited } from "./asks.ts";
+import * as SlotsOps from "./slots-ops.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
@@ -68,20 +69,54 @@ function mentionsIn(
       return w === undefined || w.passages.length === 0 ? [] : [w];
     })
     .sort((a, b) => b.at - a.at)
-    .map((w) => ({ by: w.by, passages: w.passages }));
+    .map((w) => ({
+      by: w.by,
+      passages: w.passages,
+      wrote: { what: w.what, id: w.id },
+    }));
+}
+
+/**
+ * That nobody waits on the owner's answer there any more, since when, and whether they wrote there or put the
+ * question away; null while somebody does, where nobody asked, or where it isn't known when.
+ */
+function overIn(row: {
+  readonly now: string;
+  readonly ask: string | null;
+  readonly askAt: number | null;
+}): Inbox.AskedThere["over"] {
+  const question = SlotsSql.heldOf(row.now)[ANSWER];
+  return question === undefined || row.ask !== null || row.askAt === null
+    ? null
+    : { at: row.askAt, answered: question[0] === "" };
 }
 
 /**
  * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
  * answer quotes the question until it's answered, and reading a mention ends it as something ready
- * (githost#666). A row by its key for each, at most MAX_ASKED.
+ * (githost#666). `messages`: those they were sent, by id, for one that asked in a message; none for a token narrowed
+ * to repositories. A row by its key for each, at most MAX_ASKED of either.
  */
 function asked(
   sql: Ctx.Context["sql"],
   on: readonly Inbox.AskedOn[],
+  messages: readonly string[],
   scope: Inbox.Scope | null,
 ): Inbox.AskedAnswer {
   return {
+    messages:
+      scope !== null
+        ? []
+        : messages.flatMap((id) => {
+            const row = SlotsSql.select(sql, SlotsOps.messageKey(id));
+            const text =
+              row?.reason === "message"
+                ? SlotsSql.heldOf(row.now)["message"]?.[0]
+                : undefined;
+            return text === undefined
+              ? []
+              : [{ id, text: text.slice(0, MAX_ASKED_TEXT) }];
+          }),
     asked: on.flatMap((o) => {
       const row = SlotsSql.selectAsked(
         sql,
@@ -89,8 +124,12 @@ function asked(
         o.repoId,
         scope,
       );
-      const mentions = row === undefined ? [] : mentionsIn(row, "all");
-      return mentions.length === 0 ? [] : [{ ...o, mentions }];
+      if (row === undefined) return [];
+      const mentions = mentionsIn(row, "all");
+      const over = overIn(row);
+      return mentions.length === 0 && over === null
+        ? []
+        : [{ ...o, mentions, over }];
     }),
   };
 }
@@ -152,6 +191,8 @@ function askShown(
 /**
  * What's ready, the newest asked first, at most `limit` asks; a group comes where its
  * newest does. `since`: only what became ready after it. `times`: each ask says since when.
+ * `waiting`: without the mentions nobody waits on the owner for, and with every ask of a group up to `limit`: a list of
+ * all that waits would otherwise lose an old question behind three newer mentions that ask nothing (githost#388).
  */
 function ready(
   context: Ctx.Context,
@@ -161,6 +202,7 @@ function ready(
     readonly times: boolean;
     /** Only these kinds; null: all. */
     readonly kinds: ReadonlySet<Inbox.AskKind> | null;
+    readonly waiting: boolean;
   },
   scope: Inbox.Scope | null,
 ): Inbox.ReadyAnswer {
@@ -201,6 +243,7 @@ function ready(
       more: boolean;
     }
   >();
+  const mentioned: number[] = [];
   let taken = 0;
   let opened = 0;
   for (const c of candidates) {
@@ -219,7 +262,14 @@ function ready(
     }
     const ask = askShown(sql, c, scope);
     if (ask === undefined) continue;
-    if (group !== undefined && (group.asks.length === GROUP || taken === limit))
+    if (q.waiting && ask.kind === "mention" && !ask.asks) {
+      if (repoId !== null) mentioned.push(repoId);
+      continue;
+    }
+    if (
+      group !== undefined &&
+      ((!q.waiting && group.asks.length === GROUP) || taken === limit)
+    )
       group.more = true;
     else {
       const said = q.times ? { ...ask, at: c.at } : ask;
@@ -229,7 +279,11 @@ function ready(
       taken += 1;
     }
   }
-  return { groups: [...groups.values()], more };
+  return {
+    groups: [...groups.values()],
+    more,
+    ...(q.waiting ? { mentioned } : {}),
+  };
 }
 
 export { MAX_READY, asked, ready };
