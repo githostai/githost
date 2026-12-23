@@ -1932,6 +1932,25 @@ export async function agentsByLogins(
 }
 
 /**
+ * Every agent that has gone by `login`, the one at work first and then the latest retired: a retired agent's name can be
+ * taken again, and whoever looks into one of them needs to know of the other. No placeholder: none ever acted here.
+ */
+export async function agentsNamedEver(
+  r: Reads,
+  login: string,
+): Promise<DirectoryAgent[]> {
+  const [rows] = await found(
+    r,
+    [agentsByLoginsQuery([login], "retired-too")],
+    ([got]) => got.length === 0,
+  );
+  return rows
+    .map(agent)
+    .filter((a) => !a.placeholder)
+    .sort((a, b) => (b.retiredAt ?? Infinity) - (a.retiredAt ?? Infinity));
+}
+
+/**
  * The most ids an assignable read filters: a repository's collaborators, as its object lists them. That's 500 who can
  * be assigned and 100 who can only be asked to review (apps/repo's tenant/reach/reach-ops.ts), sent as one list.
  */

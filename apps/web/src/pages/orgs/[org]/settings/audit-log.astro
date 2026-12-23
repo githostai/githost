@@ -1,13 +1,13 @@
 ---
 // An organization's audit log, for its owners (its Settings tab): who changed who may reach what,
 // a rule skipped, a repository made, newest first (lib/account/audit.ts). `?by=`, a person's or an
-// agent's login, `?what=` and `?why=` narrow it, as `?why=repository-made`.
+// agent's login (`&id=` for one of several that had the name), `?what=` and `?why=` narrow it, as `?why=repository-made`.
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
 import AuditList from "../../../../components/AuditList.astro";
 import AuditNarrow from "../../../../components/AuditNarrow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { auditOf, auditWord, emptyWords, whoseActs } from "../../../../lib/account/audit";
+import { askedFor, auditOf, auditWord, emptyWords, whoseActs } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
 import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
@@ -21,8 +21,8 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
-const typed = (Astro.url.searchParams.get("by") ?? "").trim();
-const whose = typed === "" ? null : await whoseActs(services, typed);
+const { login: typed, id } = askedFor(Astro.url);
+const whose = typed === "" ? null : await whoseActs(services, typed, id);
 const at = keyAt(Astro.url, idKey);
 const page = typed !== "" && whose === null ? null : await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), by: whose?.id ?? null, what, why }, me?.name ?? null);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
@@ -33,7 +33,7 @@ const narrowed = what !== null || why !== null;
     <Fragment slot="description">Who changed what in {o.login} and its repositories, newest first: people, teams and roles, agents and what they may do, tokens and keys, branch rules and when one was skipped. Only owners see it.</Fragment>
   </PageHeader>
   <div class="stack-lg">
-    <AuditNarrow typed={typed} by={whose?.login ?? null} what={what} why={why} where={`${o.login} and its repositories`} />
+    <AuditNarrow typed={typed} whose={whose} what={what} why={why} where={`${o.login} and its repositories`} />
     {page !== null && (
     <Pagination label="Pages of the audit log" previous={links.previous} following={links.next}>
       {page.items.length === 0 ? (

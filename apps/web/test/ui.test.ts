@@ -7641,6 +7641,22 @@ void describe("server rendering", () => {
     assert.doesNotMatch(hoppers, /took team core/);
     assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
     assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Two agents had one name: whose changes these are is said, with the way to the other's.
+    const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
+    const second = await get(twice);
+    assert.match(second, /Another agent had this name, and was retired/);
+    assert.match(
+      second,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627850"/,
+    );
+    assert.match(second, /tab=activity/);
+    const first = await get(twice + "&id=1099511627850");
+    assert.match(
+      first,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627851"/,
+    );
+    // The agent's page is the second's, so the first's pushes aren't there.
+    assert.doesNotMatch(first, /tab=activity/);
     const nobodys = await get(
       "/orgs/acceptance/settings/audit-log?by=no-such-person",
     );

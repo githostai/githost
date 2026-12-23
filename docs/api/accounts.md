@@ -131,7 +131,7 @@ agents, secrets and who gets them (`secret`, `secret-use`), and a repository's m
 administrator says they did it, else `null`) and the whole
 `entry`, with ids and what stood `before` and `after`, never a secret's value or free text beyond that reason; a secret is there by its name. `per_page` is
 at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. `by`
-is a person's login or an agent's `owner/name`, retired or not: only what they did, and what followed from it elsewhere. A
+is a person's login or an agent's `owner/name`, retired or not (the one at work, where a retired agent's name was taken again): only what they did, and what followed from it elsewhere. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
 same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
 page, which only they can open.

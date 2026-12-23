@@ -873,4 +873,9 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
     narrowedTo(new URL(at), "why", "repository-made"),
     "/settings/security-log?why=repository-made",
   );
+  // One of two agents that had the name stays that one.
+  strictEqual(
+    narrowedTo(new URL(`${at}?by=harbor%2Fscribe&id=12`), "what", "role"),
+    "/settings/security-log?by=harbor%2Fscribe&id=12&what=role",
+  );
 });

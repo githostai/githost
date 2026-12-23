@@ -3,24 +3,26 @@
  * What an audit log is narrowed to, above it: whose acts, asked in a box, and the kind of change its entries' links ask
  * for. "What did this agent do?" is what somebody comes to a log with after a token leaks, or on any day.
  *
- * @example <AuditNarrow typed="harbor/scribe" by="harbor/scribe" what={null} why={null} where="harbor and its repositories" />
+ * @example <AuditNarrow typed="harbor/scribe" whose={whose} what={null} why={null} where="harbor and its repositories" />
  */
-import { whatWords, whyWords } from "../lib/account/audit";
+import { whatWords, whyWords, type Whose } from "../lib/account/audit";
 import { accountPath } from "../lib/format";
 import Button from "./Button.astro";
 import LoginBox from "./LoginBox.astro";
+import Time from "./Time.astro";
 
 interface Props {
   /** What was asked for by name; empty for everybody. */
   typed: string;
-  /** Whose acts it shows, by login; null for everybody's, or where nobody goes by what was typed. */
-  by: string | null;
+  /** Whose acts it shows; null for everybody's, or where nobody goes by what was typed. */
+  whose: Whose | null;
   what: string | null;
   why: string | null;
   /** Where the log's changes were made, in words. */
   where: string;
 }
-const { typed, by, what, why, where } = Astro.props;
+const { typed, whose, what, why, where } = Astro.props;
+const by = whose?.login ?? null;
 const nobody = typed !== "" && by === null;
 const kinds = [what === null ? null : whatWords(what), why === null ? null : (whyWords(why) ?? why)].filter((x) => x !== null).join(", ");
 ---
@@ -36,8 +38,11 @@ const kinds = [what === null ? null : whatWords(what), why === null ? null : (wh
 {nobody && <p class="an-only">Nothing to show for {typed}. Type a person's login, or an agent's as <code>owner/name</code>. <a href={Astro.url.pathname}>Show everything</a></p>}
 {!nobody && (by !== null || kinds !== "") && (
   <p class="an-only">
-    {by === null ? <>Only <strong>{kinds}</strong>.</> : <>Only what <strong>{by}</strong> changed in {where}, and what followed from it{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
-    {by !== null && <><br />Pushes and comments aren't in this log. They're in <a href={`${accountPath(by, by.includes("/") ? "agent" : null)}?tab=activity`}>{by}'s activity</a>.</>}
+    {by === null ? <>Only <strong>{kinds}</strong>.</> : <>Only what <strong>{by}</strong>{whose?.retiredAt !== undefined && <> (retired <Time at={whose.retiredAt} />)</>} changed in {where}, and what followed from it{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
+    {by !== null && whose !== null && <><br />Pushes and comments aren't in this log.{whose.isLatest && <> They're in <a href={`${accountPath(by, by.includes("/") ? "agent" : null)}?tab=activity`}>{by}'s activity</a>.</>}</>}
+    {whose?.others.map((o) => (
+      <><br />{o.retiredAt === undefined ? "The agent at work now has the same name." : <>Another agent had this name, and was retired <Time at={o.retiredAt} />.</>} <a href={`?${new URLSearchParams({ by: whose.login, id: String(o.id) }).toString()}`}>See what it changed</a></>
+    ))}
   </p>
 )}
 <style>

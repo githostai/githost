@@ -9,7 +9,7 @@
 //
 // Bounds, in subrequests: auditOf 1 (the Tenant), whoseActs 1 (the directory).
 
-import { accountByLogin, agentsByLogins } from "@githost/directory/read";
+import { accountByLogin, agentsNamedEver } from "@githost/directory/read";
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
 import type * as Issues from "@githost/repo/issues";
@@ -42,19 +42,67 @@ export function emptyWords(q: {
   return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
 }
 
-/** Whose acts a page shows: a person or an agent, retired ones too, by the login in `?by=`; null when nobody goes by it. */
+/** Whose acts a page shows. */
+export interface Whose {
+  readonly id: number;
+  readonly login: string;
+  /** When it was retired, where it's an agent that was. */
+  readonly retiredAt: number | undefined;
+  /** It's the one that goes by the login now, or did last: the one its page is about. */
+  readonly isLatest: boolean;
+  /** The other agents that have had the same name, the one at work first and then the latest retired. */
+  readonly others: readonly {
+    readonly id: number;
+    readonly retiredAt: number | undefined;
+  }[];
+}
+
+/**
+ * Whose acts a page shows: a person or an agent, retired ones too, by the login in `?by=`; null when nobody goes by it.
+ * Of agents that had one name, the one whose id is `id`, else the one at work, else the latest.
+ */
 export async function whoseActs(
   s: Services,
   login: string,
-): Promise<{ readonly id: number; readonly login: string } | null> {
+  id: number | null,
+): Promise<Whose | null> {
   const directory = await s.directory();
   s.budget.spend("directory account by login");
-  const found = login.includes("/")
-    ? (await agentsByLogins(directory, [login], "retired-too")).get(
-        login.toLowerCase(),
-      )
-    : await accountByLogin(directory, login);
-  return found === undefined ? null : { id: found.id, login: found.login };
+  if (!login.includes("/")) {
+    const person = await accountByLogin(directory, login);
+    return person === undefined
+      ? null
+      : {
+          id: person.id,
+          login: person.login,
+          retiredAt: undefined,
+          isLatest: true,
+          others: [],
+        };
+  }
+  const all = await agentsNamedEver(directory, login);
+  const [latest] = all;
+  if (latest === undefined) return null;
+  const one = all.find((a) => a.id === id) ?? latest;
+  return {
+    id: one.id,
+    login: one.login,
+    retiredAt: one.retiredAt,
+    isLatest: one === latest,
+    others: all.filter((a) => a !== one),
+  };
+}
+
+/** The login and id a log's address asks for: `?by=`, and `&id=` for one of several agents that had one name. */
+export function askedFor(url: URL): {
+  readonly login: string;
+  readonly id: number | null;
+} {
+  const id = Number(url.searchParams.get("id") ?? "");
+  return {
+    login: (url.searchParams.get("by") ?? "").trim(),
+    id: Number.isSafeInteger(id) && id > 0 ? id : null,
+  };
 }
 
 /** The address of a log narrowed by `name` too, keeping whose acts it shows. */
@@ -64,8 +112,9 @@ export function narrowedTo(
   word: string,
 ): string {
   const q = new URLSearchParams();
-  const by = url.searchParams.get("by") ?? "";
-  if (by !== "") q.set("by", by);
+  const { login, id } = askedFor(url);
+  if (login !== "") q.set("by", login);
+  if (login !== "" && id !== null) q.set("id", String(id));
   q.set(name, word);
   return `${url.pathname}?${q.toString()}`;
 }
