@@ -60,6 +60,9 @@ NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/new
 When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
 each, are in `<folder>/trail`.
 
+`SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
+them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
+
 - **Give them something to get done, and never a page to look at.** "Your page says feet and should say meters. Put it right, so that the others have
   it." Say who they are and what they know, as a person would have it in mind.
 - **Don't say where anything is, or what it's called here.** A word from the page in what you ask is an answer. Don't say that it's a test of the
