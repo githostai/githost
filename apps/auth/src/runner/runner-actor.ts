@@ -8,6 +8,7 @@
 //   then (githost#549). Queued with the computer, and again whenever its end comes earlier.
 // - runner/added-by: whoever added computers here may no longer add one (they left the organization,
 //   aren't its owner, or their account ended); what they added ends, a page a step.
+// - runner/org-gone: this organization was deleted; its computers are removed, a page a step.
 // - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
 //   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
 // - runner/adder-gone-org: one of those organizations that couldn't be told, told again by itself.
@@ -40,6 +41,11 @@ interface RunnerAddedByMessage {
   readonly at: number;
 }
 
+/** End this deleted organization's computers, a page; queued again while there may be more. */
+interface RunnerOrgGoneMessage {
+  readonly type: "runner/org-gone";
+}
+
 /**
  * Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`;
  * `again`: the walk's second time round, which queues no third.
@@ -63,6 +69,7 @@ type RunnerMessage =
   | RunnerRemovedMessage
   | RunnerEndsMessage
   | RunnerAddedByMessage
+  | RunnerOrgGoneMessage
   | RunnerAdderGoneMessage
   | RunnerAdderGoneOrgMessage;
 
@@ -92,6 +99,14 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
     // A page (Runner.ENDED_PAGE, 20) of computers, each revoked with its audit entry and queued close, and
     // the next page queued: 31 R, 29 W for two (token-computers.test.ts), so 310 and 290 for a page, and a fifth more.
     rows: { read: 380, written: 350 },
+  },
+  "runner/org-gone": {
+    kind: "must-not-be-lost",
+    ifStuck: "access",
+    why: "Queued with the organization's deletion: nobody can reach its computers' page from then on, so nothing else would remove them, and each would keep a credential that works again if the organization were restored. A page a step, each removed through revokeRow, as any removal is; the next page is queued while there may be more. Idempotent: a removed computer isn't found again, and it does nothing once the organization is restored.",
+    cost: 0,
+    // As runner/added-by's page, and the mark read: 31 R, 24 W for two (token-computers.test.ts).
+    rows: { read: 384, written: 350 },
   },
   "runner/adder-gone": {
     kind: "must-not-be-lost",
@@ -125,6 +140,9 @@ async function receiveRunnerMessage(
     case "runner/added-by":
       RunnerOps.endAddedByStep(access.context, message, Date.now());
       return;
+    case "runner/org-gone":
+      RunnerOps.endWithOrgStep(access.context, Date.now());
+      return;
     case "runner/adder-gone":
       await RunnerOps.adderGoneStep(access.context, message);
       return;
@@ -141,5 +159,6 @@ export type {
   RunnerRemovedMessage as RemovedMessage,
   RunnerEndsMessage as EndsMessage,
   RunnerAddedByMessage as AddedByMessage,
+  RunnerOrgGoneMessage as OrgGoneMessage,
 };
 export { runnerPolicies as policies, receiveRunnerMessage as receive };

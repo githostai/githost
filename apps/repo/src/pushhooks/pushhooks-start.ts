@@ -420,6 +420,7 @@ async function receiveStart(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
       else {

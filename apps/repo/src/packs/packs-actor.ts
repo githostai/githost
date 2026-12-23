@@ -185,6 +185,7 @@ async function receiveSettle(
         scheduled:
           Date.now() +
           Math.min(SETTLE_MAX_MS, SETTLE_FIRST_MS * 2 ** (failures - 1)),
+        failing: true,
       },
     );
   }

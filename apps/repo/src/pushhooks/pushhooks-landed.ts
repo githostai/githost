@@ -158,6 +158,7 @@ async function receiveLanded(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
         QueueSql.finish(sql);

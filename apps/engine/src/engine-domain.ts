@@ -944,13 +944,18 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * STOP_WAIT_MS doesn't.
    */
   private go: ((drain: boolean) => void) | null = null;
-  /** A memory restart held for the jobs running (restart), and its deadline's timer. */
-  private restartHeld: ReturnType<typeof setTimeout> | null = null;
+  /** A restart held for the jobs running (restart): its deadline's timer, and why it's wanted. */
+  private restartHeld: {
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly why: string;
+  } | null = null;
   /**
    * When this instance found the running Container on an engine image a deploy has since replaced
    * (restart.ts staleStop); undefined while it runs the current one.
    */
   private staleSince: number | undefined;
+  /** When this object last called its engine: a start's line says how long before. */
+  private lastCall: number | undefined;
   /** Push bytes since the Container started: memory while a body streams, storage only at a call's start (ingest.ts). */
   private readonly ingested = new Ingest({
     get: () => this.ctx.storage.kv.get<number>("ingested"),
@@ -1796,10 +1801,11 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       this.ctx.storage.kv.delete(jobFaultKey(record.jobId));
     // The last job ended: a restart held for it goes now.
     if (this.jobRecords().length === 0 && this.restartHeld !== null) {
-      clearTimeout(this.restartHeld);
+      const { timer, why } = this.restartHeld;
+      clearTimeout(timer);
       this.restartHeld = null;
       const c = this.container();
-      if (c?.running === true) this.stop(c);
+      if (c?.running === true) this.stop(c, why);
     }
   }
 
@@ -2372,12 +2378,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     // Past the running class's limits (its disk, by bytes): stop it once no call is using it, and
     // this call starts the class that holds the repository.
     const key = this.containerKey();
-    if (c.running && outgrown(this.running(), size)) this.stop(c);
+    if (c.running && outgrown(this.running(), size)) this.stop(c, "outgrown");
     // Started on a key a rotation has since switched from: start it again on the ring's first at the
     // first moment no call is open, which cuts nothing, long before retire (6 h on). One still on the
     // retired key never had such a moment: it's stopped as an outgrown one is, its calls drained
     // first (STOP_WAIT_MS), since nothing can call it otherwise.
-    else if (c.running && key.retired) this.stop(c);
+    else if (c.running && key.retired) this.stop(c, "its key retired");
     else if (
       c.running &&
       key.old &&
@@ -2386,7 +2392,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       // restart does, rather than drop it and its disk.
       this.jobRecords().length === 0
     )
-      this.stop(c);
+      this.stop(c, "a new key");
     // On an engine image a deploy replaced: stopped once nothing runs on it, which this call waits
     // for; until then it serves on, this call too.
     if (c.running && this.staleSince !== undefined && this.stopping === null) {
@@ -2395,21 +2401,23 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         this.jobRecords().length === 0 &&
         ((await this.busy(c).catch(() => undefined)) ?? 0) === 0;
       const next = staleStop(this.staleSince, Date.now(), quiet);
-      if (next === "now") this.stop(c);
-      else if (next === "drain") this.restart(c);
+      if (next === "now") this.stop(c, "a new image");
+      else if (next === "drain") this.restart(c, "a new image");
     }
     // Past half its memory in push bytes (what earlier pushes streamed in, counted now, at this
     // call's start, since no stream touches storage; written each sixteenth, not each push): the
     // memory restart, which this call waits for.
     if (c.running) {
       const limit = restartAfter(this.running());
-      if (this.ingested.settle(limit / 16) >= limit) this.restart(c);
+      if (this.ingested.settle(limit / 16) >= limit) this.restart(c, "memory");
     }
     // A stop in progress (a restart): wait for it, and start the next container after it.
     while (this.stopping !== null) await this.stopping;
+    const last = this.lastCall;
+    this.lastCall = Date.now();
     // One start, however many calls arrive while the engine comes up (container-start.ts); a start
     // the platform refuses is a 503 with Retry-After.
-    await readyOrRefused(this.starts, c, this.plan(c));
+    await readyOrRefused(this.starts, c, this.plan(c, last));
     // The secret the running Container was started with: derived from the key that was first in the
     // ring then, if the ring still has it.
     headers.set("x-githost-secret", await this.inbound());
@@ -2443,7 +2451,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       // client's "push again", is the class that holds it.
       const answer = await res.arrayBuffer();
       this.keepNeeds(needs);
-      this.stop(c);
+      this.stop(c, "a push past its size");
       this.ended();
       return new Response(answer, res);
     }
@@ -2511,7 +2519,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
   }
 
   /** How this repository's engine starts: sized by its objects and bytes (engine-size.ts). */
-  private plan(c: Container): StartPlan<Fetcher> {
+  private plan(c: Container, last: number | undefined): StartPlan<Fetcher> {
+    const asked = Date.now();
     const secrets = engineSecrets(this.env.SERVICE_KEYS);
     return {
       name: "EngineDomain",
@@ -2559,8 +2568,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       waitsMs: HEALTH_WAITS_MS,
       // What a slow read waited for (repo's code-ops.ts logs the read, by the same repository).
       up: (ms, ask) => {
+        const before =
+          last === undefined
+            ? "this object's first"
+            : `${String(asked - last)} ms after its last call`;
         console.info(
-          `engine: ${this.ctx.id.name ?? "reader"} up ${String(ms)} ms after its start, on ask ${String(ask)}`,
+          `engine: ${this.ctx.id.name ?? "reader"} up ${String(ms)} ms after its start, on ask ${String(ask)}, ${before}`,
         );
       },
     };
@@ -2593,29 +2606,34 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * since a stop would end the job. Calls go on meanwhile on this container. A stop for a class
    * outgrown or a push refused isn't held: the job would fail there anyway, and fails fast.
    */
-  private restart(c: Container): void {
+  private restart(c: Container, why: string): void {
     const at = restartAt(this.jobRecords().map(deadlineOf), Date.now());
     if (at === undefined) {
-      if (this.restartHeld !== null) clearTimeout(this.restartHeld);
+      if (this.restartHeld !== null) clearTimeout(this.restartHeld.timer);
       this.restartHeld = null;
-      this.stop(c);
+      this.stop(c, why);
       return;
     }
     // At the deadline it stops, whatever runs then: a job started while it was held doesn't put it
     // off again.
-    this.restartHeld ??= setTimeout(() => {
-      this.restartHeld = null;
-      this.stop(c);
-    }, at - Date.now());
+    this.restartHeld ??= {
+      why,
+      timer: setTimeout(() => {
+        this.restartHeld = null;
+        this.stop(c, why);
+      }, at - Date.now()),
+    };
   }
 
   /**
    * Stop the container once no call is using it: now, or when the calls in flight end, at most
    * STOP_WAIT_MS later. Calls that arrive meanwhile wait for the stop and start a new container,
-   * so a busy repository can't put it off.
+   * so a busy repository can't put it off. Its line says `why`, and how long they waited at most: a start
+   * with no such line before it is a Container that slept or ended by itself.
    */
-  private stop(c: Container): void {
+  private stop(c: Container, why: string): void {
     if (this.stopping !== null) return;
+    const asked = Date.now();
     let release = (): void => {};
     this.stopping = new Promise<void>((r) => {
       release = r;
@@ -2640,6 +2658,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         .catch(() => {})
         .finally(() => {
           this.stopping = null;
+          console.info(
+            `engine: ${this.ctx.id.name ?? "reader"} stopped for ${why}, ${String(Date.now() - asked)} ms after it was asked to`,
+          );
           release();
         });
     };

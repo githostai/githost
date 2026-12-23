@@ -4,6 +4,8 @@
 // Half an hour on, the directory says so, with no name and no error's words, and once the agent answers, no longer.
 import { query, reads } from "@githost/directory/d1";
 import { stuckQuery } from "@githost/directory/stuck";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import {
   env,
   runDurableObjectAlarm,
@@ -121,5 +123,68 @@ describe("a member's leaving that can't end the tokens they made", () => {
     answers = true;
     await stepAfter(1);
     expect(await stuck()).toEqual([]);
+  });
+});
+
+describe("a step that catches its own failure", () => {
+  /** What an agent's queue holds of `type`: since when it has been failing, and what it tries again. */
+  const waiting = async (type: string) =>
+    await runInDurableObject(stubOf("agent"), (_instance, state) =>
+      state.storage.sql
+        .exec<{ failing: number | null }>(
+          "SELECT failing FROM actor_queue WHERE type = ?",
+          type,
+        )
+        .toArray(),
+    );
+
+  const at = Date.UTC(2027, 0, 1);
+  const to = ACCOUNTS.stranger;
+
+  const messages = [
+    { type: "goal/message", id: "m1", to, from: ACCOUNTS.agent, at, text: "x" },
+    { type: "tree/notice", to, event: "e1", title: "x", at },
+    {
+      type: "budget/land",
+      to,
+      entry: {
+        id: "x1",
+        kind: "transfer",
+        at,
+        lastAt: null,
+        microUsd: 1,
+        agentId: to,
+        otherId: ACCOUNTS.agent,
+        byId: null,
+        session: null,
+        goal: null,
+        rule: null,
+        model: null,
+        tokens: { uncached: 0, cached: 0, output: 0 },
+      },
+    },
+  ] as const;
+
+  it.each(messages)("says so with its next try: $type", async (message) => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const no = () => Promise.resolve(new Response("no", { status: 503 }));
+    for (const its of [
+      env.AccountDomain.getByName("a" + String(to)),
+      env.InboxDomain.getByName("i" + String(to)),
+    ])
+      await runInDurableObject(its, (instance) => {
+        instance.fetch = no;
+      });
+    await runInDurableObject(stubOf("agent"), async (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM actor_queue");
+      QueueSql.enqueue(state.storage.sql, message, {
+        priority: Queue.PRIORITY_FOREGROUND,
+      });
+      await state.storage.setAlarm(Date.now());
+    });
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await waiting(message.type)).toEqual([
+      { failing: expect.any(Number) as number },
+    ]);
   });
 });

@@ -16,8 +16,8 @@ import { listRunners } from "./runners";
 
 /** What the confirmation says deleting stops: every number exact (its Tenant's own counts). */
 export interface DeletionFacts extends Tenant.Usage.DeletionFacts {
-  /** Its computers: the organization's own runners. */
-  readonly computers: number;
+  /** Its computers, by name: the organization's own runners. */
+  readonly computers: readonly string[];
   /** What becomes of the plan it pays for; null where it pays for none. */
   readonly plan: string | null;
 }
@@ -40,7 +40,11 @@ export async function deletionFacts(
     listRunners(s, org),
     billing ? billingOf(s, org.id) : null,
   ]);
-  return { ...facts, computers: runners.length, plan: planEndsWords(paid) };
+  return {
+    ...facts,
+    computers: runners.map((r) => r.name),
+    plan: planEndsWords(paid),
+  };
 }
 
 /** An owner, signed in, deletes `org` (1). */
