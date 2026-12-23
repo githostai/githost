@@ -1259,10 +1259,7 @@ class TenantDomain extends DurableObject<Env> {
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
-                  // Not asked for by a web still on the version before this, for a few minutes after a deploy.
-                  url.searchParams.has("month")
-                    ? SpentOps.boundsOf(url.searchParams, Date.now(), "month")
-                    : null,
+                  SpentOps.boundsOf(url.searchParams, Date.now(), "month"),
                   // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
                   sinceOf(url.searchParams.get("since")),
                   Date.now(),

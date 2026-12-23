@@ -736,7 +736,7 @@ describe("notify at ingest: the recorder", () => {
           : undefined;
       const [, wrote] =
         Object.entries(now ?? {}).find(([k]) => k.startsWith("wrote:")) ?? [];
-      const kept: { passages?: unknown } = JSON.parse(wrote ?? "{}");
+      const kept = JSON.parse(wrote ?? "{}") as { passages?: unknown };
       return kept.passages;
     };
     const greeting = "@person Thanks, May 22 is noted.";

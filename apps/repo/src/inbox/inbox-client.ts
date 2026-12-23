@@ -303,39 +303,19 @@ async function readyInbox(
       asks: g.asks.map((a) => ({
         ...a,
         step: a.step ?? null,
-        mentions: a.mentions.map(whole),
       })),
     })),
   };
 }
 
-type OlderMention = Older<Inbox.ReadyMention, "wrote">;
 type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
   readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
-    readonly asks: readonly (Omit<
-      Older<Inbox.ReadyGroup["asks"][number], "step">,
-      "mentions"
-    > & {
-      readonly mentions: readonly OlderMention[];
-    })[];
+    readonly asks: readonly Older<Inbox.ReadyAsk, "step">[];
   })[];
 };
-type OlderAsked = {
-  readonly messages?:
-    | readonly Older<Inbox.AskedMessage, "answeredAt">[]
-    | undefined;
-  readonly asked: readonly (Omit<
-    Older<Inbox.AskedThere, "over">,
-    "mentions"
-  > & {
-    readonly mentions: readonly OlderMention[];
-  })[];
+type OlderAsked = Omit<Inbox.AskedAnswer, "messages"> & {
+  readonly messages: readonly Older<Inbox.AskedMessage, "answeredAt">[];
 };
-
-const whole = (m: OlderMention): Inbox.ReadyMention => ({
-  ...m,
-  wrote: m.wrote ?? null,
-});
 
 /**
  * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
@@ -360,14 +340,10 @@ async function askedInbox(
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
   ).json<OlderAsked>();
   return {
-    messages: (answer.messages ?? []).map((m) => ({
+    ...answer,
+    messages: answer.messages.map((m) => ({
       ...m,
       answeredAt: m.answeredAt ?? null,
-    })),
-    asked: answer.asked.map((a) => ({
-      ...a,
-      over: a.over ?? null,
-      mentions: a.mentions.map(whole),
     })),
   };
 }
