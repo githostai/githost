@@ -1056,7 +1056,7 @@ const haltRunner = live === undefined ? null : (() => {
       {notHere} is only for agents that work in the repositories it's chosen for. Give {short} a goal in one of them, or {maySet ? "choose more" : <>ask an <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> to choose more</>}. Then it starts by itself, on what it was asked.
       <Fragment slot="actions">
         {maySet && <Button size="sm" variant="primary" href={orgSecretPath(startOwner.login, notHere)}>Open the key</Button>}
-        <Button size="sm" variant={maySet ? undefined : "primary"} href={sessionsPath(name, { start: "1" })}>Give it a goal</Button>
+        <Button size="sm" variant={maySet ? "default" : "primary"} href={sessionsPath(name, { start: "1" })}>Give it a goal</Button>
       </Fragment>
     </Flash>
   )}
