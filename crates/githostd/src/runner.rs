@@ -726,6 +726,47 @@ fn disk_note(folder: &Path) -> String {
     )
 }
 
+/// Files and folders `unsaved_note` names, of each kind.
+const UNSAVED_NAMED: usize = 10;
+
+/// What no save of the home at `root` could read (memory.rs), said to its agent. Empty when there's none.
+fn unsaved_note(root: &Path, unsaved: &BTreeMap<String, crate::memory::Unsaved>) -> String {
+    let list = |gone: bool, older: &str| -> String {
+        let all: Vec<_> = unsaved.iter().filter(|(_, u)| u.gone == gone).collect();
+        let mut said: String = all
+            .iter()
+            .take(UNSAVED_NAMED)
+            .map(|(rel, u)| {
+                let at = root.join(crate::memory::path_of(rel)).display().to_string();
+                let cut = if at.chars().count() > 300 { "…" } else { "" };
+                let at: String = at.chars().take(300).collect();
+                format!("\n- {at}{cut}{}", if u.older { older } else { "" })
+            })
+            .collect();
+        if all.len() > UNSAVED_NAMED {
+            said += &format!("\n- and {} more", all.len() - UNSAVED_NAMED);
+        }
+        said
+    };
+    let mut note = String::new();
+    let gone = list(true, " (an older copy of it came back)");
+    if !gone.is_empty() {
+        note += &format!(
+            "\n\ngithost-runner couldn't read these when it last saved your home folder, so they went with the \
+             machine you had then:{gone}"
+        );
+    }
+    let here = list(false, " (an older copy of it is saved)");
+    if !here.is_empty() {
+        note += &format!(
+            "\n\ngithost-runner can't read these, so they aren't saved, and they go when this machine sleeps:{here}\n\
+             If you need one, make it readable to the user you run as while the machine is up, and it's saved with \
+             the rest."
+        );
+    }
+    note
+}
+
 /// For the first words: bundles an earlier session's end kept in the folder because githost
 /// refused its push (ended.rs), each with what it holds. Empty when there are none.
 fn kept_note(folder: &Path) -> String {
@@ -1241,6 +1282,8 @@ enum Stopped {
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
     coming: Option<crate::memory::Coming>,
+    /// What no save could read, to be told at the next launch with words (`telling_unsaved`).
+    unsaved: Option<crate::memory::ToTell>,
     /// [`Runner::restore_behind`] is at work: a clone not back yet may still come.
     restoring: AtomicBool,
     /// Of those, the ones that won't be back in this container, and why.
@@ -3113,6 +3156,7 @@ impl Runner {
             login: Mutex::new(login),
             person: person_home(),
             coming: memory.as_ref().map(Memory::coming),
+            unsaved: memory.as_ref().map(Memory::unsaved),
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
             memory: memory.map(Mutex::new),
@@ -3978,6 +4022,19 @@ impl Runner {
         }
     }
 
+    /// `prompt`, and what of the agent's home no save could read, once: only the agent can do something about it, and
+    /// only while the machine is up.
+    fn telling_unsaved(&self, prompt: String) -> String {
+        let (Some(unsaved), Some(coming)) = (&self.unsaved, &self.coming) else {
+            return prompt;
+        };
+        if prompt.is_empty() {
+            return prompt;
+        }
+        let unsaved = std::mem::take(&mut *unsaved.lock().unwrap_or_else(PoisonError::into_inner));
+        prompt + &unsaved_note(coming.root(), &unsaved)
+    }
+
     /// The time zone the agent whose session it is keeps, where this machine can keep it (clock.rs).
     fn agents_zone(&self, session: &str) -> Option<String> {
         let zones = self.zones.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4808,6 +4865,7 @@ impl Runner {
         let prompt = self.telling_history(s, prompt);
         let prompt = self.telling_secrets(s, prompt, told);
         let prompt = self.telling_clock(s, prompt);
+        let prompt = self.telling_unsaved(prompt);
         Ok(Launch {
             repositorys: cwd != s.workdir,
             prompt,
@@ -13851,6 +13909,34 @@ mod tests {
         assert_eq!(
             r.save_within(Some(Duration::from_millis(500))),
             Some(Ok(()))
+        );
+    }
+
+    #[test]
+    fn an_agent_is_told_what_no_save_could_read_and_what_went_with_its_last_machine() {
+        use crate::memory::Unsaved;
+        let root = Path::new("/home/agent");
+        assert_eq!(unsaved_note(root, &BTreeMap::new()), "");
+        let one = |older, gone| Unsaved { older, gone };
+        let mut all = BTreeMap::from([
+            ("harbor/key.pem".to_string(), one(false, false)),
+            ("plan".to_string(), one(true, true)),
+        ]);
+        let n = unsaved_note(root, &all);
+        assert!(
+            n.contains(
+                "machine you had then:\n- /home/agent/plan (an older copy of it came back)\n\n"
+            ) && n.contains("when this machine sleeps:\n- /home/agent/harbor/key.pem\nIf you need"),
+            "{n}"
+        );
+        all.clear();
+        for i in 0..13 {
+            all.insert(format!("f{i}"), one(false, false));
+        }
+        let n = unsaved_note(root, &all);
+        assert!(
+            n.contains("\n- and 3 more\n") && !n.contains("machine you had"),
+            "{n}"
         );
     }
 
