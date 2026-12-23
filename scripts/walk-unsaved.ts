@@ -96,15 +96,18 @@ export default async function walk(w: Walk): Promise<void> {
   // Leaving with a README changed asks, in the browser's own words.
   await page.goto(project);
   await page.locator("#pjs-readme").pressSequentially(" More.");
-  const asked = page.waitForEvent("dialog");
-  await page.locator('main a[href*="fields/new"]').click({ noWaitAfter: true });
-  const dialog = await asked;
+  const asked: string[] = [];
+  page.once("dialog", (d) => {
+    asked.push(d.type());
+    void d.dismiss();
+  });
+  await page.locator('main a[href*="fields/new"]').click();
+  await page.waitForTimeout(500);
   check(
     "a link asks before the README goes",
-    dialog.type() === "beforeunload",
-    dialog.type(),
+    asked.join() === "beforeunload",
+    asked,
   );
-  await dialog.dismiss();
   check(
     "staying keeps it",
     (await page.inputValue("#pjs-readme")).endsWith(" More."),
