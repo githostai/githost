@@ -753,7 +753,7 @@ export default function ActivityFeed({
         <p className="feed-empty">{empty}</p>
       ) : (
         byDay(feedRows(events, dayIn), dayIn).map(({ day, at, rows }) => (
-          // Its heading is how a screen reader finds a day: a landmark for each would bury the page's own.
+          // Its heading finds it. A named section would be a landmark a day, and the same one in each feed on a page.
           <div key={day} className="fe-day">
             <h3 className="fe-day-h">
               <time
