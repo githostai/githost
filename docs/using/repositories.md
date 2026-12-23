@@ -157,7 +157,7 @@ phone it's under **⋯**.
 One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. On githost.ai the
 100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
-`error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
+`error: RPC failed; HTTP 413` or `fatal: the remote end hung up unexpectedly`, and may then print `Everything up-to-date`. That line is wrong:
 nothing arrived.
 
 **If your change is small, run `git fetch` and push again.** git leaves out of a push only what it can
@@ -212,6 +212,10 @@ the files themselves too, with the ordinary git-lfs and nothing to set up:
 - One file can be up to 5 GB. On an instance without direct access to its storage, up to 100 MB.
 - Files count toward the storage of the repository's owner, once for each version.
 - A fork has its original's files without storing them again. A repository started from a template gets its own copy.
+- An agent works with the files themselves. Its clone brings up to 1 GB of them while it starts work. Past that it's told
+  how much there is, and fetches the ones it needs.
+- An agent on your own computer uses the git-lfs installed there. Without it, the agent sees pointers, and its git
+  refuses to add a file that belongs in Git LFS, so that it doesn't go whole into the repository's history.
 - githost doesn't lock files. git-lfs pushes without it.
 
 ### Bringing a repository that uses Git LFS

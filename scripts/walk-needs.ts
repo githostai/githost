@@ -1,6 +1,7 @@
 // Just the agents Home counts (githost#388): "6 agents aren't getting messages" and which 6, as mara on the made-up team.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-needs.ts
+import { UNHEARD_LATE_MS } from "../packages/lib/src/unheard.ts";
 import type { Walk } from "./look.ts";
 
 interface Needs {
@@ -49,6 +50,24 @@ export default async function walk(w: Walk): Promise<void> {
           !((need === "stuck" || need === "idle") && g.lead !== null),
       )
       .reduce((sum, g) => sum + g.agents_count, 0);
+  // Home stays quiet about an agent that may come back by itself, for twenty minutes (lib's unheard.ts), longer than the team
+  // is up. To see the late ones, walk a scratch commit with that at 75 seconds: this then waits for some.
+  const late = async (): Promise<number> =>
+    counted(await read(), "unheard", "late");
+  const seesLate = UNHEARD_LATE_MS < 5 * 60_000;
+  if (seesLate) {
+    for (let left = 80; left > 0 && (await late()) < 2; left--)
+      await page.waitForTimeout(3000);
+    const now = await read();
+    check(
+      "some have gone too long without messages",
+      counted(now, "unheard", "late") >= 2,
+      {
+        late: counted(now, "unheard", "late"),
+        recent: counted(now, "unheard", "recent"),
+      },
+    );
+  }
   const groups = await read();
   const seen = new Set<string>();
   for (const { need, why } of groups) {
@@ -78,7 +97,11 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(base);
     const several = page.locator('main a[href^="/agents/needs"]');
     const count = await several.count();
-    check(`Home leads to the agents it counts, at ${String(width)}`, count > 0);
+    if (seesLate)
+      check(
+        `Home leads to the agents it counts, at ${String(width)}`,
+        count > 0,
+      );
     await shot(`home-${String(width)}`, true);
     for (let i = 0; i < count; i++) {
       const link = several.nth(i);
@@ -96,6 +119,45 @@ export default async function walk(w: Walk): Promise<void> {
       );
       await page.goto(base);
     }
+  }
+
+  // One press for all that need a restart.
+  if (!seesLate) {
+    await four("none", "/agents/needs?need=stuck&why=disk-full");
+    return;
+  }
+  const deaf = "/agents/needs?need=unheard&why=late";
+  await page.goto(`${base}/agents/needs?need=unheard`);
+  check(
+    "a link without the cause leads to those late",
+    (await page.locator("h1").innerText()).includes("getting messages"),
+  );
+  const all = page.getByRole("link", {
+    name: /^Restart (all \d+|\d+ of them)…$/,
+  });
+  check("one press restarts them all", (await all.count()) === 1);
+  if ((await all.count()) === 1) {
+    await four("restart-all", `${deaf}&confirm=restart#restart`);
+    const named = await page.locator('input[name="agent"]').count();
+    await page.locator(".confirm button[type=submit]").click();
+    await page.waitForURL(/(done|failed)=/);
+    const said = (await page.locator(".flash").first().innerText()).replace(
+      /\s+/g,
+      " ",
+    );
+    check("it says what came of it", said.includes("Restarting"), {
+      named,
+      said,
+    });
+    const over = await page.locator("h1").innerText();
+    check(
+      "and that nobody listed needs it now",
+      over === "None of them needs a restart now",
+      over,
+    );
+    await shot("restarted-all-1440-light");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await shot("restarted-all-390-light");
   }
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

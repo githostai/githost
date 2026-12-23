@@ -1195,7 +1195,7 @@ describe("a repository that's an agent's own", () => {
     expect((await create(boss, "own-moved-from")).status).toBe(201);
   });
 
-  it("reads an owner still on the release before as holding none an agent made", async () => {
+  it("takes no refusal of an owner's object for an answer that no agent made it", async () => {
     const answering = (status: number, type: string) =>
       tenantPort({
         ...env,
@@ -1206,11 +1206,12 @@ describe("a repository that's an agent's own", () => {
           }),
         }),
       });
-    // It has no such route. Refusing on that would stop workflows lent between any two private repositories.
-    expect(await answering(404, "not-found").madeBy(PERSON, 1)).toBeNull();
-    // Any other refusal is one: whose it is isn't known.
-    await expect(
-      answering(403, "forbidden").madeBy(PERSON, 1),
-    ).rejects.toMatchObject({ status: 403 });
+    for (const [status, type] of [
+      [404, "not-found"],
+      [403, "forbidden"],
+    ] as const)
+      await expect(
+        answering(status, type).madeBy(PERSON, 1),
+      ).rejects.toMatchObject({ status });
   });
 });

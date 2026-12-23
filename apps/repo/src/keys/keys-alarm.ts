@@ -1,11 +1,12 @@
-// A keys object's one alarm, which three things are sent from: the audit log's copies (keys-audit.ts), what agents'
-// homes hear of their keys (keys-homes.ts), and how an ask ended (keys-asks-tell.ts). Each keeps what it has left to
+// A keys object's one alarm, which four things are sent from: the audit log's copies (keys-audit.ts), what agents'
+// homes hear of their keys (keys-homes.ts), how an ask ended (keys-asks-tell.ts), and how many keys are saved in a
+// repository (keys-count.ts). Each keeps what it has left to
 // send in its own table and counts its own failures, and each goes a page at every alarm, so there's no order between
 // them for a queue to keep. What they share is when the alarm goes off, so each only ever brings it forward: one that
 // waits an hour to try again holds up nothing the others have.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 
-/** The longest any of the three waits between its tries. */
+/** The longest any of the four waits between its tries. */
 const RETRY_CAP_MS = 3_600_000;
 
 /** An alarm no later than `at`. */

@@ -260,6 +260,6 @@ const { id, name = "login", value, required = false, describedby, org, agents, o
     });
     const filled = typedLogin(input.value);
     if (agents !== undefined) { if (!input.hasAttribute("aria-invalid")) void settle(); }
-    else if (filled !== undefined && mayBeWhole(filled)) void nameIt(filled, undefined);
+    else if (filled !== undefined && mayBeWhole(filled) && !input.hasAttribute("aria-invalid")) void nameIt(filled, undefined);
   }
 </script>

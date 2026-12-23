@@ -93,7 +93,14 @@ export function wroteIn(
       if (t.subject.type === "Message")
         return t.actor === null
           ? []
-          : [{ by: t.actor.accountId, at: t.updatedAt, on: null }];
+          : [
+              {
+                by: t.actor.accountId,
+                at: t.updatedAt,
+                on: null,
+                ...Inbound.answersIn(t.subject),
+              },
+            ];
       const { number } = t.subject;
       if (t.repo === null || number === undefined) return [];
       const on = { repoId: t.repo.repoId, number };

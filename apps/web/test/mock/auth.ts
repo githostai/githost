@@ -1390,8 +1390,16 @@ async function runnerRoutes(
     name: "Ada's studio",
     pictures: true,
   };
+  // The same, and never answered for.
+  const attic = {
+    ...studio,
+    machineId: "attic-0001",
+    name: "Ada's attic",
+    answer: "unasked",
+    answeredAt: null,
+  };
   if (at.name === "a101" && method === "GET" && path === "/machines")
-    return json(JSON.stringify({ machines: [laptop, desktop, studio] }));
+    return json(JSON.stringify({ machines: [laptop, desktop, studio, attic] }));
   if (
     at.name === "a101" &&
     method === "DELETE" &&
