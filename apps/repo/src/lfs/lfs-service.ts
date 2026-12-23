@@ -1,10 +1,16 @@
-// RepoService's part of the lfs aspect (backend-service), for git-lfs through the git Worker: a
+// RepoService's part of the lfs aspect (backend-service), for git-lfs through the git Worker, and for a
+// surface showing a file: a
 // repository by its name, as git's own calls are (git-service.ts), its RepoDomain's decision, and then
 // each file's address signed here. Signing is local, so a batch makes three calls whatever it names.
 //
 // Where the instance has no keys for R2 (a development machine, or one that hasn't set them up),
 // nothing can be signed, and the bytes pass through here instead: R2 checks an upload's SHA-256 as it
 // stores it, and refuses anything else.
+import {
+  type Acting as ClaimsActing,
+  getAuthClaims,
+  importIssuerKeys,
+} from "@githost/lib/claims";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import {
   directR2,
@@ -16,12 +22,14 @@ import type { Reads } from "@githost/directory/d1";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { storageKey } from "../git/git-fetch.ts";
-import { gitClaim, missing } from "../git/git-service.ts";
+import { missing } from "../git/git-service.ts";
 import { readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import type { Refused, RepoName } from "../packs/packs.ts";
 import { resolve, unlessUnseen } from "../repo/unseen.ts";
 import { matchRoute } from "../route-guard.ts";
+import { whileStopped } from "../while-stopped.ts";
+import { requireCaller } from "./lfs-caller.ts";
 import {
   parseBatch,
   parseRepo,
@@ -37,6 +45,24 @@ const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json" },
   });
+
+/** Who is asking, by a claim checked before the name is looked up. */
+async function callerOf(
+  env: Env,
+  request: Request,
+  push: boolean,
+): Promise<ClaimsActing> {
+  const keys = await importIssuerKeys(
+    env.PRINCIPAL_PUBLIC_KEYS,
+    env.SERVICE_PUBLIC_KEYS,
+  );
+  const opened = await getAuthClaims(request, {
+    keys,
+    self: "repo",
+    whileStopped,
+  });
+  return requireCaller(opened, push).acting;
+}
 
 /** `/lfs/…` in repo's service scope. */
 async function routeLfsService(
@@ -56,7 +82,7 @@ async function routeLfsService(
     path: string,
     body: unknown,
   ): Promise<T | Refused> => {
-    const caller = await gitClaim(env, request, push);
+    const caller = await callerOf(env, request, push);
     const repo = await resolve(directory, name);
     const res = await unlessUnseen(env, caller, repo, ({ id }) =>
       env.RepoDomain.getByName(storageKey(id)).fetch("https://repo" + path, {

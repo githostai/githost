@@ -330,8 +330,15 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
   its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
   comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
+  `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. Each row then says what's
+  so now in the place it had, and none comes, goes or moves. A button over the foot of the screen says what's held back,
+  first who has begun to wait for the reader ("pack-upkeep is waiting for you"), else "3 changed", and puts the list in
+  order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
   it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
+- **Going back offers nothing that was sent.** A browser puts a page back as it was left, so a box that posts something new
+  is emptied once its words were posted, and takes a new id. Words that weren't sent are still there (`lib/box-keep.ts`).
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it
   again each time. Where it says how things stand, such as "1st in line", check it against how they stand now
   (`queueAnswerHolds` in `lib/left-queue.ts`), or it sits above "Taken out of the merge queue".

@@ -457,6 +457,8 @@ interface ReviewCreate {
   readonly event?: ReviewVerdict | undefined;
   readonly body?: string | undefined;
   readonly commitOid?: Repo.Oid | undefined;
+  /** The base branch the reviewer's page showed: an approval is taken only on that one (pulls-base-read.ts). */
+  readonly base?: string | undefined;
   readonly comments?: readonly ReviewCommentCreate[] | undefined;
   /** The reviewer's teams (code owners), resolved by the route. */
   readonly teams?: readonly number[] | undefined;
@@ -647,6 +649,8 @@ interface PullPageRead {
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
   readonly fresh: Issues.Fresh | null;
+  /** The conversation's pinned comments, oldest first. */
+  readonly pinned: readonly Issues.Pinned[];
   readonly reviews: readonly ReviewVal[];
   /** The sidebar's reviewers: each one's standing review, whatever the timeline window holds. */
   readonly verdicts: PullVerdicts;

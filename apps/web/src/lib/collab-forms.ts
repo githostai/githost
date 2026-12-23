@@ -58,6 +58,8 @@ export interface IssueWrites {
     markdown: string | null,
     was?: string,
   ): Promise<void>;
+  /** Pin a conversation comment to the top, or take it down. */
+  pinComment(entry: string, pin: boolean): Promise<void>;
   /** The viewer's reaction, given (`on`) or taken back. Either is done when it was so already. */
   react(
     target: ReactTarget,
@@ -151,6 +153,8 @@ export interface PullWrites {
     event: Verdict;
     body?: string | undefined;
     head?: string | undefined;
+    /** The base branch the form's page showed. */
+    base?: string | undefined;
     sendId?: string | undefined;
   }): Promise<{ id: number; earlier?: Earlier | undefined }>;
   /** The viewer's pending review (`draft`), submitted with this verdict. */
@@ -159,6 +163,8 @@ export interface PullWrites {
     r: {
       event: Verdict;
       body?: string | undefined;
+      /** The base branch the form's page showed. */
+      base?: string | undefined;
       sendId?: string | undefined;
     },
   ): Promise<{
@@ -318,6 +324,16 @@ export async function issueAction(
       return action === "edit-comment"
         ? { done: "Comment updated.", anchor: `issuecomment-${entry}` }
         : { done: "Comment deleted." };
+    }
+    // The same menu's Pin and Unpin.
+    case "pin-comment":
+    case "unpin-comment": {
+      const entry = formText(form, "entry");
+      const pin = action === "pin-comment";
+      await w.pinComment(entry, pin);
+      return pin
+        ? { done: "Pinned to the top.", anchor: `pinned-${entry}` }
+        : { done: "Unpinned." };
     }
     case "promote": {
       const item = formText(form, "item").trim();
@@ -521,6 +537,7 @@ export async function pullAction(
         const r = await w.submitPending(draft, {
           event,
           ...(body !== "" ? { body } : {}),
+          base: formText(form, "base"),
           sendId: sendIdOf(form),
         });
         const sent = reviewSaid(
@@ -543,6 +560,7 @@ export async function pullAction(
         event,
         ...(body !== "" ? { body } : {}),
         head: formText(form, "head"),
+        base: formText(form, "base"),
         sendId: sendIdOf(form),
       });
       return {

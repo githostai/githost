@@ -115,7 +115,7 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     "claude-missing": {
       v: "attention",
       icon: "alert",
-      word: "Needs Claude Code",
+      word: "Claude Code can't start",
     },
     "not-trusted": {
       v: "attention",

@@ -532,6 +532,7 @@ const WHO: Account.WhoAmI = {
     remoteControlUrl: null,
     remoteControlLink: null,
     asking: null,
+    setup: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -593,6 +594,7 @@ const SCOUT_SESSION: Session.View = {
   remoteControlUrl: null,
   remoteControlLink: null,
   asking: null,
+  setup: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -932,6 +934,7 @@ function accountAnswer(s: Sent): Answer {
         ],
         next: null,
         funded: [{ by: 101, part: 5_000_000 }],
+        spentBelow: 0,
         spendsFrom: 101,
       } satisfies Budget.View,
     };
@@ -1059,6 +1062,7 @@ function issuePage(path: string): Issues.PageRead {
         close: ALLOWED,
         triage: ALLOWED,
         lock: ALLOWED,
+        pin: ALLOWED,
         react: ALLOWED,
       },
       reactions: [],
@@ -1077,6 +1081,7 @@ function issuePage(path: string): Issues.PageRead {
       tail: [],
     },
     fresh: null,
+    pinned: [],
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
@@ -1277,7 +1282,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         number: 7,
         title: PULL.issue.title,
-        author: PULL.issue.author,
+        author: { accountId: 101, ownerId: null },
         base: "main",
         position: 2,
         state: "QUEUED",
@@ -1407,6 +1412,13 @@ function repoAnswer(s: Sent): Answer {
     };
   if (s.path.startsWith("/issues/7/page"))
     return { status: 200, body: issuePage(s.path) };
+  if (s.path === "/issues/comments/9/pin")
+    return s.method === "DELETE"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: { ...COMMENT, pin: { at: 1, by: 102 } },
+        };
   if (s.path.startsWith("/issues/comments/9"))
     return s.method === "DELETE"
       ? { status: 204, body: null }
@@ -4443,6 +4455,69 @@ describe("the issue tools", () => {
     expect(at(none.body, "result", "isError")).toBe(true);
   });
 
+  it("pins a comment as it's written, and pins, unpins or edits one there is (#901)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const call = (tool: string, args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, tool, {
+        repo: "mona/kiosk",
+        ...args,
+      });
+    await call("comment", { number: 7, markdown: "Decided.", pin: true });
+    const both = await call("edit_comment", {
+      comment: 9,
+      markdown: "Decided again.",
+      pin: true,
+    });
+    const down = await call("edit_comment", { comment: 9, pin: false });
+    const line = await call("comment", {
+      number: 7,
+      in_reply_to: 3,
+      markdown: "no",
+      pin: true,
+    });
+    const neither = await call("edit_comment", { comment: 9 });
+    expect(at(repoWork(w)[0]?.body, "pin")).toBe(true);
+    expect(repoWork(w).map((s) => s.method + " " + s.path)).toEqual([
+      "POST /issues/7/comments",
+      "PATCH /issues/comments/9",
+      "PUT /issues/comments/9/pin",
+      "DELETE /issues/comments/9/pin",
+    ]);
+    expect(at(both.body, "result", "structuredContent", "pinned")).toBe(true);
+    expect(at(down.body, "result", "structuredContent", "pinned")).toBe(false);
+    expect(at(line.body, "result", "isError")).toBe(true);
+    expect(at(neither.body, "result", "isError")).toBe(true);
+  });
+
+  it("says the text was saved when the pin after it is refused (#901)", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/issues/comments/9/pin"
+          ? {
+              status: 403,
+              body: {
+                error: { type: "forbidden", message: "Pinning needs triage." },
+              },
+            }
+          : repoAnswer(s),
+    });
+    const edit = (args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, "edit_comment", {
+        repo: "mona/kiosk",
+        comment: 9,
+        pin: true,
+        ...args,
+      });
+    const both = await edit({ markdown: "Decided." });
+    expect(at(both.body, "result", "isError")).not.toBe(true);
+    expect(JSON.stringify(both.body)).toContain("edited, but not pinned");
+    expect(
+      at(both.body, "result", "structuredContent", "not_pinned"),
+    ).toBeTypeOf("string");
+    const alone = await edit({});
+    expect(at(alone.body, "result", "isError")).toBe(true);
+  });
+
   it("names a text in each item of a list too", () => {
     const schema = {
       properties: {
@@ -6705,7 +6780,7 @@ describe("the supervisor tools", () => {
     expect(
       await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
     ).toContain(
-      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+      "worker is starting on walk-050, where Claude Code is missing, too old or won't start: the start waits",
     );
     expect(
       await said({ ...on("computer", "walk-050"), waits: "offline" }),
@@ -8620,21 +8695,29 @@ describe("the code tools", () => {
     expect(at(none.body, "result", "isError")).toBe(true);
   });
 
-  it("read_file says a Git LFS pointer's contents aren't here, and nothing of LFS for any other file", async () => {
+  it("read_file says where a Git LFS pointer's contents are, or that they aren't here, and nothing of LFS for any other file", async () => {
     const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
-    const read = async (text: string) => {
+    const read = async (text: string, is = "missing") => {
       const w = fakeWorld({
         reads: (s) =>
-          s.path === "/code/blob"
+          s.path === "/lfs/batch"
             ? {
                 status: 200,
-                body: new TextEncoder().encode(text),
-                headers: {
-                  "x-githost-oid": "c".repeat(40),
-                  "x-githost-size": String(text.length),
+                body: {
+                  most: 5e9,
+                  files: [{ oid: "a1".repeat(32), bytes: 4404019, is }],
                 },
               }
-            : answerFor(s),
+            : s.path === "/code/blob"
+              ? {
+                  status: 200,
+                  body: new TextEncoder().encode(text),
+                  headers: {
+                    "x-githost-oid": "c".repeat(40),
+                    "x-githost-size": String(text.length),
+                  },
+                }
+              : answerFor(s),
       });
       const r = await callTool(w, w.accounts.person.token, "read_file", {
         repo: "mona/kiosk",
@@ -8646,6 +8729,12 @@ describe("the code tools", () => {
     expect(at(out, "content")).toBe(pointer);
     expect(at(out, "git_lfs", "size")).toBe(4404019);
     expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
+    expect(at(out, "git_lfs", "url")).toBeUndefined();
+    const here = await read(pointer, "here");
+    expect(at(here, "git_lfs", "url")).toMatch(
+      /\/mona\/kiosk\/raw\?path=film\.mp4$/,
+    );
+    expect(at(here, "git_lfs", "note")).toContain("are on githost");
     expect(at(await read("# kiosk"), "git_lfs")).toBeUndefined();
   });
 

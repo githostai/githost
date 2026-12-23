@@ -93,7 +93,10 @@ async function listIssues(
       limit: q.limit ?? null,
       skip: skipOf(q),
     });
-  return (await callRepo(access, repoId, "GET", path)).json<Issues.Listed>();
+  const list = await (
+    await callRepo(access, repoId, "GET", path)
+  ).json<FromV57<Issues.Listed, "quiet">>();
+  return { ...list, quiet: list.quiet ?? [] };
 }
 
 /** `GET /issues/similar`: open issues with titles like `title`, but number `except`, best match first. */
@@ -168,6 +171,36 @@ async function getIssue(
   ).json<Issues.Val>();
 }
 
+/** `T`, as a repository's object still on release 57's code answers it: without the fields `K`, which came after. */
+type FromV57<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
+
+/** A page's viewer from such an object, which doesn't know of pinning. */
+type ViewerFromV57<V extends Issues.Viewer> = Omit<V, "can"> & {
+  readonly can: FromV57<V["can"], "pin">;
+};
+
+/** An issue's or a pull request's page from such an object. */
+type PageFromV57<T extends { readonly viewer: Issues.Viewer }> = Omit<
+  T,
+  "viewer"
+> & { readonly viewer: ViewerFromV57<T["viewer"]> };
+
+/** What an object still on release 57's code leaves out of a page, for the minutes after a deploy: nothing new, nothing pinned. */
+const freshOf = (page: Partial<Pick<Issues.PageRead, "fresh" | "pinned">>) => ({
+  fresh: page.fresh ?? null,
+  pinned: page.pinned ?? [],
+});
+
+/** Who's looking, by such an object too: nobody pins there yet. */
+function viewerOf<V extends Issues.Viewer>(viewer: ViewerFromV57<V>) {
+  const pin: Issues.Allowance = viewer.can.pin ?? {
+    allowed: false,
+    reason: null,
+    hint: null,
+  };
+  return { ...viewer, can: { ...viewer.can, pin } };
+}
+
 /** `GET /issues/:n/page`: the issue page's one read. */
 async function readIssuePage(
   access: CollabAccess,
@@ -175,7 +208,7 @@ async function readIssuePage(
   number: number,
   params: Issues.PageParams = {},
 ): Promise<Issues.PageRead> {
-  return (
+  const page = await (
     await callRepo(
       access,
       repoId,
@@ -188,7 +221,13 @@ async function readIssuePage(
           since: params.since ?? null,
         }),
     )
-  ).json<Issues.PageRead>();
+  ).json<PageFromV57<FromV57<Issues.PageRead, "fresh" | "pinned" | "quiet">>>();
+  return {
+    ...page,
+    ...freshOf(page),
+    viewer: viewerOf(page.viewer),
+    quiet: page.quiet ?? [],
+  };
 }
 
 /** `PATCH /issues/:n`. */
@@ -822,6 +861,8 @@ async function commentOn(
       readonly reach?: { readonly [accountId: string]: Issues.ReachChoice };
       /** The author can't go on until whom it mentions answer (githost/githost#653), or takes back what it asked them here (false). */
       readonly asks?: boolean | undefined;
+      /** Pinned to the top as it's posted. */
+      readonly pin?: boolean | undefined;
     },
 ): Promise<Sends.Answered<Issues.CommentVal>> {
   return (
@@ -932,6 +973,26 @@ async function deleteComment(
   commentId: number,
 ): Promise<void> {
   await callRepo(access, repoId, "DELETE", commentPath(commentId));
+}
+
+/** `PUT /issues/comments/:id/pin`. */
+async function pinComment(
+  access: CollabAccess,
+  repoId: number,
+  commentId: number,
+): Promise<Issues.CommentVal> {
+  return (
+    await callRepo(access, repoId, "PUT", commentPath(commentId) + "/pin")
+  ).json<Issues.CommentVal>();
+}
+
+/** `DELETE /issues/comments/:id/pin`. */
+async function unpinComment(
+  access: CollabAccess,
+  repoId: number,
+  commentId: number,
+): Promise<void> {
+  await callRepo(access, repoId, "DELETE", commentPath(commentId) + "/pin");
 }
 
 // reactions
@@ -1335,8 +1396,10 @@ async function deleteRevision(
   await callRepo(access, repoId, "POST", "/issues/versions/delete", revision);
 }
 
-export type { CollabAccess, Mentions, Method };
+export type { FromV57, PageFromV57, CollabAccess, Mentions, Method };
 export {
+  freshOf,
+  viewerOf,
   deleteIssue,
   readDeleted,
   restoreIssue,
@@ -1394,6 +1457,8 @@ export {
   getComment,
   editComment,
   deleteComment,
+  pinComment,
+  unpinComment,
   listReactions,
   react,
   pickedUp,

@@ -125,6 +125,18 @@ const isAnswer = (v: unknown): v is Answer =>
   typeof Reflect.get(v, "body") === "string" &&
   Array.isArray(Reflect.get(v, "headers"));
 
+/** `body` with its digest stated, as the runner sends every body of its own. */
+const stated = (
+  body: string,
+): { headers: Record<string, string>; body: string } => ({
+  headers: {
+    "content-digest": contentDigest(
+      createHash("sha256").update(body).digest("hex"),
+    ),
+  },
+  body,
+});
+
 /** A call the Container makes, to http://gateway.internal unless `path` is a whole URL. */
 async function call(
   method: string,
@@ -165,8 +177,12 @@ void describe("JobEgress", () => {
         method,
         path,
         {
-          headers: { authorization: "Bearer another-jobs", cookie: "a=b" },
           ...(method === "GET" ? {} : { body: "x" }),
+          headers: {
+            authorization: "Bearer another-jobs",
+            cookie: "a=b",
+            ...(method === "GET" ? {} : stated("x").headers),
+          },
         },
         "Job",
       );
@@ -228,6 +244,19 @@ void describe("JobEgress", () => {
     const bad = await put("sha-256=:nothing:");
     assert.equal(bad.status, 400);
     assert.equal(seen.length, 1);
+  });
+
+  void it("refuses a body of the job's own that states no digest, saying what's missing", async () => {
+    for (const [method, path] of [
+      ["POST", OWN],
+      ["POST", `${OWN}/log/parts/3`],
+      ["PUT", `${OWN}/artifacts/7/parts/1`],
+    ] as const) {
+      const r = await call(method, path, { body: "x" });
+      assert.equal(r.status, 400, path);
+      assert.match(r.body, /no Content-Digest/);
+    }
+    assert.equal(seen.length, 0, "githost kept none of them");
   });
 
   void it("needs the length of a body that states its digest", async () => {
@@ -316,6 +345,7 @@ void describe("JobEgress", () => {
         "x-forwarded-for": "1.2.3.4",
         "cf-connecting-ip": "1.2.3.4",
         cookie: "session=no",
+        ...stated("twelve bytes").headers,
       },
       body: "twelve bytes",
     });
