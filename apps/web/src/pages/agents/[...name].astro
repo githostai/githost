@@ -43,7 +43,7 @@ import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { writeToAgent } from "../../lib/account/write-to";
-import { looksAgainAt } from "../../lib/account/asked-to-run";
+import { looksAgainAt, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
 import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
@@ -876,7 +876,8 @@ const waits = head === null ? null : waitsFor({ ...head, state: st });
 // What it asks to run, or the question the address names (1): one that's settled is still read there.
 const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
-const lastAsked = a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name);
+// What the reader wrote that it had read when it asked.
+const askedFor = asked === null ? null : readBefore((a?.stream?.entries ?? []).filter((e) => e.kind === "note"), me.name, asked.ask.since);
 /** An answer on its way: the page looks again in a moment, rather than when the agent next does something. */
 const answerGoing = asked === null ? null : looksAgainAt(asked, now);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
@@ -1109,7 +1110,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
-      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} about={lastAsked?.kind === "note" ? gist(lastAsked.text) : null} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
+      {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
