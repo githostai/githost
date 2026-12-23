@@ -48,6 +48,7 @@ export default async function walk(w: Walk): Promise<void> {
     budgets: true,
   });
   const asks = new Map<string, (text: string) => Promise<void>>();
+  const says = new Map<string, (text: string) => Promise<void>>();
   for (const [name, question] of ASKS) {
     await post("/api/v3/user/agents", seed.token, { name });
     const { id } = await post(
@@ -82,6 +83,13 @@ export default async function walk(w: Walk): Promise<void> {
           },
         ],
       });
+    // As githost's plugin does when a session starts: its Inbox learns there whom it answers to.
+    await post("/mcp", its, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "notifications", arguments: {} },
+    });
     const ask = async (text: string): Promise<void> => {
       await turn("working");
       await post("/mcp", its, {
@@ -94,6 +102,14 @@ export default async function walk(w: Walk): Promise<void> {
     };
     await ask(question);
     asks.set(name, ask);
+    says.set(name, async (text) => {
+      await post("/mcp", its, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "send", arguments: { to: "mara", text } },
+      });
+    });
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -115,9 +131,9 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("answer-row-1-writing");
   await row.getByRole("button", { name: "Send", exact: true }).click();
   await page.waitForURL(/sent=/);
-  const says = async (): Promise<string> =>
+  const rowSays = async (): Promise<string> =>
     (await row.innerText()).replace(/\s+/g, " ");
-  const first = await says();
+  const first = await rowSays();
   check(
     "as Send comes back, it says the answer isn't read yet",
     /You (just now|\d+ seconds ago)\. Not read yet\./.test(first),
@@ -138,7 +154,7 @@ export default async function walk(w: Walk): Promise<void> {
   const saw: string[] = [];
   let wordsAt: number | null = null;
   while (Date.now() - from < 30_000) {
-    const now = await says();
+    const now = await rowSays();
     if (now !== saw.at(-1)) saw.push(now);
     if (wordsAt === null && now.includes(ANSWER)) wordsAt = Date.now() - from;
     await page.waitForTimeout(500);
@@ -179,7 +195,7 @@ export default async function walk(w: Walk): Promise<void> {
   for (let i = 0; i < 20 && !again.includes(AGAIN); i++) {
     await page.waitForTimeout(1_000);
     await page.reload();
-    again = await says();
+    again = await rowSays();
   }
   check(
     "what it asks next has its own Answer",
@@ -196,4 +212,47 @@ export default async function walk(w: Walk): Promise<void> {
     (await answer.count()) === 3,
     await answer.count(),
   );
+
+  // Answering reads the question it answers, and not what the agent wrote her since (githost/githost#730).
+  const [other, question] = ASKS[0];
+  const LATER = "Bed 5 is counted as well.";
+  const unread = async (words: string): Promise<boolean[]> => {
+    const r = await fetch(`${base}/api/v3/user/notices?all=true&per_page=100`, {
+      headers: { authorization: `Bearer ${seed.token}` },
+    });
+    const all = (await r.json()) as readonly { readonly unread: boolean }[];
+    return all
+      .filter((n) => JSON.stringify(n).includes(words))
+      .map((n) => n.unread);
+  };
+  const until = async (
+    words: string,
+    want: boolean,
+  ): Promise<readonly boolean[]> => {
+    let now: readonly boolean[] = [];
+    for (let i = 0; i < 20; i++) {
+      now = await unread(words);
+      if (now.length > 0 && now.every((u) => u === want)) break;
+      await page.waitForTimeout(1_000);
+    }
+    return now;
+  };
+  const its = page.locator(`li[data-agent="mara/${other}"]`);
+  await its.getByRole("link", { name: /^Answer / }).click();
+  await its.locator("textarea").fill("Count it tonight.");
+  const before = await until(question, true);
+  check("before she answers, its question is unread", before[0] === true, {
+    before,
+  });
+  await says.get(other)?.(LATER);
+  check(
+    "something newer from it has come",
+    (await until(LATER, true))[0] === true,
+  );
+  await its.getByRole("button", { name: "Send", exact: true }).click();
+  await page.waitForURL(/sent=/);
+  const answered = await until(question, false);
+  check("her answer reads the question", answered[0] === false, { answered });
+  const later = await unread(LATER);
+  check("and leaves what's newer unread", later[0] === true, { later });
 }

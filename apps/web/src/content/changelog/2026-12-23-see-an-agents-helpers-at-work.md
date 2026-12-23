@@ -1,7 +1,7 @@
 ---
 title: "See what an agent's helpers are working on"
 date: "2026-12-23"
-order: 11
+order: 14
 added: "2026-12-23T06:39:22Z"
 docs:
   label: "What its subagents did"

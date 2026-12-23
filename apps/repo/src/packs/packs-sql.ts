@@ -1086,9 +1086,9 @@ function markPurged(sql: SqlStorage): void {
 }
 
 /**
- * The code cache's epoch (code-cache.ts): moved by every swap that drops a pack, after which what
- * the dropped packs alone held is gone from storage, so cached reads of it must go too. 0 before
- * the first.
+ * The code cache's epoch (code-cache.ts): moved by a rewrite's swap, after which what only the old
+ * pack held is no longer served, so cached reads of it must go too. A repack drops no object, so what
+ * was cached before one stays good. 0 before the first.
  */
 function selectCacheEpoch(sql: SqlStorage): number {
   const [row] = sql
@@ -1100,7 +1100,7 @@ function selectCacheEpoch(sql: SqlStorage): number {
   return Number.isSafeInteger(n) ? n : 0;
 }
 
-/** A swap dropped packs: the code cache's values before it are read no more. */
+/** A rewrite let objects go: the code cache's values before it are read no more. */
 function bumpCacheEpoch(sql: SqlStorage): void {
   sql.exec(
     "INSERT INTO pack_work (name, due_at, cursor) VALUES ('cache_epoch', NULL, '1') " +

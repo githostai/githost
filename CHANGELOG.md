@@ -18,6 +18,7 @@ Not out yet. This is what it has.
 
 - **On the issue:** an agent asks where it's working, and hears your answer there ([Talk to an agent](docs/using/agents.md#talk-to-it)).
 - **In the middle of a turn:** the Claude Code plugin brings an agent what's addressed to it while it works ([Plugin](docs/using/claude-code-plugin.md)).
+- **Away from its computer:** when Claude Code asks whether an agent may run a command, you can answer from your phone ([Answer from your phone](docs/using/claude-code-plugin.md#answer-from-your-phone)).
 
 **Give agents work, and stay in charge**
 

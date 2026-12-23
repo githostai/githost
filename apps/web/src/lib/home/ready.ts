@@ -1,20 +1,19 @@
-// Home's Ready for you (githost#386): what someone asked of the person by name, as `GET /user/ready`
-// answers it (@githost/rest/ready): their own Inbox's live asks, in repositories they read now, and in
-// an archived one only what can still be answered. Three calls, whatever they lead. What's gone wrong (a
-// failed build, an account's notice) is Home's own first part (./answer.ts), so it isn't asked for.
+// What someone asked of the person by name and waits for (githost#386), as `GET /user/ready` answers it
+// (@githost/rest/ready): their own Inbox's live asks, in repositories they read now, and in an archived one only what
+// can still be answered. Three calls, whatever they lead. Home puts them in one list with the agents that wait for
+// them (./waiting.ts). What's gone wrong (a failed build, an account's notice) is Home's own first part (./answer.ts).
 //
-// An offer, never a pile (githost#157): a few, in the Inbox's order, and the rest one press away on
-// Notifications, without saying how many or how long any has been there.
+// Only what stands still until they act (githost#388): an issue assigned to them, or a mention that nobody waits for an
+// answer to, is news, and stays on Notifications.
 
 import { listReady, type ReadyShape } from "@githost/rest/ready";
 import { SubrequestBudgetExceeded } from "../budget.ts";
 import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
+import { withoutMention } from "../account/ask-words.ts";
 import type { Services } from "../services/request";
 
-/** The asks Home shows: the rest are on Notifications. */
-export const READY_SHOWN = 6;
-/** The asks read for them: more than are shown, since several can be one line (`folded`). The calls are the same. */
+/** The asks read, the newest; past them Home says that more wait. The calls are the same however many they are. */
 const READY_READ = 20;
 
 /** Each kind asked by name: what it says beside its title when nobody is known to have asked, and its one act. */
@@ -29,7 +28,6 @@ const ASKED = {
   // the computer (transcriptsWords).
   transcripts: { words: "", act: "Choose" },
   invitation: { words: "an invitation", act: "Accept" },
-  assigned: { words: "assigned to you", act: "Open" },
   mention: { words: "mentions you", act: "Open" },
   ask: { words: "for you", act: "Open" },
 } as const;
@@ -44,7 +42,6 @@ const ASKED_BY: Partial<Record<Asked, (who: string) => string>> = {
   approval: (who) => `a run to approve, from ${who}`,
   key: (who) => `${who} asks for a key`,
   invitation: (who) => `${who} invited you`,
-  assigned: (who) => `${who} assigned it to you`,
   mention: (who) => `${who} mentions you`,
 };
 
@@ -72,14 +69,17 @@ export interface ReadyLine {
   readonly words: string;
   readonly act: string;
   readonly title: string;
-  /** What was written there that mentions them, in its author's words, for as long as it waits on them (githost#157, #793). */
-  readonly quote: ReadyShape["groups"][number]["asks"][number]["mention"];
+  /** Who asked, by login; null where nobody is known to have, or it was the reader's own act. */
+  readonly who: string | null;
+  /** Since when it has waited; null where that isn't known. */
+  readonly since: number | null;
+  /** The question, in the words of who asked it, for as long as it waits on them (githost#157, #793). */
+  readonly quote: string | null;
   /** `owner/name`, or null for an invitation to one they can't read yet. */
   readonly repo: string | null;
   readonly repoId: number | null;
+  /** Where it's done: a question's own comment, a review's changes. */
   readonly href: string;
-  /** They've read it, and somebody still waits on them for it (githost#793): said more quietly. */
-  readonly read: boolean;
 }
 
 /** An agent that can't go on without the reader's answer, and where it asked. */
@@ -93,6 +93,8 @@ export interface Question {
 export interface Ready {
   readonly lines: readonly ReadyLine[];
   readonly more: boolean;
+  /** On how many issues and pull requests they're mentioned, unread, where nobody says they wait for an answer. */
+  readonly mentioned: number;
   /** An ask's repository couldn't be checked just now, so it has no title and isn't a line: Home says so. */
   readonly partial: boolean;
   /**
@@ -110,7 +112,14 @@ export async function readReady(
   viewer: string | null,
 ): Promise<Ready> {
   if (s.viewerId === null)
-    return { lines: [], more: false, partial: false, asking: [], whole: true };
+    return {
+      lines: [],
+      more: false,
+      mentioned: 0,
+      partial: false,
+      asking: [],
+      whole: true,
+    };
   return s.withSeal(async (on) => {
     s.budget.spend("inbox ready");
     s.budget.spend("repo reads readable");
@@ -119,6 +128,7 @@ export async function readReady(
       await listReady(await s.rest(on), {
         limit: READY_READ,
         kinds: Object.keys(ASKED),
+        waiting: true,
       }),
       viewer,
     );
@@ -154,9 +164,10 @@ export function transcriptsWords(title: string): string {
 
 /**
  * Several computers with one name ask the same thing in the same words, so they're one line, where the first of them
- * stood: it says how many, and opens that first one. Answered, the line counts one fewer.
+ * stood: it says how many, and opens that first one. Answered, the line counts one fewer. Where not all were read
+ * (`more`), it says several (githost#481).
  */
-function folded(lines: readonly ReadyLine[]): ReadyLine[] {
+function folded(lines: readonly ReadyLine[], more: boolean): ReadyLine[] {
   const alike = new Map<string, number>();
   for (const l of lines)
     if (l.kind === "transcripts")
@@ -170,7 +181,7 @@ function folded(lines: readonly ReadyLine[]): ReadyLine[] {
     return [
       {
         ...l,
-        words: `${String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
+        words: `${more ? "Several" : String(n)} computers have this name. Agents' transcripts stay on each until you choose whether they come to githost.`,
       },
     ];
   });
@@ -181,36 +192,39 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const lines = answer.groups.flatMap((g) => {
     const { kind } = g;
     if (!isAsked(kind)) return [];
-    return g.asks.map((a): ReadyLine => {
+    return g.asks.flatMap((a): ReadyLine[] => {
+      // Mentioned, and nobody waits for a word: news. One that couldn't be checked has no title, and is said as unread.
+      if (kind === "mention" && !a.asks && a.subject.title !== "") return [];
       const page = localOf(a.subject.html_url);
-      return {
-        kind,
-        act: ASKED[kind].act,
-        words:
-          kind === "transcripts"
-            ? transcriptsWords(a.subject.title)
-            : // A mention shown in its author's words already says whose they are.
-              wordsOf(
-                kind,
-                kind === "mention" && a.mention !== null ? null : a.by,
-                viewer,
-                kind === "mention" && a.asks,
-              ),
-        title: a.subject.title,
-        quote: a.mention,
-        repo: g.repository?.full_name ?? null,
-        repoId: g.repository?.id ?? null,
-        // A review is given on the pull request's changes.
-        href:
-          kind === "review" && /\/pull\/\d+$/.test(page)
-            ? page + "/files"
-            : page,
-        read: a.read,
-      };
+      const by = (kind === "mention" ? a.mention?.author : null) ?? a.by;
+      return [
+        {
+          kind,
+          act: ASKED[kind].act,
+          words:
+            kind === "transcripts"
+              ? transcriptsWords(a.subject.title)
+              : wordsOf(kind, a.by, viewer, kind === "mention" && a.asks),
+          title: a.subject.title,
+          who: by === viewer ? null : by,
+          since: a.ready_since === null ? null : Date.parse(a.ready_since),
+          quote:
+            kind !== "mention" || a.mention === null
+              ? null
+              : withoutMention(a.mention.quote, viewer ?? ""),
+          repo: g.repository?.full_name ?? null,
+          repoId: g.repository?.id ?? null,
+          href:
+            kind === "mention" && a.mention !== null
+              ? localOf(a.mention.html_url)
+              : // A review is given on the pull request's changes.
+                kind === "review" && /\/pull\/\d+$/.test(page)
+                ? page + "/files"
+                : page,
+        },
+      ];
     });
   });
-  const titled = lines.filter((l) => l.title !== "");
-  const shown = folded(titled).slice(0, READY_SHOWN);
   const asking = answer.groups.flatMap((g) =>
     g.asks.flatMap((a) => {
       const who = a.mention?.author ?? a.by;
@@ -219,7 +233,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
             {
               login: who,
               title: a.subject.title,
-              href: localOf(a.subject.html_url),
+              href: localOf(a.mention?.html_url ?? a.subject.html_url),
             },
           ]
         : [];
@@ -228,8 +242,12 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   const partial = lines.some((l) => l.title === "");
   const more = answer.more || answer.groups.some((g) => g.more);
   return {
-    lines: shown,
-    more: more || shown.length < titled.length,
+    lines: folded(
+      lines.filter((l) => l.title !== ""),
+      more,
+    ),
+    more,
+    mentioned: answer.mentioned ?? 0,
     partial,
     asking: asking.filter(
       (q, k) => asking.findIndex((x) => x.login === q.login) === k,
