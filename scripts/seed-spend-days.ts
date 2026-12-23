@@ -63,14 +63,23 @@ function spreadIn(db: DatabaseSync): number {
   const today = Math.floor(now / QUARTERS);
   const listed = db
     .prepare(
-      "SELECT account_id AS id, path, spend_pending AS pending, spend_pending_on AS pendingOn FROM agent_listing",
+      "SELECT account_id AS id, spend_pending AS pending, spend_pending_on AS pendingOn FROM agent_listing",
     )
     .all() as {
     id: number;
-    path: string;
     pending: number;
     pendingOn: string | null;
   }[];
+  /** The agents above each, one retired since included: its creator first, a person last, who has none. */
+  const above = new Map(
+    (
+      db
+        .prepare(
+          "SELECT account_id AS id, chain FROM accounts WHERE chain IS NOT NULL",
+        )
+        .all() as { id: number; chain: string }[]
+    ).map((a) => [a.id, JSON.parse(a.chain) as number[]]),
+  );
   const own = new Map<number, Quarters>();
   const on = new Map<string, Quarters>();
   const key = (id: number, goal: string) => JSON.stringify([id, goal]);
@@ -95,8 +104,11 @@ function spreadIn(db: DatabaseSync): number {
     }[])
       add(r.id, o.goal, { [now]: o.microUsd });
   if (own.size === 0) return 0;
-  const kept = (q: Quarters) => {
-    const last = Math.floor(Math.max(...Object.keys(q).map(Number)) / QUARTERS);
+  /** `under`: what counts for its last day too. */
+  const kept = (q: Quarters, under: Quarters = {}) => {
+    const last = Math.floor(
+      Math.max(...Object.keys({ ...q, ...under }).map(Number)) / QUARTERS,
+    );
     return [
       JSON.stringify(q),
       sumOf(q),
@@ -104,9 +116,19 @@ function spreadIn(db: DatabaseSync): number {
       last,
     ] as const;
   };
+  /** What those below each spent, all the way down. */
+  const below = new Map<number, Quarters>();
+  for (const [id, q] of own)
+    for (const up of (above.get(id) ?? []).filter((a) => above.has(a)))
+      below.set(up, plus(below.get(up) ?? {}, q));
   db.exec("DELETE FROM agent_spent; DELETE FROM agent_spent_on");
-  const putOwn = db.prepare("INSERT INTO agent_spent VALUES (?, ?, ?, ?, ?)");
-  for (const [id, q] of own) putOwn.run(id, ...kept(q));
+  const putOwn = db.prepare(
+    "INSERT INTO agent_spent (account_id, quarters, kept, recent, last_day, below) VALUES (?, ?, ?, ?, ?, ?)",
+  );
+  for (const id of new Set([...own.keys(), ...below.keys()])) {
+    const under = below.get(id) ?? {};
+    putOwn.run(id, ...kept(own.get(id) ?? {}, under), JSON.stringify(under));
+  }
   const putOn = db.prepare(
     "INSERT INTO agent_spent_on VALUES (?, ?, ?, ?, ?, ?)",
   );
@@ -125,10 +147,7 @@ function spreadIn(db: DatabaseSync): number {
       "spend_pending_on = NULL WHERE account_id = ?",
   );
   for (const r of listed) {
-    const all = listed
-      .filter((b) => b.path.startsWith(r.path))
-      .reduce<Quarters>((q, b) => plus(q, own.get(b.id) ?? {}), {});
-    const w = window(all);
+    const w = window(plus(own.get(r.id) ?? {}, below.get(r.id) ?? {}));
     putRow.run(
       today,
       JSON.stringify(w),

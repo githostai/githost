@@ -1,7 +1,7 @@
 ---
 /**
  * A list of what was spent, the most first, on pages/agents/spend.astro: its first rows, the others folded under how
- * many there are, and what the ones not named came to, so that it always adds up to the total. Its child draws
+ * many there are, and what the ones not named came to (last under the fold), so that it always adds up to the total. Its child draws
  * the rows from one index to another; how a row looks is here.
  *
  * @example <SpendRows label="Which agents" rows={agents.length} noun="agent" total={9} rest={1} restWords="Other agents, which spent less each">
@@ -33,13 +33,14 @@ const [top, more] = [await Astro.slots.render("default", [0, first]), first < ro
     <details>
       <summary>{plural(rows - first, `more ${noun}`)}</summary>
       <ol class="sheet-rows" start={first + 1} aria-label={`${label}, the rest`}><Fragment set:html={more} /></ol>
+      {shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
     </details>
   )}
-  {shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
+  {more === null && shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
 </div>
 <style is:global>
   .sp-rows ol { list-style: none; margin: 0; padding: 0; }
-  .sp-rows > * + * { border-top: 1px solid var(--border-muted); }
+  .sp-rows > * + *, .sp-rows details > div { border-top: 1px solid var(--border-muted); }
   .sp-rows summary { padding: var(--space-parts) var(--pad-sheet); font-size: var(--text-sm); color: var(--fg-accent); cursor: pointer; }
   .sp-rows details[open] > summary { border-bottom: 1px solid var(--border-muted); }
   .sp-rows .sp-row { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-pair); }
@@ -49,6 +50,11 @@ const [top, more] = [await Astro.slots.render("default", [0, first]), first < ro
   .sp-rows .sp-when { font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-rows .sp-amt { flex: none; min-width: 6.5rem; display: flex; justify-content: flex-end; gap: var(--space-inline); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   .sp-rows .sp-amt span { width: 2.5rem; text-align: right; font-weight: var(--fw-normal); color: var(--fg-muted); }
+  /* The amount below an agent stands under the agent's own: beside its one goal where there's room, else over its goals. */
+  .sp-rows .sp-went { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-pair) var(--gap-rows); min-width: 0; }
+  .sp-rows .sp-went .sp-on { flex: 1 1 100%; min-width: 0; }
+  .sp-rows .sp-went.one .sp-on { flex-basis: 16rem; }
+  .sp-rows .sp-below { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
   .sp-rows .sp-bar { display: block; height: 4px; border-radius: 2px; background: var(--bg-inset); overflow: hidden; } /* spacing: a drawn mark */
   .sp-rows .sp-bar i { display: block; height: 100%; min-width: 2px; background: var(--fg-accent); }
   .sp-rows .sp-by { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }

@@ -7,6 +7,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
+import below from "../migrations/agent-spent/0002-below.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -176,9 +177,9 @@ describe("where the money went", () => {
     };
     const went = await read<Spent.Val>("/agents/spent");
     expect(went.team.microUsd).toBe(6_865);
-    expect(went.agents.map((a) => [a.accountId, a.microUsd])).toEqual([
-      [HELPER, 5_865],
-      [LEAD, 1_000],
+    expect(went.agents.map((a) => [a.login, a.retired, a.microUsd])).toEqual([
+      ["helper", true, 5_865],
+      ["lead", false, 1_000],
     ]);
     expect(sums(went.goals)).toEqual([
       [issue, 5_860],
@@ -298,6 +299,8 @@ describe("where the money went", () => {
         ],
       ],
     ]);
+    // What the one it made spent is beside the lead's own, and in nobody's twice.
+    expect(week.agents.map((a) => a.below)).toEqual([0, 5_050]);
     expect(sums(week.goals)).toEqual([
       [issue, 5_700],
       ['"Tidy up"', 500],
@@ -310,6 +313,7 @@ describe("where the money went", () => {
       ["lead", 500],
       ["helper", 50],
     ]);
+    expect(today.agents.map((a) => a.below)).toEqual([50, 0]);
     // Home's days are the same sums.
     const home = await send(
       person(A.person),
@@ -350,6 +354,8 @@ describe("where the money went", () => {
     expect(rows).toEqual([
       { id: 0, kept: 7 },
       { id: 0, kept: 7 },
+      // Nothing of its own in the days kept: its row is for what the one it made spent.
+      { id: LEAD, kept: 0 },
       { id: HELPER, kept: 7 },
       { id: HELPER, kept: 7 },
     ]);
@@ -361,6 +367,10 @@ describe("where the money went", () => {
     await spent(HELPER, 3, 5_000, []);
     await step(now - 2 * DAY);
     await spent(LEAD, 4, 1_200, []);
+    // One that spends nothing itself, with one below it that does.
+    await made(LEAD + 10, "chief", [A.person]);
+    await made(LEAD + 11, "clerk", [LEAD + 10, A.person]);
+    await spent(LEAD + 11, 3, 70, []);
     await step(now);
     const [kept, filled] = await within((sql) => {
       const rows = () => ({
@@ -379,8 +389,10 @@ describe("where the money went", () => {
       // Counting began long before the nine days that are left to fill from.
       sql.exec("UPDATE agent_spend_total SET since = ?", now - 20 * DAY);
       sql.exec(tables);
+      sql.exec(below);
       return [before, rows()];
     });
+    expect(kept.spent).toHaveLength(5);
     const res = await send(
       person(A.person),
       "GET",
@@ -389,7 +401,6 @@ describe("where the money went", () => {
     expect((await res.json<Spent.Val>()).since).toBe(
       (Math.floor(now / DAY) - 8) * DAY,
     );
-    expect(kept.spent).toHaveLength(3);
     expect(filled).toEqual(kept);
   });
 
@@ -409,6 +420,7 @@ describe("where the money went", () => {
                 microUsd: 100 + k,
               })),
             })),
+            new Map(),
             at,
           );
     });
@@ -440,6 +452,8 @@ describe("where the money went", () => {
                 microUsd: 1_000,
               })),
             })),
+            // Each under seven of its own.
+            new Map(Array.from({ length: 7 * n }, (_, i) => [LEAD + n + i, 1])),
             now + QUARTER,
           );
           SpentOps.prune(s.storage.sql, now + 40 * DAY);
