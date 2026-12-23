@@ -23,7 +23,7 @@ if ("response" in page) return page.response;
 Astro.response.status = page.status;
 // Said beside the yes that adds it.
 const waiting = page.view?.state === "ready" ? await waitingAt(services, viewerRef(services).accountId, Astro.locals.me?.name ?? "") : null;
-const some = page.view?.state === "added" && (await anyAgents(services, { id: viewerRef(services).accountId, login: me?.name ?? "" }));
+const some = (page.view?.state === "added" || page.view?.state === "adding") && (await anyAgents(services, { id: viewerRef(services).accountId, login: me?.name ?? "" }));
 ---
 <SettingsLayout title="Add a computer · Computers" current="runners">
   <BackLink href={runnersPath()} to="Computers" />
