@@ -3140,7 +3140,17 @@ impl Runner {
     /// SIGTERM or SIGINT: stop, saving at once rather than when the jobs and the long poll are done.
     /// Cloudflare's stop for inactivity kills the container about 5 s after its SIGTERM (measured
     /// 2026-12-15; the wiki's What-we-learned-about-Cloudflare-Containers).
+    /// Whoever is connected over ssh hears why first, which takes about two seconds, and none where nobody is.
     pub fn stop_by_signal(&self) {
+        #[cfg(unix)]
+        if let Some(door) = self.machine_door.lock().unwrap().clone() {
+            let why = if self.cfg.codespace() {
+                "This codespace is stopping."
+            } else {
+                "This machine is stopping."
+            };
+            door.leave(why, Duration::from_secs(3));
+        }
         self.stopping.store(true, Ordering::Relaxed);
         self.save();
     }
@@ -3853,21 +3863,21 @@ impl Runner {
         door.is_some_and(|d| d.with_agent(&s.native.id, VISIT_IDLE))
     }
 
-    /// Whether a person keeps the container up. Someone at work in a terminal does, whether or not
-    /// the machine was woken for them: its agent falling asleep mustn't end their shell. So does a
-    /// visit, once opened, while an SSH connection is open or the machine was used within `VISIT_IDLE`
-    /// (counting from the visit's start). A page left open with nobody using it doesn't.
+    /// Whether a person keeps the container up. Someone at work in a terminal or connected over SSH does,
+    /// whether or not the machine was woken for them: its agent falling asleep mustn't end what they're
+    /// running. So does a visit, once opened, while the machine was used within `VISIT_IDLE` (counting
+    /// from the visit's start). A page left open with nobody using it doesn't.
     fn visiting(&self) -> bool {
         let door = self.machine_door.lock().unwrap().clone();
-        if door.as_ref().is_some_and(|d| d.at_work(VISIT_IDLE)) {
+        if door
+            .as_ref()
+            .is_some_and(|d| d.at_work(VISIT_IDLE) || d.held())
+        {
             return true;
         }
         let Some((at, _)) = self.visit.lock().unwrap().clone() else {
             return false;
         };
-        if door.as_ref().is_some_and(|d| d.held()) {
-            return true;
-        }
         let last = door.map_or(at, |d| d.last_activity().max(at));
         last.elapsed() < VISIT_IDLE
     }
@@ -13024,6 +13034,21 @@ mod tests {
         assert_eq!(shm_root(Path::new("/h")), shm_root(Path::new("/h")));
         assert_ne!(shm_root(Path::new("/h")), shm_root(Path::new("/g")));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_keeps_a_machine_up_that_was_running_already() {
+        let d = crate::util::TestDir::new("githostd-connected");
+        let r = Runner::new(d.join("githostd"), Config::default(), "t", None);
+        let door = crate::machine_door::Door::new("k3y", OnDoor(r.clone())).unwrap();
+        *r.machine_door.lock().unwrap() = Some(door.clone());
+        assert!(!r.visiting());
+        // Nobody asked for a visit: it was up for its agent, which falls asleep while somebody's command runs.
+        let connected = door.hold();
+        assert!(r.visiting());
+        drop(connected);
+        assert!(!r.visiting());
     }
 
     /// A person's codespace with two zones' files and an agent's session `s1`.
