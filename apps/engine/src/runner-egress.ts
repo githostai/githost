@@ -16,9 +16,9 @@
 // RUNNER_IDLE_MS). So does the job's own report answered that githost is away (`AWAY`), which isn't the
 // job being idle. Nothing else counts. A job's code can call this address too: were a refused call or
 // a public repository's checkout enough, a process it left behind could keep its machine for ever.
-// A body its runner states the sha256 of (Content-Digest) is checked as it streams: one that arrived
-// changed (githost/githost#423) fails before its end, so githost keeps none of it, and the runner is
-// answered 502 and sends it again. One that states none passes unchecked, as a checkout's does.
+// A body of the job's own calls states its sha256 (Content-Digest), or is refused, and is checked as it
+// streams: one that arrived changed (githost/githost#423) fails before its end, so githost keeps none of
+// it, and the runner is answered 502 and sends it again. A checkout's is git's, which states none.
 //
 // Once the job is over githost refuses its calls, so its Container is no longer heard and stops, were
 // nothing else to stop it.
@@ -84,9 +84,13 @@ function bodyOf(
   req: Request,
   check: Check,
 ): PassedBody | { status: number; why: string } {
+  if (req.body === null) return { stream: null, changed: () => undefined };
   const digest = req.headers.get(CONTENT_DIGEST);
-  if (digest === null || req.body === null)
-    return { stream: req.body, changed: () => undefined };
+  if (digest === null)
+    return {
+      status: 400,
+      why: "this body has no Content-Digest, so githost can't tell whether it arrived whole: send its sha256 (sha-256=:<base64>:)",
+    };
   const sha256 = sha256OfDigest(digest);
   if (sha256 === undefined)
     return {

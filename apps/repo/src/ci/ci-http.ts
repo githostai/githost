@@ -95,7 +95,7 @@ async function readBody(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
   for (;;) {
     if (reader === undefined) break;
-    // A byte stream's chunks are Uint8Array (as the engine's json-within.ts reads them).
+    // A byte stream's chunks are Uint8Array (as lib's body-within.ts reads them).
     const read: unknown = await reader.read();
     const value: unknown =
       typeof read === "object" && read !== null
