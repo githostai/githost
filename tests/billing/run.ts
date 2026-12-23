@@ -250,6 +250,18 @@ const proxy = createServer(
         );
         call.mockStatus = m.status;
         if (m.status >= 400) return send(m.status, m.json);
+        // stripe-mock lists its fixture's active subscription for every customer. Stripe lists the
+        // customer's own, without the canceled ones.
+        if (req.method === "GET" && url.pathname === "/v1/subscriptions")
+          return send(200, {
+            ...m.json,
+            data: [...subs]
+              .filter(
+                ([, s]) =>
+                  s.customer === form.customer && s.status !== "canceled",
+              )
+              .map(([id, s]) => ({ id, status: s.status })),
+          });
         const sub = /^\/v1\/subscriptions\/([^/]+)$/.exec(url.pathname)?.[1];
         if (req.method === "GET" && sub !== undefined) {
           const left = failReads.get(sub) ?? 0;
@@ -703,6 +715,30 @@ await check(
       aliceCustomer,
       "same customer",
     );
+  },
+);
+
+await check(
+  "checkout refuses a customer Stripe already bills, before githost has heard of it",
+  async () => {
+    const sessions = () =>
+      calls.filter((c) => c.path === "/v1/checkout/sessions").length;
+    const before = sessions();
+    subs.set("sub_unheard", {
+      customer: aliceCustomer,
+      status: "active",
+      price: PRICE_PAID,
+    });
+    try {
+      refused(
+        await pressBilling(BASE, alice, "paid"),
+        /already has a subscription/,
+        "paid already",
+      );
+      eq(sessions(), before, "no second Checkout");
+    } finally {
+      subs.delete("sub_unheard");
+    }
   },
 );
 
