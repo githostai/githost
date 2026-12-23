@@ -713,7 +713,9 @@ describe("a hook on an issue", () => {
       },
     ]);
     expect(
-      got.runs.filter((r) => r.hook === "triage/everyones").map((r) => r.outcome),
+      got.runs
+        .filter((r) => r.hook === "triage/everyones")
+        .map((r) => r.outcome),
     ).toEqual(["pass", "pass"]);
     expect(got.comments.map((c) => c.by)).toEqual([MODS_ID, MODS_ID]);
   });
@@ -2681,7 +2683,7 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
     });
     const said = new Map(got.runs.map((r) => [r.hook, r.message]));
     // A pull request into main is exactly who should hear main moved: one line of work or not.
-    expect(said.get("all")).toBe(
+    expect(said.get("triage/all")).toBe(
       [
         "all: false",
         `flow ${String(got.n)} wren src/a.ts 0`,
@@ -2689,8 +2691,10 @@ describe("a push hook that hears the other work on its paths (program #360)", ()
         "feat null octo/fixer src/a.ts 0",
       ].join(" "),
     );
-    expect(said.get("renamed")).toBe("renamed: ren null wren src/old.ts 0");
-    expect(said.get("deaf")).toBe("deaf: false");
+    expect(said.get("triage/renamed")).toBe(
+      "renamed: ren null wren src/old.ts 0",
+    );
+    expect(said.get("triage/deaf")).toBe("deaf: false");
     // One engine read for the paths, and one call for the logins of all the work.
     expect(got.calls.filter((c) => c === "logins")).toEqual(["logins"]);
     expect(got.calls.filter((c) => c === "engine push-hooks")).toEqual([
@@ -3200,11 +3204,8 @@ describe("who reads what a mod's run said", () => {
           runs.map((r) => ({ ...run, ...r })),
           at,
         );
-      const found = (
-        drafts = false,
-        at = now,
-        r = registered,
-      ) => PushHooksSql.selectFailed(sql, r, drafts, at).map((x) => x.seq);
+      const found = (drafts = false, at = now, r = registered) =>
+        PushHooksSql.selectFailed(sql, r, drafts, at).map((x) => x.seq);
       put([
         {},
         { hook: "triage/gone", outcome: "threw" },

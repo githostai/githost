@@ -900,25 +900,27 @@ describe("forks", () => {
           fetch: async () => ({
             ok: true,
             status: 200,
-            json: async () => ({
-              ran: true,
-              ms: 2,
-              result: [
-                {
-                  ref: "refs/heads/main",
-                  verdict: hookSays,
-                  runs: [
-                    {
-                      hook: "no-syncs",
-                      outcome: hookSays === null ? "pass" : "refuse",
-                      message: null,
-                      ms: 1,
-                    },
-                  ],
-                  logs: [],
-                },
-              ],
-            }),
+            json: async () => [
+              {
+                ran: true,
+                ms: 2,
+                result: [
+                  {
+                    ref: "refs/heads/main",
+                    verdict: hookSays,
+                    runs: [
+                      {
+                        hook: "no-syncs",
+                        outcome: hookSays === null ? "pass" : "refuse",
+                        message: null,
+                        ms: 1,
+                      },
+                    ],
+                    logs: [],
+                  },
+                ],
+              },
+            ],
           }),
         },
       };

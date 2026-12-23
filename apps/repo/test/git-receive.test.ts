@@ -1904,6 +1904,7 @@ describe("RepoService POST /git/receive", () => {
       n: [
         ".github/workflows/",
         ".githost/workflows/",
+        ".githost/mods/",
         ".githost/register.ts",
         ".githost/config",
       ],
@@ -1915,7 +1916,7 @@ describe("RepoService POST /git/receive", () => {
           {
             ref: "refs/heads/plants",
             error:
-              "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/register.ts or .githost/config; this changes .github/workflows/new.yml",
+              "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config; this changes .github/workflows/new.yml",
             code: "path_limit",
           },
         ],
@@ -4218,6 +4219,7 @@ describe("RepoService POST /git/receive", () => {
     const paths = [
       ".github/workflows/x.yml",
       ".githost/workflows/x.yml",
+      ".githost/mods/",
       ".githost/register.ts",
     ];
     // The engine finds each branch's one change outside what may change: branch i changes paths[i].
@@ -4260,6 +4262,7 @@ describe("RepoService POST /git/receive", () => {
       n: [
         ".github/workflows/",
         ".githost/workflows/",
+        ".githost/mods/",
         ".githost/register.ts",
         ".githost/config",
       ],
@@ -4800,7 +4803,7 @@ describe("push hooks on a push", () => {
     ]);
     // The hook's logs, then its refusal (main's order).
     expect(got.report.messages).toEqual([
-      "register.ts: looked at 1 file",
+      "triage.ts: looked at 1 file",
       "mod triage/no-secrets refused refs/heads/topic:",
       "  a secret in x.env",
     ]);
@@ -4810,7 +4813,7 @@ describe("push hooks on a push", () => {
     }));
     expect(after.ref).toBeUndefined();
     expect(after.runs.map((x) => [x.agent, x.hook, x.outcome])).toEqual([
-      ["other", "no-secrets", "refuse"],
+      ["other", "triage/no-secrets", "refuse"],
     ]);
   });
 
@@ -5020,8 +5023,8 @@ describe("push hooks on a push", () => {
         leaf,
       ),
     );
-    expect(got).toContain('"error":"refused: register.ts failed: ');
-    expect(got).toContain("the hooks timed out after 5 s");
+    expect(got).toContain('"error":"refused: triage.ts failed: ');
+    expect(got).toContain("its hooks timed out after 5 s");
   });
 
   it("takes -o githost.hooks=skip from an admin only, refusing a writer's or any other value before reserving", async () => {
@@ -5135,7 +5138,7 @@ describe("push hooks on a push", () => {
       ),
     );
     expect(topic).toContain(
-      "the registered hooks are invalid (two hooks are named triage/no-secrets)",
+      "a registered mod is invalid (triage.ts: two hooks are named triage/no-secrets)",
     );
     // ... but a push that changes only .githost/ on main, which fixes it: the same writer's.
     const fixed = JSON.stringify(
@@ -5230,7 +5233,7 @@ describe("push hooks on a push", () => {
       ),
     );
     expect(got).toContain(
-      "registered 100 new register.ts today, the most a day (100)",
+      "registered 100 new or changed mods today, and 100 is the most a day",
     );
     expect(calls).toHaveLength(0);
   });
@@ -5320,7 +5323,7 @@ describe("a push's hooks", () => {
       instance.ports = {
         ...ports,
         hooks: leaf,
-        // Who wrote register.ts: the commit that landed it, which its pusher pushed.
+        // Who wrote the mod: the commit that landed it, which its pusher pushed.
         engine: {
           ...ports.engine,
           code: async <T>(
@@ -5436,13 +5439,13 @@ describe("a push's hooks", () => {
         d.delivery.subject.id,
         d.delivery.reason,
       ]),
-    ).toEqual([["Hook", "tell|k", "hook"]]);
+    ).toEqual([["Hook", "triage/tell|k", "hook"]]);
     const after = await sql(r.repoId, (s) =>
       PushHooksSql.selectRuns(s, 10, null, true),
     );
     expect(after.map((x) => [x.hook, x.event, x.outcome, x.new])).toEqual([
-      ["tell", "push", "threw", B],
-      ["tell", "push", "threw", A],
+      ["triage/tell", "push", "threw", B],
+      ["triage/tell", "push", "threw", A],
     ]);
     expect(after[0]?.message).toContain("#99");
     // Again (a retry of the same event): the hook already heard it, so it doesn't run.

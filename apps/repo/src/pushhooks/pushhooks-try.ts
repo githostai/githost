@@ -666,7 +666,7 @@ async function followed(
               {
                 on: e.on,
                 body: PushHooksEffects.signedBody(
-                  { mod: a.mod, hook: nameIn(reaction.hook) },
+                  { mod: a.mod, hook: reaction.hook },
                   e.body,
                 ),
                 refused: applied.refused.get(at) ?? null,

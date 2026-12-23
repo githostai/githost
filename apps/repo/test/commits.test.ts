@@ -901,25 +901,27 @@ describe("POST /commits", () => {
             return {
               ok: true,
               status: 200,
-              json: async () => ({
-                ran: true,
-                ms: 3,
-                result: [
-                  {
-                    ref: "refs/heads/main",
-                    verdict,
-                    runs: [
-                      {
-                        hook: "no-notes",
-                        outcome: verdict === null ? "pass" : "refuse",
-                        message: null,
-                        ms: 1,
-                      },
-                    ],
-                    logs: [],
-                  },
-                ],
-              }),
+              json: async () => [
+                {
+                  ran: true,
+                  ms: 3,
+                  result: [
+                    {
+                      ref: "refs/heads/main",
+                      verdict,
+                      runs: [
+                        {
+                          hook: "no-notes",
+                          outcome: verdict === null ? "pass" : "refuse",
+                          message: null,
+                          ms: 1,
+                        },
+                      ],
+                      logs: [],
+                    },
+                  ],
+                },
+              ],
             };
           },
         };
@@ -997,7 +999,7 @@ describe("POST /commits", () => {
     );
     expect(no.moved).toBe(false);
     expect(no.garbage).toHaveLength(1);
-    expect(no.runs).toEqual([["no-notes", "refuse"]]);
+    expect(no.runs).toEqual([["triage/no-notes", "refuse"]]);
     const yes = await judge(null);
     expect(yes.made.ok).toBe(true);
     expect(yes.moved).toBe(true);
@@ -1571,18 +1573,20 @@ describe("POST /commits", () => {
                   return {
                     ok: true,
                     status: 200,
-                    json: async () => ({
-                      ran: true,
-                      ms: 1,
-                      result: [
-                        {
-                          ref: "refs/heads/main",
-                          verdict: null,
-                          runs: [],
-                          logs: [],
-                        },
-                      ],
-                    }),
+                    json: async () => [
+                      {
+                        ran: true,
+                        ms: 1,
+                        result: [
+                          {
+                            ref: "refs/heads/main",
+                            verdict: null,
+                            runs: [],
+                            logs: [],
+                          },
+                        ],
+                      },
+                    ],
                   };
                 },
               },

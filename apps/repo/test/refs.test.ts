@@ -1588,18 +1588,20 @@ describe("refs", () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({
-            ran: true,
-            ms: 1,
-            result: ["refs/heads/topic", "refs/heads/old"].map((ref) => ({
-              ref,
-              verdict: { refuse: "frozen", by: "freeze" },
-              runs: [
-                { hook: "freeze", outcome: "refuse", message: null, ms: 1 },
-              ],
-              logs: [],
-            })),
-          }),
+          json: async () => [
+            {
+              ran: true,
+              ms: 1,
+              result: ["refs/heads/topic", "refs/heads/old"].map((ref) => ({
+                ref,
+                verdict: { refuse: "frozen", by: "freeze" },
+                runs: [
+                  { hook: "freeze", outcome: "refuse", message: null, ms: 1 },
+                ],
+                logs: [],
+              })),
+            },
+          ],
         };
       },
     };

@@ -371,30 +371,37 @@ describe("MergePath", () => {
       const leaf: HooksService = {
         fetch: async (url, init) => {
           asked.push(new URL(url).pathname);
-          const body = JSON.parse(init.body) as { input: { pusher: unknown } };
-          asked.push(JSON.stringify(body.input.pusher));
+          const body = JSON.parse(init.body) as {
+            mods: { input: { pusher: unknown } }[];
+          };
+          asked.push(JSON.stringify(body.mods[0]?.input.pusher));
           return {
             ok: true,
             status: 200,
-            json: async () => ({
-              ran: true,
-              ms: 4,
-              result: [
-                {
-                  ref: "refs/heads/main",
-                  verdict: { refuse: "no merges on Fridays", by: "no-merges" },
-                  runs: [
-                    {
-                      hook: "no-merges",
-                      outcome: "refuse",
-                      message: null,
-                      ms: 1,
+            json: async () => [
+              {
+                ran: true,
+                ms: 4,
+                result: [
+                  {
+                    ref: "refs/heads/main",
+                    verdict: {
+                      refuse: "no merges on Fridays",
+                      by: "no-merges",
                     },
-                  ],
-                  logs: [],
-                },
-              ],
-            }),
+                    runs: [
+                      {
+                        hook: "no-merges",
+                        outcome: "refuse",
+                        message: null,
+                        ms: 1,
+                      },
+                    ],
+                    logs: [],
+                  },
+                ],
+              },
+            ],
           };
         },
       };
@@ -431,7 +438,7 @@ describe("MergePath", () => {
     );
     expect(out.tip).toBe(A);
     expect(out.garbage).toEqual(["merge refused"]);
-    expect(out.runs).toEqual([["no-merges", "refuse", C]]);
+    expect(out.runs).toEqual([["triage/no-merges", "refuse", C]]);
   });
 
   it("computes a stale gate, merges through the engine, and moves the base with its pack in one transaction", async () => {

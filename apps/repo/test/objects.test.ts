@@ -956,9 +956,10 @@ describe("POST /objects/ref", () => {
       const asked: string[] = [];
       const hooks: HooksService = {
         fetch: async (_url, init) => {
-          const { input } = JSON.parse(init.body) as {
-            input: { refs: { ref: string }[] };
+          const { mods } = JSON.parse(init.body) as {
+            mods: { input: { refs: { ref: string }[] } }[];
           };
+          const input = mods[0]?.input ?? { refs: [] };
           asked.push(...input.refs.map((x) => x.ref));
           const result = input.refs.map(({ ref }) => ({
             ref,
@@ -969,7 +970,7 @@ describe("POST /objects/ref", () => {
           return {
             ok: true,
             status: 200,
-            json: async () => ({ ran: true, result, ms: 1 }),
+            json: async () => [{ ran: true, result, ms: 1 }],
           };
         },
       };
@@ -991,7 +992,7 @@ describe("POST /objects/ref", () => {
         asked,
       };
     });
-    expect(out.why).toContain("refused by hook nothing: nothing goes in");
+    expect(out.why).toContain("refused by mod triage/nothing: nothing goes in");
     expect(out.asked).toEqual(["refs/heads/x"]);
   });
 
