@@ -896,12 +896,17 @@ oid sha256:${"4d7a2146".repeat(8)}
 size 4404019
 `;
 
+/** Another, a picture whose contents are here. */
+const LFS_HERE = "5e0c91b3".repeat(8);
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
     p.path !== "tally.html" &&
     p.path !== "assets/film.md" &&
+    p.path !== "assets/photo.png" &&
+    p.path !== "assets/set.csv" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -916,7 +921,9 @@ function blob(p: Record<string, unknown>): Response {
             ? WEB_PAGE
             : p.path === "assets/film.md"
               ? LFS_POINTER
-              : README,
+              : p.path === "assets/photo.png" || p.path === "assets/set.csv"
+                ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
+                : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1266,6 +1273,29 @@ export default {
         },
       });
     }
+    // The files kept in Git LFS: whether each is here, and the one that is.
+    if (request.method === "POST" && url.pathname === "/lfs/batch") {
+      const { files } = (await request.json()) as {
+        files: { oid: string; bytes: number }[];
+      };
+      return json({
+        most: 5e9,
+        files: files.map((f) =>
+          f.oid === LFS_HERE
+            ? { ...f, is: "here", from: "through" }
+            : { ...f, is: "missing" },
+        ),
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/lfs/file")
+      return url.searchParams.get("oid") === LFS_HERE
+        ? new Response("the picture", {
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-length": "11",
+            },
+          })
+        : json({ type: "lfs-no-file", message: "This file isn't here" }, 404);
     // RepoService's asset download: atlas's one asset, with its attachment headers.
     if (
       request.method === "GET" &&
@@ -6558,7 +6588,9 @@ function agentsSpent(url: URL): Response {
       {
         accountId: 201,
         login: "ledger-bot",
+        retired: false,
         ...spent(12),
+        below: 5_000_000,
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6567,7 +6599,9 @@ function agentsSpent(url: URL): Response {
       {
         accountId: 202,
         login: null,
+        retired: false,
         ...spent(5, 1),
+        below: 0,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],

@@ -8,6 +8,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Acts from "../acts/acts.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -45,6 +46,8 @@ interface Move {
   readonly forced: boolean;
   /** What of the branch's rule can() let the writer past (CanAnswer.skipped). */
   readonly skipped?: readonly string[] | undefined;
+  /** The other repository whose commits it takes in, when they're another's. */
+  readonly from?: number | undefined;
   /** What to say when the two conflict. */
   readonly conflicts: string;
 }
@@ -193,6 +196,8 @@ function land(
     );
     JobsOps.noteInsert(sql, now);
     PacksActor.enqueueSettle(context, receive);
+    if (move.from !== undefined)
+      LfsBorrow.note(sql, pack.lfs, { repoId: move.from, pull: null });
   }
   return { method: out.method };
 }

@@ -92,11 +92,14 @@ function addUp(
   now: number,
 ): void {
   const sums = new Map<number, number>();
+  const below = new Map<number, number>();
   let team = 0;
   for (const p of spent) {
     // Itself and each agent above it; the owner's segment is the team's.
-    for (const id of CreatorPath.idsOf(p.path).slice(1))
+    for (const id of CreatorPath.idsOf(p.path).slice(1)) {
       sums.set(id, (sums.get(id) ?? 0) + p.pending);
+      if (id !== p.accountId) below.set(id, (below.get(id) ?? 0) + p.pending);
+    }
     team += p.pending;
   }
   for (const [id, microUsd] of sums) SpendSql.add(sql, id, microUsd, now);
@@ -108,6 +111,7 @@ function addUp(
       microUsd: p.pending,
       on: Spent.onOf(p.on),
     })),
+    below,
     now,
   );
 }
