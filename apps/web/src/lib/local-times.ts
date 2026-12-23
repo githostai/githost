@@ -1,4 +1,4 @@
-// Unasked calls: none: every 15 seconds, while the page is in front of somebody, its times are written again from what's
+// Unasked calls: none: every 15 seconds (a running clock every second), while the page is in front of somebody, its times are written again from what's
 // already on the page.
 //
 // In the browser: every `<time data-f>` (components/Time.astro) written again in the browser's own
@@ -15,6 +15,7 @@ import {
   relative,
   lasting,
   relativeWords,
+  running,
   timeOfDay,
 } from "./format.ts";
 
@@ -24,6 +25,7 @@ const write: Record<string, (ms: number) => string> = {
   time: timeOfDay,
   long: longDate,
   lasting,
+  running,
   words: relativeWords,
   date: momentDay,
   "day-time": dayAndTime,
@@ -71,6 +73,14 @@ export function keepTrue(page: Document): void {
     if (!page.hidden) writeAgain(page);
   };
   setInterval(again, AGAIN_MS);
+  // How long something has run so far counts in seconds, as a clock does.
+  setInterval(() => {
+    if (page.hidden) return;
+    for (const el of page.querySelectorAll<HTMLTimeElement>(
+      "time[data-f=running]",
+    ))
+      localize(el);
+  }, 1_000);
   // Back in front of somebody, after its timers slept.
   page.addEventListener("visibilitychange", again);
 }
