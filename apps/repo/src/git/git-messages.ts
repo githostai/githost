@@ -365,7 +365,18 @@ function lfsOf(v: unknown): LfsTold | null {
   return {
     files: size(v.files, "outcome.lfs.files"),
     bytes: size(v.bytes, "outcome.lfs.bytes"),
+    named: Array.isArray(v.named)
+      ? v.named.map(lfsNamed)
+      : contract("outcome.lfs.named must be a list"),
   };
+}
+
+function lfsNamed(v: unknown): readonly [string, number] {
+  return Array.isArray(v) &&
+    typeof v[0] === "string" &&
+    /^[0-9a-f]{64}$/.test(v[0])
+    ? [v[0], size(v[1], "outcome.lfs.named")]
+    : contract("outcome.lfs.named must hold SHA-256s and sizes");
 }
 
 /** `outcome.tokens`: the githost tokens a refused push held (hashes, never a token); absent is none. */

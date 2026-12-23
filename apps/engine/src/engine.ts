@@ -212,6 +212,8 @@ export interface ReceiveResult extends Forgotten {
 export interface LfsTold {
   files: number;
   bytes: number;
+  /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
+  named: (readonly [oid: string, size: number])[];
 }
 
 /** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */

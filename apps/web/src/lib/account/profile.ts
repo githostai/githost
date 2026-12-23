@@ -546,6 +546,8 @@ export interface AgentProfile {
     readonly mayCall: boolean;
     /** When it said it's done, while it says so; null otherwise. */
     readonly claimedAt: number | null;
+    /** Whether it has read the goal as it is now, and when; null: not known, or not the viewer's to know. */
+    readonly heard: { readonly at: number | null } | null;
   } | null;
   /**
    * The last time someone called its goal done or not yet, and who, and why: for its goal as it is
@@ -1494,6 +1496,7 @@ async function profileOf(
             mayCall: goalView?.mayCall ?? false,
             claimedAt:
               shown?.state === "says_done" ? (shown.claim?.at ?? null) : null,
+            heard: shown?.heard ?? null,
           },
     goalCall:
       call === null
