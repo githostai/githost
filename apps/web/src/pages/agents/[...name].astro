@@ -775,6 +775,9 @@ const madeNames = made === null ? "" : (() => {
   const named = rest > 0 ? [...made.names, `${rest} more`] : [...made.names];
   return named.length <= 1 ? named.join("") : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
 })();
+/** Where its one session is, for whoever weighs what a revoke interrupts (githost#916); null where that isn't sure or known. */
+const onlyOn = live === undefined || sessions.filter((x) => x.endedAt === null).length !== 1 ? null : live.place === "githost" ? "a machine of githost's" : (nameOfRunner(live.runner) ?? a?.transcripts.find((m) => live.runner === `machine:${m.machineId}`)?.name ?? null);
+const onlyThere = onlyOn === null ? "" : `${short}'s only session is on ${onlyOn}. `;
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
 // Until it has first started, its start form says where it works and where it can't yet (lib/first-start.ts). Straight
@@ -784,11 +787,11 @@ const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
-// It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 /** What its reader wrote to one that has never had a session, and it hasn't read: it has something to do. */
 const firstSent = sessions.length > 0 ? undefined : a?.stream?.entries.find((e) => e.kind === "note" && e.from === me.name && e.heard === null);
 /** That starts it, which takes githost some seconds: past a minute, it didn't. */
 const startsNow = firstSent !== undefined && now - firstSent.at < REACH.worstMs && head?.state.unbegun === true && head.startsByWriting && !noWay && budget?.exhausted !== true;
+// It was made and has done nothing, here or anywhere: its page leads to saying what it should do.
 const idleNew = tab === "overview" && firstSent === undefined && canAct && a !== null && !gone && a.stopped === null && a.halt === null && sess !== null && sessions.length === 0 && a.goal === null && feed !== null && feed.events.length === 0 && confirm === null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
@@ -1117,7 +1120,7 @@ const haltRunner = live === undefined ? null : (() => {
       {confirm === "revoke" && !isSelf && !gone && (
         <Confirm id="revoke" level={2} neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={here}>
           {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-          {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
+          {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
         </Confirm>
       )}
       {confirm === "restore" && head !== null && head.mayRestore && (
@@ -1281,7 +1284,7 @@ const haltRunner = live === undefined ? null : (() => {
           ) : confirm === "revoke" && a !== null && !isSelf && !gone ? (
             <Confirm id="revoke" neutral={madeCount === 0} title={revokeTitle} action={here} value="revoke" confirm={madeCount === null ? `Revoke ${short} and its agents` : madeCount === 0 ? `Revoke ${short}` : `Revoke all ${madeCount + 1}`} cancel={creds}>
               {may.revokeAsAdmin && <WhyStepIn slot="fields" id="revoke-why" told={toldOf} />}
-              {madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
+              {onlyThere}{madeCount !== null && madeCount > 0 ? <>{madeNames}. Their tokens and sessions end at once; Restore… on its own page brings each one back.</> : <>Its tokens and sessions end at once{madeCount === null ? ", and theirs" : ""}. {madeCount === null ? "Restore… on its own page brings each one back." : "Restore… here brings it back."}</>}{" "}{madeCount === 0 ? "What it hadn't pushed is kept where it ran, and it goes on from there once it's restored and started there again." : "What they hadn't pushed is kept where each one ran, and each goes on from there once it's restored and started there again."}
             </Confirm>
           ) : (
             <ul class="sheet pf-creds">
