@@ -92,12 +92,12 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
       </div>
       {unread.length > 0 && <p class="sp-note">Without {unread.join(", ")}, which couldn't be read just now.</p>}
       {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.key)}>{o}</a></>)}.</p>}
-      {s === null ? <CouldntRead what="what your agents spent" /> : !shows(s.total_usd) ? (
-        <Blankslate icon="cpu" title={day !== null ? `Nothing spent on ${dateWords(day)}` : period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{(period.days < 30 || day !== null) && <>{" "}<a href={href(whose, "30")}>The last 30 days</a> may have more.</>}</Blankslate>
+      {s === null ? <CouldntRead what="what your agents spent" /> : !shows(s.total_usd) && day === null ? (
+        <Blankslate icon="cpu" title={period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{period.days < 30 && <>{" "}<a href={href(whose, "30")}>The last 30 days</a> may have more.</>}</Blankslate>
       ) : (
         <>
           <section class="sheet padded sp-total" aria-label="In all">
-            <p class="sp-big">{usd(s.total_usd)} <span>{over}</span></p>
+            <p class="sp-big">{shows(s.total_usd) ? usd(s.total_usd) : "Nothing spent"} <span>{over}</span></p>
             {period.days > 1 && <SpendDays days={s.days} day={day} href={(d) => href(whose, period.key, d)} />}
             {beside !== null && (
               <nav class="sp-days ink-links" aria-label="Another day">
@@ -108,7 +108,8 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
             )}
             <p class="sp-note">{period.days > 1 && day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
-          <div class="sp-two">
+          {/* A day with nothing keeps its bars and the days beside it, so there's a way on from it. */}
+          {shows(s.total_usd) && <div class="sp-two">
             <section aria-labelledby="who-h">
               <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={tree}>Who started whom</a></div>
               <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? "Other agents, which spent less each" : "Other agents"}>
@@ -166,7 +167,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
               </SpendRows>
               {unknown && <p class="sp-note">Goal not recorded: githost hadn't started keeping what each amount was for, or the agent changed goals too often to list each one.</p>}
             </section>
-          </div>
+          </div>}
         </>
       )}
     </div>
