@@ -15,7 +15,8 @@
 //    work, which is there once every Worker is this one's.
 // 4. On a copy each, a deploy's first minutes: every Worker is this checkout's, and some of the object classes are
 //    still the older version's, six mixes that between them have each class older while each other one is newer
-//    (mixes.ts). Each answers the same and takes new work, which is there once every object is this one's.
+//    (mixes.ts). Each answers the same, opens a person's pages (pages.ts) and takes new work, which is there once
+//    every object is this one's.
 // 5. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
 // 6. The instance goes on being used, since some faults show only on the next write (carry-on.ts).
@@ -58,6 +59,7 @@ import { seed as seedNew } from "./seed.ts";
 import { joinComputer } from "../runner/join.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { goneSince } from "./routes.ts";
+import { opens } from "./pages.ts";
 import { changedSince } from "./shipped.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -384,6 +386,13 @@ async function main(): Promise<void> {
             work: join(work, `on-${label}`),
           }),
         );
+        await part("its pages open, and its agents' reads answer", () =>
+          opens({
+            base: mid.base,
+            admin: before.admin,
+            adminSession: before.adminSession,
+          }),
+        );
         written = await read(`snap-${label}-on`);
       } finally {
         await mid.stop();
@@ -430,6 +439,14 @@ async function main(): Promise<void> {
         "images load, and count against who pays for them",
         await images.after(),
       );
+    check(
+      "its pages open, and its agents' reads answer",
+      await opens({
+        base: after.base,
+        admin: before.admin,
+        adminSession: before.adminSession,
+      }),
+    );
     check("used on, it takes new work", [
       ...(await carryOn({
         base: after.base,
