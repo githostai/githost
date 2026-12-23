@@ -11,6 +11,7 @@ import migration0007 from "../../migrations/session-machines/0007-mark.sql";
 import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql";
 import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
 import migration0010 from "../../migrations/session-machines/0010-subagents.sql";
+import migration0011 from "../../migrations/session-machines/0011-used.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -63,13 +64,24 @@ const machineMigrations: readonly Migration[] = [
     name: "subagents",
     sql: migration0010,
   },
+  {
+    aspect: "session-machines",
+    version: 11,
+    name: "used",
+    sql: migration0011,
+  },
 ];
 
 const COLUMNS =
-  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt";
+  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt, used, usedAll";
 
-/** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1. */
-type MachineRow = Omit<Machine.Val, "earlier" | "pictures" | "subagents"> & {
+/** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1, and who used it JSON. */
+type MachineRow = Omit<
+  Machine.Val,
+  "earlier" | "pictures" | "subagents" | "used" | "usedAll"
+> & {
+  used: string;
+  usedAll: number;
   earlier: number;
   pictures: number;
   subagents: number;
@@ -82,12 +94,17 @@ const machineOf = ({
   earlier,
   pictures,
   subagents,
+  used,
+  usedAll,
   ...row
 }: MachineRow): Machine.Val => ({
   ...row,
   earlier: earlier === 1,
   pictures: pictures === 1,
   subagents: subagents === 1,
+  // Written only by setUsed.
+  used: JSON.parse(used) as Machine.Use[],
+  usedAll: usedAll === 1,
 });
 
 function selectMachine(
@@ -168,8 +185,8 @@ function ensureMachine(
     if (evicted !== undefined) deleteMachine(sql, accountId, evicted.machineId);
   }
   sql.exec(
-    "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt) " +
-      "VALUES (?, ?, ?, 'unasked', ?, NULL)",
+    "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt, usedAll) " +
+      "VALUES (?, ?, ?, 'unasked', ?, NULL, 1)",
     accountId,
     machine.id,
     machine.name,
@@ -185,10 +202,38 @@ function ensureMachine(
       subagents: false,
       askedAt: now,
       answeredAt: null,
+      used: [],
+      usedAll: true,
     },
     stored: true,
     evicted,
   };
+}
+
+/**
+ * An agent of theirs is at work on `machine`, as just read, now: kept once in USED_EVERY for each agent (1 W then), and
+ * the one that was there longest ago let go past MAX_USED.
+ */
+function setUsed(
+  sql: SqlStorage,
+  accountId: number,
+  machine: Machine.Val,
+  agentId: number,
+  now: number,
+): void {
+  const last = machine.used.find((u) => u.agentId === agentId);
+  if (last !== undefined && last.at > now - Machine.USED_EVERY) return;
+  const used: Machine.Use[] = [
+    { agentId, at: now },
+    ...machine.used.filter((u) => u.agentId !== agentId),
+  ];
+  sql.exec(
+    "UPDATE MachineAnswer SET used = ?, usedAll = ? WHERE accountId = ? AND machineId = ?",
+    JSON.stringify(used.slice(0, Machine.MAX_USED)),
+    machine.usedAll && used.length <= Machine.MAX_USED ? 1 : 0,
+    accountId,
+    machine.machineId,
+  );
 }
 
 /** The machine and its answer go (1 W): one that connects again is a new one, unasked. */
@@ -590,6 +635,7 @@ export {
   selectSessionMachine,
   selectSubagentsGo,
   setAnswer,
+  setUsed,
   setMachineAnswer,
   setPluginOld,
   upsertSessionMachine,

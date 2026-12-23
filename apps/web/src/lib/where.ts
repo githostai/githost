@@ -201,7 +201,7 @@ function paysWords(state: ClaudeHere["credential"], whose: string): string {
  */
 const CANNOT_START: Readonly<Record<CannotStart, string>> = {
   "claude-missing":
-    "No agent can start there now: Claude Code isn't installed, or it's too old. A start waits until that's put right.",
+    "No agent can start there now: Claude Code is missing, too old or won't start. A start waits until that's put right.",
   "not-trusted":
     "No agent can start there now: Claude Code doesn't trust the agents' folder. A start waits until `githost-runner trust` is run on it.",
   "signing-in":
@@ -468,5 +468,5 @@ export const overflowWords = (
         : short === "full"
           ? "because its computer was full"
           : short === "claude-missing"
-            ? "because Claude Code was missing or too old on its computer"
+            ? "because Claude Code was missing, too old or wouldn't start on its computer"
             : "because Claude Code didn't trust the agents' folder on its computer";

@@ -4,6 +4,7 @@
 // nothing here decides access. Reads are memoized per request (a source runs at most once for the
 // same arguments), writes always run, and the plan (graphql-plan.ts) bounds how many distinct
 // calls a query can make before any of them runs.
+import { authorIds } from "@githost/github-shapes/people";
 import {
   accountsByLoginsQuery,
   agentsByLoginsQuery,
@@ -213,34 +214,26 @@ async function failing<T>(p: Promise<T>): Promise<T> {
 const nameKey = (owner: string, name: string): string =>
   (owner + "/" + name).toLowerCase();
 
-/** The ids an actor names: the account, and an agent's owner. */
-const actorIds = (a: Repo.Actor | null): number[] =>
-  a === null
-    ? []
-    : a.ownerId === null
-      ? [a.accountId]
-      : [a.accountId, a.ownerId];
-
 /** The ids an issue (or a pull's issue part) names. */
 const issueIds = (i: Issues.Val): number[] => [
-  ...actorIds(i.author),
-  ...actorIds(i.closedBy),
+  ...authorIds(i.author),
+  ...authorIds(i.closedBy),
   ...i.assignees,
-  ...(i.milestone === null ? [] : actorIds(i.milestone.creator)),
+  ...(i.milestone === null ? [] : authorIds(i.milestone.creator)),
 ];
 
 /** The ids a pull names: its issue part, who merged it, its reviewers, its auto-merge's enabler. */
 const pullIds = (p: Pulls.Stored): number[] => [
   ...issueIds(p.issue),
-  ...actorIds(p.merged?.by ?? null),
+  ...authorIds(p.merged?.by ?? null),
   ...p.requestedReviewers,
 ];
 
 /** The ids a listed pull names: its own, and its status's auto-merge and reviewers. */
 const listedIds = (p: Pulls.Listed): number[] => [
   ...pullIds(p),
-  ...actorIds(p.status?.autoMerge?.enabledBy ?? null),
-  ...(p.status?.verdicts.items ?? []).flatMap((v) => actorIds(v.author)),
+  ...authorIds(p.status?.autoMerge?.enabledBy ?? null),
+  ...(p.status?.verdicts.items ?? []).flatMap((v) => authorIds(v.author)),
 ];
 
 /** The repository a pull's head is in, when it's another (a fork's). */
@@ -825,7 +818,7 @@ class GraphqlData {
         return await this.named(
           c,
           [],
-          c.pulls.flatMap((p) => actorIds(p.author)),
+          c.pulls.flatMap((p) => authorIds(p.author)),
         );
       },
     );
@@ -1124,7 +1117,7 @@ class GraphqlData {
         return await this.named(
           p,
           [],
-          p.items.flatMap((c) => actorIds(c.author)),
+          p.items.flatMap((c) => authorIds(c.author)),
         );
       },
     );
@@ -1241,7 +1234,7 @@ class GraphqlData {
         return await this.named(
           items,
           [],
-          items.flatMap((c) => actorIds(c.author)),
+          items.flatMap((c) => authorIds(c.author)),
         );
       },
     );
@@ -1268,10 +1261,10 @@ class GraphqlData {
         );
         return await this.named(v, forkIdsOf(r.dir.id, v.pull), [
           ...pullIds(v.pull),
-          ...actorIds(v.pull.autoMerge?.enabledBy ?? null),
-          ...v.reviews.items.flatMap((x) => actorIds(x.author)),
-          ...v.comments.items.flatMap((c) => actorIds(c.author)),
-          ...v.commentsLast.flatMap((c) => actorIds(c.author)),
+          ...authorIds(v.pull.autoMerge?.enabledBy ?? null),
+          ...v.reviews.items.flatMap((x) => authorIds(x.author)),
+          ...v.comments.items.flatMap((c) => authorIds(c.author)),
+          ...v.commentsLast.flatMap((c) => authorIds(c.author)),
         ]);
       },
     );
@@ -1298,7 +1291,7 @@ class GraphqlData {
         return await this.named(
           p,
           [],
-          p.items.flatMap((x) => actorIds(x.author)),
+          p.items.flatMap((x) => authorIds(x.author)),
         );
       },
     );
@@ -1353,7 +1346,7 @@ class GraphqlData {
         return await this.named(
           v,
           [],
-          v === undefined ? [] : actorIds(v.author),
+          v === undefined ? [] : authorIds(v.author),
         );
       },
     );
@@ -1417,7 +1410,7 @@ class GraphqlData {
         ...(mentionedTeams.length === 0 ? {} : { mentionedTeams }),
       }),
     );
-    return await this.namedAfter(v, [], actorIds(v.author));
+    return await this.namedAfter(v, [], authorIds(v.author));
   }
 
   /** `discardDraft`: the caller's pending review (1) discarded (1), as it was, with its author's name (1). */
@@ -1430,7 +1423,7 @@ class GraphqlData {
     await failing(
       PullsClient.discardPending(this.deps.collab, r.dir.id, number),
     );
-    return await this.namedAfter(review, [], actorIds(review.author));
+    return await this.namedAfter(review, [], authorIds(review.author));
   }
 
   private namedThreads<T>(
@@ -1441,8 +1434,8 @@ class GraphqlData {
       value,
       [],
       threads.flatMap((t) => [
-        ...(t.resolved === null ? [] : actorIds(t.resolved.by)),
-        ...t.comments.flatMap((c) => actorIds(c.author)),
+        ...(t.resolved === null ? [] : authorIds(t.resolved.by)),
+        ...t.comments.flatMap((c) => authorIds(c.author)),
       ]),
     );
   }
@@ -1496,7 +1489,7 @@ class GraphqlData {
           number,
           reviewId,
         );
-        return await this.named(v, [], actorIds(v.author));
+        return await this.named(v, [], authorIds(v.author));
       },
     );
   }
@@ -1509,7 +1502,7 @@ class GraphqlData {
     const c = await failing(
       PullsClient.getLineComment(this.deps.collab, r.dir.id, commentId),
     );
-    return await this.namedAfter(c, [], actorIds(c.author));
+    return await this.namedAfter(c, [], authorIds(c.author));
   }
 
   /**
@@ -1560,7 +1553,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await this.namedAfter(c, [], actorIds(c.author));
+    return await this.namedAfter(c, [], authorIds(c.author));
   }
 
   /** `checks` source: a commit's checks rolled up, a page of contexts from `cursor` (1). */
@@ -1782,8 +1775,8 @@ class GraphqlData {
         q,
         [],
         q.entries.flatMap((e) => [
-          ...actorIds(e.enqueuer),
-          ...actorIds(e.author),
+          ...authorIds(e.enqueuer),
+          ...authorIds(e.author),
         ]),
       );
     });
@@ -1830,7 +1823,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await this.namedAfter(c, [], actorIds(c.author));
+    return await this.namedAfter(c, [], authorIds(c.author));
   }
 
   /**
@@ -1904,7 +1897,7 @@ class GraphqlData {
         ...mentionsIn(body),
       }),
     );
-    return await this.namedAfter(c, [], actorIds(c.author));
+    return await this.namedAfter(c, [], authorIds(c.author));
   }
 
   /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
@@ -2092,7 +2085,7 @@ class GraphqlData {
         ...mentionsIn(review.body),
       }),
     );
-    return await this.namedAfter(v, [], actorIds(v.author));
+    return await this.namedAfter(v, [], authorIds(v.author));
   }
 
   /** `mergePullRequest`: the Repo's PUT /pulls/:n/merge (1). */
@@ -2158,7 +2151,7 @@ class GraphqlData {
     return await this.namedAfter(
       e,
       [],
-      [...actorIds(e.enqueuer), ...actorIds(e.author)],
+      [...authorIds(e.enqueuer), ...authorIds(e.author)],
     );
   }
 

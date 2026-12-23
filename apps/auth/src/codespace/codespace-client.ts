@@ -12,6 +12,17 @@ import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
 
+/**
+ * `c` whole: for a few minutes after a deploy an object still on the version before this answers without
+ * `unsaved`, and has nothing to say of it.
+ */
+function whole(c: Codespace.Val): Codespace.Val {
+  const {
+    unsaved,
+  }: { readonly unsaved?: Codespace.Val["unsaved"] | undefined } = c;
+  return { ...c, unsaved: unsaved ?? null };
+}
+
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
 async function listCodespaces(
   access: Client.AccountAccess,
@@ -30,7 +41,8 @@ async function listCodespaces(
     "/codespaces?" + params.toString(),
     null,
   );
-  return response.json<Codespace.Page>();
+  const page = await response.json<Codespace.Page>();
+  return { ...page, codespaces: page.codespaces.map(whole) };
 }
 
 /** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
@@ -115,7 +127,7 @@ async function getCodespace(
     "/codespaces/" + encodeURIComponent(name),
     null,
   );
-  return response.json<Codespace.Val>();
+  return whole(await response.json<Codespace.Val>());
 }
 
 /** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
@@ -206,7 +218,7 @@ async function makeCodespaces(
     "/codespaces",
     { json: body },
   );
-  return response.json<readonly Codespace.Val[]>();
+  return (await response.json<readonly Codespace.Val[]>()).map(whole);
 }
 
 /** `PATCH /codespaces/:name`; 409 `deletes-now` unless `evenIfDue`. */
@@ -223,7 +235,7 @@ async function changeCodespace(
     "/codespaces/" + encodeURIComponent(name),
     { json: body },
   );
-  return response.json<Codespace.Val>();
+  return whole(await response.json<Codespace.Val>());
 }
 
 /**

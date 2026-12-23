@@ -1,6 +1,8 @@
 // When a pull request's base branch is deleted (merge-base-gone.ts; docs/api/pulls.md "When its base is
 // deleted"): it moves to where that branch merged, or it closes, and its timeline and its people are told.
+import type { CodeActions } from "@githost/engine/contract";
 import { describe, expect, it } from "vitest";
+import type * as Engine from "../src/repo/engine-port.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
@@ -11,6 +13,7 @@ import * as NotifyRecord from "../src/notify/notify-record.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
@@ -23,10 +26,99 @@ import {
   thrown,
   withCollab,
 } from "./fixtures/collab-world.ts";
+import { noEngine } from "./fixtures/engine-fake.ts";
 
 const owner = acting(OWNER, "admin");
 const person = acting(PERSON, "write");
 const agent = acting(AGENT, "write", OWNER);
+
+/** `access` whose engine says of each pair asked whether it's the same change, and what it's asked. */
+function comparing(
+  access: Repo.ContextAccess,
+  answer: () => (boolean | null)[] | "refused" | "down",
+) {
+  const asked: Engine.Params[] = [];
+  const engine: Engine.Port = {
+    ...noEngine,
+    code<T>(
+      _granted: unknown,
+      action: string,
+      params: Engine.Params,
+    ): Promise<Engine.Answer<T>> {
+      expect(action).toBe("same-change");
+      asked.push(params);
+      const same = answer();
+      if (same === "down") return Promise.reject(new Error("no engine"));
+      const said: Engine.Answer<CodeActions["same-change"]["answer"]> =
+        same === "refused"
+          ? { ok: false, status: 404, message: "gone" }
+          : { ok: true, value: { same } };
+      return Promise.resolve(said as Engine.Answer<T>);
+    },
+  };
+  const { context } = access;
+  return {
+    asked,
+    access: {
+      ...access,
+      context: { ...context, ports: { ...context.ports, engine } },
+    },
+  };
+}
+
+const tipOf = (access: Repo.ContextAccess, name: string): string | undefined =>
+  RefsSql.select(access.context.sql, "refs/heads/" + name)?.oid;
+
+/** A stack whose bottom has merged and been deleted: `n` above it, approved by the owner, set to merge by its author. */
+function stack(access: Repo.ContextAccess) {
+  const { sql } = access.context;
+  const below = pull(access, "first", "main");
+  const n = pull(access, "second", "first");
+  const read = tipOf(access, "first");
+  PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 1);
+  MergeSql.putAutoMerge(
+    sql,
+    n,
+    {
+      method: "merge",
+      commitTitle: null,
+      commitMessage: null,
+      enabledBy: person.actor,
+    },
+    person.act,
+    T0 + 1,
+  );
+  return {
+    n,
+    read,
+    land: () => {
+      merge(access, below, T0 + 5);
+      write(access, "first", null, T0 + 6);
+    },
+  };
+}
+
+/** What became of pull `n`'s approval and auto-merge, and what its timeline says of the approvals. */
+const became = (access: Repo.ContextAccess, n: number) => ({
+  base: PullsSql.selectRow(access.context.sql, n)?.baseRef,
+  decision: PullsSql.selectRow(access.context.sql, n)?.decision,
+  auto: MergeSql.selectAutoMerge(access.context.sql, n) !== null,
+  said: stands(access, n).timeline.map((e) =>
+    "approvals" in e ? e.approvals : undefined,
+  ),
+});
+const KEPT = {
+  base: "main",
+  decision: "approved",
+  auto: true,
+  said: ["kept"],
+};
+const dropped = (why: string) => ({
+  base: "main",
+  decision: "none",
+  auto: false,
+  said: [why],
+});
 
 let commits = 0;
 const commit = (): string => String((commits += 1)).padStart(40, "c");
@@ -37,6 +129,7 @@ function write(
   name: string,
   to: string | null,
   now: number,
+  forced = false,
 ): void {
   const ref = "refs/heads/" + name;
   const old =
@@ -45,7 +138,7 @@ function write(
       .toArray()[0]?.oid ?? ZERO_OID;
   const [done] = RefsOps.apply(
     access,
-    [{ name: ref, old, new: to ?? ZERO_OID, forced: false }],
+    [{ name: ref, old, new: to ?? ZERO_OID, forced }],
     { act: owner.act, reason: "push", session: null },
     now,
     true,
@@ -203,8 +296,9 @@ describe("a deleted base's pull requests", () => {
     });
   });
 
-  it("move to where the branch merged, with approvals dismissed and auto-merge off", async () => {
-    await withCollab(async (access) => {
+  it("move to where the branch merged, with approvals dismissed and auto-merge off when it's another change there", async () => {
+    await withCollab(async (world) => {
+      const { access } = comparing(world, () => [false]);
       const { sql } = access.context;
       const below = pull(access, "first", "main");
       const n = pull(access, "second", "first");
@@ -235,6 +329,7 @@ describe("a deleted base's pull requests", () => {
             from: "first",
             to: "main",
             pull: below,
+            approvals: "different",
           },
         ],
       });
@@ -351,6 +446,250 @@ describe("a deleted base's pull requests", () => {
       expect(asRead()).toBe("clean");
       write(access, "gone", null, T0 + 1);
       expect(asRead()).toBe("unknown");
+    });
+  });
+});
+
+describe("a stack's pull request, as the one below it merges", () => {
+  it("keeps its approval and auto-merge when it's the same change there, compared from the branch as it was read", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => [true]);
+      const { n, read, land } = stack(access);
+      // Pushed to since it was read: what's compared is what was read.
+      write(access, "first", commit(), T0 + 2);
+      land();
+      await walkStep(access, "first", T0 + 7);
+      expect(became(access, n)).toEqual(KEPT);
+      const head = tipOf(access, "second");
+      expect(asked).toEqual([
+        { to: tipOf(access, "main"), pairs: [{ from: read, head }] },
+      ]);
+    });
+  });
+
+  it("loses them when that can't be told, and says so", async () => {
+    for (const answer of [[null], "refused"] as const)
+      await withCollab(async (world) => {
+        const { access } = comparing(world, () =>
+          answer === "refused" ? answer : [...answer],
+        );
+        const { n, land } = stack(access);
+        land();
+        await walkStep(access, "first", T0 + 7);
+        expect(became(access, n)).toEqual(dropped("unknown"));
+      });
+  });
+
+  it("has to be the same from each place it was read, and one more it isn't loses them", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => [true, false]);
+      const { n, land } = stack(access);
+      write(access, "first", commit(), T0 + 2);
+      PullsOps.submitReview(access, agent, n, { event: "APPROVE" }, T0 + 3);
+      land();
+      await walkStep(access, "first", T0 + 7);
+      expect(asked[0]?.pairs).toHaveLength(2);
+      expect(became(access, n)).toEqual(dropped("different"));
+    });
+  });
+
+  it("is compared too from where the branch was rewound from under whoever was reading, and not from where it only grew", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => [true, false]);
+      const below = pull(access, "first", "main");
+      write(access, "first", commit(), T0 + 1);
+      const n = pull(access, "second", "first");
+      const grown = commit();
+      write(access, "first", grown, T0 + 2);
+      const rewound = commit();
+      write(access, "first", rewound, T0 + 3, true);
+      PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+      // After it, what the branch does shows nobody anything.
+      write(access, "first", commit(), T0 + 5, true);
+      merge(access, below, T0 + 6);
+      write(access, "first", null, T0 + 7);
+      await walkStep(access, "first", T0 + 8);
+      const head = tipOf(access, "second");
+      expect(asked[0]?.pairs).toEqual([
+        { from: rewound, head },
+        { from: grown, head },
+      ]);
+      expect(became(access, n)).toEqual(dropped("different"));
+    });
+  });
+
+  it("is compared from there still when its head was pushed away and back before the approval", async () => {
+    for (const how of ["approved", "set to merge"] as const)
+      await withCollab(async (world) => {
+        const { access, asked } = comparing(world, () => [true, false]);
+        const { sql } = access.context;
+        const below = pull(access, "first", "main");
+        const n = pull(access, "second", "first");
+        const read = tipOf(access, "first");
+        const head = tipOf(access, "second") ?? "";
+        const rewound = commit();
+        write(access, "first", rewound, T0 + 1, true);
+        write(access, "second", commit(), T0 + 2, true);
+        write(access, "second", head, T0 + 3, true);
+        expect(PullsSql.selectRevision(sql, n)).toBe(3);
+        if (how === "approved")
+          PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+        else
+          MergeSql.putAutoMerge(
+            sql,
+            n,
+            {
+              method: "merge",
+              commitTitle: null,
+              commitMessage: null,
+              enabledBy: person.actor,
+            },
+            person.act,
+            T0 + 4,
+          );
+        merge(access, below, T0 + 5);
+        write(access, "first", null, T0 + 6);
+        await walkStep(access, "first", T0 + 7);
+        expect(asked[0]?.pairs).toEqual([
+          { from: rewound, head },
+          { from: read, head },
+        ]);
+        expect(became(access, n)).toMatchObject({
+          base: "main",
+          decision: "none",
+          auto: false,
+        });
+      });
+  });
+
+  it("loses an approval of a commit nobody recorded, and one its base changed under by hand", async () => {
+    for (const before of [
+      (access: Repo.ContextAccess, n: number) => {
+        access.context.sql.exec(
+          "UPDATE reviews SET revision = 0, commit_oid = ?",
+          "f".repeat(40),
+        );
+        return n;
+      },
+      (access: Repo.ContextAccess, n: number) => {
+        const asOf = (base: string, now: number) =>
+          PullsOps.editPull(
+            access,
+            person,
+            {
+              number: n,
+              patch: { base: { ref: base, repoId: 1001 } },
+              mentions: [],
+            },
+            now,
+          );
+        asOf("main", T0 + 2);
+        asOf("first", T0 + 3);
+        PullsOps.submitReview(
+          access,
+          owner,
+          n,
+          { event: "APPROVE", base: "first" },
+          T0 + 4,
+        );
+        return n;
+      },
+    ])
+      await withCollab(async (world) => {
+        const { access } = comparing(world, () => [true]);
+        const { n, land } = stack(access);
+        before(access, n);
+        land();
+        await walkStep(access, "first", T0 + 7);
+        expect(became(access, n)).toMatchObject({
+          base: "main",
+          decision: "none",
+          auto: false,
+        });
+        expect(became(access, n).said.at(-1)).toBe("unknown");
+      });
+  });
+
+  it("waits for an engine that can't be reached, then moves without them", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => "down");
+      const { n, land } = stack(access);
+      land();
+      let tries = 0;
+      for (;;) {
+        access.context.sql.exec("DELETE FROM actor_queue");
+        await walkStep(access, "first", T0 + 7, tries);
+        if (PullsSql.selectRow(access.context.sql, n)?.baseRef === "main")
+          break;
+        tries += 1;
+        expect(queued(access)).toContainEqual({
+          type: "merge/base",
+          scheduled: T0 + 7 + 5_000 * 2 ** (tries - 1),
+        });
+        expect(became(access, n)).toMatchObject({ auto: true, said: [] });
+        expect(tries).toBeLessThan(10);
+      }
+      expect(asked).toHaveLength(tries + 1);
+      expect(became(access, n)).toEqual(dropped("unknown"));
+    });
+  });
+
+  it("is compared again when it's pushed to while the engine answers", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => {
+        if (asked.length === 1)
+          access.context.sql.exec(
+            "UPDATE pulls SET head_oid = ? WHERE number = ?",
+            "e".repeat(40),
+            n,
+          );
+        return [asked.length === 1];
+      });
+      const { n, land } = stack(access);
+      land();
+      await walkStep(access, "first", T0 + 7);
+      expect(became(access, n)).toMatchObject({ base: "first", auto: true });
+      expect(isWaiting(access)).toBe(true);
+      await walkStep(access, "first", T0 + 8);
+      expect(became(access, n)).toEqual(dropped("different"));
+    });
+  });
+
+  it("loses an approval from somebody held to other branches than its new base", async () => {
+    await withCollab(async (world) => {
+      const { access } = comparing(world, () => [true]);
+      const { sql } = access.context;
+      pull(access, "first", "main");
+      const n = pull(access, "second", "first");
+      const held = {
+        ...owner,
+        act: {
+          ...owner.act,
+          credential: { ...owner.act.credential, refs: [["refs/heads/first"]] },
+        },
+      };
+      PullsOps.submitReview(access, held, n, { event: "APPROVE" }, T0 + 1);
+      merge(access, 1, T0 + 5);
+      write(access, "first", null, T0 + 6);
+      await walkStep(access, "first", T0 + 7);
+      expect(became(access, n)).toEqual(dropped("limited"));
+      expect(PullsSql.selectRow(sql, n)?.baseRef).toBe("main");
+    });
+  });
+
+  it("is moved without a call when nobody approved it or set it to merge", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => []);
+      const below = pull(access, "first", "main");
+      const n = pull(access, "second", "first");
+      merge(access, below, T0 + 5);
+      write(access, "first", null, T0 + 6);
+      await walkStep(access, "first", T0 + 7);
+      expect(became(access, n)).toMatchObject({
+        base: "main",
+        said: [undefined],
+      });
+      expect(asked).toEqual([]);
     });
   });
 });
