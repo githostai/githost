@@ -89,6 +89,12 @@ const canAct = (f: {
   f.revokedAt === null &&
   (f.needs === null || f.needs === "asks" || f.needs === "idle");
 
+/** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
+const inTurn = (f: {
+  readonly runState: string;
+  readonly runResting: number | null;
+}): boolean => f.runState === "running" && f.runResting === null;
+
 /** One agent a person is told of: ids and reasons, never names or words, which are read as it's shown. */
 interface NeedsAgent {
   readonly agentId: number;
@@ -100,6 +106,10 @@ interface NeedsAgent {
   readonly until: number | null;
   /** The agent whose move it would be, if it could act: said once for all of those it made. */
   readonly lead: number | null;
+  /** For one that asked: whether it's in a turn, going on meanwhile. Null for any other need, and in a word told before this was said. */
+  readonly working: boolean | null;
+  /** The agent that started it; null where a person did. */
+  readonly startedBy: number | null;
 }
 
 /**
@@ -226,13 +236,17 @@ function agentOf(v: unknown): NeedsAgent | null {
   const since = f("since");
   const until = f("until");
   const lead = f("lead");
+  const working = f("working") ?? null;
+  const startedBy = f("startedBy") ?? null;
   return isInt(agentId) &&
     isNeed(need) &&
     (why === null || typeof why === "string") &&
     isInt(since) &&
     isIntOrNull(until) &&
-    isIntOrNull(lead)
-    ? { agentId, need, why, since, until, lead }
+    isIntOrNull(lead) &&
+    (working === null || typeof working === "boolean") &&
+    isIntOrNull(startedBy)
+    ? { agentId, need, why, since, until, lead, working, startedBy }
     : null;
 }
 
@@ -302,6 +316,7 @@ export type {
   NeedsAnswer as Answer,
 };
 export {
+  inTurn,
   GOAL,
   MAX_COUNTED,
   MAX_GROUPS,

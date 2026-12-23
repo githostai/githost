@@ -296,7 +296,7 @@ export async function homeNeeds(deps: Deps) {
   const { agents: named, accounts } = await namedByIds(deps.directory, [
     ...new Set(told.map((t) => t.owner)),
     ...[
-      ...agents.flatMap((a) => [a.agentId, a.lead]),
+      ...agents.flatMap((a) => [a.agentId, a.lead, a.startedBy]),
       ...groups.flatMap((g) => [g.lead, g.about]),
     ].flatMap((id) => (id !== null && isAgentId(id) ? [id] : [])),
   ]);
@@ -346,6 +346,10 @@ export async function homeNeeds(deps: Deps) {
       until: iso(a.until),
       // The agent whose move it would be, if it could act.
       lead: a.lead === null ? null : bot(a.lead),
+      // For one that asked: whether it goes on meanwhile, or has stopped until it's answered.
+      working: a.working,
+      // The agent that started it, where it wasn't a person.
+      started_by: a.startedBy === null ? null : bot(a.startedBy),
     })),
   };
 }

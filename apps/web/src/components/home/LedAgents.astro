@@ -14,6 +14,8 @@ import { askShown, askWords, onOf, type AskedThere } from "../../lib/account/ask
 import QuestionActs from "../agents/QuestionActs.astro";
 import StateLabel from "../StateLabel.astro";
 import type { Question } from "../../lib/home/ready";
+import type { Needs } from "@githost/rest/home";
+import { stoppedForYou } from "../../lib/home/stopped-for-you";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
 import { accountPath, agentShown, issuePath, ownerObvious, sessionsPath } from "../../lib/format";
@@ -34,8 +36,10 @@ interface Props {
   questions: readonly Question[];
   /** Everyone the heading counts as waiting for the reader, by login: those this list doesn't have are named in it. */
   waiting: readonly string[];
+  /** How the reader's agents stand wherever they are: those that stopped for them, and that somebody else started, get a short row. */
+  needs: Needs | null;
 }
-const { agents, goals, me, who, askedIn, asked: there, questions, waiting } = Astro.props;
+const { agents, goals, me, who, askedIn, asked: there, questions, waiting, needs } = Astro.props;
 const self = Astro.locals.services.viewerId;
 
 type Issue = NonNullable<NonNullable<LedAgent["said"]>["issue"]>;
@@ -68,13 +72,17 @@ const rows = agents.flatMap((a) => {
   // Those that wait for the reader come first already (lib/home/led.ts), but for one whose question only the Inbox has.
 }).map((r) => ({ ...r, waitsHere: waitsSince(r) !== null || r.question !== undefined }))
   .sort((x, y) => Number(y.waitsHere) - Number(x.waitsHere) || (x.waitsHere ? Number(goesOn(x) || (x.question !== undefined && x.inTurn)) - Number(goesOn(y) || (y.question !== undefined && y.inTurn)) : 0));
-// An agent that another agent started may ask the reader too. The heading counts it, so it's named after those here that wait.
+/** It asked and works on, so no time is lost until they answer. */
+const isGoing = (r: (typeof rows)[number]) => goesOn(r) || (r.question !== undefined && r.inTurn);
 const here = rows.filter((r) => r.waitsHere);
-const others = waiting.filter((l) => !here.some((r) => r.login === l));
+// An agent that another agent started may ask the reader too. One that has stopped for them gets a short row, after
+// their own that have; the heading counts the rest, so they're named after those here that wait.
+const short = stoppedForYou(needs, questions, new Set(rows.map((r) => r.login)));
+const others = waiting.filter((l) => !here.some((r) => r.login === l) && !short.some((r) => r.login === l));
 /** As many as are named; the rest are counted. */
 const NAMED = 3;
 const named = others.slice(0, others.length > NAMED + 1 ? NAMED : NAMED + 1);
-const groups = [here, rows.filter((r) => !r.waitsHere)];
+const groups = [here.filter((r) => !isGoing(r)), here.filter(isGoing), rows.filter((r) => !r.waitsHere)];
 ---
 <ul class="sheet">
   {groups.map((group, k) => <>{group.map((r) => (
@@ -130,9 +138,28 @@ const groups = [here, rows.filter((r) => !r.waitsHere)];
       </div>
     </li>
   ))}
-  {k === 0 && others.length > 0 && (
+  {k === 0 && short.map((r) => {
+    const name = agentShown(r.login, r.login.split("/").at(0) ?? r.login);
+    return (
+      <li class="item-row hl-agent hl-short" data-live-key={r.login}>
+        <span class="hl-mark"><IdentityMark name={r.login} kind="agent" size={32} /></span>
+        <div class="item-main">
+          <p class="hl-who">
+            <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{name}</a><span class="sr-only"> (agent)</span>
+            {r.startedBy !== null && <span class="hl-for ink-links">started by <a href={accountPath(r.startedBy, "agent")}>{agentShown(r.startedBy, r.login.split("/").at(0) ?? r.login)}</a></span>}
+            <span class="hl-asks"><StateLabel kind="session" state="asking" size="sm" /> <Time at={r.since} format="lasting" /></span>
+          </p>
+          <div class="hl-asked">
+            <p class="ink-links">{r.words}{r.on !== null && <> <a href={r.on.href}>{r.on.title}</a>.</>}</p>
+            <a class="btn btn-sm" data-live-key="answer" href={r.answer.href ?? `${accountPath(r.login, "agent")}${r.answer.at}`}>{r.answer.label}<span class="sr-only"> {name}{r.on !== null && `, on ${r.on.title}`}</span></a>
+          </div>
+        </div>
+      </li>
+    );
+  })}
+  {k === 1 && others.length > 0 && (
     <li class="item-row hl-others" data-live-key="others">
-      <p class="ink-links">{here.length > 0 ? "Also waiting for you: " : "Waiting for you: "}{named.map((l, n) => <>{n > 0 && (n === named.length - 1 && named.length === others.length ? (n > 1 ? ", and " : " and ") : ", ")}<a href={accountPath(l, "agent")}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{named.length < others.length && <> and <a href="/agents#day-asking">{others.length - named.length} more</a></>}.</p>
+      <p class="ink-links">{here.length + short.length > 0 ? "Also waiting for you: " : "Waiting for you: "}{named.map((l, n) => <>{n > 0 && (n === named.length - 1 && named.length === others.length ? (n > 1 ? ", and " : " and ") : ", ")}<a href={accountPath(l, "agent")}>{agentShown(l, l.split("/").at(0) ?? l)}</a></>)}{named.length < others.length && <> and <a href="/agents#day-asking">{others.length - named.length} more</a></>}.</p>
     </li>
   )}</>)}
 </ul>

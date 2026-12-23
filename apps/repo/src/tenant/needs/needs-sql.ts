@@ -3,9 +3,11 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/needs/0001-tables.sql";
+import migration0002 from "../../../migrations/needs/0002-tell-again.sql";
 
 const needsMigrations: readonly Migration[] = [
   { aspect: "needs", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "needs", version: 2, name: "tell-again", sql: migration0002 },
 ];
 
 /** An agent that needs somebody, with what says whose move it is. */
@@ -19,6 +21,8 @@ type NeedingRow = {
   readonly about: string | null;
   readonly incidentSince: number | null;
   readonly until: number | null;
+  readonly runState: string;
+  readonly runResting: number | null;
   readonly runSince: number | null;
   readonly runAsks: number | null;
   readonly asksAt: number | null;
@@ -31,7 +35,7 @@ type NeedingRow = {
 const NEEDING =
   "SELECT account_id AS agentId, creator_id AS creatorId, head_id AS headId, needs, needs_who AS needsWho, " +
   "incident_cause AS cause, incident_about AS about, incident_since AS incidentSince, incident_until AS until, " +
-  "run_since AS runSince, run_asks AS runAsks, run_asks_at AS asksAt, run_asks_on AS asksOn, " +
+  "run_state AS runState, run_resting AS runResting, run_since AS runSince, run_asks AS runAsks, run_asks_at AS asksAt, run_asks_on AS asksOn, " +
   "claimed_at AS claimedAt, goal_idle_since AS goalIdleSince, changed_at AS changedAt FROM agent_listing ";
 
 /** Those whose chain starts at `person`, by id; null: those whose chain isn't known here yet. */

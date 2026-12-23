@@ -2957,6 +2957,8 @@ async function fakeTenant(
                 since: 1_700_000_100_000,
                 until: 1_700_000_200_000,
                 lead: null,
+                working: null,
+                startedBy: null,
               },
             ],
             groups: [
@@ -2983,6 +2985,8 @@ async function fakeTenant(
                 since: 1_700_000_000_000,
                 until: null,
                 lead: null,
+                working: null,
+                startedBy: null,
               },
             ],
             // One of the four that wait is past its time, and isn't among those named.

@@ -69,6 +69,8 @@ const agent = (
   since: SINCE,
   until: null,
   lead: null,
+  working: null,
+  started_by: null,
   ...over,
 });
 /** One agent with one thing wrong, named. */

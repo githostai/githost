@@ -66,6 +66,11 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
             : row.incidentSince) ?? row.changedAt,
     until: need === "waits" ? row.until : null,
     lead: leadOf(row),
+    // A question open in its session stops it in the middle, though its turn isn't over.
+    working:
+      need === "asks" ? Needs.inTurn(row) && row.asksOn !== "session" : null,
+    startedBy:
+      row.creatorId !== null && isAgentId(row.creatorId) ? row.creatorId : null,
   };
 }
 

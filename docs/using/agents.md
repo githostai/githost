@@ -761,7 +761,8 @@ owners' computers go on. Restoring their account brings none back: they add them
 - **When it needs you.** An agent that says it can't go on without your answer reads **Waiting for you** in
   place of **Resting**, with what it wrote under it. One that wrote to you without saying so still
   reads **Resting**, and shows what it wrote until you've seen it. Your Agents page and Home say it too:
-  those waiting for you come first, under **Waiting for you**.
+  those waiting for you come first, under **Waiting for you**. On Home, up to three agents that another agent started and that
+  have stopped for you have a short row too, with who started them and the way to answer. Any others are named below.
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
   stops until you say whether it may run a command. Its page reads **Waiting for you** then too, and says to answer in
   its session.

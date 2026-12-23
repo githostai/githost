@@ -272,6 +272,8 @@ describe("how a person's agents stand", () => {
               since: 7,
               until: null,
               lead: null,
+              working: null,
+              startedBy: null,
             },
           ],
           groups: [
@@ -415,10 +417,52 @@ describe("how a person's agents stand", () => {
         since: 12,
         until: null,
         lead: null,
+        working: false,
+        startedBy: null,
       },
     ]);
     await say(ORG, LEAD, goal("done", ADA));
     expect(await brief(ADA)).toEqual([]);
+  });
+
+  it("says whether one that asked goes on meanwhile, and which agent started it", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, WORKER, LEAD, ADA);
+    const asks = { asks: ADA, asksAt: 9, asksOn: "mention" };
+    const stands = async () =>
+      (await told(ADA)).standings[0]?.agents.map((a) => [
+        a.agentId,
+        a.working,
+        a.startedBy,
+      ]);
+    await say(ORG, WORKER, run({ ...asks, state: "running" }));
+    expect(await stands()).toEqual([[WORKER, true, LEAD]]);
+    // Its turn over with the question open, it has stopped for the answer.
+    await say(ORG, WORKER, run({ ...asks, state: "running", resting: 11 }));
+    expect(await stands()).toEqual([[WORKER, false, LEAD]]);
+    await say(ORG, WORKER, run({ ...asks, state: "running" }));
+    expect(await stands()).toEqual([[WORKER, true, LEAD]]);
+    // A question open in its session stops it in the middle of a turn.
+    await say(
+      ORG,
+      WORKER,
+      run({ ...asks, asksOn: "session", state: "running" }),
+    );
+    expect(await stands()).toEqual([[WORKER, false, LEAD]]);
+  });
+
+  it("reads a word told before that was said, and says neither", () => {
+    const old = {
+      agentId: WORKER,
+      need: "asks",
+      why: "mention",
+      since: 9,
+      until: null,
+      lead: null,
+    };
+    expect(
+      Needs.standingOf({ agents: [old], groups: [], more: false })?.agents,
+    ).toEqual([{ ...old, working: null, startedBy: null }]);
   });
 
   it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {
