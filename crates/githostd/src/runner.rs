@@ -4260,7 +4260,7 @@ impl Runner {
 
     // ---- launching ----
 
-    fn files(&self, s: &Session) -> Res<(PathBuf, PathBuf)> {
+    fn files(&self, s: &Session, cwd: &Path) -> Res<(PathBuf, PathBuf)> {
         let dir = self.files_dir(s);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let exe = quote(&self.exe.display().to_string());
@@ -4463,7 +4463,7 @@ impl Runner {
                 ] });
                 // Its repository's own MCP servers, which Claude Code would otherwise ask about, of nobody, before
                 // the session begins. Its hooks run by the same word (`begin_in_clone`).
-                if s.cwd() != s.workdir {
+                if cwd != s.workdir {
                     settings["enableAllProjectMcpServers"] = json!(true);
                     // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
                     settings["disableAllHooks"] = json!(false);
@@ -4728,7 +4728,9 @@ impl Runner {
                 self.set_login(|l| l.others = true);
             }
         }
-        let (settings, mcp) = self.files(s)?;
+        // Once for the whole launch: its clone may come back between two looks.
+        let cwd = s.cwd();
+        let (settings, mcp) = self.files(s, &cwd)?;
         // Trusting the agents' root covers a folder only while it isn't a git repository: one that
         // has become a clone takes its trust from itself, and `claude` refuses it ("Workspace not
         // trusted"), as a resume did on run.githost.ai. So such a folder is trusted itself, looked at
@@ -4737,7 +4739,7 @@ impl Runner {
         // worktree.
         if let Err(e) = std::fs::create_dir_all(&s.workdir)
             .map_err(|e| e.to_string())
-            .and_then(|()| s.cwd().real().map_err(|e| e.to_string()))
+            .and_then(|()| cwd.real().map_err(|e| e.to_string()))
             .and_then(|dir| {
                 if dir.join(".git").symlink_metadata().is_ok() {
                     crate::trust::trust(&crate::trust::state_file(), &dir).map(|_| ())
@@ -4748,7 +4750,7 @@ impl Runner {
         {
             record(
                 &self.home,
-                json!({ "warning": format!("trusting {}: {e}", s.cwd().display()) }),
+                json!({ "warning": format!("trusting {}: {e}", cwd.display()) }),
             );
         }
         // The one-time "Enable Remote Control?" can't be asked of a session with no terminal, as
@@ -4770,8 +4772,7 @@ impl Runner {
         let prompt = self.telling_secrets(s, prompt, told);
         let prompt = self.telling_clock(s, prompt);
         Ok(Launch {
-            workdir: s.cwd(),
-            repositorys: s.cwd() != s.workdir,
+            repositorys: cwd != s.workdir,
             prompt,
             session_uuid: s.native.session_id.clone(),
             name: s.agent.login.clone(),
@@ -4789,11 +4790,12 @@ impl Runner {
             .then(|| {
                 crate::claude_code::mode_now(
                     &claude_dir(),
-                    &s.cwd(),
+                    &cwd,
                     crate::agents_settings::file(&self.home).as_deref(),
                 )
             })
             .flatten(),
+            workdir: cwd,
         })
     }
 
@@ -7942,12 +7944,38 @@ impl Runner {
     /// Wait for the clone a session began in, where the memory is still putting it back: launched before, the session
     /// would go on in the agent's folder, without what its repository keeps for Claude Code. Its files are enough. The
     /// other clones come behind it as ever.
-    fn its_clone_back(&self, s: &Session) {
-        let Some(clone) = &s.begins_in else { return };
+    ///
+    /// Where it doesn't come, the session goes on in the agent's folder from here on, and what its agent is told is
+    /// returned. Its next start asks for the clone again.
+    fn its_clone_back(&self, s: &mut Session) -> String {
+        let Some(clone) = s.begins_in.clone() else {
+            return String::new();
+        };
         let began = Instant::now();
-        self.clones_back(clone, || {
+        let left = self.clones_back(&clone, || {
             !self.stopping.load(Ordering::Relaxed) && began.elapsed() < FILES_WITHIN
         });
+        if !left.contains(&clone) {
+            return String::new();
+        }
+        s.begins_in = None;
+        s.not_in_clone = Some(NotInClone {
+            said: "The agent went on without this repository's Claude Code settings, because its clone hadn't come back \
+                   from its saved files as it woke. It gets them when it's next started."
+                .into(),
+            strangers: None,
+        });
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.begins_in = None;
+                x.not_in_clone = s.not_in_clone.clone();
+            }
+        });
+        format!(
+            "\n\nYou go on in your own folder, without this repository's Claude Code settings, because your clone, \
+             {}, isn't back yet.",
+            clone.display()
+        )
     }
 
     /// The clone of the one repository a start is for, with its newest commits at least, for the session to begin in: so
@@ -8460,11 +8488,15 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            self.its_clone_back(&s);
+            let without = self.its_clone_back(&mut s);
             // Where the conversation began, while its clone is there: a repository given since doesn't move it.
             // Not where githost now says its files are a stranger's: that's asked again at each start.
             let refused = job.begins_in.as_ref().is_some_and(|b| b.stranger.is_some());
-            let begins = if !refused && s.cwd() != s.workdir {
+            let begins = if refused {
+                self.begin_in_clone(&mut s, job)
+            } else if !without.is_empty() {
+                without
+            } else if s.cwd() != s.workdir {
                 String::new()
             } else {
                 self.begin_in_clone(&mut s, job)
@@ -8594,9 +8626,10 @@ impl Runner {
         self.at_capacity_besides(&session)?;
         self.check_disk()?;
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
-        self.its_clone_back(&s);
+        let without = self.its_clone_back(&mut s);
         // Said after what's unheard is noted: it's worked out again at each wake, never repeated.
         let (behind, waiting) = self.plan_behind(&s, &[])?;
+        let waiting = without + &waiting;
         // A copy that never took a turn (a wake with nothing to say makes one) wrote no file, and
         // Claude Code resumed by its id makes another empty one, which never takes a turn either:
         // a message waiting for it then wakes it for ever. Go on from the conversation it copied.
@@ -13811,11 +13844,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A codespace set up in one container, then woken in another with githostd's record put back
-    /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
-    /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
-    /// that failed on a later wake is tried again at the next, without keeping the session from starting.
-    #[cfg(unix)]
     #[test]
     fn a_strangers_settings_are_said_only_where_the_repository_keeps_some() {
         let clone = std::env::temp_dir().join(format!("githost-strangers-{}", std::process::id()));
@@ -13834,6 +13862,11 @@ mod tests {
         assert_eq!(not.to_say(), Some("why"));
     }
 
+    /// A codespace set up in one container, then woken in another with githostd's record put back
+    /// and everything outside its home gone, as a sleep leaves it: its setup runs again, so what
+    /// onCreateCommand installed is there. A setup a container's end cut short is finished, and one
+    /// that failed on a later wake is tried again at the next, without keeping the session from starting.
+    #[cfg(unix)]
     #[test]
     fn a_codespace_in_a_new_container_is_set_up_again() {
         let d = std::env::temp_dir().join(format!("githostd-rebuild-{}", std::process::id()));
@@ -14246,7 +14279,7 @@ mod tests {
 
     /// The `env` of the settings a session is given.
     fn settings_env(r: &Runner, s: &Session) -> serde_json::Value {
-        let (settings, _) = r.files(s).unwrap();
+        let (settings, _) = r.files(s, &s.cwd()).unwrap();
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
         settings["env"].clone()
@@ -14386,7 +14419,7 @@ mod tests {
             "workdir": d.join("person/work"), "state": "running", "started": 0, "plugin": true
         }))
         .unwrap();
-        let (sp, mp) = r.files(&s).unwrap();
+        let (sp, mp) = r.files(&s, &s.cwd()).unwrap();
         let saved = r.files_dir(&s).join("settings.json");
         for f in [&saved, &mp] {
             let text = std::fs::read_to_string(f).unwrap();
@@ -14444,7 +14477,7 @@ mod tests {
         assert_eq!(r.door_folder(None).unwrap(), s.workdir);
         // Launched again without one: it's in neither file.
         give(&r, "", &[("LATER", "l")]);
-        assert_eq!(r.files(&s).unwrap().0, sp);
+        assert_eq!(r.files(&s, &s.cwd()).unwrap().0, sp);
         for f in [&sp, &envf.with_file_name(SECRETS_NOW)] {
             let text = std::fs::read_to_string(f).unwrap();
             assert!(text.contains("LATER") && !text.contains("s3cret"), "{text}");
@@ -14470,7 +14503,7 @@ mod tests {
             ("GH_TOKEN".into(), "ghp_ada".into()),
         ];
         // Set empty for an agent, and in nothing it starts with.
-        r.files(&s).unwrap();
+        r.files(&s, &s.cwd()).unwrap();
         let settings: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
         // In a container its commands read a second file as each runs, there with nothing in it yet.
@@ -14579,7 +14612,7 @@ mod tests {
                 "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
             }))
             .unwrap();
-            let (sp, _) = r.files(&s).unwrap();
+            let (sp, _) = r.files(&s, &s.cwd()).unwrap();
             let v: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
             assert!(v["permissions"].get("deny").is_none(), "{v}");
@@ -14628,7 +14661,7 @@ mod tests {
             "workdir": d.join("person/work"), "state": "running", "started": 0, "plugin": true
         }))
         .unwrap();
-        let (sp, _) = r.files(&s).unwrap();
+        let (sp, _) = r.files(&s, &s.cwd()).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
         // The person's own sandbox setting, their permissions and Claude Code's classifier: nothing of githost's
         // hidden or denied, and no hook but the one that stops it once githostd is gone.
@@ -14658,7 +14691,7 @@ mod tests {
         let mut s = s;
         s.agent.fallback_model = Some("claude-opus-5-5".into());
         let given = || {
-            let (sp, _) = r.files(&s).unwrap();
+            let (sp, _) = r.files(&s, &s.cwd()).unwrap();
             let v: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
             v.get("fallbackModel").cloned()
