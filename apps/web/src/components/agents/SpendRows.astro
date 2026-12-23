@@ -1,0 +1,67 @@
+---
+/**
+ * A list of what was spent, the most first, on pages/agents/spend.astro: its first rows, the others folded under how
+ * many there are, and what the ones not named came to (last under the fold), so that it always adds up to the total. Its child draws
+ * the rows from one index to another; how a row looks is here.
+ *
+ * @example <SpendRows label="Which agents" rows={agents.length} noun="agent" total={9} rest={1} restWords="Other agents, which spent less each">
+ *   {(from: number, to: number) => agents.slice(from, to).map((a) => <li class="item-row sp-row">…</li>)}
+ * </SpendRows>
+ */
+import { shareWords, shows } from "../../lib/account/spent-words.ts";
+import { plural } from "../../lib/format";
+import { usdRow } from "../../lib/money";
+interface Props {
+  label: string;
+  /** How many rows there are. */
+  rows: number;
+  noun: string;
+  total: number;
+  /** What those not named came to. */
+  rest: number;
+  restWords: string;
+}
+const { label, rows, noun, total, rest, restWords } = Astro.props;
+const FIRST = 8;
+// One or two more aren't worth a press.
+const first = rows <= FIRST + 2 ? rows : FIRST;
+const [top, more] = [await Astro.slots.render("default", [0, first]), first < rows ? await Astro.slots.render("default", [first, rows]) : null];
+---
+<div class="sheet sp-rows">
+  <ol class="sheet-rows" aria-label={label}><Fragment set:html={top} /></ol>
+  {more !== null && (
+    <details>
+      <summary>{plural(rows - first, `more ${noun}`)}</summary>
+      <ol class="sheet-rows" start={first + 1} aria-label={`${label}, the rest`}><Fragment set:html={more} /></ol>
+      {shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
+    </details>
+  )}
+  {more === null && shows(rest) && <div class="item-row sp-row"><div class="sp-line"><span class="muted">{restWords}</span><span class="sp-amt">{usdRow(rest)} <span>{shareWords(rest, total)}</span></span></div></div>}
+</div>
+<style is:global>
+  .sp-rows ol { list-style: none; margin: 0; padding: 0; }
+  .sp-rows > * + *, .sp-rows details > div { border-top: 1px solid var(--border-muted); }
+  .sp-rows summary { padding: var(--space-parts) var(--pad-sheet); font-size: var(--text-sm); color: var(--fg-accent); cursor: pointer; }
+  .sp-rows details[open] > summary { border-bottom: 1px solid var(--border-muted); }
+  .sp-rows .sp-row { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-pair); }
+  .sp-rows .sp-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-rows); min-width: 0; }
+  /* On the name's baseline: centered, the row's amount would line up with the picture, which comes first. */
+  .sp-rows .sp-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); min-width: 0; }
+  .sp-rows .sp-who > .mark { align-self: center; }
+  .sp-rows .sp-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
+  .sp-rows .sp-when { font-size: var(--text-sm); color: var(--fg-muted); }
+  .sp-rows .sp-amt { flex: none; min-width: 6.5rem; display: flex; justify-content: flex-end; gap: var(--space-inline); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+  .sp-rows .sp-amt span { width: 2.5rem; text-align: right; font-weight: var(--fw-normal); color: var(--fg-muted); }
+  /* The amount below an agent stands under the agent's own: beside its one goal where there's room, else over its goals. */
+  .sp-rows .sp-went { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-pair) var(--gap-rows); min-width: 0; }
+  .sp-rows .sp-went .sp-on { flex: 1 1 100%; min-width: 0; }
+  .sp-rows .sp-went.one .sp-on { flex-basis: 16rem; }
+  .sp-rows .sp-below { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .sp-rows .sp-bar { display: block; height: 4px; border-radius: 2px; background: var(--bg-inset); overflow: hidden; } /* spacing: a drawn mark */
+  .sp-rows .sp-bar i { display: block; height: 100%; min-width: 2px; background: var(--fg-accent); }
+  .sp-rows .sp-by { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .sp-rows .sp-by a { color: inherit; }
+  .sp-rows .sp-on { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--fg-muted); }
+  .sp-rows .sp-on li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-rows); min-width: 0; }
+  .sp-rows .sp-sub { flex: none; min-width: 6.5rem; padding-right: calc(2.5rem + var(--space-inline)); text-align: right; font-variant-numeric: tabular-nums; } /* spacing: under the amount above, past its share */
+</style>

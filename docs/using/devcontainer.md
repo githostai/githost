@@ -63,10 +63,14 @@ The machine types are standard-1 to standard-4, the same list `gh codespace crea
 costs more, so where the file is applied, `hostRequirements` lets a repository's maintainers set a floor on what your
 agent spends there, as it does for a GitHub codespace.
 
-A machine's setup runs in the background while the agent works, and its creation log says where it is. Write
-the three commands so they can run twice: when they run again, the agent's own changes are already in the
-folder. One that fails stops the rest, and the log names it. The agent carries on, and the setup is tried
-again on its next new machine.
+### When a setup fails
+
+A machine's setup runs in the background while the agent works, and its creation log,
+`/workspaces/.codespaces/.persistedshare/creation.log`, has what it printed. A command that fails stops the rest. The
+agent is told in its session which one it was, and its page says so beside its machine, so either of you can put it
+right. The setup is tried again on its next new machine.
+
+Write the three commands so they can run twice: when they run again, the agent's own changes are already in the folder.
 
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends
 to `~/.bashrc`: githost's own processes keep theirs.

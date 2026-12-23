@@ -838,6 +838,8 @@ function legacyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: LEGACY_PUSH,
@@ -896,12 +898,17 @@ oid sha256:${"4d7a2146".repeat(8)}
 size 4404019
 `;
 
+/** Another, a picture whose contents are here. */
+const LFS_HERE = "5e0c91b3".repeat(8);
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
     p.path !== "tally.html" &&
     p.path !== "assets/film.md" &&
+    p.path !== "assets/photo.png" &&
+    p.path !== "assets/set.csv" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -916,7 +923,9 @@ function blob(p: Record<string, unknown>): Response {
             ? WEB_PAGE
             : p.path === "assets/film.md"
               ? LFS_POINTER
-              : README,
+              : p.path === "assets/photo.png" || p.path === "assets/set.csv"
+                ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
+                : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1266,6 +1275,29 @@ export default {
         },
       });
     }
+    // The files kept in Git LFS: whether each is here, and the one that is.
+    if (request.method === "POST" && url.pathname === "/lfs/batch") {
+      const { files } = (await request.json()) as {
+        files: { oid: string; bytes: number }[];
+      };
+      return json({
+        most: 5e9,
+        files: files.map((f) =>
+          f.oid === LFS_HERE
+            ? { ...f, is: "here", from: "through" }
+            : { ...f, is: "missing" },
+        ),
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/lfs/file")
+      return url.searchParams.get("oid") === LFS_HERE
+        ? new Response("the picture", {
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-length": "11",
+            },
+          })
+        : json({ type: "lfs-no-file", message: "This file isn't here" }, 404);
     // RepoService's asset download: atlas's one asset, with its attachment headers.
     if (
       request.method === "GET" &&
@@ -1488,9 +1520,22 @@ export default {
           repoId?: number;
           number?: number;
         }[];
+        landedSince?: number;
       };
-      const held = new Map([
-        [3, { title: "Search is slow", isPull: false, state: "open" }],
+      const held = new Map<number, object>([
+        [
+          3,
+          {
+            title: "Search is slow",
+            isPull: false,
+            state: "open",
+            // Whole days, as the money beside it is: from a midnight.
+            ...(body.landedSince === undefined ||
+            body.landedSince % 86_400_000 !== 0
+              ? {}
+              : { landed: { pulls: 1, commits: 12, more: false } }),
+          },
+        ],
         [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
       ]);
       return json({
@@ -1992,6 +2037,8 @@ async function notesRepo(request: Request): Promise<Response> {
     generation: 0,
     // Forked from atlas, whose #3 let grace push here (its /log).
     parentId: 7,
+    wikiOf: null,
+    wikiId: null,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -2082,6 +2129,8 @@ function emptyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: now - 72 * H,
@@ -3050,6 +3099,8 @@ export class RepoDomain {
           state: "live",
           generation: 0,
           parentId: null,
+          wikiOf: null,
+          wikiId: null,
           settings: {
             hasIssues: true,
             hasProjects: true,
@@ -4331,6 +4382,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/8")
         return json({
@@ -4349,6 +4401,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/7")
         return json({
@@ -5526,8 +5579,18 @@ const TENANTS: Record<
       const find = url.searchParams.get("find");
       const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
         p.sources.some((x) => x.kind === "all");
-      const here = answer.people
-        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+      const acting = answer.people.map((p) =>
+        p.limitedBy?.role === null ? { ...p, role: null } : p,
+      );
+      const writers = acting.filter(
+        (p) => p.role === "admin" || p.role === "write",
+      );
+      // scout's limit, to feature branches, leaves main out.
+      const onRef = writers.filter(({ refs }) => refs === null);
+      const here = acting
+        .filter(
+          (p) => url.searchParams.get("writesRef") !== "1" || p.refs === null,
+        )
         .filter(
           (p) =>
             (find === null || FOUND.get(p.accountId) === find) &&
@@ -5551,6 +5614,10 @@ const TENANTS: Record<
             : [{ role, people, next: null, total: people.length }];
         }),
         everywhere: here.filter(isAll).length,
+        writers:
+          url.searchParams.get("ref") === null || find !== null
+            ? null
+            : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,
@@ -5839,7 +5906,27 @@ const TENANTS: Record<
         ownLimitMicros: 20_000_000,
         usedMicros: 4_310_000,
         running: 2,
-        most: [],
+        most: [
+          {
+            repoId: 11,
+            repo: "notes",
+            path: ".github/workflows/publish.yml",
+            name: "Publish the notes",
+            jobs: 312,
+            ms: 41 * 3_600_000,
+            micros: 2_600_000,
+          },
+          { agentId: SCOUT, micros: 1_200_000 },
+          {
+            repoId: 999,
+            repo: null,
+            path: ".github/workflows/ci.yml",
+            name: "ci.yml",
+            jobs: 1,
+            ms: 240_000,
+            micros: 110_000,
+          },
+        ],
         more: false,
         rates: {
           "standard-1": 74_016,
@@ -5866,6 +5953,17 @@ const TENANTS: Record<
                 : TEAM,
         next: null,
         total: null,
+        // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
+        ...(url.searchParams.get("below") === String(LEDGER) &&
+        Number(url.searchParams.get("spent_since") ?? "1") % 86_400_000 === 0
+          ? {
+              spent: {
+                microUsd: 185_200_000,
+                own: [96_800_000, 30_400_000],
+                since: null,
+              },
+            }
+          : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
       return json({
@@ -6520,6 +6618,78 @@ function agentsHome(url: URL, org: boolean): Response {
   });
 }
 
+/**
+ * `GET /agents/spent?at=`: where ada's agents' money went (pages/agents/spend.astro): ledger-bot most of it, over the
+ * whole period, on an issue and on nothing it was set; an agent since removed; and some by others.
+ */
+function agentsSpent(url: URL): Response {
+  const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
+  // One day alone: $4 of the $20, all of it ledger-bot's.
+  if (url.searchParams.get("of") !== null) {
+    const one = { microUsd: 4_000_000, days: [4_000_000] };
+    return json({
+      team: {
+        microUsd: 20_000_000,
+        days: Array.from({ length: n }, () => 20_000_000 / n),
+      },
+      since: null,
+      agents: [
+        {
+          accountId: 201,
+          login: "ledger-bot",
+          retired: false,
+          ...one,
+          below: 0,
+          on: [{ goal: "", ...one }],
+        },
+      ],
+      goals: [{ goal: "", ...one }],
+    });
+  }
+  /** `usd` over the period's last `on` days. */
+  const spent = (usd: number, on = n) => {
+    const over = Math.min(on, n);
+    return {
+      microUsd: usd * 1_000_000,
+      days: Array.from({ length: n }, (_, i) =>
+        i >= n - over ? (usd * 1_000_000) / over : 0,
+      ),
+    };
+  };
+  const issue = "acceptance/atlas#3";
+  return json({
+    team: spent(20),
+    since: Date.now() - 60 * 86_400_000,
+    agents: [
+      {
+        accountId: 201,
+        login: "ledger-bot",
+        retired: false,
+        ...spent(12),
+        below: 5_000_000,
+        on: [
+          { goal: issue, ...spent(9) },
+          { goal: "", ...spent(3) },
+        ],
+      },
+      {
+        accountId: 202,
+        login: null,
+        retired: false,
+        ...spent(5, 1),
+        below: 0,
+        on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
+      },
+    ],
+    goals: [
+      { goal: issue, ...spent(9) },
+      { goal: '"Tidy the <docs>"', ...spent(5, 1) },
+      { goal: "", ...spent(3) },
+      { goal: "?", ...spent(2) },
+    ],
+  });
+}
+
 export class TenantDomain {
   readonly name: string;
   constructor(state: { id: { name?: string } }) {
@@ -6587,6 +6757,13 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/agents/spent" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return agentsSpent(url);
     if (
       request.method === "GET" &&
       url.pathname === "/audit" &&

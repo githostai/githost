@@ -9,7 +9,8 @@
 // The scans, format, lint and types run here before it asks for a machine there (--quick is those alone): about 20 s of
 // processor, where 20 of 22 failed checks had failed on lint or types after half an hour in line (2026-12-20).
 //
-// The source scans, the format of its files, lint over them and all that imports them, the types of
+// The source scans, the format of its files, lint over them and all that imports them, the fields it reads that the last
+// release doesn't send, the types of
 // the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Four kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
@@ -166,6 +167,19 @@ if (everyones || changed.includes(".oxlintrc.json") || reached.length > 500)
 else if (reached.length > 0)
   step("lint", "pnpm", "exec", "oxlint", ...reached.sort());
 
+// What a change reads from another part's answer that the last release doesn't send yet (its own first lines say more).
+const crossing = changed.filter((f) =>
+  /^(?:apps|packages)\/[^/]+\/src\/.*\.ts$/.test(f),
+);
+if (crossing.length > 0)
+  step(
+    "answers",
+    "node",
+    "apps/astro-check/answers.ts",
+    `--base=${base}`,
+    ...crossing,
+  );
+
 /**
  * The parts whose types these files can break, each a tsc of its own: a package's folder, "tests/ui", or "." for the
  * rest. "all" where one decides everyone's types.
@@ -304,6 +318,12 @@ if (!noTests)
     if (app !== undefined && existsSync(join(root, contract)))
       chosen.add(contract);
   }
+// The web's pages against the web suite's ceilings and requests, from the files alone, in under a second.
+if (
+  !noTests &&
+  changed.some((f) => /^(?:apps\/web\/src\/pages\/|tests\/web\/)/.test(f))
+)
+  chosen.add("tests/build/pages-asked.test.ts");
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
 // takes a few seconds, so it runs whatever changed; mcp's, which reads the tool list against the docs, runs when
@@ -459,7 +479,7 @@ const wanted = args.includes("--types")
   ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
   : args.includes("--quick")
     ? soon.filter((s) =>
-        /^(?:scans|format|lint|astro-types|types)/.test(s.name),
+        /^(?:scans|format|lint|astro-types|answers|types)/.test(s.name),
       )
     : steps;
 console.log(

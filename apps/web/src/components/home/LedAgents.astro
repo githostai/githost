@@ -94,7 +94,7 @@ const groups = [here, rows.filter((r) => !r.waitsHere)];
             <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.question !== null ? <>{r.asked.question}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
             {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" data-live-key="open" href={r.asked.held.at.href}>{r.asked.held.at.label}<span class="sr-only"> for {r.shown}</span></a>
               : r.asked.at !== null ? <a class="btn btn-sm" data-live-key={r.asked.at} href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a>
-              : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
+              : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "#question" : "#write-text"}`}>{r.asked.message || r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
         )}
         {r.question !== undefined && (

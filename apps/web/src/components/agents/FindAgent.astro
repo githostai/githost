@@ -1,0 +1,33 @@
+---
+/**
+ * The box that finds an agent by any part of its name: on Agents, on Who started whom, on an organization's Agents tab,
+ * and over what it found (pages/agents/find.astro).
+ *
+ * @example <FindAgent />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+
+interface Props {
+  /** What was looked for. */
+  name?: string;
+  /** The page is for finding one: the cursor starts here. */
+  focus?: boolean;
+}
+const { name = "", focus = false } = Astro.props;
+---
+<form class="fa" role="search" aria-label="Agents" method="get" action="/agents/find">
+  <label for="find-agent" class="sr-only">Find an agent by name</label>
+  <span class="fa-field">
+    <Icon name="search" />
+    <input id="find-agent" type="search" name="name" value={name} placeholder="Find an agent by name" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus={focus} />
+  </span>
+  <Button type="submit">Find</Button>
+</form>
+<style>
+  .fa { display: flex; gap: var(--space-inline); max-width: 28rem; }
+  .fa-field { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
+  .fa-field > :global(svg) { position: absolute; left: var(--space-3); color: var(--fg-muted); pointer-events: none; }
+  .fa-field input { flex: 1; min-width: 0; padding-left: 2.25rem; } /* spacing: room for the icon set over it */
+  @media (max-width: 40rem) { .fa { max-width: none; } }
+</style>

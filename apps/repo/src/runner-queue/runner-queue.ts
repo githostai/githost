@@ -16,6 +16,7 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -562,6 +563,8 @@ interface TakeAnswer {
   readonly job: Job | KeepJob | null;
   /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
   readonly standing_by?: StandingBy | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** The runner's answer to a job (the runner's wire). */
@@ -699,6 +702,8 @@ interface Report {
     readonly ran?: RanOn | undefined;
     /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
     readonly asking?: SessionAsking | undefined;
+    /** How its machine's setup went, where there's something to say. */
+    readonly setup?: SessionSetup | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */
@@ -835,6 +840,8 @@ interface ReportAnswer {
   readonly standing_by?: StandingBy | undefined;
   /** A codespace's: the logins of the agents its person's Stop holds there, until they let them go on. */
   readonly held?: readonly string[] | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */

@@ -6,8 +6,8 @@ import {
   lostThere,
 } from "@githost/lib/codespace-deleted";
 import * as Inbound from "@githost/lib/inbound";
+import { inWords } from "@githost/lib/machine-unpushed";
 import { counted } from "../format.ts";
-import { inWords } from "../unpushed-words.ts";
 
 /** What its runner said, from the agent's newest session once that has ended. */
 export interface LeftWork {
@@ -30,6 +30,22 @@ export interface LeftWork {
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
   readonly went: DeletedWith | null;
 }
+
+/**
+ * The branches its runner saved to, each by its repository's `owner/name`, as its links and the check of who reads it
+ * need. A kept entry's own `repo` is a folder.
+ */
+export const savedOn = (
+  kept: readonly Inbound.KeptWork[] | null,
+): readonly { readonly repo: string; readonly ref: string }[] =>
+  (kept ?? []).flatMap((k) =>
+    k.result === null &&
+    k.ref !== null &&
+    k.repository !== undefined &&
+    k.repository !== null
+      ? [{ repo: k.repository, ref: k.ref }]
+      : [],
+  );
 
 /** `d`, an ended session as auth lists it, or one still ending in a codespace. */
 export function leftWorkOf(d: {

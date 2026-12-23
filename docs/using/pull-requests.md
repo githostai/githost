@@ -158,6 +158,21 @@ When someone pushes a pull request's commits to its base with git, the pull requ
 as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
 its head are shown under that commit, and any that ran on the pushed commit under its own.
 
+### Stack one on another
+
+When work builds on a pull request that hasn't merged yet, open the next one into that one's branch, so its reviewers
+see only what it adds. Merge from the bottom. When the bottom one has merged and its branch is deleted, the ones that were
+into that branch move to the branch it merged into.
+
+**Their approvals and auto-merge stay if merging them still makes exactly the change that was approved,** whether the one
+below was merged, squashed or rebased. If it would change something else, or githost can't tell, such as when they now
+conflict, the approvals are dismissed and auto-merge turns off. The timeline says which happened, and why. After a squash or a
+rebase, the ones above still list the merged one's commits until you rebase them, though merging them brings only their own.
+The [API's guide](../api/pulls.md) has every case, under "When its base is deleted".
+
+**Squashing the bottom one can make the next one conflict,** if the next one edits lines the bottom one added. Its
+approvals are then dismissed, and it has to be rebased. Merging the bottom one with a merge commit avoids that.
+
 ### Let maintainers push to your fork's branch
 
 When your pull request comes from your fork, you can let anyone who can write to the base repository

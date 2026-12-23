@@ -1936,7 +1936,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, and 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
   },
   {
     aspect: "question",
@@ -2618,11 +2618,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 0,
     summary:
-      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). An organization's object answers unasked: no one person to ask.",
+      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, that agent was at work there now, once in 15 minutes for each agent (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
     // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
-    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
-    rows: { read: 270, written: 7 },
+    // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
+    rows: { read: 270, written: 9 },
   },
   {
     aspect: "machine",
@@ -2695,10 +2695,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
     // The first turn after its home was told it rests also tells its home it's at work again, with
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
-    // seldom does it: 47 R and 21 W when one did, its object's waking included.
+    // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
+    // question (githost#841), which recompact does after every change to a session.
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 40,
+      read: 41,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
@@ -2935,7 +2936,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
-    rows: { read: 10, written: 0 },
+    // What it spent itself is carried by model: a row for each.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -3064,10 +3066,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 47 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 49 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
-    // queued for its home, and the act each return carries (githost#732).
-    rows: { read: 48, written: 22 },
+    // queued for its home, the act each return carries (githost#732), and the look for an open question
+    // that recompact takes (githost#841).
+    rows: { read: 49, written: 22 },
   },
   {
     aspect: "budget",

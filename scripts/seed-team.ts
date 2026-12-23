@@ -23,7 +23,7 @@
 //               harbor/program's main fails with nobody on it; runner-pool's budget ran out under runner-cloud;
 //               a hundred scratch pull requests in harbor/trials (SEED_TRIALS), a fifth with failing checks
 //   coming back an issue of 105 comments that mara opened yesterday, 15 of them since, with SEED_LONG_ISSUE=1
-//
+//   a night     four agents pushing to harbor/host until morning, with SEED_NIGHT=1 (scripts/seed-night.ts)
 //   access      with SEED_ACCESS=1: people beside mara, different roles, a dozen keys, and names that look alike (below)
 //
 // The host stamps what it records with its own clock; seed-team-clock.ts moves those times onto the story's day
@@ -38,9 +38,12 @@ import { claimFirstAdminSession, signInByLink } from "../tests/signin/claim.ts";
 import {
   before as saidBefore,
   body as longBody,
+  decided,
+  linked,
   since as saidSince,
   title as longTitle,
 } from "./seed-long-issue.ts";
+import { minutesSinceTwo, NIGHT_AGENTS, nightActs } from "./seed-night.ts";
 import { longTranscript } from "./seed-transcript.ts";
 import { stated } from "../tests/runner/stated.ts";
 
@@ -58,10 +61,13 @@ const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
 /** Five messages and their answers in one morning, one to an agent eight deep (below). */
 const MORNING = process.env.SEED_MORNING === "1";
+/** Four agents at work in harbor/host all night, and what they did between two and three (scripts/seed-night.ts). */
+const NIGHT = process.env.SEED_NIGHT === "1";
 /** Who can change what, and who has which key, at the size of a real program (below). */
 const ACCESS = process.env.SEED_ACCESS === "1";
 /** An issue of 105 comments that mara opened yesterday, with 15 of them since (scripts/seed-long-issue.ts). */
-const LONG_ISSUE = process.env.SEED_LONG_ISSUE === "1";
+const PINNED = process.env.SEED_LONG_ISSUE === "pinned";
+const LONG_ISSUE = PINNED || process.env.SEED_LONG_ISSUE === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -1222,14 +1228,23 @@ if (LONG_ISSUE) longIssue();
 function longIssue(): void {
   const from = 995;
   const opened = 560;
-  const comment = async (by: string, text: string): Promise<void> => {
-    await call(
+  const comment = async (by: string, text: string): Promise<number> => {
+    const made = await call(
       "POST",
       `/api/v3/repos/${HOST}/issues/${String(issueNumbers.get("deleted"))}/comments`,
       tok(by === "mara" ? P : by),
       { body: text },
     );
+    return Number(made.id);
   };
+  const pin = async (id: number): Promise<void> => {
+    await call(
+      "PUT",
+      `/api/v3/repos/${HOST}/issues/comments/${String(id)}/pin`,
+      tok("lead"),
+    );
+  };
+  let first = 0;
   at(from, "issue deleted", async () => {
     const made = await call(
       "POST",
@@ -1240,8 +1255,16 @@ function longIssue(): void {
     issueNumbers.set("deleted", Number(made.number));
   });
   saidBefore.forEach(([by, text], i) =>
-    at(from - 5 - i * 4.5, `issue deleted, comment ${String(i + 1)}`, () =>
-      comment(by, text),
+    at(
+      from - 5 - i * 4.5,
+      `issue deleted, comment ${String(i + 1)}`,
+      async () => {
+        const changes = PINNED && i + 1 === decided.changed;
+        const id = await comment(by, changes ? linked(text, first) : text);
+        if (!PINNED) return;
+        if (i + 1 === decided.first) first = id;
+        if (i + 1 === decided.first || changes) await pin(id);
+      },
     ),
   );
   // What the page itself posts: once it's in view (components/collab/Opened.astro), and how far she got as she leaves
@@ -1274,9 +1297,9 @@ function longIssue(): void {
     }
   });
   saidSince.forEach(([by, text], i) =>
-    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, () =>
-      comment(by, text),
-    ),
+    at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, async () => {
+      await comment(by, text);
+    }),
   );
 }
 
@@ -2359,6 +2382,64 @@ function coming(): void {
 
 if (MORNING) morning();
 
+// ---- SEED_NIGHT=1: a busy night in harbor/host (scripts/seed-night.ts).
+function night(): void {
+  const two = minutesSinceTwo(T0, process.env.LOOK_ZONE ?? "America/Chicago");
+  // The day this seeds ends now and is about 17 hours long, so the whole night has to fit in it.
+  if (two < 215 || two > 680)
+    throw new Error(
+      "SEED_NIGHT=1 needs it to be between 5:35 AM and 1:20 PM where the browser is: set LOOK_ZONE to a zone where it is",
+    );
+  for (const [i, name] of NIGHT_AGENTS.entries()) {
+    const member = mate(name, "lead", "ended");
+    at(two + 285 - i, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    at(two + 280 - i, `start ${name}`, () => start(member));
+    at(two - 211 - i, `end ${name}`, async () => {
+      const s = String(sessions.get(name));
+      await crewSpend(name, 1.6 + i * 0.3, two - 211 - i);
+      await call(
+        "POST",
+        `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+        tok("lead"),
+      );
+      await take(s, { ok: true, kept: [] });
+    });
+  }
+  for (const act of nightActs()) {
+    const m = two - act.after;
+    at(m, `${act.who} at ${String(act.after)} past two`, async () => {
+      if ("issue" in act) {
+        await call(
+          "POST",
+          `/api/v3/repos/${HOST}/issues`,
+          await asAgent(act.who),
+          { title: act.issue, body: act.body },
+        );
+        return;
+      }
+      const author = { login: login(act.who), token: tok(act.who) };
+      const own = `agents/${act.who}`;
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      const there = git("branch", "-r").includes(`origin/${own}`);
+      git(
+        "checkout",
+        "-q",
+        "-B",
+        `seed/${act.who}`,
+        act.push === "own" && there ? `origin/${own}` : "origin/main",
+      );
+      commit(author, act.title, act.files, ago(m));
+      push(author, act.push === "main" ? "main" : own);
+    });
+    // The clock spreads what an act recorded up to the next act, so each has one a minute on to hold its time.
+    at(m - 1, "a minute goes by", async () => undefined);
+  }
+}
+if (NIGHT) night();
+
 // ---- What stops agents that nobody stopped (githost/githost#470): the Claude plan two of them run on has no usage
 // left for three hours, so both sleep until it's back, as githostd reports it (crates/githostd/src/cause.rs); and
 // one of mara's was started on her own laptop, which is off.
@@ -2440,12 +2521,43 @@ if (MORNING) held();
 //   repository  harbor/charts, where two agents work; harbor/books still has none
 //   keys        eight of harbor's and four of harbor/host's: one that sixteen agents have by name, one a whole
 //               repository has, one a lead passed on, one with an end, one nobody has, and one name saved twice
+//   computers   three where mara's agents worked in a Claude Code window: her laptop, her old one, last used three weeks
+//               ago, and one nobody knows
 //   names       two agents called reviewer (harbor's and ines's), four that start with release-notes, and one as long
 //               as a name can be, whose status is as long as people write them; one has no budget, and one no status
 const CHARTS = `${ORG}/charts`;
 /** 39 characters, the most a name can have. */
 const LONGEST = "checks-every-chart-against-last-years-1";
 function access(): void {
+  // Three computers of mara's, as githost's plugin names one when an agent begins there (githost/githost#916): the laptop
+  // she uses, the one she used three weeks ago, and one nobody here knows, where two agents worked.
+  const works = async (token: string, id: string, name: string) => {
+    await mcpTool(token, "begin_session", {
+      native_id: `on-${id}`,
+      machine_id: id,
+      machine_name: name,
+    });
+  };
+  const DAY = 24 * 60;
+  at(20 * DAY, "first-try works on mara's old laptop", async () => {
+    const made = await call("POST", "/api/v3/user/agents", maraToken, {
+      name: "first-try",
+    });
+    who.set("first-try", {
+      login: `${P}/first-try`,
+      token: String(made.token),
+    });
+    await works(String(made.token), "maras-old-laptop", "Maras-MacBook-Air");
+  });
+  // The story's time runs evenly between two acts, so this one ends that day there.
+  at(20 * DAY - 1, "the old laptop's day ends", () => Promise.resolve());
+  at(9, "first-try works on mara's laptop", () =>
+    works(tok("first-try"), "maras-new-laptop", "Maras-MacBook-Pro"),
+  );
+  at(8, "two agents work on a computer nobody knows", async () => {
+    await works(tok("reviewer"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+    await works(tok("release-notes-old"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+  });
   const collaborator = (repo: string, who: string, body: J) =>
     call("PUT", `/api/v3/repos/${repo}/collaborators/${who}`, maraToken, body);
   at(30, "make harbor/charts", async () => {

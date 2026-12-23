@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 /// A pointer is under this many bytes; git-lfs reads nothing longer as one.
-const MAX_POINTER: usize = 1024;
+pub const MAX_POINTER: usize = 1024;
 /// How a pointer starts: the specification's address, or the one from before git-lfs had its name.
 const VERSIONS: [&str; 2] = ["version https://git-lfs.github.com/spec/v1\n", "version https://hawser.github.com/spec/v1\n"];
 

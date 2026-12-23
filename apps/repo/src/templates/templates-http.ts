@@ -7,6 +7,7 @@ import * as Acts from "../acts/acts.ts";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
+import { parseNamed } from "../lfs/lfs-parse.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
@@ -36,6 +37,14 @@ function parseLoan(body: Record<string, unknown>): Templates.Loan {
   return { everyBranch, caller, reader, heads };
 }
 
+/** POST /template/files's body, or 400. */
+function parseFiles(body: Record<string, unknown>): Templates.Files {
+  const reader = Acts.parse(body["reader"]);
+  return reader === undefined
+    ? Parse.contract("files takes {reader, named}")
+    : { reader, named: parseNamed(body["named"]) };
+}
+
 async function routeTemplates(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
@@ -48,6 +57,13 @@ async function routeTemplates(
       return json(
         await TemplatesOps.lend(access, parseLoan(await readObject(request))),
       );
+    case "POST /template/files":
+      return json({
+        files: await TemplatesOps.files(
+          access,
+          parseFiles(await readObject(request)),
+        ),
+      });
     case "POST /template/start":
       return json({ starting: await TemplatesOps.tryAgain(access) });
     case "DELETE /template/start":

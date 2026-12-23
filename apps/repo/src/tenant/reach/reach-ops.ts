@@ -24,6 +24,7 @@ import {
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import { matchesAny } from "../../repo/patterns.ts";
 import type * as Repo from "../../repo/repo.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -3715,6 +3716,50 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
   a.agent !== b.agent ? a.agent > b.agent : keyAfter(a, b);
 
 /**
+ * Whether one who can write here can write to `ref` ("there") or only to other branches ("elsewhere"); undefined for one who can write
+ * nowhere here, a blocked one included. It asks what a push asks (role, above): the limits on refs of an agent's own grant and of
+ * everyone's above it, each where nothing else gives them write (narrowing). Each account is looked at once.
+ * Not seen: the limit of an agent above one from another account, whose chain this Tenant doesn't keep; its person's is.
+ */
+function writingTo(
+  context: Tenant.Context,
+  repoId: number,
+  ref: string,
+): (p: Person) => "there" | "elsewhere" | undefined {
+  const { sql } = context;
+  const held = new Map<number, "blocked" | "limited" | "free">();
+  const heldAs = (id: number): "blocked" | "limited" | "free" => {
+    const known = held.get(id);
+    if (known !== undefined) return known;
+    const grant = ReachSql.selectAccess(sql, repoId, id);
+    const { refs } =
+      grant === undefined
+        ? { refs: null }
+        : narrowing(sql, repoId, id, grant, undefined);
+    const as = BlocksSql.anyBlocked(sql, [id])
+      ? "blocked"
+      : refs !== null && !matchesAny(ref, refs)
+        ? "limited"
+        : "free";
+    held.set(id, as);
+    return as;
+  };
+  return (p) => {
+    if (ReachSql.rankOf(p.role) < ReachSql.rankOf("write")) return undefined;
+    const as = [
+      p.accountId,
+      ...(AccessSetSql.selectLineage(sql, p.accountId)?.chain ?? []),
+      ...(p.person === undefined ? [] : [p.person]),
+    ].map(heldAs);
+    return as.includes("blocked")
+      ? undefined
+      : as.includes("limited")
+        ? "elsewhere"
+        : "there";
+  };
+}
+
+/**
  * `GET /reach/people/by-role`: a repository's people by role, highest first, and within a role
  * people before agents, each by login (Members). Without `role`, each group's first GROUP_FIRST and a
  * cursor for the rest; with it, that group alone, `limit` a page after `after`. Either way one window
@@ -3723,7 +3768,8 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * are on the first page however many agents it has. A group's `total` is counted in the window from
  * the start, on its later pages too, so it's null past ROLE_WINDOW people rather than a read that
  * grows with them. With `find`, it's all of that for the logins it's in, and with `everywhere` for agents with a role on
- * every repository: how somebody finds one agent among hundreds to change (githost#902). Who may ask, and what they see: peopleReader.
+ * every repository: how somebody finds one agent among hundreds to change (githost#902). With `ref`, how many can write
+ * to it, and with `writesRef` those alone: who could have pushed to the default branch. Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -3781,8 +3827,16 @@ async function peopleByRole(
   const isEverywhere = (p: Person): boolean =>
     p.sources.some((x) => x.kind === "all");
   // One given a role here too is here by that one, which decides alone (ReachSql.agentRank).
-  const acting = (await actingAsHere(context, r, rows)).filter(
-    (p) => !everywhere || isEverywhere(p),
+  const everyone = await actingAsHere(context, r, rows);
+  // Trimmed, a reader isn't shown what else gives somebody write, so nothing is said of who writes where.
+  const writes =
+    q.ref === undefined || r.trimmed
+      ? undefined
+      : writingTo(context, q.repoId, q.ref);
+  const acting = everyone.filter(
+    (p) =>
+      (!everywhere || isEverywhere(p)) &&
+      (q.writesRef !== true || writes === undefined || writes(p) === "there"),
   );
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
@@ -3812,9 +3866,20 @@ async function peopleByRole(
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   const you = ownSources(access, r);
+  const writing =
+    writes === undefined || !whole || find !== undefined || everywhere
+      ? null
+      : everyone.map(writes);
   return {
     groups,
     everywhere: whole ? acting.filter(isEverywhere).length : null,
+    writers:
+      writing === null
+        ? null
+        : {
+            ref: writing.filter((w) => w === "there").length,
+            elsewhere: writing.filter((w) => w === "elsewhere").length,
+          },
     shutOut,
     trimmed: r.trimmed,
     ...(you === undefined ? {} : { you }),

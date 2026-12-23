@@ -19,6 +19,7 @@ import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
+import * as FeedTitles from "../feed/feed-titles.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as OrgHooksActor from "../org-hooks/org-hooks-actor.ts";
 import * as MadeOps from "../reach/made-ops.ts";
@@ -63,6 +64,7 @@ import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
+import * as Spent from "../spent/spent.ts";
 import * as MachineTimeActor from "../machine-time/machine-time-actor.ts";
 import * as IngestSql from "./ingest-sql.ts";
 import * as Ingest from "./ingest.ts";
@@ -197,6 +199,20 @@ function queueOf(v: unknown): Reviews.Queue | null | undefined {
     isInt(v.enqueuedAt)
     ? { base: v.base, seq: v.seq, state: v.state, enqueuedAt: v.enqueuedAt }
     : undefined;
+}
+
+/** What a spend went to; undefined when it doesn't read. Told before githost said it, there's none. */
+function spentOnOf(v: unknown): Spent.On[] | undefined {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > Spent.MAX_TOLD) return undefined;
+  const out: Spent.On[] = [];
+  for (const o of v) {
+    if (!isObject(o) || !isStr(o.goal) || o.goal.length > Spent.MAX_GOAL)
+      return undefined;
+    if (!isInt(o.microUsd) || o.microUsd < 0) return undefined;
+    out.push({ goal: o.goal, microUsd: o.microUsd });
+  }
+  return out;
 }
 
 /** A cause's and an about id's longest. */
@@ -511,7 +527,8 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/spend":
+    case "account/spend": {
+      const on = spentOnOf(v.on);
       return isInt(v.accountId) &&
         isInt(v.spent) &&
         v.spent >= 0 &&
@@ -521,7 +538,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.exhaustedAt) &&
         isInt(v.own) &&
         v.own >= 0 &&
-        isIntOrNull(v.ownSince)
+        isIntOrNull(v.ownSince) &&
+        on !== undefined
         ? {
             ...base,
             type: v.type,
@@ -532,8 +550,10 @@ function parseEvent(v: unknown): StreamEvent | null {
             exhaustedAt: v.exhaustedAt,
             own: v.own,
             ownSince: v.ownSince,
+            on,
           }
         : null;
+    }
     case "account/machine": {
       const m: unknown = v.machine;
       if (!isInt(v.accountId)) return null;
@@ -785,6 +805,7 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     case "repo/deleted":
+    case "repo/titles-cleared":
     case "repo/tags-replaced":
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
@@ -967,6 +988,12 @@ function parseDeliver(body: unknown): ParsedBatch {
 
 // ---- applying ----
 
+/** An agent's listing row goes, and what it had spent that wasn't added up yet is, in the same transaction. */
+function unlist(context: Tenant.Context, accountId: number): void {
+  const waiting = ListingSql.remove(context.sql, accountId);
+  if (waiting !== undefined) SpendOps.addUp(context.sql, [waiting], Date.now());
+}
+
 /** Apply one event that belongs to `stream`; false when this Tenant can't (it's then refused). */
 function applyEvent(
   context: Tenant.Context,
@@ -1003,6 +1030,7 @@ function applyEvent(
     case "repo/milestone":
     case "repo/deleted":
     case "repo/removed":
+    case "repo/titles-cleared":
     case "repo/tags-replaced":
     case "repo/hooks":
     case "feed/event":
@@ -1087,7 +1115,7 @@ function applyEvent(
       return true;
     }
     case "account/spend":
-      if (
+      switch (
         ListingSql.setSpend(
           sql,
           e.accountId,
@@ -1098,11 +1126,20 @@ function applyEvent(
             exhaustedAt: e.exhaustedAt,
             own: e.own,
             ownSince: e.ownSince,
+            on: e.on,
           },
           e.at,
         )
-      )
-        SpendOps.heard(context, Date.now());
+      ) {
+        case "grew":
+          SpendOps.heard(context, Date.now());
+          break;
+        case "unlisted":
+          SpendOps.toldAfter(context, e.accountId, e.on, Date.now());
+          break;
+        case "same":
+          break;
+      }
       return true;
     case "account/model":
       ListingSql.setChoice(
@@ -1138,7 +1175,7 @@ function applyEvent(
       return true;
     case "account/deleted":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
@@ -1191,7 +1228,7 @@ function applyEvent(
       return true;
     case "account/retired":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).
       DirectorySql.retireAccount(sql, e.accountId, e.at);
@@ -1372,6 +1409,9 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Its team grants went: the rows they gave go too, from the queue.
       TeamRanksOps.queueIfDue(context, Date.now());
+      return true;
+    case "repo/titles-cleared":
+      FeedTitles.cleared(context, e.repoId);
       return true;
     case "repo/tags-replaced":
       FeedSql.markReplaced(
@@ -1556,6 +1596,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/label",
   "repo/milestone",
   "repo/tags-replaced",
+  "repo/titles-cleared",
   "repo/deleted",
   "repo/removed",
   "repo/hooks",

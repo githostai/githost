@@ -259,6 +259,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: 1_500_000,
         ownSince: null,
+        on: [],
       },
     ]);
     await deliver(CHILD, [
@@ -379,6 +380,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: 1_600_000,
         ownSince: null,
+        on: [],
       },
     ]);
     expect(await ok("GET", "/agents/listing?sort=changed", seal)).toMatchObject(
@@ -401,6 +403,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: 40,
         own: 4_000_000,
         ownSince: null,
+        on: [],
       },
     ]);
     expect(
@@ -505,6 +508,7 @@ describe("the owner's listing row", () => {
         exhaustedAt: null,
         own: n,
         ownSince: null,
+        on: [],
       });
       // The first starts its count, once; every one after it is a tick.
       ListingSql.setSpend(raw, id, spent(1), 4);
@@ -799,6 +803,7 @@ describe("the owner's listing row", () => {
       exhaustedAt: null,
       own,
       ownSince: null,
+      on: [],
     });
     await deliver(lead, [
       {
@@ -905,6 +910,10 @@ describe("the owner's listing row", () => {
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
       toTry: { offers: [], more: false },
+      machines: {
+        period: new Date().toISOString().slice(0, 7),
+        usedMicros: 0,
+      },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
@@ -949,6 +958,7 @@ describe("the owner's listing row", () => {
               exhaustedAt: null,
               own,
               ownSince: null,
+              on: [],
             },
             at,
           );
@@ -1023,6 +1033,7 @@ describe("the owner's listing row", () => {
               exhaustedAt: null,
               own,
               ownSince: null,
+              on: [],
             },
             at,
           );
@@ -1074,6 +1085,7 @@ describe("the owner's listing row", () => {
       exhaustedAt: null,
       own,
       ownSince,
+      on: [],
     });
     const at = 100 * 3_600_000;
     const pending = await within((sql) => {
@@ -1176,6 +1188,7 @@ describe("the owner's listing row", () => {
                 exhaustedAt: null,
                 own: (9 - d) * 1_000,
                 ownSince: null,
+                on: [],
               },
               5,
             );
@@ -1222,7 +1235,9 @@ describe("the owner's listing row", () => {
       expect(used.written).toBeLessThanOrEqual(most.written);
     }
     // The wiki's What-the-main-pages-read: Home's budgets.
-    expect(measured.step.written).toBeLessThanOrEqual(3.1);
+    // A step takes 100 of these 300, so each agent that spent writes about 11 rows: 4 to add it to Home's days, and 7 for
+    // where its money went, by agent and by what for (githost#388; 1.34 here without them).
+    expect(measured.step.written).toBeLessThanOrEqual(3.8);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
@@ -2071,6 +2086,7 @@ describe("the owner's listing row", () => {
             exhaustedAt: null,
             own: 1_000,
             ownSince: null,
+            on: [],
           },
           Date.now(),
         );
@@ -2168,6 +2184,22 @@ describe("the owner's listing row", () => {
       created: 0,
       statusWithheld: false,
     });
+    // By id, only where they're asked for; one that said nothing has no row.
+    const byId = async (more: string) =>
+      (
+        await call(
+          "GET",
+          "/agents/listing/rows?ids=" + [CHILD, QUIET, AGENT].join(",") + more,
+          await personSeal(),
+        )
+      ).json<Listing.Page>();
+    expect(words(await byId(""))).toEqual([
+      ["lead", "Waiting on helper.", null],
+    ]);
+    expect(words(await byId("&retired=1"))).toEqual([
+      ["helper", "Done: it was the cache.", 400],
+      ["lead", "Waiting on helper.", null],
+    ]);
     // The two ranges page as one.
     const first = await page("&limit=1");
     expect(words(first)).toEqual([["helper", "Done: it was the cache.", 400]]);
@@ -4036,6 +4068,7 @@ describe("POST /agents/startable", () => {
     exhaustedAt,
     own: 1_000_000,
     ownSince: null,
+    on: [],
   });
   const READY = AGENT;
   const STOPPED = AGENT + 10;

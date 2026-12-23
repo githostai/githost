@@ -1205,7 +1205,7 @@ function heldWords(
         : (yours ? "Your " : who + "'s ") +
           where +
           (held.reason === "claude-missing"
-            ? " has no Claude Code, or one that's too old. It starts once that's installed or updated there."
+            ? " has no Claude Code, or one that's too old or won't start. The agent starts once that's put right, and the computer's page says how."
             : held.reason === "not-trusted"
               ? " has a Claude Code that doesn't trust the agents' folder. It starts once `githost-runner trust` is run there."
               : held.reason === "signing-in"
@@ -1725,7 +1725,7 @@ function waitsHow(waits: Session.StartWaits | undefined): string {
     case "not-standing-by":
       return ", its person's codespace, where they've stopped agents: the start waits until they let agents work there again. `agent` says how it stands.";
     case "claude-missing":
-      return ", where Claude Code is missing or too old: the start waits until it's installed or updated there. `agent` says how it stands.";
+      return ", where Claude Code is missing, too old or won't start: the start waits until that's put right, and the computer's page says how. `agent` says how it stands.";
     case "not-trusted":
       return ", where Claude Code doesn't trust the agents' folder: the start waits until someone runs `githost-runner trust` there. `agent` says how it stands.";
     case "signing-in":

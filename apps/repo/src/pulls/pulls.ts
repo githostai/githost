@@ -176,7 +176,8 @@ const headMissing = (
 
 interface PullMerged {
   readonly at: Repo.Millis;
-  readonly by: Repo.Actor;
+  /** Somebody on GitHub, where it was merged there before it was copied here. */
+  readonly by: Repo.Author;
   readonly oid: Repo.Oid;
   readonly method: PullMergedMethod;
 }
@@ -252,10 +253,15 @@ interface PullDef extends PullRef {
 }
 
 /** What the pulls aspect stores and reads: a pull without the merge aspect's parts. */
+/** Why a pull request's commits aren't here: a removal let go of them, or it was copied without them. */
+type PullCommitsGone = "removed" | "copied";
+
 interface PullStored extends PullDef, Repo.Versioned {
   readonly issue: Issues.Val;
   /** Null for a head in this repository. */
   readonly headCopy: PullHeadCopy | null;
+  /** Only where its commits aren't here: it has no diff then, and can't be reopened. */
+  readonly commitsGone?: PullCommitsGone | undefined;
   readonly maintainerCanModify: boolean;
   /** A merged pull is closed too (its issue part's state). */
   readonly merged: PullMerged | null;
@@ -434,7 +440,7 @@ interface ReviewRef extends Repo.Ref {
 
 interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly pull: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly state: ReviewState;
   readonly body: string;
@@ -457,6 +463,8 @@ interface ReviewCreate {
   readonly event?: ReviewVerdict | undefined;
   readonly body?: string | undefined;
   readonly commitOid?: Repo.Oid | undefined;
+  /** The base branch the reviewer's page showed: an approval is taken only on that one (pulls-base-read.ts). */
+  readonly base?: string | undefined;
   readonly comments?: readonly ReviewCommentCreate[] | undefined;
   /** The reviewer's teams (code owners), resolved by the route. */
   readonly teams?: readonly number[] | undefined;
@@ -509,7 +517,7 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly commentId: number;
   readonly pull: number;
   readonly reviewId: number | null;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly body: string;
   readonly path: string;
@@ -747,6 +755,7 @@ export type {
   Applied,
   AppliedElsewhere,
   PullApplies as Applies,
+  PullCommitsGone as CommitsGone,
   PullAppliesIn as AppliesIn,
 };
 export {

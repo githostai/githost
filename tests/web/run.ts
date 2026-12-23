@@ -635,6 +635,7 @@ const idp = await claimIdp(BASE, [
   "otto",
   "pj-lena",
   "fern",
+  "passing-by",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -1416,6 +1417,9 @@ jobs:
         'class="repo-owner" href="/acceptance">acceptance<',
       ],
     ],
+    // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
+    ["/acceptance/atlas.wiki", ["Home.md"]],
+    ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -1436,6 +1440,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],
@@ -2984,7 +2989,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -3120,6 +3125,31 @@ jobs:
         ),
         `the comments: ${JSON.stringify(comments)}`,
       );
+      // The goals it has had: one that names an issue, then another in its place, on a page of their own.
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: {
+          sentence: "Every note is in the index.",
+          body: "Start with the **oldest**.",
+          issue: { repository: repo.full_name, number: made.number },
+        },
+      });
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The index is one page." },
+      });
+      const goals = await b.get(`${page}/goals`);
+      expect(
+        goals.html.includes("Every note is in the index.") &&
+          goals.html.includes(`${repo.full_name}#${String(made.number)}`) &&
+          goals.html.includes("Another goal took its place") &&
+          goals.html.includes("The index is one page.") &&
+          goals.html.includes("Its goal now"),
+        "the goals it has had aren't on their page",
+      );
+      const g = await audit(`${page}/goals`, goals.html);
+      expect(g.length === 0, g.join("\n    "));
     },
   );
 
@@ -5124,6 +5154,77 @@ jobs:
       ownerToken: ada.token,
     });
   });
+  await check(
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    async () => {
+      await adaBot();
+      const outsider = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "passing-by",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: outsider.name,
+        token: outsider.token,
+      });
+      const found = async (as: typeof them, path: string): Promise<string> => {
+        const r = await as.get(path);
+        expect(r.status === 200, `${path}: ${String(r.status)}`);
+        const { people } = JSON.parse(r.html) as {
+          people: { login: string }[];
+        };
+        return people.map((p) => p.login).join(" ");
+      };
+      const boxes = ["/-/read/agents?of=ada&text=", "/-/read/people?text="];
+      for (const box of boxes) {
+        const its = await found(b, `${box}ada%2Fada-b`);
+        expect(its.includes("ada/ada-bot"), `${box}: ada isn't offered hers`);
+        for (const part of ["ada%2F", "ada%2Fada-b", "ada%2Fada-bo"]) {
+          const told = await found(them, box + part);
+          expect(told === "", `${box}${part} tells an outsider of ${told}`);
+        }
+        const whole = await found(them, `${box}ada%2Fada-bot`);
+        expect(
+          whole === "ada/ada-bot",
+          `${box}: the whole name finds "${whole}"`,
+        );
+      }
+      const any = await found(them, "/-/read/agents?of=ada&text=bot");
+      expect(any === "", `part of a name alone tells an outsider of ${any}`);
+      const none = await found(them, "/-/read/agents?of=ada&text=");
+      expect(none === "", `nothing typed tells an outsider of ${none}`);
+      // The same rule on the pages that find one by name (githost#922).
+      const link = 'href="/agents/ada/ada-bot"';
+      for (const at of ["/search?q=", "/agents/find?name="]) {
+        for (const part of ["ada-b", "ADA+bot", "ada%2Fada-b"]) {
+          const hers = await b.get(at + part);
+          expect(
+            hers.status === 200 && hers.html.includes(link),
+            `${at}${part}: ada doesn't find hers (${hers.status})`,
+          );
+          const told = await them.get(at + part);
+          expect(
+            told.status === 200 && !told.html.includes(link),
+            `${at}${part} tells an outsider of it (${told.status})`,
+          );
+        }
+        const whole = await them.get(`${at}ada%2Fada-bot`);
+        expect(
+          whole.html.includes(link),
+          `${at}: an outsider's whole name finds nothing (${whole.status})`,
+        );
+      }
+      for (const path of [
+        "/search?q=ada-b",
+        "/agents/find",
+        "/agents/find?name=ada-b",
+        "/agents/find?name=zzz",
+      ]) {
+        const v = await audit(path, (await b.get(path)).html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
   await check(
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     async () => {
@@ -12696,9 +12797,7 @@ jobs:
       // Said as what happened, not as if nobody ever had it: whose use, who took it, when.
       const tookPage = text((await get(page)).html);
       expect(
-        tookPage.includes(
-          "No agent may use it now. You took it away from ada/ada-bot",
-        ),
+        tookPage.includes("You took it from ada/ada-bot"),
         `ada-bot still has it, or the page doesn't say it was taken away: ${tookPage.slice(tookPage.indexOf("Who may use it"), tookPage.indexOf("Who may use it") + 400)}`,
       );
       const gone = await post(page, { action: "remove" });
@@ -18731,6 +18830,15 @@ jobs:
           `the agents ada made: ${made.status}`,
         );
       });
+      // Where the money went, over every owner the viewer answers for and one organization's.
+      await at("/agents/spend", [], async () => {
+        const all = await b.get("/agents/spend?days=30");
+        expect(
+          all.status === 200 && all.html.includes(">Spend<"),
+          `where the money went: ${all.status}`,
+        );
+        await b.get("/agents/spend?mine=1&days=1");
+      });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
         await b.get("/agents/stopped?after=stale");
@@ -18958,6 +19066,7 @@ jobs:
       await at("/-/read/people", [guild], async () => {
         const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
         await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);
+        await asked(`/-/read/people?text=ada%2Fada&org=${String(id)}`, 200);
         await asked(`/-/read/who?login=ada&org=${String(id)}`, 200);
       });
       // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session and its answers.

@@ -10,6 +10,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Agents from "@githost/rest/agents";
 import * as Home from "@githost/rest/home";
+import * as Spent from "@githost/rest/spent";
 import {
   READ_METER,
   WRITE_METER,
@@ -91,6 +92,18 @@ async function getHomeSpend(call: RestCall): Promise<Response> {
   );
 }
 
+/** @route GET /api/v3/user/spend */
+async function getSpend(call: RestCall): Promise<Response> {
+  const { searchParams } = call.url;
+  return json(
+    await Spent.spent(await depsOf(call, READ_METER), {
+      timeZone: searchParams.get("time_zone"),
+      days: Spent.daysAsked(searchParams.get("days")),
+      day: Spent.dayAsked(searchParams.get("day")),
+    }),
+  );
+}
+
 /** @route GET /api/v3/user/home/statuses */
 async function getHomeStatuses(call: RestCall): Promise<Response> {
   return json(
@@ -105,6 +118,7 @@ export {
   deleteAgent,
   getAgents,
   getHomeSpend,
+  getSpend,
   getHomeStatuses,
   getHomeStops,
   getHomeNeeds,

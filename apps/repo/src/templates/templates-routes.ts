@@ -7,6 +7,8 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 
+import { MAX_LENT } from "../lfs/lfs-routes.ts";
+
 const COLLAB = service(FRONTS, "collab");
 
 const TEMPLATES_ROUTES: readonly Route[] = [
@@ -24,6 +26,20 @@ const TEMPLATES_ROUTES: readonly Route[] = [
       read: 20,
       written: 0,
       each: { read: 3, written: 0, most: 1250 },
+    },
+  },
+  {
+    aspect: "templates",
+    method: "POST",
+    path: "/template/files",
+    accepts: [service(["repo"], "fork")],
+    subrequests: 2,
+    summary:
+      "In a template, for a repository started from it ({reader, named} → {files}): which of the files in Git LFS it names (≤ 1,000) are here, each with its key and size, to copy. For whoever started that repository, as their account stands now: can(contents:read) ≤2.",
+    rows: {
+      read: 20,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_LENT },
     },
   },
   {

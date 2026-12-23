@@ -488,9 +488,15 @@ async function fresh(name: string): Promise<ReturnType<typeof fakes>> {
     stub,
     async (instance: RunnerQueueDomain, state: DurableObjectState) => {
       await state.storage.deleteAll();
-      // A socket a test left open would be handed the next test's jobs.
+      // A socket a test left open would be handed the next test's jobs. Marked gone as githost's own closes are
+      // (link-ops.ts shut): one nobody holds is heard to close seconds later, and a later test's computer would
+      // have left then, with the job it took back in line.
       for (const ws of state.getWebSockets())
         try {
+          ws.serializeAttachment({
+            ...Object(ws.deserializeAttachment()),
+            gone: true,
+          });
           ws.close(1000, "test over");
         } catch {
           // Closing already.
@@ -1667,6 +1673,7 @@ describe("the outbox", () => {
             ran: null,
             remoteControlLink: null,
             asking: null,
+            setup: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1821,6 +1828,44 @@ describe("a question open in a session (githost#760)", () => {
       ["running", open],
       ["asleep", open],
       ["running", null],
+    ]);
+  });
+});
+
+describe("how the setup its repository asks for went", () => {
+  it("tells how its machine's setup went each time a report changes it, and not again", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, setup?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, setup }],
+        folders: [],
+      });
+    const failed = { failed: "postCreateCommand failed" };
+    await report("running");
+    await report("running", failed);
+    await report("running", failed);
+    await report("asleep", failed);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.setup])).toEqual([
+      ["running", undefined],
+      ["running", failed],
+      ["asleep", failed],
+      ["running", undefined],
     ]);
   });
 });
@@ -3168,6 +3213,49 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
+  it("a computer its person stops in the middle of an agent's turn has nothing running at once, and wakes the agent when it's back", async () => {
+    const f = await buildWorld();
+    const { ws, frames } = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    // githost-runner is stopping: it says the agent was cut off, and githost asks for the wake while
+    // its socket is still open, so the wake goes down it with nobody left to take it.
+    await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+      state: "asleep",
+      cut: "machine-stopped",
+    });
+    await ok(RN1, "POST", "/jobs", session("session"), {
+      spec: { kind: "wake", agent, session: "s-1" },
+      agentId: A.agent,
+      ownerId: A.person,
+    });
+    await settle();
+    expect(jobIds(frames)).toHaveLength(2);
+    const wake = jobIds(frames).at(-1);
+    ws.close(1000, "shutdown");
+    await settle();
+    const s = await inside(
+      (_instance, state) =>
+        SessionsSql.selectSession(state.storage.sql, "s-1")?.state,
+    );
+    expect(s).toBe("asleep");
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.stoppedWhy("studio"),
+    });
+    const back = await connect();
+    expect(jobIds(back.frames)).toEqual([wake]);
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "running",
+      why: null,
+    });
+    back.ws.close(1000, "shutdown");
+    await settle();
+  });
+
   it("gone past the grace, its running sessions are asleep and what it held waits for it", async () => {
     const f = await buildWorld();
     const { ws, frames } = await connect();
@@ -3199,6 +3287,32 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     // The start it held is queued again: handed when it comes back.
     const back = await connect();
     expect(jobIds(back.frames)).toEqual([held]);
+    back.ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("an agent being woken on a computer that dropped is said to be asleep past the grace, and wakes when it's back", async () => {
+    const f = await buildWorld();
+    const { ws, frames } = await connect();
+    expect(jobIds(frames)).toEqual(["j-1"]);
+    ws.close(4003, "dropped");
+    await settle();
+    await inside(async (instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = scheduled - ?",
+        LinkActor.GRACE_MS,
+      );
+      instance.context = undefined;
+      await instance.alarm();
+    });
+    await drain();
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "s-1",
+      state: "asleep",
+      why: LinkActor.lostWhy("studio"),
+    });
+    const back = await connect();
+    expect(jobIds(back.frames)).toEqual(["j-1"]);
     back.ws.close(1000, "shutdown");
     await settle();
   });
@@ -4400,11 +4514,17 @@ describe("a start no runner takes", () => {
     expect(f.helds.slice(1)).toMatchObject([
       { agentId: 903, ask: { reason: "full" } },
     ]);
+    // The computer hears that one there is wanted for its place, and that none is while a place is free.
+    const asked = () => ok(RN1, "POST", "/jobs/take", runnerSeal);
+    expect(await asked()).toEqual({ job: null, wants_room: true });
     // Ann falls asleep: Bob is handed its place, and the last still waits for one.
     await ok(RN1, "PUT", "/sessions/a-1/state", runnerSeal, {
       state: "asleep",
     });
-    expect(await take()).toMatchObject({ kind: "start", session: "b-1" });
+    expect(await asked()).toMatchObject({
+      job: { kind: "start", session: "b-1" },
+      wants_room: true,
+    });
     await later(0);
     await later(0);
     expect(f.helds.slice(2)).toEqual([

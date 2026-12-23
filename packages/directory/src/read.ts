@@ -861,6 +861,8 @@ export interface Suggested {
   /** A person's login, or an agent's `owner/name`. */
   readonly login: string;
   readonly type: "User" | "Bot";
+  /** An agent's owner, where it was found among one owner's: whose list says who may be told of it. */
+  readonly ownerId?: number | undefined;
 }
 
 /** Past every login or name that starts with `prefix`: "~" sorts after every character one may hold. */
@@ -880,7 +882,10 @@ export function peopleStartingQuery(prefix: string): Query<Suggested[]> {
   };
 }
 
-/** `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. */
+/**
+ * `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. Part of a name is
+ * answered only to whoever may read the owner's list, which the caller asks (apps/web/src/lib/people-box/suggest-people.ts).
+ */
 export function agentsStartingQuery(
   owner: string,
   prefix: string,
@@ -888,8 +893,8 @@ export function agentsStartingQuery(
   const from = prefix.toLowerCase();
   return {
     sql:
-      "SELECT id, owner || '/' || name AS login, 'Bot' AS type FROM (" +
-      "SELECT g.id, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
+      "SELECT id, owner || '/' || name AS login, 'Bot' AS type, ownerId FROM (" +
+      "SELECT g.id, a.id AS ownerId, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
       "WHERE a.login_lc = ? AND a.deleted_at IS NULL AND g.name_lc >= ? AND g.name_lc < ? " +
       "ORDER BY g.name_lc LIMIT ?) " +
@@ -904,7 +909,10 @@ export function agentsStartingQuery(
   };
 }
 
-/** An owner's live agents with `part` anywhere in their name, those that start so first: at most MAX_SUGGESTED. One query. */
+/**
+ * An owner's live agents with `part` anywhere in their name, those that start so first: at most MAX_SUGGESTED. One query.
+ * Who may be told of them is the caller's to ask, as for agentsStartingQuery.
+ */
 export async function agentsWithin(
   r: Reads,
   owner: string,
@@ -912,13 +920,105 @@ export async function agentsWithin(
 ): Promise<Suggested[]> {
   return query<Suggested>(r, {
     sql:
-      "SELECT g.id, a.login || '/' || g.name AS login, 'Bot' AS type " +
+      "SELECT g.id, a.login || '/' || g.name AS login, 'Bot' AS type, a.id AS ownerId " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
       "WHERE a.login_lc = ?1 AND a.deleted_at IS NULL AND g.retired_at IS NULL AND g.revoked = 0 " +
       "AND g.placeholder = 0 AND instr(g.name_lc, ?2) > 0 " +
       "ORDER BY substr(g.name_lc, 1, length(?2)) <> ?2, g.name_lc LIMIT ?3",
     params: [owner.toLowerCase(), part.toLowerCase(), MAX_SUGGESTED],
   });
+}
+
+/** An agent found by its name: live, retired or revoked. */
+export interface AgentNamed {
+  readonly id: number;
+  /** `owner/name`. */
+  readonly login: string;
+  readonly ownerId: number;
+  readonly owner: string;
+  readonly ownerType: AccountType;
+  readonly retired: boolean;
+  readonly revoked: boolean;
+}
+
+/** One of those that part of a name finds, and how many of its owner's that part finds, itself included. */
+export interface AgentWithin extends AgentNamed {
+  readonly ofOwner: number;
+}
+
+interface NamedRow {
+  id: number;
+  name: string;
+  owner_id: number;
+  owner: string;
+  owner_type: AccountType;
+  retired_at: number | null;
+  revoked: number;
+}
+interface WithinRow extends NamedRow {
+  of_owner: number;
+}
+
+/** What finds agents by name (`agentsNamed`). */
+export interface NameAsked {
+  /** Whose agents any part of a name finds, by account id (≤ MAX_LOOKUP). */
+  readonly owners: readonly number[];
+  readonly part: string;
+  /** The whole of a login, `owner/name`, whoever's it is; undefined where none was typed. */
+  readonly whole: string | undefined;
+  /** At most this many of each owner's. */
+  readonly each: number;
+}
+
+/**
+ * Agents with `part` anywhere in their name, over `owners` together: the name itself first, then those that start so;
+ * live before retired; then the shortest, so bench-2 comes before bench-10. Beside them, the one whose whole login was
+ * typed. Who may be told of them is the caller's to ask, as for agentsWithin. One batch.
+ */
+export async function agentsNamed(
+  r: Reads,
+  { owners, part, whole, each }: NameAsked,
+): Promise<{
+  readonly within: readonly AgentWithin[];
+  readonly exact: AgentNamed | undefined;
+}> {
+  const rank =
+    "(CASE WHEN g.name_lc = ?2 THEN 0 WHEN substr(g.name_lc, 1, length(?2)) = ?2 THEN 1 ELSE 2 END)";
+  const within: Query<WithinRow[]> = {
+    sql:
+      "SELECT id, name, owner_id, owner, owner_type, retired_at, revoked, of_owner FROM (" +
+      "SELECT g.id, g.name, g.name_lc, g.owner_id, a.login AS owner, a.type AS owner_type, g.retired_at, g.revoked, " +
+      "count(*) OVER (PARTITION BY g.owner_id) AS of_owner, " +
+      rank +
+      " AS near, row_number() OVER (PARTITION BY g.owner_id ORDER BY " +
+      rank +
+      ", g.retired_at IS NOT NULL, length(g.name_lc), g.name_lc) AS n " +
+      "FROM json_each(?1) o JOIN accounts a ON a.id = o.value JOIN agents g ON g.owner_id = a.id " +
+      "WHERE a.deleted_at IS NULL AND g.placeholder = 0 AND instr(g.name_lc, ?2) > 0) " +
+      "WHERE n <= ?3 ORDER BY near, retired_at IS NOT NULL, length(name_lc), name_lc, owner",
+    params: [JSON.stringify(capped(owners)), part.toLowerCase(), each],
+  };
+  const [found, exact] = await batch(r, [
+    within,
+    agentsByLoginsQuery(whole === undefined ? [] : [whole], "retired-too"),
+  ]);
+  const named = (x: NamedRow): AgentNamed => ({
+    id: x.id,
+    login: x.owner + "/" + x.name,
+    ownerId: x.owner_id,
+    owner: x.owner,
+    ownerType: x.owner_type,
+    retired: x.retired_at !== null,
+    revoked: x.revoked !== 0,
+  });
+  // Of two by one name, the one at work: a retired agent's name can be taken again.
+  const one =
+    exact.find((x) => x.retired_at === null && x.placeholder === 0) ??
+    exact.find((x) => x.placeholder === 0);
+  return {
+    within: found.map((x) => ({ ...named(x), ofOwner: x.of_owner })),
+    exact: one === undefined ? undefined : named(one),
+  };
 }
 
 /**

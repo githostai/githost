@@ -6,7 +6,7 @@
 // Pure: no secret's value comes in, and it reaches nothing. Each call gets a wasm instance of its own,
 // dropped after it, so one repository's file leaves nothing in memory for the next one's.
 import { HttpError } from "@githost/lib/http-error";
-import { bytesWithin, type JsonBody } from "./json-within.ts";
+import { bytesWithin, type JsonBody } from "@githost/lib/body-within";
 
 /**
  * Most bytes of a call: a commit's workflow files (4 MiB, 100 of them) or one file and a run's jobs

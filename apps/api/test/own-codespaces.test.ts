@@ -422,6 +422,15 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(second.body).toMatchObject({
       codespaces: [{ name: "quay-abcdefgh23456789" }],
     });
+    // With room left, the page goes on to their agents' machines: that's all there is, and it's counted so.
+    const roomy = new URL(next ?? "");
+    roomy.searchParams.set("per_page", "5");
+    const rest = await call(w, "GET", roomy.pathname + roomy.search, { auth });
+    expect(rest.body).toMatchObject({
+      total_count: 1,
+      codespaces: [{ name: "quay-abcdefgh23456789" }],
+    });
+    expect(rest.headers.get("link") ?? "").not.toContain('rel="next"');
     const after = /<([^>]+)>; rel="next"/.exec(
       second.headers.get("link") ?? "",
     )?.[1];
@@ -438,6 +447,7 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(asked).toEqual([
       "GET /codespaces?limit=1",
       "GET /codespaces?limit=1&after=5000.4242",
+      "GET /codespaces?limit=5&after=5000.4242",
     ]);
     expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
       new Set(["a101"]),

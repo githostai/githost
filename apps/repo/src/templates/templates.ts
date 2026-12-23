@@ -51,6 +51,12 @@ interface TemplateLent {
   readonly bytes: number;
 }
 
+/** POST /template/files's body: files in Git LFS, by their SHA-256s, and whom they're for. */
+interface TemplateFiles {
+  readonly reader: Acts.Def;
+  readonly named: readonly string[];
+}
+
 /** What construction takes: the template as it was lent for the create, and who makes the repository. */
 interface TemplateInit {
   readonly source: number;
@@ -72,6 +78,7 @@ interface TemplateStarting {
 
 export type {
   TemplateAsk as Ask,
+  TemplateFiles as Files,
   TemplateHead as Head,
   TemplateInit as Init,
   TemplateLent as Lent,

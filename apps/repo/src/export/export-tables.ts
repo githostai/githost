@@ -127,6 +127,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   //   Alternatively leave it out as work in flight, and say so in the pull's timeline.
   auto_merge: { enabled_by_id: "account", enabled_by_owner_id: "account" },
   merge_versions: { actor: "account" },
+  // Whom a change of base was told to, as they went to approve: restored without it, each is told once more.
+  pull_base_told: { account_id: "account" },
   // The head each pull's code owners were last asked at: without it a restored repository would ask
   // again an owner someone took off.
   owners_asked: {},
@@ -297,6 +299,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "which files kept in Git LFS are here, whose contents the export leaves out",
   lfs_missing:
     "which files kept in Git LFS a push named and nobody has sent here",
+  lfs_named:
+    "which files kept in Git LFS the commits of a fork's pull request name, and whom to ask for them",
+  lfs_followed:
+    "how far a fork has taken the files of the repository it was forked from",
   lfs_purge:
     "a deletion in progress: how far its purge has deleted its Git LFS files",
   lfs_gone: "Git LFS files let go of, waiting to be deleted from R2",
@@ -531,6 +537,12 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   // the key isn't there. The target's admins set it up again.
   mirror:
     "a mirror pushes outside with a key saved here and given by its setter: a restore must not start it",
+
+  // The import from GitHub: not carried. While it runs its row holds a GitHub token, sealed to this
+  // instance, repository and run, and a restore must not go on asking GitHub as somebody. What came is
+  // in the issues' own tables, each with its author on GitHub.
+  github_import:
+    "a copy from GitHub under way holds its starter's token, sealed here: a restore must not go on with it",
 };
 
 /** Columns holding JSON that names ids (account/repo/network) inside it: restore must rewrite them. */

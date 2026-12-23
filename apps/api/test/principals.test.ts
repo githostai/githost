@@ -466,7 +466,7 @@ describe("managing an organization's agents", () => {
       (
         await call(w, "POST", "/api/v3" + path, {
           auth: "Bearer " + w.accounts[as].token,
-          body: { name: "builder", ...(path.endsWith("agents") ? GIVEN : {}) },
+          body: path.endsWith("agents") ? { name: "builder", ...GIVEN } : {},
         })
       ).status;
     for (const [as, answer] of [

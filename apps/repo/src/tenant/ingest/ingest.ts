@@ -14,6 +14,7 @@ import type { Given } from "@githost/lib/agent-roles";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
+import type * as Spent from "../spent/spent.ts";
 import type * as Usage from "../usage/usage.ts";
 import type * as WikiText from "../wiki-text/wiki-text.ts";
 import { MAX_DELIVER_EVENTS } from "../tenant-routes.ts";
@@ -237,6 +238,11 @@ interface AccountSpendEvent extends StreamEventBase {
   readonly own: number;
   /** When that total began; null: nothing spent since. */
   readonly ownSince: number | null;
+  /**
+   * What it spent since it last told, by what for, the most first: an issue's `owner/name#12`, a goal's
+   * words in double quotes, "" for no goal, or Spent.UNNAMED.
+   */
+  readonly on: readonly Spent.On[];
 }
 
 /**
@@ -443,6 +449,16 @@ interface RepoTagsReplacedEvent extends StreamEventBase {
   readonly repoId: number;
 }
 
+/**
+ * A commit of the repository was removed for good: what its pushes so far were titled goes from the feed and from
+ * agents' activity, since any may be that commit's words (feed-titles.ts). Received from release 59 on, and sent from
+ * the one after: an account stops at a kind of event it doesn't know.
+ */
+interface RepoTitlesClearedEvent extends StreamEventBase {
+  readonly type: "repo/titles-cleared";
+  readonly repoId: number;
+}
+
 /** Something that happened in a repository, for the feed: its kind and payload are the Repo's. */
 interface FeedEvent extends StreamEventBase {
   readonly type: "feed/event";
@@ -565,6 +581,7 @@ type RepoEvent =
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
+  | RepoTitlesClearedEvent
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
@@ -651,6 +668,7 @@ export type {
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,
+  RepoTitlesClearedEvent,
   FeedEvent,
   FeedRewordedEvent,
   FeedSubject as Subject,

@@ -949,6 +949,33 @@ struct CutOffNote {
 /// The longest a session cut off from githost is idle before it's put to sleep: long enough that somebody
 /// talking with it isn't likely partway through.
 const CUT_OFF_QUIET_SECS: i64 = 30;
+/// The longest a finished agent keeps its place while another waits for one: a message wakes it in seconds
+/// (program#489).
+const ROOM_QUIET_SECS: i64 = 30;
+/// How long after an agent gives up its place githost may still answer as it was before.
+const ROOM_SETTLES: Duration = Duration::from_secs(10);
+/// Whether an agent waits for a place here, every one being taken, as githost last said.
+#[derive(Default)]
+struct Room {
+    wanted: bool,
+    /// When an agent here last gave its place up for it.
+    made: Option<Instant>,
+}
+impl Room {
+    /// githost's answer to what was asked at `asked`. One that may be from before a place was given up says
+    /// nothing of now, and would cost a second agent its place.
+    fn hear(&mut self, wanted: bool, asked: Instant) {
+        if self.made.is_none_or(|at| asked >= at + ROOM_SETTLES) {
+            self.wanted = wanted;
+        }
+    }
+    fn make(&mut self) {
+        *self = Room {
+            wanted: false,
+            made: Some(Instant::now()),
+        };
+    }
+}
 
 /// How often a long turn's transcript goes up while it grows and someone is watching it: the run
 /// page's live view.
@@ -1291,8 +1318,12 @@ pub struct Runner {
     /// Claude Code's own sign-in is open at this terminal: githost hears that, and nothing starts until it ends
     /// (`signs_in`).
     signing_in: AtomicBool,
-    /// What `check_claude` last said against Claude Code here, as the condition it stands as.
+    room: Mutex<Room>,
+    /// What `claude_stands_in_the_way` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
+    /// When the person's Claude Code settings were last written, as `claude_stands_in_the_way` last asked: written
+    /// since, they may say something else.
+    settings_asked: Mutex<Option<std::time::SystemTime>>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
     claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
@@ -1353,6 +1384,23 @@ struct Behind {
     restoring: Vec<Coming>,
     /// Its codespace's devcontainer.json to apply, once the clones are made (`apply_codespace`).
     devcontainer: bool,
+}
+
+/// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
+/// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
+fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_json::Value> {
+    let mut said = serde_json::Map::new();
+    if cs.config.recovery {
+        if let Some(why) = cs.config.notes.first() {
+            said.insert("skipped".into(), json!(why));
+        }
+    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+        said.insert("size".into(), json!(size));
+    }
+    if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
+        said.insert("failed".into(), json!(failed));
+    }
+    (!said.is_empty()).then(|| said.into())
 }
 
 /// An agent's codespace, as githostd keeps it between its jobs: the config from the start that
@@ -1773,11 +1821,7 @@ impl crate::machine_door::Machine for OnDoor {
         }
         self.0.cfg.codespace().then(|| {
             let says = if self.0.stands_by() {
-                format!(
-                    "{}\n{}\n\n",
-                    crate::sign_in::STANDS_BY,
-                    crate::sign_in::GOES_ON
-                )
+                READY.into()
             } else {
                 GREETING.into()
             };
@@ -1853,6 +1897,13 @@ impl crate::machine_door::Machine for OnDoor {
 const GREETING: &str = "\
 claude          work with Claude here
 githost-runner  let your agents work here
+
+";
+
+/// The same where agents start already, on its person's sign-in: nothing there needs typing for them.
+const READY: &str = "\
+Your agents can start here.
+claude  work with Claude here yourself
 
 ";
 
@@ -1980,6 +2031,13 @@ fn claude_dir() -> PathBuf {
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
+}
+
+/// When the person's own Claude Code settings were last written. None: there are none.
+fn settings_written() -> Option<std::time::SystemTime> {
+    std::fs::metadata(claude_dir().join("settings.json"))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 /// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
@@ -2562,6 +2620,17 @@ fn newest_write(dir: &Path) -> Option<i64> {
 /// by the file's own time read as an agent that's never quiet for longer than that (program#474). A file that has no
 /// times in it goes by its own.
 fn last_said(dir: &Path) -> Option<i64> {
+    latest(dir, crate::harness::last_time)
+}
+
+/// When either side last said something there, which a line that Claude Code or a plugin adds after a turn isn't:
+/// githost's own that it can't be reached came 80 seconds after one (githost#859).
+fn last_spoken(dir: &Path) -> Option<i64> {
+    latest(dir, crate::harness::last_spoken)
+}
+
+/// The latest `time` of `dir`'s conversations. One that has none goes by when its file was written.
+fn latest(dir: &Path, time: fn(&Path) -> Option<i64>) -> Option<i64> {
     let mut files = conversations_in(dir);
     files.sort_unstable_by_key(|(at, _)| std::cmp::Reverse(*at));
     let mut last: Option<i64> = None;
@@ -2570,11 +2639,12 @@ fn last_said(dir: &Path) -> Option<i64> {
         if last.is_some_and(|l| l >= wrote) {
             break;
         }
-        let said = crate::harness::last_time(&p).map_or(wrote, |t| t.min(wrote));
+        let said = time(&p).map_or(wrote, |t| t.min(wrote));
         last = last.max(Some(said));
     }
     last
 }
+
 /// Whether Claude has answered in the conversation since `at`, be it with an error.
 fn answered_since(conversation: &Path, at: i64) -> bool {
     crate::harness::last_records(conversation)
@@ -2892,7 +2962,9 @@ impl Runner {
             workflows,
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
+            room: Mutex::default(),
             claude_wanting: Mutex::default(),
+            settings_asked: Mutex::default(),
             claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
@@ -3277,7 +3349,13 @@ impl Runner {
                     }
                     return Ok(());
                 }
-                Err(e) => last = format!("helpers at {a}: {e}"),
+                Err(e) => {
+                    last = format!(
+                        "couldn't open {a}, where agents' git asks githost-runner for access: {e}. To have it \
+                         somewhere else, set `helper` to another path in {}",
+                        crate::trust::shown(&self.home.join("config.json"))
+                    )
+                }
             }
         }
         Err(last)
@@ -5325,8 +5403,9 @@ impl Runner {
     }
 
     /// Whether a person's first terminal here should open on githost-runner: a codespace whose person has
-    /// it stand by (one made for agents does from the start, and any after a sleep), with githost-runner in
-    /// front in no terminal. Where githost's word isn't in yet, `ask` waits for it.
+    /// it stand by (one made for agents does from the start, and any after a sleep), with nobody signed in to
+    /// Claude and githost-runner in front in no terminal. It leads them through that sign-in; once there is one,
+    /// agents start without it, and the terminal is theirs (program#489). Where githost's word isn't in yet, `ask` waits for it.
     fn opens_on_runner(&self, ask: bool) -> bool {
         self.cfg.codespace()
             && self.in_front.lock().unwrap().is_empty()
@@ -5336,6 +5415,14 @@ impl Runner {
                 self.known.load(Ordering::SeqCst)
             })
             && self.choice.lock().unwrap().on
+            && !self.seems_signed_in()
+    }
+
+    /// Whether somebody is signed in to Claude here, as Claude Code last said. Before it has, as after a wake,
+    /// whether it keeps a sign-in.
+    fn seems_signed_in(&self) -> bool {
+        let said = self.sign_in.lock().unwrap().signed_in;
+        said.unwrap_or_else(|| self.sign_in_changed().is_some())
     }
 
     /// Do `f` once githost has taken a report from this githostd, and its jobs' socket is open or has had
@@ -5365,7 +5452,7 @@ impl Runner {
         self.signing_in.load(Ordering::SeqCst)
     }
 
-    /// Whether Claude Code is missing or too old here, so no agent can start yet.
+    /// Whether Claude Code is missing, too old or refuses to start here, so no agent can start yet.
     pub fn wants_claude(&self) -> bool {
         self.claude_wanting.lock().unwrap().is_some()
     }
@@ -6092,6 +6179,34 @@ impl Runner {
         crate::claude_code::claude_ready(&self.cfg.claude, &self.base_env())
     }
 
+    /// What's in the way of every agent here: `check_claude`'s, or, on a person's machine, that Claude Code
+    /// refuses to start by their own settings (`claude_code::wont_start`). That takes a moment, so it isn't asked of
+    /// every start: only as githost-runner starts, when those settings change, and of a session that ended
+    /// before it began.
+    fn claude_stands_in_the_way(&self) -> Option<String> {
+        *self.settings_asked.lock().unwrap() = settings_written();
+        if let Err(w) = self.check_claude() {
+            return Some(w);
+        }
+        if !self.cfg.persons() {
+            return None;
+        }
+        crate::claude_code::wont_start(&self.cfg.claude, &self.base_env())
+    }
+
+    /// Whether no agent can start here until Claude Code is put right, asked now and said if it's news.
+    fn claude_refuses(&self) -> bool {
+        if self.wants_claude() {
+            return true;
+        }
+        let Some(w) = self.claude_stands_in_the_way() else {
+            return false;
+        };
+        self.tell_person(&w);
+        self.claude_is_wanting(&w);
+        true
+    }
+
     // ---- jobs ----
 
     /// Owe githost a job's answer before the save that comes first, so what's saved has it: a
@@ -6211,6 +6326,11 @@ impl Runner {
                 .or_insert_with(now);
         }
         up
+    }
+
+    /// Whether an agent waits for a place here that a finished one could give it.
+    fn wants_room(&self) -> bool {
+        self.room.lock().unwrap().wanted
     }
 
     /// Whether the session, with a command still running after its turn, stays up until that ends: a build or a test
@@ -7056,7 +7176,16 @@ impl Runner {
         note += &kept_note(&s.workdir);
         let devcontainer =
             self.cfg.agents_machine().is_some() && self.codespace(&s.agent.login).is_some();
-        if devcontainer {
+        let skipped = self
+            .codespace(&s.agent.login)
+            .filter(|cs| cs.config.recovery)
+            .and_then(|cs| cs.config.notes.into_iter().next());
+        if let Some(why) = skipped.filter(|_| devcontainer) {
+            note += &format!(
+                "\n\nThis repository has a setup for the machine it's worked on. {why} Read it first, and run \
+                 what your work needs."
+            );
+        } else if devcontainer {
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -7334,6 +7463,8 @@ impl Runner {
         if let Some(cs) = self.codespace(&job.agent.login)
             && cs.config.hash == dc.hash
             && cs.config.commit == dc.commit
+            // Whether it may be applied can change with the file as it was: its person joined the organization.
+            && cs.config.recovery == dc.recovery
             && cs.workspace == workspace
         {
             return;
@@ -8900,8 +9031,9 @@ impl Runner {
     /// `save_clones` with the session's token, or what's said of the folder where githost gave none.
     ///
     /// A revoked agent's gets none ever again. Once the agent is `retired` too, its person downloads what it left on its
-    /// own machine, so that's bundled, and nothing is pushed (githost#846). Any other failure to get a token may pass,
-    /// and the next try pushes.
+    /// own machine, so that's bundled, and nothing is pushed (githost#846). In a codespace each clone is still looked
+    /// at, as one whose remote isn't on githost has nothing to wait for: it stays with its folder. Any other failure to
+    /// get a token may pass, and the next try pushes.
     #[allow(clippy::too_many_arguments)]
     fn save_or_bundle(
         &self,
@@ -8915,9 +9047,9 @@ impl Runner {
     ) -> (Vec<ended::Kept>, bool) {
         match token {
             Err(e)
-                if !(retired
-                    && self.cfg.agents_machine().is_some()
-                    && crate::api::Client::over(e)) =>
+                if !(crate::api::Client::over(e)
+                    && (self.cfg.codespace()
+                        || (retired && self.cfg.agents_machine().is_some()))) =>
             {
                 saved_without_a_token(workdir, e)
             }
@@ -9467,7 +9599,12 @@ impl Runner {
                 None
             }
         };
-        for s in self.sessions() {
+        let mut sessions = self.sessions();
+        // The one finished longest gives its place up first.
+        if self.wants_room() {
+            sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
+        }
+        for s in sessions {
             let lock = self.agent_lock(&s.agent.login);
             let Ok(_g) = lock.try_lock() else {
                 self.note_still_up(&s, || json!("a job has its agent"));
@@ -9527,6 +9664,11 @@ impl Runner {
                     && (self.stuck(&s, w)
                         || (!alive && !launching && self.begun(&s, w) != Begun::Asked))
                 {
+                    // Claude Code ends at once where it refuses to start, whatever it's told: this one is
+                    // started again once that's put right, and nothing is until then.
+                    if !alive && self.claude_refuses() {
+                        continue;
+                    }
                     let said = json!({ "session": s.session, "agent": s.agent.login,
                         "never_began": { "after_secs": now() - w.at, "alive": alive,
                             "listed": row.and_then(|r| r.status.clone()),
@@ -9602,6 +9744,8 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
+                            } else if self.wants_room() {
+                                secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
                             }
@@ -9627,7 +9771,12 @@ impl Runner {
                             let done = quiet >= after
                                 && r.id.as_deref().is_some_and(|id| {
                                     let note = claude_dir().join("jobs").join(id).join("state.json");
-                                    crate::harness::left_nothing(&note, now() - quiet)
+                                    // No conversation to see: by what `quiet` counts from.
+                                    let said = self
+                                        .project_dir(&s)
+                                        .and_then(|d| last_spoken(&d))
+                                        .map_or(now() - quiet, |at| at.max(s.woken).max(s.started));
+                                    crate::harness::left_nothing(&note, said)
                                 });
                             let may = r.may_sleep(quiet, after, asked, in_turn, done);
                             let up = (left || may) && self.stays_up(&s, quiet);
@@ -9654,6 +9803,9 @@ impl Runner {
                     match self.stop_here(&s, &env) {
                         Ok(()) => {
                             alive = false;
+                            if self.wants_room() {
+                                self.room.lock().unwrap().make();
+                            }
                             if let Some(quiet) = command.filter(|_| idle) {
                                 self.note_command_stopped(&s, quiet);
                             }
@@ -10001,10 +10153,13 @@ impl Runner {
         }
     }
 
-    /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
-    /// saying so, as a start already would.
+    /// While Claude Code is missing, too old or refuses to start here, whether it has been put right since: then
+    /// the page stops saying so, as a start already would.
     fn recheck_claude(&self) {
         let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
+            if self.cfg.persons() && *self.settings_asked.lock().unwrap() != settings_written() {
+                self.claude_refuses();
+            }
             return;
         };
         {
@@ -10014,7 +10169,14 @@ impl Runner {
             }
             *at = now();
         }
-        if self.check_claude().is_ok() {
+        if let Some(w) = self.claude_stands_in_the_way() {
+            // Something else now: one just installed may refuse to start.
+            if homeless(&w) != stood {
+                self.conditions.lock().unwrap().retain(|c| *c != stood);
+                self.tell_person(&w);
+                self.claude_is_wanting(&w);
+            }
+        } else {
             // Which one it is goes with the same report, not up to a keepalive later.
             self.versions.lock().unwrap().1 = 0;
             self.read_versions();
@@ -10070,7 +10232,10 @@ impl Runner {
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
                 {
-                    v["devcontainer"] = json!({ "phase": cs.phase, "at": cs.at, "failed": cs.failed, "hash": cs.config.hash, "commit": cs.config.commit, "wait_for": cs.config.wait_for });
+                    let size = std::env::var("GITHOST_SIZE").ok();
+                    if let Some(said) = setup_said(&cs, &container_start(), size.as_deref()) {
+                        v["setup"] = said;
+                    }
                 }
                 v
             })
@@ -10191,8 +10356,10 @@ impl Runner {
             body["agent_folders"] = folders.clone();
         }
         let stands;
+        let asked = Instant::now();
         match self.api.report(&body) {
             Ok(a) => {
+                self.room.lock().unwrap().hear(a.wants_room, asked);
                 self.heard.store(true, Ordering::SeqCst);
                 *self.last_sent.lock().unwrap() = Some(said);
                 stands = a.standing_by;
@@ -11454,7 +11621,7 @@ impl Runner {
         // Restored and listening: what reaches it now is answered.
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
-        if let Err(w) = self.check_claude() {
+        if let Some(w) = self.claude_stands_in_the_way() {
             crate::warn!("githost-runner: {w}");
             if self.on_own_computer() {
                 crate::warn!(
@@ -11640,7 +11807,9 @@ impl Runner {
             }
             // Taken while it isn't standing by too: what ends an agent here still comes, and so does a press.
             let take = |wait| {
+                let asked = Instant::now();
                 self.api.take(wait).map(|t| {
+                    self.room.lock().unwrap().hear(t.wants_room, asked);
                     if t.standing_by.is_some() {
                         self.hear_choice(t.standing_by, None);
                     }
@@ -11934,7 +12103,7 @@ fn what_for(job: &Job) -> String {
         (Some(n), Some(w), _) => format!(", for {}: {w}", plain(&n, 60)),
         (Some(n), None, _) => format!(", for {}", plain(&n, 60)),
         (None, Some(w), _) => format!(", for: {w}"),
-        (None, None, Some(t)) => format!(", with no goal, told \u{201c}{t}\u{201d}"),
+        (None, None, Some(t)) => format!(", told \u{201c}{t}\u{201d}"),
         (None, None, None) => String::new(),
     }
 }
@@ -12503,6 +12672,24 @@ mod tests {
         assert_eq!(last_said(&d), at("2026-12-22T21:00:00Z"));
     }
 
+    /// As githost's plugin leaves one it can't reach githost from (githost#859).
+    #[test]
+    fn a_line_added_after_a_turn_isnt_something_said_in_it() {
+        let d = crate::util::TestDir::new("githostd-last-spoken");
+        let turn = "{\"type\":\"user\",\"timestamp\":\"2026-12-23T12:40:10.000Z\"}\n\
+                    {\"type\":\"assistant\",\"timestamp\":\"2026-12-23T12:40:12.000Z\"}\n";
+        let line = "{\"type\":\"system\",\"timestamp\":\"2026-12-23T12:41:32.000Z\"}\n";
+        std::fs::write(d.join("p.jsonl"), format!("{turn}{line}")).unwrap();
+        let at = |t: &str| crate::util::parse_time(t);
+        assert_eq!(last_said(&d), at("2026-12-23T12:41:32Z"));
+        assert_eq!(last_spoken(&d), at("2026-12-23T12:40:12Z"));
+        // A subagent's words count: Claude Code's note from before them is out of date.
+        std::fs::create_dir_all(d.join("p/subagents")).unwrap();
+        let sub = "{\"type\":\"assistant\",\"timestamp\":\"2026-12-23T12:41:00.000Z\"}\n";
+        std::fs::write(d.join("p/subagents/a.jsonl"), sub).unwrap();
+        assert_eq!(last_spoken(&d), at("2026-12-23T12:41:00Z"));
+    }
+
     #[test]
     fn an_agent_taken_over_is_told_whom_it_answers_to() {
         let taken = serde_json::from_value(
@@ -13069,6 +13256,13 @@ mod tests {
         std::fs::write(system.join("fail-post"), "").unwrap();
         r.apply_codespace(&s);
         assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
+        // Said of the machine it failed on, and not of the next until it has failed there too.
+        let cs = r.codespace(login).unwrap();
+        assert_eq!(
+            setup_said(&cs, &cs.boot, None),
+            Some(json!({ "failed": "postCreateCommand failed" }))
+        );
+        assert_eq!(setup_said(&cs, "the-next-container", None), None);
         let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
         assert!(log.contains("postCreateCommand failed"), "{log}");
         // Not again in the same container.
@@ -13078,6 +13272,62 @@ mod tests {
         new_container(None);
         r.apply_codespace(&s);
         assert_eq!((failed(), read("post")), (None, "post\n".into()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_setup_says_why_it_was_skipped_and_the_size_its_file_asked_for() {
+        let of = |config: serde_json::Value| Codespace {
+            config: serde_json::from_value(config).unwrap(),
+            ..Codespace::default()
+        };
+        let skipped = of(json!({ "recovery": true, "notes": ["It wasn't applied.", "more"] }));
+        assert_eq!(
+            setup_said(&skipped, "", Some("standard-1")),
+            Some(json!({ "skipped": "It wasn't applied." }))
+        );
+        // A person who chose a larger machine has it for that, and not for the file.
+        let asks = of(json!({ "size": "standard-3" }));
+        assert_eq!(
+            setup_said(&asks, "", Some("standard-3")),
+            Some(json!({ "size": "standard-3" }))
+        );
+        assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
+        assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+    }
+
+    /// The same file at the same commit, which may be applied now: its person has joined the organization since.
+    #[test]
+    fn a_file_that_may_be_applied_now_replaces_the_one_that_was_withheld() {
+        let d = std::env::temp_dir().join(format!("githostd-allowed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let login = "o/a";
+        std::fs::create_dir_all(&d).unwrap();
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                codespace: false,
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        let start = |recovery: bool| {
+            let job: Job = serde_json::from_value(json!({
+                "id": "j", "kind": "start", "session": "s1",
+                "agent": { "login": login, "name": "a", "email": "a@x.example" },
+                "goal": { "repo": "o/app", "number": 1 },
+                "repos": [{ "url": "https://githost.example/o/app.git", "dir": "app" }],
+                "devcontainer": { "hash": "h", "commit": "c", "recovery": recovery }
+            }))
+            .unwrap();
+            r.keep_devcontainer(&job, Path::new("/w"));
+            r.codespace(login).unwrap().config.recovery
+        };
+        assert!(start(true));
+        assert!(!start(false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -14230,6 +14480,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_that_refuses_to_start_is_said_until_it_would() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("githostd-claude-refuses");
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let (claude, refuses) = (d.join("claude"), d.join("refuses"));
+        // As Claude Code 2.1.354 ends either way: with 1, and its reason on stderr.
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\nagents) echo '[]' ;;\n-p) [ -e '{}' ] && echo 'Error: sandbox required but \
+             unavailable: bubblewrap (bwrap) not installed' >&2 || echo 'Error: Input must be provided' >&2; exit 1 ;;\n\
+             *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
+            refuses.display()
+        );
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        assert!(!r.claude_refuses());
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        std::fs::write(&refuses, "").unwrap();
+        assert!(r.claude_refuses());
+        assert!(r.claude_refuses());
+        assert_eq!(r.cannot_start(), Some("claude-missing"));
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Claude Code won't start"), "{told:?}");
+        assert!(
+            told[0].contains("bubblewrap (bwrap) not installed"),
+            "{told:?}"
+        );
+        // It stands while that's so, though this Claude Code is there and new enough.
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!((r.cannot_start(), said()), (Some("claude-missing"), vec![]));
+        std::fs::remove_file(&refuses).unwrap();
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!(r.cannot_start(), None);
+        assert!(r.conditions.lock().unwrap().is_empty());
+        assert!(said()[0].contains("can be used here again"));
+    }
+
     #[test]
     fn a_folder_no_longer_trusted_is_said_once_and_so_is_its_trust() {
         let d = crate::util::TestDir::new("githostd-untrusted");
@@ -14373,8 +14671,15 @@ mod tests {
         // Standing by with githost-runner in front nowhere, as after a sleep or in one made for agents: its
         // person's first terminal opens on it, which says what the greeting would. In front somewhere,
         // it's a shell with its greeting.
+        let signed_in = |yes| woken.sign_in.lock().unwrap().signed_in = Some(yes);
+        signed_in(false);
         assert_eq!(door.first().as_deref(), Some("githost-runner"));
         assert_eq!(door.greeting(), None);
+        // Signed in, agents start without it: the terminal is its person's.
+        signed_in(true);
+        assert_eq!(door.first(), None);
+        assert!(door.greeting().is_some_and(|g| g.ends_with(READY)));
+        signed_in(false);
         woken.front_in("d");
         assert_eq!(door.first(), None);
         assert!(door.greeting().is_some());
@@ -14388,6 +14693,21 @@ mod tests {
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_answer_from_before_a_place_was_given_up_costs_nobody_another() {
+        let mut room = Room::default();
+        let asked = Instant::now();
+        room.hear(true, asked);
+        assert!(room.wanted);
+        room.make();
+        room.hear(true, asked);
+        assert!(!room.wanted);
+        room.hear(true, Instant::now() + ROOM_SETTLES);
+        assert!(room.wanted);
+        room.hear(false, Instant::now() + ROOM_SETTLES);
+        assert!(!room.wanted);
     }
 
     #[test]
@@ -16329,7 +16649,7 @@ mod tests {
                 &ok
             )
             .unwrap(),
-            "harbor/scout started by lead, with no goal, told \u{201c}Look at [2Kthis\u{201d}"
+            "harbor/scout started by lead, told \u{201c}Look at [2Kthis\u{201d}"
         );
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),

@@ -220,6 +220,7 @@ export function repoPullWrites(
             event: r.event,
             ...(r.body !== undefined ? { body: r.body } : {}),
             ...(commitOid !== undefined ? { commitOid } : {}),
+            ...(r.base !== undefined && r.base !== "" ? { base: r.base } : {}),
             ...told,
             sentId: r.sendId,
           }),
@@ -246,6 +247,7 @@ export function repoPullWrites(
           PullsClient.submitPending(a, repoId, number, {
             event: r.event,
             ...(r.body !== undefined ? { body: r.body } : {}),
+            ...(r.base !== undefined && r.base !== "" ? { base: r.base } : {}),
             ...told,
             sentId: r.sendId,
           }),

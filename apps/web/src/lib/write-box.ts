@@ -2,13 +2,15 @@
 // switch without a load, ⌘ or Ctrl + Enter sends, and what's typed is kept in the browser tab
 // (lib/write-draft.ts). A list that opens a box in a row calls it for the one it put there
 // (components/agents/AgentsSaid.astro).
-import { SEND_ID } from "./sent";
+import { cameBack, justDone } from "./came-back";
+import { wasLetGo } from "./let-go";
+import { newSendId, SEND_ID } from "./sent";
 import * as Draft from "./write-draft";
 
 /** Forget what was typed to `login` in a list: it was sent. */
 export const forgetRow = (login: string): void => {
   try {
-    Draft.drop(sessionStorage, `row:${login}`);
+    Draft.sent(sessionStorage, `row:${login}`);
   } catch {
     // Storage refused: nothing was kept.
   }
@@ -74,7 +76,7 @@ export function bindWriteBox(box: HTMLElement): void {
     ].find((b) => b.closest<HTMLElement>("[data-for]")?.hidden !== true);
     form.requestSubmit(btn);
   });
-  // What was typed stays in this browser tab until it's sent (?done=, which forgets it): refused, or sent and
+  // What was typed stays in this browser tab until it's sent (?done=, which forgets it): left, refused, or sent and
   // never answered, it fills the box again on the tab it was written in, with its id, so it still goes once.
   const key = box.dataset["writeKey"] ?? location.pathname;
   const inRow = box.dataset["writeKey"] !== undefined;
@@ -84,31 +86,62 @@ export function bindWriteBox(box: HTMLElement): void {
   if (login === undefined) return;
   const title = form.querySelector<HTMLInputElement>("input[name=title]");
   const id = form.querySelector<HTMLInputElement>(`input[name="${SEND_ID}"]`);
-  const q = new URLSearchParams(location.search);
   try {
-    if (!inRow && q.has("done")) Draft.drop(sessionStorage, key);
+    const fill = (kept: Draft.WriteDraft): void => {
+      if (tabs.some((t) => t.dataset["writeTab"] === kept.tab)) show(kept.tab);
+      text.value = kept.text;
+      if (title !== null) title.value = kept.title;
+      if (id !== null && kept.id !== undefined) id.value = kept.id;
+    };
+    if (!inRow && justDone()) Draft.sent(sessionStorage, key);
     else if (text.value === "") {
       const kept = Draft.kept(sessionStorage, key, login);
-      if (kept !== undefined) {
-        if (tabs.some((t) => t.dataset["writeTab"] === kept.tab))
-          show(kept.tab);
-        text.value = kept.text;
-        if (title !== null) title.value = kept.title;
-        if (id !== null && kept.id !== undefined) id.value = kept.id;
-      }
+      if (kept !== undefined) fill(kept);
     }
     const keep = () => {
-      Draft.keep(sessionStorage, key, {
-        login,
-        text: text.value,
-        title: title?.value ?? "",
-        tab: current(),
-        id: id?.value,
-      });
+      const titled = title?.value ?? "";
+      try {
+        if (text.value === "" && titled === "") Draft.drop(sessionStorage, key);
+        else
+          Draft.keep(sessionStorage, key, {
+            login,
+            text: text.value,
+            title: titled,
+            tab: current(),
+            id: id?.value,
+          });
+      } catch {
+        // Storage refused or full: the box still holds the text.
+      }
     };
+    // What's typed outlasts leaving the page, closing the box in a list, or opening another's, until it's sent.
+    form.addEventListener("input", keep);
     form.addEventListener("submit", keep);
-    // In a list, what's typed outlasts closing the box, or opening another's, until it's sent.
-    if (inRow) form.addEventListener("input", keep);
+    // Back to this page once what it sent is done: the browser puts those words in the box again. They go, and the
+    // next ones are another message. Any other words stay, and are kept from here on, as those typed before this ran are.
+    window.addEventListener("pageshow", (e) => {
+      const kept = Draft.kept(sessionStorage, key, login);
+      if (kept !== undefined) {
+        // The browser can fill a page it reads again with what the box held before the last words. Those kept are the
+        // newest, unless they're typing in it now.
+        if (
+          !e.persisted &&
+          cameBack() &&
+          text.value !== kept.text &&
+          document.activeElement !== text
+        )
+          fill(kept);
+        return;
+      }
+      if (e.persisted || cameBack()) {
+        if (id !== null) id.value = newSendId();
+        if (wasLetGo(sessionStorage, key, login, text.value)) {
+          text.value = text.defaultValue;
+          if (title !== null) title.value = title.defaultValue;
+        }
+      }
+      if (text.value !== text.defaultValue) keep();
+    });
   } catch {
     // Storage refused (a private window): the box works, without putting words back.
   }

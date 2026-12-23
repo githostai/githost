@@ -152,6 +152,8 @@ export interface LogEntry {
   on_behalf_of?: { login: string; id: number | null } | null;
   /** In a fork: the pull request, in the repository it was forked from, that let its maker push here. */
   through?: number;
+  /** The first line of the commit it moved the ref to, where that was at hand and nothing was removed for good since. */
+  title?: string;
 }
 /** A kept tip (`GET /api/v3/repos/{o}/{r}/archived-refs`, docs/api/archived-refs.md). */
 export interface ArchivedRef {
