@@ -75,6 +75,7 @@ pub mod tunnel_grpc;
 pub mod tunnel_log;
 #[cfg(unix)]
 pub mod tunnel_sshd;
+pub mod uninstall;
 pub mod unpushed;
 pub mod unsaved;
 pub mod util;

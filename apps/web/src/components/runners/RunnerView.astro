@@ -309,6 +309,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <div class="set-row-main">
               <p class="set-row-h">Remove this computer</p>
               {confirm !== "remove" && <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>}
+              {confirm !== "remove" && r.kind === "local" && <p class="set-row-d">To take githost off the computer itself, stop githost-runner there (Ctrl-C), then run <code>githost-runner leave</code>, or <code>~/.local/bin/githost-runner leave</code> if the terminal can't find it. It saves what your agents hadn't pushed, and removes the computer here too. The guide says <a href="/docs/using/computers#take-a-computer-off-githost">how to delete the program after that</a>.</p>}
             </div>
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
