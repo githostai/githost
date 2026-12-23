@@ -549,6 +549,11 @@ export interface NeedSaid {
   readonly title: string;
   readonly detail: string | null;
   readonly count: number;
+  /** The one place to put it right for all of them, where there is one: a computer, or where a key or sign-in is saved. */
+  readonly at: Extract<
+    Trouble["act"],
+    { readonly kind: "computer" | "key" | "sign-in" }
+  > | null;
 }
 
 /** Whether it's on the entry about its own need, not on one about a lead it waits for. */
@@ -575,6 +580,7 @@ export function needSaid(
   if (first === undefined) return undefined;
   const count = groups.reduce((n, g) => n + g.agents_count, 0);
   const alone = groups.length === 1;
+  const { machine } = first;
   const ends = groups.flatMap((g) => (g.until === null ? [] : [g.until]));
   const group: Needs["groups"][number] = {
     ...first,
@@ -586,7 +592,9 @@ export function needSaid(
     yours: groups.every((g) => g.yours),
     about: alone ? first.about : null,
     lead: null,
-    machine: alone ? first.machine : null,
+    machine: groups.every((g) => g.machine?.id === machine?.id)
+      ? machine
+      : null,
     owner: groups.every((g) => g.owner === first.owner) ? first.owner : null,
   };
   const [said] = troublesOf(
@@ -600,9 +608,19 @@ export function needSaid(
     viewer,
     when,
   );
-  return said === undefined
-    ? undefined
-    : { title: said.title, detail: said.detail, count };
+  if (said === undefined) return undefined;
+  const { title, detail, act } = said;
+  return {
+    title,
+    detail,
+    count,
+    at:
+      group.machine !== null
+        ? { kind: "computer", id: group.machine.id, org: group.machine.owner }
+        : act?.kind === "key" || act?.kind === "sign-in"
+          ? act
+          : null,
+  };
 }
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */

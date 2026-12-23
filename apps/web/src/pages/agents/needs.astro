@@ -3,11 +3,12 @@
 // /user/home/needs' own (lib/account/needing.ts). Its title is what Home's entry says, and each row says what's wrong and
 // has the act that helps.
 import AgentStatus from "../../components/agents/AgentStatus.astro";
+import Button from "../../components/Button.astro";
 import Blankslate from "../../components/Blankslate.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import { agentsNeeding } from "../../lib/account/needing";
-import { plural } from "../../lib/format";
+import { codespaceSecretsPath, plural, runnersPath } from "../../lib/format";
 import Layout from "../../layouts/Layout.astro";
 
 const { services, me } = Astro.locals;
@@ -21,6 +22,11 @@ if (need === null || need === "" || need === "asks") return Astro.redirect("/age
 const found = await agentsNeeding(services, { need, why: asked.get("why") }, me.name);
 const self = me.name.toLowerCase();
 const rest = found === undefined ? 0 : Math.max(0, found.said.count - found.agents.length);
+/** Where all of them are put right at once: before any one agent's own act, which stops for the same reason until then. */
+const at = found?.said.at ?? null;
+const first = at === null ? null
+  : at.kind === "computer" ? { text: "See the computer", href: runnersPath(at.org, at.id) }
+  : { text: at.kind === "key" ? "Save a new key or sign-in" : "Save a new sign-in", href: codespaceSecretsPath(at.kind === "key" ? at.org : null) };
 const title = found?.said.title ?? "No agents here now";
 ---
 <Layout title={`${title} · Agents`} barTitle="Agents" section="agents">
@@ -36,6 +42,12 @@ const title = found?.said.title ?? "No agents here now";
     <>
       <PageHeader title={title} description={found.said.detail ?? undefined} />
       <div class="nd">
+        {first !== null && (
+          <div class="nd-first">
+            <Button href={first.href} variant="primary">{first.text}</Button>
+            {at?.kind === "computer" && <p>{found.said.count === 1 ? "Put the computer right first. Until then, a restart stops for the same reason." : "Put the computer right first, once for all of them. Until then, a restart stops for the same reason."}</p>}
+          </div>
+        )}
         <ol class="said-list" aria-label="Agents">
           {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} />)}
         </ol>
@@ -51,5 +63,7 @@ const title = found?.said.title ?? "No agents here now";
 </Layout>
 <style>
   .nd { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .nd-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
+  .nd-first p { margin: 0; font-size: var(--text-sm); }
   .nd-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

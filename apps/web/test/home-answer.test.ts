@@ -736,6 +736,25 @@ void test("a list of one need says what Home's entry says, whoever could put it 
   // Two could put it right, so neither is named.
   assert.doesNotMatch(say("stuck", "budget")?.detail ?? "", /comes from/);
   assert.equal(say("asks"), undefined);
+  assert.equal(say("stuck", "budget")?.at, null);
   assert.equal(say("stuck", "credential"), undefined);
   assert.equal(say("nonsense"), undefined);
+});
+
+void test("a list of agents stopped by one computer leads to it, whoever's they are; by two, to neither", () => {
+  const on = (id: string, n: number) =>
+    group("credential", n, {
+      machine: { id, owner: null },
+      about: bot(`harbor/${String(n)}`),
+    });
+  const at = (...groups: Group[]) =>
+    needSaid(needs(groups), { need: "stuck", why: "credential" }, "mara", when)
+      ?.at;
+  assert.deepEqual(at(on("r1", 1)), { kind: "computer", id: "r1", org: null });
+  assert.deepEqual(at(on("r1", 2), on("r1", 3)), {
+    kind: "computer",
+    id: "r1",
+    org: null,
+  });
+  assert.equal(at(on("r1", 2), on("r2", 3)), null);
 });
