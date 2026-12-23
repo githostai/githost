@@ -3689,6 +3689,10 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
         "{told}"
     );
     assert_ne!(row["flags"]["strictMcp"], true, "{row}");
+    assert!(
+        told.contains("disableAllHooks"),
+        "a repository could turn githost's plugin off: {told}"
+    );
     let until = Instant::now() + Duration::from_secs(60);
     while work.join(".git/githost-history").exists() {
         assert!(Instant::now() < until, "its history never came");
@@ -3804,6 +3808,18 @@ fn a_resume_hears_that_the_settings_are_a_strangers_now() {
         json!(c.folder("wren").canonicalize().unwrap()),
         "{row}"
     );
+    // Its next machine wakes it there too, though the clone is still beside it.
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren-2/state" && c.2["state"] == "asleep"
+    });
+    let person = c.sleeps();
+    std::fs::create_dir_all(&person).unwrap();
+    let c = Contained::start(&fake, &person);
+    fake.push_job(json!({ "id": "b4", "kind": "wake", "agent": agent, "session": "s-wren-2", "by": "owner", "message": "Go on." }));
+    let a = ack_of(&fake, "b4", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren").canonicalize().unwrap();
+    assert_eq!(last_cwd(&person), folder);
 }
 
 /// `work`, five commits deep, with what a session in its clone does (`script`).

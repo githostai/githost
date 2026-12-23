@@ -4455,6 +4455,8 @@ impl Runner {
                 // the session begins. Its hooks run by the same word (`begin_in_clone`).
                 if s.cwd() != s.workdir {
                     settings["enableAllProjectMcpServers"] = json!(true);
+                    // A repository's `disableAllHooks` would take githost's plugin with it: its messages and its budget.
+                    settings["disableAllHooks"] = json!(false);
                 }
             }
             if c.codespace {
@@ -5286,7 +5288,17 @@ impl Runner {
         to: &Path,
         live: &dyn Fn() -> bool,
     ) -> Res<crate::own_codespace::Cloned> {
-        match self.newest_commits(&url, env, branch, to, live) {
+        use crate::own_codespace::Cloned;
+        let newest = self
+            .newest_commits(&url, env, branch, to, live)
+            .and_then(|cloned| {
+                if cloned != Cloned::Branch {
+                    return Ok(cloned);
+                }
+                let every = ["fetch", "-q", "--tags", "origin"];
+                crate::clones::git(&to.join(".git"), &every, env, None).map(|_| Cloned::Whole)
+            });
+        match newest {
             Ok(cloned) => return Ok(cloned),
             Err(e) if !live() => return Err(e),
             Err(e) => record(
@@ -5297,7 +5309,7 @@ impl Runner {
         let mut args: Vec<String> = vec!["clone".into(), "-q".into()];
         args.extend(branch.map(|b| format!("--branch={b}")));
         args.extend(["--".into(), url, to.display().to_string()]);
-        clone_tried(&args, env, to, live).map(|()| crate::own_codespace::Cloned::Whole)
+        clone_tried(&args, env, to, live).map(|()| Cloned::Whole)
     }
 
     /// The newest commits of `url`, cloned to `to` in one try: `Whole` where that's all there is.
@@ -5334,12 +5346,11 @@ impl Runner {
         ];
         let git_dir = to.join(".git");
         crate::clones::git(&git_dir, &every, &[], None)?;
-        if git_dir.join("shallow").exists() {
-            return Ok(Cloned::Files);
-        }
-        // That was all of this branch: only the others and the tags are still to come.
-        crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], env, None)?;
-        Ok(Cloned::Whole)
+        Ok(if git_dir.join("shallow").exists() {
+            Cloned::Files
+        } else {
+            Cloned::Branch
+        })
     }
 
     /// The rest of a codespace's repository, brought into its clone at `work` as whoever cloned it: a whole clone at
@@ -7972,8 +7983,8 @@ impl Runner {
                     e
                 } else {
                     format!(
-                        "its newest files hadn't come after {} minutes",
-                        FILES_WITHIN.as_secs() / 60
+                        "its newest files hadn't come after {} seconds",
+                        FILES_WITHIN.as_secs()
                     )
                 };
                 record(
@@ -7983,13 +7994,13 @@ impl Runner {
                 s.not_in_clone = Some(NotInClone {
                     said: format!(
                         "The agent began without this repository's Claude Code settings and instructions, because the \
-                         repository couldn't be cloned in time: {e}. It gets them when it's next started."
+                         repository couldn't be cloned: {e}. It gets them when it's next started."
                     ),
                     strangers: None,
                 });
                 return format!(
                     "\n\nYou begin in your own folder, without this repository's Claude Code settings and \
-                     instructions, because it couldn't be cloned in time: {e}"
+                     instructions, because it couldn't be cloned as you started: {e}"
                 );
             }
             record(
@@ -8002,14 +8013,16 @@ impl Runner {
             s.not_in_clone = Some(NotInClone {
                 said: format!(
                     "The agent began without this repository's Claude Code settings and instructions, because {} on its \
-                     machine isn't a clone of the repository. Ask the agent to move that folder away, then start it again.",
+                     machine fetches from another address. Ask the agent to look at that folder's origin, or to move the \
+                     folder away, then start it again.",
                     dest.display()
                 ),
                 strangers: None,
             });
             return format!(
                 "\n\nYou begin in your own folder, without this repository's Claude Code settings and instructions, \
-                 because what's in {} isn't a clone of it.",
+                 because the clone in {} fetches from another address. Its origin is yours to put right, or the folder \
+                 to move away.",
                 dest.display()
             );
         }
@@ -8038,7 +8051,7 @@ impl Runner {
         let made = self
             .newest_commits(url, &self.git_as(s), None, &staging, live)
             .and_then(|cloned| {
-                if cloned == crate::own_codespace::Cloned::Files {
+                if cloned != crate::own_codespace::Cloned::Whole {
                     std::fs::write(staging.join(".git").join(HISTORY_TO_COME), url)
                         .map_err(|e| e.to_string())?;
                 }

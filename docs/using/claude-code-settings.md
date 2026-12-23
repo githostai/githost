@@ -21,7 +21,8 @@ agent's own folder beside it is where it keeps notes. In a large repository the 
 begins as soon as they're here. The history follows while it works.
 
 What githost sets for an agent stays as it is: its model, its budget, its own access to githost and the sign-in it works
-with. A repository's `model`, or an `ANTHROPIC_` variable in its `env`, changes none of them.
+with. A repository's `model`, or an `ANTHROPIC_` variable in its `env`, changes none of them. Hooks stay on for the agent
+even where the repository's settings say `disableAllHooks`, because githost's messages reach it through one.
 
 ## When they're used
 
