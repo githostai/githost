@@ -137,6 +137,71 @@ function selectQuestionsOf(
     .toArray();
 }
 
+type OpenRow = {
+  readonly askerId: number;
+  /** When it asked. */
+  readonly at: number;
+};
+
+/** At most `limit` of the agents that wait on `accountId`'s answer there, asked by `until`; `askerId`: that one alone. */
+function selectAskers(
+  sql: SqlStorage,
+  on: Pick<AskedRow, "repoId" | "number" | "accountId">,
+  askerId: number | null,
+  until: number,
+  limit: number,
+): OpenRow[] {
+  return sql
+    .exec<OpenRow>(
+      "SELECT asker_id AS askerId, at FROM mention_asked INDEXED BY mention_asked_on " +
+        "WHERE repo_id = ? AND number = ? AND account_id = ? AND asks = 1 AND at <= ? AND (? IS NULL OR asker_id = ?) LIMIT ?",
+      on.repoId,
+      on.number,
+      on.accountId,
+      until,
+      askerId,
+      askerId,
+      limit,
+    )
+    .toArray();
+}
+
+/** Whether the agent has asked `otherId` something by message, by `until`, that it hasn't taken back or they closed. */
+function askedInMessage(
+  sql: SqlStorage,
+  accountId: number,
+  otherId: number,
+  until: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM timeline_message INDEXED BY timeline_message_asks " +
+          "WHERE account_id = ? AND direction = 'sent' AND asks <> 0 AND asks = 1 AND at <= ? AND other_id = ? LIMIT 1",
+        accountId,
+        until,
+        otherId,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** What the agent asked `otherId` by message, by `until`, is over. */
+function endMessages(
+  sql: SqlStorage,
+  accountId: number,
+  otherId: number,
+  until: number,
+): void {
+  sql.exec(
+    "UPDATE timeline_message INDEXED BY timeline_message_asks SET asks = 0 " +
+      "WHERE account_id = ? AND direction = 'sent' AND asks <> 0 AND asks = 1 AND at <= ? AND other_id = ?",
+    accountId,
+    until,
+    otherId,
+  );
+}
+
 /** The question `askerId` asked them there is over. */
 function endQuestion(
   sql: SqlStorage,
@@ -303,6 +368,9 @@ export {
   waitingMigrations as migrations,
   answered,
   ask,
+  askedInMessage,
+  endMessages,
+  selectAskers,
   endQuestion,
   drop,
   prune,

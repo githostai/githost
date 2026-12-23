@@ -1926,6 +1926,16 @@ export interface TurnEnd {
   unanswered?: { to: string; at: number } | undefined;
   /** What others wait on the agent for, until it answers: it heard each when it was asked. */
   ready?: readonly Owed[] | undefined;
+  /** Its questions to people, open on githost as the turn ended; undefined where githost doesn't say. */
+  questions?: readonly Question[] | undefined;
+}
+
+/** A question of the agent's to a person: on an issue, or in a message. */
+export interface Question {
+  to: string;
+  /** `ada/shop#7`; undefined for a message. */
+  on: string | undefined;
+  at: number;
 }
 
 /** A review, a run to approve or a key asked of the agent. */
@@ -1966,6 +1976,19 @@ function owedOf(x: unknown): Owed[] {
   });
 }
 
+/** `turn_end`'s `questions`; undefined where it has none to say, as from a githost that doesn't yet. */
+function questionsOf(x: unknown): Question[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const all: readonly unknown[] = x;
+  return all.flatMap((q) => {
+    const to = isObj(q) ? str(q, "to") : undefined;
+    const at = isObj(q) ? timeOf(q, "at") : undefined;
+    return !isObj(q) || to === undefined || at === undefined
+      ? []
+      : [{ to, on: str(q, "on"), at }];
+  });
+}
+
 /** `turn_end`'s answer, or undefined when it isn't that shape. */
 export function parseTurnEnd(x: unknown): TurnEnd | undefined {
   if (!isObj(x) || !("goal" in x) || !Array.isArray(x.waiting))
@@ -1980,7 +2003,8 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
   }));
   const to = isObj(x.unanswered) ? str(x.unanswered, "to") : undefined;
   const at = isObj(x.unanswered) ? timeOf(x.unanswered, "at") : undefined;
-  if (x.goal === null) return { goal: undefined, waiting };
+  const questions = questionsOf(x.questions);
+  if (x.goal === null) return { goal: undefined, waiting, questions };
   if (!isObj(x.goal)) return undefined;
   const sentence = str(x.goal, "sentence");
   const version = x.goal.version;
@@ -1998,6 +2022,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
     waiting,
     unanswered: to === undefined || at === undefined ? undefined : { to, at },
     ready: owedOf(x.ready),
+    questions,
   };
 }
 
@@ -2584,7 +2609,7 @@ export function renderNudge(
     `${quoteWords(goal.sentence)}${at}`,
     ...(unanswered === undefined ? [] : [unanswered]),
     "If it's met, say so with `goal_done` and what shows it.",
-    "If you're waiting on someone, ask them on the issue or by message; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again until you've worked for a while and stopped.",
+    "If you're waiting on someone, ask them on the issue or by message, with `asks: true` if you can't go on without their answer; for a build, an issue or a pull request, `watch` it. If it's something githost can't see, say what with `status`, then stop. You won't be asked again until you've worked for a while and stopped.",
     ...(asks.length === 0 ? [] : ["This also waits on you:", ...asks]),
     "Otherwise, keep going.",
   ].join("\n");
@@ -2593,6 +2618,26 @@ export function renderNudge(
 /** Its last word to someone had no answer in the time it counted. It may have been no question at all. */
 const renderUnanswered = (to: string, at: number, now: number): string =>
   `Your last word to ${flat(to, 80)} was ${ago(at, now)}, and they haven't answered. If you needed an answer, go on with your best guess, or with other work.`;
+
+/**
+ * Beside what somebody types in the agent's window: its questions that may be answered by it, which githost doesn't hear
+ * (githost#886). One may have been answered on githost since the turn ended, so it says when it was open.
+ */
+export function renderQuestions(
+  questions: readonly Question[],
+  now: number,
+): string {
+  const each = questions.map(({ to, on, at }) =>
+    on === undefined
+      ? `- to ${flat(to, 80)}, in a message, ${ago(at, now)}`
+      : `- to ${flat(to, 80)}, on ${flat(on, 200)}, ${ago(at, now)}`,
+  );
+  return [
+    "githost: these questions of yours were open on githost when your last turn ended:",
+    ...each,
+    "githost doesn't hear what's typed here. If what was just typed answers one, take it back where you asked, with `asks: false`, or your page goes on saying that you wait.",
+  ].join("\n");
+}
 
 const OWED_AS: Readonly<Record<string, string>> = {
   review: "a review",
@@ -2725,6 +2770,9 @@ export class GoalCheck {
   onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
+  /** Its questions open as its last turn ended, and those it has been told of beside a prompt, each by when it asked. */
+  private open: readonly Question[] = [];
+  private readonly reminded = new Set<string>();
   private readonly ask: (args: Obj) => Promise<unknown>;
   private readonly rest: (args: Obj) => Promise<unknown>;
 
@@ -2770,6 +2818,7 @@ export class GoalCheck {
       return undefined;
     }
     if (end === undefined) return undefined;
+    this.open = end.questions ?? [];
     const verdict = continueOrRest({
       ...end,
       ...machine,
@@ -2804,6 +2853,23 @@ export class GoalCheck {
     );
     for (const { url, since } of asks) this.named.add(`${url} ${since ?? ""}`);
     return renderOwed(asks, Date.now());
+  }
+
+  /**
+   * Somebody typed in the agent's window: its open questions it hasn't been told of so, as words to go beside that,
+   * and `said` once they went in. A question asked again is a new one.
+   */
+  typed(): { text: string; said: () => void } | undefined {
+    const key = ({ to, on, at }: Question): string =>
+      `${to} ${on ?? ""} ${String(at)}`;
+    const fresh = this.open.filter((q) => !this.reminded.has(key(q)));
+    if (fresh.length === 0) return undefined;
+    return {
+      text: renderQuestions(fresh, Date.now()),
+      said: () => {
+        for (const q of fresh) this.reminded.add(key(q));
+      },
+    };
   }
 
   /** Not waited for: the session has stopped whether or not githost hears why. */
@@ -2870,6 +2936,7 @@ export class GoalCheck {
       this.running || machine.background || machine.wakeAt !== undefined;
     if (busy()) return;
     const end = parseTurnEnd(await this.ask({}));
+    if (end !== undefined) this.open = end.questions ?? [];
     if (end?.goal === undefined || busy()) return;
     const verdict = continueOrRest({
       ...end,
@@ -3808,14 +3875,20 @@ export class Courier {
 
   /**
    * Beside a prompt starting a turn anyway, what piled up, with what githost kept for a turn that's
-   * starting. Counted for measuring.
+   * starting. Counted for measuring. `also` goes with the plugin's own notices, before any delivery: everything from
+   * a delivery's first line on is read as what others sent.
    */
-  async beside(): Promise<Piled | undefined> {
+  async beside(also?: {
+    text: string;
+    said: () => void;
+  }): Promise<Piled | undefined> {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
     const { notice, hearing } = this;
-    const said = [notice, hearing].filter((t) => t !== undefined).join("\n\n");
+    const said = [notice, hearing, also?.text]
+      .filter((t) => t !== undefined)
+      .join("\n\n");
     if (said === "") return p;
     return {
       text: p === undefined ? said : `${said}\n\n${p.text}`,
@@ -3825,6 +3898,7 @@ export class Courier {
           this.leftUnheard = false;
         }
         if (this.hearing === hearing) this.hearing = undefined;
+        also?.said();
         await p?.commit();
       },
       release: () => p?.release(),
@@ -9174,7 +9248,11 @@ export function register(on: On): void {
       if (isObj(r) && typeof r.drop === "string") desk.drop();
       return r;
     }
-    const p = await courier?.beside();
+    const p = await courier?.beside(
+      isObj(e) && typedHere(e) && !courier.moved
+        ? goalCheck?.typed()
+        : undefined,
+    );
     if (p === undefined || !isObj(e)) return go(e);
     const context: readonly unknown[] = Array.isArray(e.context)
       ? e.context
