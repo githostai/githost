@@ -838,6 +838,8 @@ function legacyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: LEGACY_PUSH,
@@ -2035,6 +2037,8 @@ async function notesRepo(request: Request): Promise<Response> {
     generation: 0,
     // Forked from atlas, whose #3 let grace push here (its /log).
     parentId: 7,
+    wikiOf: null,
+    wikiId: null,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -2125,6 +2129,8 @@ function emptyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: now - 72 * H,
@@ -3093,6 +3099,8 @@ export class RepoDomain {
           state: "live",
           generation: 0,
           parentId: null,
+          wikiOf: null,
+          wikiId: null,
           settings: {
             hasIssues: true,
             hasProjects: true,
@@ -4374,6 +4382,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/8")
         return json({
@@ -4392,6 +4401,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/7")
         return json({
