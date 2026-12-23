@@ -260,11 +260,11 @@ export default async function walk(w: Walk): Promise<void> {
     "And which is the newest?",
     /bed 11/,
   );
+  const first = await under("Which bed is the oldest?").innerText();
   check(
-    "and not under the first",
-    (await under("Which bed is the oldest?")
-      .locator("[data-answer]")
-      .count()) === 0,
+    "and the first says where",
+    first.includes("Answered with the next message"),
+    first,
   );
 
   // 5. A turn that ends with nothing said.

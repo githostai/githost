@@ -27,6 +27,8 @@ export type Under =
       readonly session: string;
       readonly words: readonly Words[];
     }
+  /** Its answer is under a newer message of theirs, `by`, that it took in with this one or right after. */
+  | { readonly kind: "with"; readonly by: string }
   /** It has said nothing yet, and is still in the turn that read the message. */
   | { readonly kind: "working"; readonly session: string }
   /** That turn is over, and it said nothing in it. */
@@ -37,6 +39,9 @@ export const ANSWERS_ASKED = 10;
 
 /** How long after a turn its last lines may still be on their way: its answer is asked for once more within it. */
 export const SETTLES_MS = 30_000;
+
+/** Two messages read within this of each other, the first with a turn of its own and no words in it, were taken in one after the other. */
+const TOGETHER_MS = 60_000;
 
 const keyOf = (session: string, delivery: string): string =>
   `${session}.${delivery}`;
@@ -67,13 +72,14 @@ export function answersUnder(
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
   const under = new Map<string, Under>();
   const shown = new Set<string>();
-  /** Whose newer messages are in which session. */
-  const newer = new Set<string>();
+  /** The message after this one, by whose it is and the session they were read in, and when that was. */
+  const newer = new Map<string, { readonly id: string; readonly at: number }>();
   for (const m of messages) {
     const key = askedKey(m);
     const a = key === null ? undefined : byKey.get(key);
     if (a === undefined) continue;
     const { session } = a;
+    const at = m.heard?.at ?? 0;
     const once = (what: string): boolean => {
       const mark = `${String(m.fromId)} ${session} ${what}`;
       if (shown.has(mark)) return false;
@@ -82,12 +88,21 @@ export function answersUnder(
     };
     const said = [a.first, a.last].filter((w) => w !== undefined);
     const words = said.filter((w) => once(String(w.from)));
+    const theirs = `${String(m.fromId)} ${session}`;
+    const after = newer.get(theirs);
     if (words.length > 0) under.set(m.id, { kind: "said", session, words });
-    // With no words of its own, one before another of theirs in the session leaves it to the newer: taken in one
-    // after the other, both are answered there.
-    else if (said.length === 0 && !newer.has(`${String(m.fromId)} ${session}`))
+    else if (
+      after === undefined ||
+      (said.length === 0 && a.over && after.at - at > TOGETHER_MS)
+    )
       under.set(m.id, { kind: a.over ? "silent" : "working", session });
-    newer.add(`${String(m.fromId)} ${session}`);
+    else {
+      // With no words of its own, its answer is the next one's, wherever that is.
+      const next = under.get(after.id);
+      const by = next?.kind === "with" ? next.by : after.id;
+      if (under.get(by)?.kind === "said") under.set(m.id, { kind: "with", by });
+    }
+    newer.set(theirs, { id: m.id, at });
   }
   return under;
 }

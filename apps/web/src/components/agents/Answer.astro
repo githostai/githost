@@ -4,7 +4,7 @@
  * and the way to where they are in its session, where one that's cut goes on. While it has said nothing yet, that it's
  * working on it; once that turn is over with nothing said, that.
  *
- * @example <Answer under={under.get(note.id)} login="ines/builder-7" short="builder-7" />
+ * @example <Answer under={under.get(note.id)} of={note.id} login="ines/builder-7" short="builder-7" />
  */
 import { sessionAtPath, sessionPath } from "../../lib/format";
 import type { Under } from "../../lib/account/answers";
@@ -14,17 +14,20 @@ import Time from "../Time.astro";
 
 interface Props {
   under: Under;
+  /** The message it's under: where a message answered with it leads. */
+  of: string;
   /** The agent, `owner/name`. */
   login: string;
   /** How it goes by in sentences. */
   short: string;
 }
-const { under, login, short } = Astro.props;
+const { under, of, login, short } = Astro.props;
+const session = under.kind === "with" ? "" : under.session;
 const at = (w: { readonly at: number | null }): string =>
-  w.at === null ? sessionPath(login, under.session) : sessionAtPath(login, under.session, w.at, "answer");
+  w.at === null ? sessionPath(login, session) : sessionAtPath(login, session, w.at, "answer");
 ---
 {under.kind === "said" ? (
-  <div class="an" data-answer>
+  <div class="an" id={`answer-${of}`} data-answer>
     {under.words.map((w) => (
       <article class="an-said" aria-label={`${short}'s answer`}>
         <p class="an-who"><IdentityMark name={login} kind="Bot" size={20} /><strong>{short}</strong> <a class="an-when" href={at(w)} title="In its session">{w.at === null ? "in its session" : <Time at={w.at} />}</a></p>
@@ -33,6 +36,8 @@ const at = (w: { readonly at: number | null }): string =>
       </article>
     ))}
   </div>
+) : under.kind === "with" ? (
+  <p class="an-none"><a href={`#answer-${under.by}`}>Answered with the next message</a></p>
 ) : under.kind === "working" ? (
   <p class="an-none" data-answer>{short} is working on it. <a href={sessionPath(login, under.session)}>Watch</a></p>
 ) : (

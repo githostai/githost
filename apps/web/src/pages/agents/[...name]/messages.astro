@@ -71,7 +71,7 @@ const note = flash(Astro.url);
                     : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionAtPath(login, m.heard.session, m.heard.at, "message")}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}
-              {((u) => u !== undefined && <div class="ex-answer"><Answer under={u} login={login} short={short} /></div>)(under.get(m.id))}
+              {((u) => u !== undefined && <div class="ex-answer"><Answer under={u} of={m.id} login={login} short={short} /></div>)(under.get(m.id))}
             </article>
           </li>
         ))}

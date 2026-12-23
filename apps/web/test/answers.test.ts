@@ -62,7 +62,9 @@ void test("somebody's messages that share an answer have it once, under the last
     [note("3"), note("2", 8), note("1")],
     ["3", "2", "1"].map((id) => answer(id, { last })),
   );
-  assert.deepEqual([...under.keys()], ["3", "2"]);
+  assert.deepEqual([...under.keys()], ["3", "2", "1"]);
+  assert.equal(under.get("2")?.kind, "said");
+  assert.deepEqual(under.get("1"), { kind: "with", by: "3" });
 });
 
 void test("words of its own stay under an earlier message, and the shared ones go to the last", () => {
@@ -89,7 +91,25 @@ void test("nothing said: working on it while the turn goes on, silent once it's 
     [note("2"), note("1")],
     [answer("2", { last: words("Both.", 5) }), answer("1", {})],
   );
-  assert.deepEqual([...two.keys()], ["2"]);
+  assert.deepEqual(two.get("1"), { kind: "with", by: "2" });
+  // One it said nothing to an hour before the next stays as it was: that wasn't its answer.
+  const old: Asked = {
+    ...note("1"),
+    heard: { at: 90 - 3_600_000, session: "s1", delivery: "d1" },
+  };
+  assert.equal(
+    answersUnder(
+      [note("2"), old],
+      [answer("2", { last: words("Both.", 5) }), answer("1", {})],
+    ).get("1")?.kind,
+    "silent",
+  );
+  // Nothing said to either yet: the newer alone says so.
+  const none = answersUnder(
+    [note("2"), note("1")],
+    [answer("2", { over: false }), answer("1", { over: false })],
+  );
+  assert.deepEqual([...none.keys()], ["2"]);
 });
 
 void test("an open page asks again while the turn goes on, and a little after for its last lines", () => {

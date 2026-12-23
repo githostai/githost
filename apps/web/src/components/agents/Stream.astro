@@ -197,7 +197,7 @@ for (const e of stream.entries) {
               <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionAtPath(login, e.heard.session, e.heard.at, "message")}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
-          {((u) => u !== undefined && <div class="sx-answer"><Answer under={u} login={login} short={short} /></div>)(stream.under.get(e.id))}
+          {((u) => u !== undefined && <div class="sx-answer"><Answer under={u} of={e.id} login={login} short={short} /></div>)(stream.under.get(e.id))}
         </article>
       </li>
     ) : (
