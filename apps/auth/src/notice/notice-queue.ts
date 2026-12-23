@@ -1,6 +1,6 @@
 // The notice aspect's Workers Queue consumer (backend-queue): githost-usage-notice, what repo's
 // Tenant tells Account when its payer crosses 80% or 100% of its plan's CI minutes (lib's Inbound;
-// repo never calls auth). Per message the payer's Account records the notice (POST /notices/usage,
+// repo tells auth by queue). Per message the payer's Account records the notice (POST /notices/usage,
 // 1 call), which its own queue delivers to its people's Inboxes. Acked, retried and dead-lettered as
 // session-queue.ts's consumers are.
 import type { MessageBatch } from "@cloudflare/workers-types";

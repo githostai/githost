@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
 import { applyAspectMigrations } from "@githost/lib/migrate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
@@ -1521,5 +1521,151 @@ describe("a repository from before copies could be made", () => {
         author: { accountId: 22, ownerId: null },
       });
     });
+  });
+});
+
+describe("a copy that was given no token", () => {
+  type Sent = {
+    readonly url: string;
+    readonly auth: string | null;
+    readonly body: string;
+  };
+
+  /** Here with an auth that answers so, and a GitHub whose every request is kept. */
+  async function withAuth<T>(
+    answer: () => Response,
+    fn: (
+      context: Repo.Context,
+      sent: { readonly auth: Sent[]; readonly github: Sent[] },
+    ) => Promise<T>,
+  ): Promise<T> {
+    const sent = { auth: [] as Sent[], github: [] as Sent[] };
+    const keep = (to: Sent[], url: string, init?: RequestInit): void => {
+      to.push({
+        url,
+        auth: new Headers(init?.headers).get("authorization"),
+        body: typeof init?.body === "string" ? init.body : "",
+      });
+    };
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      keep(sent.github, url, init);
+      return Promise.resolve(Response.json([]));
+    });
+    try {
+      return await inNew((context) =>
+        fn(
+          {
+            ...context,
+            env: {
+              ...context.env,
+              AuthService: {
+                fetch: (url: string, init?: RequestInit) => {
+                  keep(sent.auth, url, init);
+                  return Promise.resolve(answer());
+                },
+              } as Repo.Context["env"]["AuthService"],
+            },
+          },
+          sent,
+        ),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  const begin = (
+    context: Repo.Context,
+    token?: string,
+  ): Promise<GithubImport.View> =>
+    GithubImportOps.start(context, act, { repository: "mona/hello", token });
+
+  const githubs = (
+    status: number,
+    body: BodyInit | null = null,
+    headers: Record<string, string> = {},
+  ): Response =>
+    new Response(body, {
+      headers: { "x-github-status": String(status), ...headers },
+    });
+
+  it("asks GitHub through auth, on the share of whoever owns the repository", async () => {
+    await withAuth(
+      () => githubs(200, "[]"),
+      async (context, sent) => {
+        await begin(context);
+        expect(sent.github).toEqual([]);
+        expect(sent.auth).toHaveLength(1);
+        expect(sent.auth[0]?.url).toBe(
+          "https://auth.local/service/github/page",
+        );
+        expect(JSON.parse(sent.auth[0]?.body ?? "")).toEqual({
+          url: "https://api.github.com/repos/mona/hello/issues?state=all&sort=created&direction=desc&per_page=1",
+        });
+        const queued = takeStep(context);
+        if (queued === undefined) throw new Error("no step");
+        await GithubImportOps.step(
+          { context, claims: undefined, iss: undefined },
+          queued.message,
+        );
+        expect(sent.auth).toHaveLength(2);
+        expect(sent.github).toEqual([]);
+      },
+    );
+  });
+
+  it("goes straight to GitHub with a token, which auth never sees", async () => {
+    await withAuth(
+      () => githubs(200, "[]"),
+      async (context, sent) => {
+        await begin(context, "ghp_theirs");
+        expect(sent.auth).toEqual([]);
+        expect(sent.github.map((g) => g.auth)).toEqual(["Bearer ghp_theirs"]);
+      },
+    );
+  });
+
+  it("asks by address alone where githost has no app at github.com", async () => {
+    await withAuth(
+      () => Response.json({ type: "no-app", message: "None" }, { status: 404 }),
+      async (context, sent) => {
+        await begin(context);
+        expect(sent.auth).toHaveLength(1);
+        expect(sent.github.map((g) => g.auth)).toEqual([null]);
+      },
+    );
+  });
+
+  it("says how long to wait when githost has asked as much as it may", async () => {
+    await withAuth(
+      () => githubs(429, null, { "retry-after": "1500" }),
+      async (context) => {
+        await expect(begin(context)).rejects.toMatchObject({
+          status: 503,
+          type: "github-limit",
+          message: expect.stringContaining("in about 25 minutes") as string,
+        });
+        expect(GithubImportOps.view(context)).toBeNull();
+      },
+    );
+  });
+
+  it("never says the repository doesn't exist because auth has no such route yet, or fails", async () => {
+    for (const answer of [
+      () =>
+        Response.json(
+          { type: "not-found", message: "Not Found" },
+          { status: 404 },
+        ),
+      () => new Response("no", { status: 500 }),
+    ])
+      await withAuth(answer, async (context, sent) => {
+        await expect(begin(context)).rejects.toMatchObject({
+          status: 503,
+          type: "github-down",
+          message: "githost can't ask GitHub just now. Try again in a minute.",
+        });
+        expect(sent.github).toEqual([]);
+      });
   });
 });

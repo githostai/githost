@@ -40,5 +40,74 @@ function startsAt(line: readonly Piece[]): number {
   return at;
 }
 
-export { shownLines, startsAt };
+/** `at`'s text is one the scan can't read with certainty: a command inside a command, a group, a heredoc, `$'…'`, or more than a name in `${…}`. */
+const UNSURE = /(?:\$\(|\$'|\$\{(?!\w+\})|[`()]|<<|;;)/y;
+
+/**
+ * Where each further step of a shell command begins, as places in its text: at `&&` and `||`, and after `;` and `&`.
+ * Quoted and commented text joins nothing. From the first thing it can't read with certainty on, it gives none, so
+ * the rest is shown as it was written. It says where a step begins, and never what one does.
+ */
+function stepsAt(command: string): number[] {
+  const at: number[] = [];
+  /** The step after a mark that ends here begins at its first word, if one is on this line. */
+  const after = (end: number): void => {
+    const next = /^[ \t]*(?=[^\s#])/.exec(command.slice(end));
+    if (next !== null) at.push(end + next[0].length);
+  };
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === "`" || command.startsWith("$(", i)) return at;
+      if (ch === '"') quote = null;
+      continue;
+    }
+    UNSURE.lastIndex = i;
+    if (UNSURE.test(command)) return at;
+    if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "#" && /^$|\s|[;&|]/.test(command[i - 1] ?? "")) {
+      const end = command.indexOf("\n", i);
+      if (end === -1) return at;
+      i = end;
+    } else if (command.startsWith("&&", i) || command.startsWith("||", i)) {
+      // At the start of a line of its own already, or with nothing before it, there's nothing to part.
+      const line = command.lastIndexOf("\n", i) + 1;
+      if (command.slice(line, i).trim() !== "") at.push(i);
+      i++;
+    } else if (ch === ";") after(i + 1);
+    // Not `2>&1`, `&>file` or `|&`, which join nothing.
+    else if (
+      ch === "&" &&
+      !/[<>|]/.test(command[i - 1] ?? "") &&
+      command[i + 1] !== ">"
+    )
+      after(i + 1);
+  }
+  return at;
+}
+
+/** A command's own lines, each as its steps: what's joined to what was before it on that line comes after the first. */
+function shownSteps(command: string): Piece[][][] {
+  const at = stepsAt(command);
+  let from = 0;
+  return command.split("\n").map((line) => {
+    const end = from + line.length;
+    const cuts = [from, ...at.filter((x) => x > from && x < end), end];
+    from = end + 1;
+    return cuts
+      .slice(1)
+      .map((to, i) => shownLines(command.slice(cuts[i], to))[0] ?? []);
+  });
+}
+
+export { shownLines, shownSteps, startsAt, stepsAt };
 export type { Piece };

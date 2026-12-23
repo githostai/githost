@@ -482,7 +482,9 @@ somebody's own computer or codespace only that person. Never an agent.
 Each question has the `session` it was asked in, the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
 answered here. **A yes allows it once, and it runs at once**, so read all of `input` and `folder` first. `input` can hold
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
-what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
+what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`. Where all of it was, `can` is empty and it's
+answered where the agent runs: answering from githost is `off` there, a data `rule` covers its Claude account, or Claude
+Code left it `unsaid` whether one does.
 
 **A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
 of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked

@@ -12,8 +12,26 @@ import { machineUrl } from "../../lib/machine-view";
 import { newSendId } from "../../lib/sent.ts";
 import { reason } from "./machine-calls.ts";
 
+// A browser that keeps nothing for a page refuses these: then what's typed lasts as long as the page.
+function readKept(key: string): string {
+  try {
+    return window.sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+function keep(key: string, text: string): void {
+  try {
+    if (text === "") window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, text);
+  } catch {
+    /* Not kept. */
+  }
+}
+
 export function WriteToIt({
   to,
+  login,
   short,
   later,
   proposed,
@@ -21,6 +39,8 @@ export function WriteToIt({
 }: {
   /** The agent, `owner/name`. */
   to: string;
+  /** Who writes. */
+  login: string;
   short: string;
   /** What keeps it from reading this now, and when it will. */
   later: string | undefined;
@@ -30,7 +50,19 @@ export function WriteToIt({
   onSent: (text: string, words: string) => void;
 }): ReactNode {
   const id = useId();
+  /** What's typed outlives the page, for as long as the tab does: its agent may be restarted under it. */
+  const kept = `write-to:${login}:${to}`;
   const [text, setText] = useState("");
+  const looked = useRef(false);
+  useEffect(() => {
+    if (looked.current) keep(kept, text);
+  }, [kept, text]);
+  // Read once in the browser: the page is drawn on the server first, where there's no sessionStorage.
+  useEffect(() => {
+    looked.current = true;
+    const was = readKept(kept);
+    if (was !== "") setText(was);
+  }, [kept]);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
