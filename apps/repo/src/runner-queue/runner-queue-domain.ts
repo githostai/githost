@@ -1116,7 +1116,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
     notFound();
   }
 
-  /** Whether a service seal is auth's acting for `row`'s owner. */
   /**
    * POST /org-removed: the organization whose computer or agent's container this is, is removed for good
    * (githost/githost#862). It stays until the engine has deleted its disk, which nothing else would ask for once
@@ -1153,6 +1152,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     return { answer: "gone" };
   }
 
+  /** Whether a service seal is auth's acting for `row`'s owner. */
   actsForOwner(
     opened: OpenedClaims | undefined,
     row: Pick<RunnerQueue.Def, "ownerId">,
