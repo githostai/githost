@@ -249,7 +249,7 @@ as removed by itself. The agents' folders stay, and it says where, so you can de
 kept what you want.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
-kept beside its clone, and files over 50 MiB. It also names work githost didn't take when an agent's session ended,
+kept beside its clone, and files over 90 MB. It also names work githost didn't take when an agent's session ended,
 and the git bundle holding it if there is one. Files that git ignores aren't saved either. So githost-runner never
 deletes an agent's folder on your computer, even once the agent is retired: delete it when you've kept what you
 want. When the disk is nearly full, githost-runner starts no agent, and names the largest

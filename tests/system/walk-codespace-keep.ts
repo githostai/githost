@@ -10,6 +10,9 @@
 // With `--refused`, the organization forbids new ended/ branches: its own work can't be saved, the person and
 // the organization's owner are told, and the codespace is still there.
 //
+// With `--large`, the organization's repository has more unpushed than one push takes, and a file too large for
+// any (githost#904): it's saved in several, but for the one file, which the person hears of by name.
+//
 // Starts its own serve with agents' containers on. Prints what each step answered, and FAILED for each
 // thing that isn't so; exits 1 if any.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -26,6 +29,10 @@ import {
 const ROOT = join(import.meta.dirname, "../..");
 /** `--refused`: the organization forbids new ended/ branches, so the codespace's own work can't be saved. */
 const REFUSED = process.argv.includes("--refused");
+/** `--large`: more than one push takes, and a file too large for any. */
+const LARGE = process.argv.includes("--large");
+/** The organization's clone, inside the container. */
+const VAULT = "/workspaces/vault";
 const CODE = randomBytes(32).toString("base64url");
 const ADMIN = "ada";
 const OWNER = "bob";
@@ -358,6 +365,15 @@ try {
     ),
   });
 
+  const large = LARGE ? ["one.bin", "two.bin", "three.bin", "four.bin"] : [];
+  const blobs = large.map((f) =>
+    inside(
+      id,
+      `head -c 40000000 /dev/urandom > ${VAULT}/${f} && git -C ${VAULT} hash-object ${f}`,
+    ).trim(),
+  );
+  if (LARGE) inside(id, `head -c 120000000 /dev/urandom > ${VAULT}/whole.bin`);
+
   // It sleeps, its disk saved, as a closed laptop's would.
   await did(cal, "POST", `/api/v3/user/codespaces/${name}/stop`);
   await until(
@@ -432,6 +448,14 @@ try {
   if (ref !== undefined && !ref.startsWith(`refs/heads/ended/${PERSON}/`))
     fail(`the branch isn't the person's: ${ref}`);
 
+  // The codespace sleeps again once githost has the answer: until then a branch may have only some of its parts.
+  await until(
+    "the codespace didn't sleep again after its keep",
+    10,
+    async () => containers().length,
+    (n) => n === 0,
+  );
+
   // What was saved is the work, whole: the commit and the file never committed.
   if (ref !== undefined) {
     const tree = await did(
@@ -443,6 +467,37 @@ try {
       fail(
         `the saved branch has no draft.md: ${JSON.stringify(tree).slice(0, 300)}`,
       );
+  }
+  if (LARGE && ref !== undefined) {
+    const branch = encodeURIComponent(ref.replace("refs/heads/", ""));
+    const tree = await did(
+      bob,
+      "GET",
+      `/api/v3/repos/${ORG}/vault/git/trees/${branch}`,
+    );
+    const files = field(tree, "tree");
+    const has = new Map(
+      (Array.isArray(files) ? files : []).map((f: unknown) => [
+        field(f, "path"),
+        field(f, "sha"),
+      ]),
+    );
+    for (const [i, f] of large.entries())
+      if (has.get(f) !== blobs[i]) fail(`${f} isn't saved as it was`);
+    if (has.has("whole.bin"))
+      fail("a file larger than a push takes was saved, so nothing is left out");
+    const log = await did(
+      bob,
+      "GET",
+      `/api/v3/repos/${ORG}/vault/commits?sha=${branch}`,
+    );
+    const titles = (Array.isArray(log) ? log : []).map(
+      (c: unknown) => String(field(c, "commit", "message")).split("\n")[0],
+    );
+    step("the saved branch", titles);
+    if (!titles.some((t) => t?.startsWith("Part ") === true))
+      fail("160 MB went without a part before the last");
+    if (saved.length > 1) fail(`more than one branch: ${saved.join(", ")}`);
   }
   const [notesRef] = notes.last;
   if (notesRef !== undefined) {
@@ -457,13 +512,7 @@ try {
       );
   }
 
-  // The codespace sleeps again once githost has the answer, and the person is told once.
-  await until(
-    "the codespace didn't sleep again after its keep",
-    10,
-    async () => containers().length,
-    (n) => n === 0,
-  );
+  // The person is told once.
   step(
     "the codespace after its keep",
     await call(cal, "GET", `/api/v3/user/codespaces/${name}`),
@@ -508,12 +557,13 @@ try {
   const words = REFUSED
     ? [
         "what you hadn't pushed couldn't be saved to acme/vault yet",
-        "githost tries again until the codespace is deleted",
+        "githost tries again each day until the codespace is deleted",
       ]
     : [
         "What you hadn't pushed was saved at ended/cal/vault-",
         "in cal/notes and acme/vault",
         "Work you hadn't pushed in ada/pub couldn't be saved",
+        ...(LARGE ? ["too large to save", "whole.bin"] : []),
       ];
   for (const w of words)
     if (!told.last.includes(w))
@@ -521,8 +571,8 @@ try {
         `the person's notice doesn't say "${w}": ${told.last.slice(0, 600)}`,
       );
 
-  // The repository's owner hears only of work of its own that couldn't be saved, and what they can do.
-  const about = "'s access to a repository of acme ended";
+  // The repository's owner hears where its own work was saved, or that it couldn't be and what they can do.
+  const about = "cal's access to acme/vault ended";
   const heard = async (): Promise<string> =>
     JSON.stringify(await call(bob, "GET", "/api/v3/user/notices?all=true"));
   if (REFUSED) {
@@ -541,8 +591,13 @@ try {
     const still = await call(cal, "GET", `/api/v3/user/codespaces/${name}`);
     if (still.status !== 200)
       fail(`the codespace is gone with its work: ${String(still.status)}`);
-  } else if ((await heard()).includes(about))
-    fail("the organization's owner was told of work that was saved");
+  } else
+    await until(
+      "the organization's owner wasn't told where its work was saved",
+      2,
+      heard,
+      (v) => v.includes(about) && v.includes("was saved to it at ended/cal/"),
+    );
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 } finally {
