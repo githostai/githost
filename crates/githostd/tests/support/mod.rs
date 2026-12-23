@@ -61,7 +61,7 @@ pub struct State {
     pub transcripts: BTreeMap<String, Vec<u8>>,
     /// How many of the next pieces of a transcript arrive changed: refused, and none of them kept.
     pub change_pieces: usize,
-    /// githost can't take what a session said or spent: a 503 for each, as while it's deployed.
+    /// githost can't take what a session said, spent or pushes: a 503 for each, as while it's deployed.
     pub cant_take: bool,
     pub finals: Vec<String>,
     pub minted: usize,
@@ -928,6 +928,14 @@ fn handle(
     let bare = repos.join(repo);
     if !bare.is_dir() {
         return respond(rq, 404, "text/plain", vec![]);
+    }
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .cant_take
+    {
+        return respond(rq, 503, "text/plain", b"Try again".to_vec());
     }
     {
         let (m, cv) = &**st;

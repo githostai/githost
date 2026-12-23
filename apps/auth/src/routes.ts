@@ -636,7 +636,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 5,
     summary:
       "An owner restores a deleted organization within its window, as it was: the mark cleared in one act, as PUT's, with its copies, once its maker has a place for it (the directory's count 1, their cap 1). 422 `too_many_organizations` where they don't, 404 for one that isn't deleted, or whose window has ended.",
-    rows: { read: 20, written: 12 },
+    // The mark, its audit entry, its news and two steps queued, whatever it has: its agents are given back by the
+    // steps. Measured on an Account just woken (tests/system/org-removed.test.ts), 44 and 22, with a fifth over.
+    rows: { read: 53, written: 27 },
   },
   {
     aspect: "caps",
@@ -1922,7 +1924,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Every timer it has (50 at most) read, and each said or written; an ordinary turn's end writes none.
     rows: { read: 120, written: 210 },
     summary:
-      "{process, session? | live?, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by the session a runner started it for or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
+      "{process, live?, noRule?, timers: [{id, words?, was?, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by its token's session or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. On a person's computer or in their codespace they're kept only with `noRule`, that no data rule covers the conversation (409 without). githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
   },
   {
     aspect: "goal",

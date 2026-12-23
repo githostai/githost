@@ -481,6 +481,8 @@ export interface ProfileSessions {
   readonly waitsToStart: number | null;
   /** What the start by hand that waits asked; null when none does. */
   readonly waitsOn: Session.WaitsOn | null;
+  /** The owners of its organization have heard that it waits. */
+  readonly ownersTold: boolean;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -1615,6 +1617,7 @@ async function profileOf(
             yourLogin: list.yourLogin,
             waitsToStart: list.waitsToStart,
             waitsOn: list.waitsOn,
+            ownersTold: list.ownersTold,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null
