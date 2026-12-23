@@ -262,7 +262,16 @@ export function received(
 }
 
 const isLfsTold = (v: unknown): v is LfsTold =>
-  isRecord(v) && typeof v.files === "number" && typeof v.bytes === "number";
+  isRecord(v) &&
+  typeof v.files === "number" &&
+  typeof v.bytes === "number" &&
+  listOf(isLfsNamed)(v.named);
+
+const isLfsNamed = (v: unknown): v is readonly [string, number] =>
+  Array.isArray(v) &&
+  v.length === 2 &&
+  typeof v[0] === "string" &&
+  typeof v[1] === "number";
 
 /** One githost token found (leaked.rs Found): its holder, its hash and where, never its text. */
 const isTokensFound = (v: unknown): v is TokensFound =>

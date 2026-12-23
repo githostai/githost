@@ -38,6 +38,8 @@ import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeLfs } from "../lfs/lfs-http.ts";
+import * as LfsSql from "../lfs/lfs-sql.ts";
 import { routeImages } from "../images/images-http.ts";
 import * as ImagesSql from "../images/images-sql.ts";
 import { routeDeployments } from "../deployments/deployments-http.ts";
@@ -180,6 +182,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
   ...ImagesSql.migrations,
+  ...LfsSql.migrations,
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
@@ -260,6 +263,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "secret-scanning": routeSecretScanning,
   releases: routeReleases,
   images: routeImages,
+  lfs: routeLfs,
   deployments: routeDeployments,
   environments: routeDeployments,
   watches: routeWatches,
