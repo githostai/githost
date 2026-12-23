@@ -138,6 +138,8 @@ interface Take {
    * carried into the update's own pack.
    */
   readonly borrowed: readonly string[];
+  /** The repository `theirs` is in, when it isn't this one. */
+  readonly from?: number | undefined;
   /**
    * The base is no branch of this repository's, so what it brings is held to the caller's paths too. One
    * here was judged as it was pushed.
@@ -270,6 +272,7 @@ async function takeIn(
         verdict: judged.verdict,
         forced: rebase,
         skipped: allowed.skipped,
+        from: take.from,
         conflicts: "merge conflict between base and head",
       }),
     );
