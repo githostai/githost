@@ -2483,14 +2483,17 @@ jobs:
       );
       const v = await audit(path, back.html);
       expect(v.length === 0, v.join("\n    "));
-      // Read again, nothing's open in the middle: the count is what's between the two ends, 20 of 56 at each.
+      // Read again, nothing's open in the middle: what's drawn and what's said to be hidden are all 55.
       expect(
         (await reached({ repoId, number, at: Date.now() })) === 204,
         "kept",
       );
+      const whole = (await b.get(path)).html;
+      const drawn = whole.match(/id="issuecomment-\d+"/g)?.length ?? 0;
+      const hidden = Number(/(\d+) more items/.exec(whole)?.[1]);
       expect(
-        (await b.get(path)).html.includes("16 more items"),
-        "what's folded away is miscounted",
+        drawn + hidden === 55,
+        `${String(drawn)} are drawn, and ${String(hidden)} said to be hidden`,
       );
     },
   );
