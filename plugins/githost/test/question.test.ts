@@ -402,3 +402,20 @@ void test("turned off while a question waits, a yes from githost no longer count
   await settled();
   assert.deepEqual(g.over, [["q1", "only_there"]]);
 });
+
+void test("a person's own tool for answering isn't offered before githost has said whose session it is", async () => {
+  let offer: Hook | undefined;
+  register((event: string, a: unknown, b?: unknown): void => {
+    if (event !== "tool.offer") return;
+    const { tool } = a as { tool: unknown };
+    if (
+      tool instanceof RegExp &&
+      tool.test("mcp__claude_ai_x__answer_question")
+    )
+      offer = b as Hook;
+  });
+  const answer = await offer?.(bareHost(), {}, async () => ({
+    isOffered: true,
+  }));
+  assert.deepEqual(answer, { isOffered: false });
+});

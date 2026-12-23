@@ -3611,6 +3611,7 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.check",
       "tool.offer",
+      "tool.offer",
       "tool.run",
       "tool.run",
       "tool.run",
@@ -3640,7 +3641,9 @@ void describe("in Claude Code", () => {
         step = a as StepHook;
       else if (typeof a === "function")
         hooks.set(event, { matcher: undefined, hook: a as Hook });
-      else if (b !== undefined) hooks.set(event, { matcher: a, hook: b });
+      // The other is for a person's own tool (question.test.ts).
+      else if (b !== undefined && !(a["tool"] instanceof RegExp))
+        hooks.set(event, { matcher: a, hook: b });
     }
     register(on);
 

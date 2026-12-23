@@ -92,6 +92,8 @@ export interface Stub {
   readonly questions: StubQuestion[];
   /** Every `carry_question` but `here`, kept or refused: what left the computer. */
   readonly carried: Record<string, unknown>[];
+  /** Every answer given with a person's chat tool. */
+  readonly chatAnswers: Record<string, unknown>[];
   /** The person's answer, as githost keeps it: the waiting take hears of it. `digest`: other words than were asked. */
   answer(
     question: string,
@@ -115,6 +117,7 @@ export async function startStub(
     leaseMs?: number;
     shared?: boolean;
     runner?: boolean;
+    computer?: boolean;
   } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
@@ -148,6 +151,7 @@ export async function startStub(
   const commits: Record<string, unknown>[] = [];
   const questions: StubQuestion[] = [];
   const carried: Record<string, unknown>[] = [];
+  const chatAnswers: Record<string, unknown>[] = [];
   let runnersToken = false;
   let answered = false;
   let newest = 0;
@@ -321,6 +325,12 @@ export async function startStub(
         },
         required: ["native_id", "machine_id", "machine_name"],
       },
+    },
+    {
+      name: "answer_question",
+      description:
+        "A person's answer to what an agent of theirs asks, in a chat.",
+      inputSchema: { type: "object", properties: {} },
     },
     ...["carry_question"].map((name) => ({
       name,
@@ -509,6 +519,19 @@ export async function startStub(
             // As githost has it: a window names its generation, and only a runner's own token does without.
             if (a.live === undefined && !runnersToken)
               return text({ moved: true });
+            // On a person's computer, only where Claude Code has said that no data rule applies.
+            if (opts.computer === true && a.no_data_rule !== true) {
+              const no = {
+                status: 409,
+                error: "What's said there stays there",
+                type: "stays-there",
+              };
+              return {
+                isError: true,
+                structuredContent: no,
+                content: [{ type: "text", text: JSON.stringify(no) }],
+              };
+            }
             const had = questions.find((q) => q.args.step === o.step);
             const q = had ?? {
               id: "q" + String(questions.length + 1),
@@ -528,6 +551,10 @@ export async function startStub(
           }
           if (q !== undefined) q.over ??= String(a.how);
           return text({ over: true });
+        }
+        if (m.params?.name === "answer_question") {
+          chatAnswers.push(a);
+          return text({ answered: true });
         }
         if (m.params?.name === "send") {
           sent.push(a);
@@ -660,6 +687,7 @@ export async function startStub(
     commits,
     questions,
     carried,
+    chatAnswers,
     answer(question, allow, words, digest) {
       const q = questions.find((x) => x.id === question);
       if (q === undefined) throw new Error(`no question ${question}`);

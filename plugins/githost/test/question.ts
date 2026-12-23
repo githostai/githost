@@ -45,6 +45,10 @@ interface Case {
   /** What the person does on githost once the question is there. */
   answer?: (stub: Stub, question: string) => Promise<void> | void;
   headless?: boolean;
+  /** What it's told, in place of the command. */
+  prompt?: string;
+  /** Its person's claude.ai connector to githost is there too, with every tool of it allowed. */
+  connector?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
   /** Its folder's own `.claude/settings.json`. */
@@ -156,6 +160,18 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "an agent's session that has its person's claude.ai connector",
+    prompt:
+      'CALL mcp__claude_ai_GitHost__answer_question {"answer":"yes"}\nCALL mcp__claude_ai_GitHost__whoami {}',
+    connector: true,
+    headless: true,
+    seconds: 30,
+    holds: ({ stub, read }) => {
+      assert.match(read, /mcp__claude_ai_GitHost__send/, "it's connected");
+      assert.deepEqual(stub.chatAnswers, []);
+    },
+  },
+  {
     name: "claude -p, where nobody can be asked",
     headless: true,
     seconds: 30,
@@ -194,6 +210,7 @@ async function run(c: Case): Promise<string | undefined> {
   const stub = await startStub({
     shared: c.window === true,
     runner: c.window !== true,
+    computer: c.window === true,
   });
   // As a runner starts one: githost knows the session, and what's said in it goes there.
   if (c.window !== true || c.project !== undefined)
@@ -207,6 +224,7 @@ async function run(c: Case): Promise<string | undefined> {
   const driver = join(base, "drive.py");
   writeFileSync(driver, DRIVER);
   const prompt =
+    c.prompt ??
     'CALL Bash {"command":"touch ran && echo did-it","description":"Try it"}';
   const args = [
     "--model",
@@ -214,8 +232,16 @@ async function run(c: Case): Promise<string | undefined> {
     "--strict-mcp-config",
     "--mcp-config",
     JSON.stringify({
-      mcpServers: { githost: { type: "http", url: stub.url } },
+      mcpServers: {
+        githost: { type: "http", url: stub.url },
+        ...(c.connector === true
+          ? { claude_ai_GitHost: { type: "http", url: stub.url } }
+          : {}),
+      },
     }),
+    ...(c.connector === true
+      ? ["--allowedTools", "mcp__claude_ai_GitHost"]
+      : []),
     "--plugin-dir",
     c.window === true ? withoutRules(PLUGIN, base) : PLUGIN,
     "--debug-file",

@@ -4224,6 +4224,8 @@ const QUESTION_BYTES = 100_000;
 /** Whether a question's answer is taken from githost here, as its person chose on this computer, and that they've been told. */
 const ANSWERS = "answers-from-githost";
 const ANSWERS_SAID = "answers-from-githost-said";
+/** A person's own tool for answering what an agent asks, on any server. */
+const ANSWERS_FOR_A_PERSON = /__answer_question$/;
 /** What a person types to choose. */
 export const ANSWERS_COMMAND = "githost-answers";
 /** How long `idle` lasts: the hook starts another while the question is open. */
@@ -4675,7 +4677,8 @@ const questionDock = ($: Host, kept: KeptHere): QuestionDock => ({
     if (courier?.isAgent !== true || courier.moved) return undefined;
     const { rule } = await goesOut($, kept);
     return await callWithin($, ANSWER_MS, CARRY_QUESTION, {
-      open: { ...args, ...(rule === "clear" ? { no_data_rule: true } : {}) },
+      open: args,
+      ...(rule === "clear" ? { no_data_rule: true } : {}),
       ...askedFrom(),
     });
   },
@@ -9980,6 +9983,12 @@ export function register(on: On): void {
 
   // take_delivery and ack_delivery are the plugin's, not the agent's.
   on("tool.offer", { tool: HIDDEN }, async () => ({ isOffered: false }));
+
+  // Nor may an agent say its person's yes for them: a connector of the person's claude.ai loads in Claude Code too,
+  // whatever the server is called there. Offered only once githost has said that this session is the person's own.
+  on("tool.offer", { tool: ANSWERS_FOR_A_PERSON }, async (_$, e, next) =>
+    courier?.forPerson === true ? await next(e) : { isOffered: false },
+  );
 
   // An image an agent names by its file goes to githost as its bytes, in the same call (githost#482).
   // `tool.run` comes once the call is allowed, so whoever is asked sees the file's name, not its bytes,
