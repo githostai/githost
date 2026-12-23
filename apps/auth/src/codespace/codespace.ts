@@ -373,8 +373,8 @@ interface CodespaceVal extends CodespaceSettings {
 
 /**
  * GET /codespaces/use: whether a person may make one on a repository now, as its owner answers. `setupUnasked`:
- * its setup runs without asking them, since the repository is their own or an organization's they're a member of,
- * and no fork. Anybody else's is a stranger's code, whatever role they hold there.
+ * its setup runs without asking them, since everyone its files came from is them or an organization they're in
+ * (repo's starts-from.ts, as for an agent). Anybody else's is a stranger's code, whatever role they hold there.
  */
 type CodespaceUse =
   | { readonly may: true; readonly setupUnasked: boolean }

@@ -54,8 +54,8 @@ The form asks for:
   reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
   be brought, they go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
-  commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
-  organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
+  commands run once, when the codespace is made. For somebody else's repository, or a fork of one,
+  this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
   and tells you how to run it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
