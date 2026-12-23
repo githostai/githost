@@ -97,7 +97,7 @@ const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. The same checks as the REST API: a fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and can delete it (delete_repository) while it's still its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
