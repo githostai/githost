@@ -7,7 +7,7 @@
 //
 // Subrequests: the engine's blobs for DEVCONTAINER_PATHS (1); only when neither is there, the
 // `.devcontainer` folder's tree (1) and the first named one's blob (1). At most 3, whatever the
-// repository holds.
+// repository holds; and at most 4 more for whose files they are, for an agent (starts-from.ts).
 import type { CodeActions } from "@githost/engine/contract";
 import {
   DEVCONTAINER_FOLDER,
@@ -20,9 +20,11 @@ import {
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import { canNow } from "../repo/can.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as StartsFrom from "./starts-from.ts";
 
 /** The most entries of `.devcontainer/` looked through for a named config: a folder of a few configs. */
 const FOLDER_MAX = 200;
@@ -138,16 +140,8 @@ async function devcontainer(
  * read: the file goes into its machine alone, which clones the repository anyway, and who may start it was judged at
  * the start with the starter's own claims.
  *
- * Applied only where the agent's owner owns the repository and it isn't a fork; anywhere else it's withheld, with a note
- * (lib's withheld). The file's commands run as the agent before it has read anything, and its login
- * reaches the rest of its owner's work. That someone may write here doesn't show they trust it: an
- * owner gives a role on their repository to anyone, with nothing for them to accept, so a stranger
- * could give it to have their commands run. A fork's files are its parent's, whoever made the fork, and
- * telling a fork of the owner's own repository apart would take asking the parent whose it is.
- *
- * What it rests on: whoever can write the default branch of the owner's own repository has their commands
- * run as the agent, as on Codespaces; and nobody can hand someone a repository today. A transfer, when there
- * is one, has to need the new owner's acceptance, or a stranger could hand one over with such a file in it.
+ * Applied only where the agent's owner accepted everyone the file came from (StartsFrom.stranger); anywhere else
+ * it's withheld, with a note that says whose it is (lib's withheld).
  */
 async function devcontainerFor(
   access: Repo.ContextAccess,
@@ -158,9 +152,16 @@ async function devcontainerFor(
   await canNow(access, agent, "contents:read", {}, chain);
   const start = await devcontainer(access, agent.accountId, asked);
   if (start === null) return null;
-  const { ownerId, parentId } = access.context.entity;
-  if (agent.ownerId !== ownerId) return withheld(start, "other");
-  return parentId === null ? start : withheld(start, "fork");
+  const { context } = access;
+  const why = await StartsFrom.stranger(
+    { tenantId: context.entity.tenantId, above: ForksOps.above(context) },
+    agent.ownerId ?? agent.accountId,
+    {
+      directory: context.directory,
+      hasMember: (orgId, id) => context.ports.tenant.hasMember(orgId, id),
+    },
+  );
+  return why === null ? start : withheld(start, why);
 }
 
 /**

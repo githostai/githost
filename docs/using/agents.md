@@ -601,6 +601,16 @@ On a Mac or on Linux, with Homebrew:
 brew install githostai/tap/githost-runner
 ```
 
+On a Mac or on Linux, without Homebrew:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh
+```
+
+That checks the newest release's download against its sums and puts `githost-runner` in `~/.local/bin`, with no
+administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it. For Claude Code's sandbox on Linux,
+install `bubblewrap` and `socat` yourself.
+
 On Windows, in PowerShell:
 
 ```powershell
@@ -620,9 +630,8 @@ Homebrew checks the download against the sum in its formula. To check for yourse
 gh attestation verify githost-runner-<version>-<kind>.tar.gz -R githostai/githost   # .zip on Windows
 ```
 
-Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
-use Homebrew: a file downloaded in a browser has to be signed before a Mac will open it, and one installed by Homebrew
-doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
+On a Mac, use one of the commands: a file downloaded in a browser has to be signed before a Mac will open it, and one
+that Homebrew or `curl` downloaded doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
 `cargo build --release --locked -p githostd`.
 
 ### Give a project's agents another account
@@ -648,7 +657,7 @@ there overrides yours. If you move or rename the project's folder, join again th
 
 ### Update githost-runner
 
-Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the
+Run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between jobs, the running `githost-runner` goes on as the
 new version, however you run it, and agents already running carry on. It never fetches an
 update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
 once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Computers**
@@ -676,7 +685,8 @@ want. When the disk is nearly full, githost-runner starts no agent, and names th
 of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
 is and what was found there that's saved nowhere else, for you and nobody else.
 
-Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux, or
+delete `~/.local/bin/githost-runner` if you installed it with `curl`. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it

@@ -58,8 +58,8 @@ import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
-import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, ordinal, pullAction } from "../../../../../lib/collab-forms";
-import { agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
+import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -374,7 +374,8 @@ const qe = pull.merge_queue_entry;
 const queueReady = !!pull.merge_queue_required && !pull.draft && pull.mergeable !== false && !(pull.merge_blockers ?? []).some((b) => b.scope === "pull" && b.rule !== "strict");
 // Merging now would skip some of the base's rule: the viewer may, but nothing here calls it ready.
 const met = can.can_merge.ok && (pull.merge_bypass ?? []).length === 0;
-// Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`).
+// Nothing about the pull request holds it, whoever may merge it (MergeBox's `free`). A check still running, or failed,
+// that no rule requires holds nothing either, but the box doesn't call it ready, so its icon isn't green.
 const clear = met || (repo.archived !== true && !pull.draft && pull.mergeable === true && pull.merge_blockers?.length === 0);
 // The roll-up is there only where there are more checks than one page of them.
 const running = checksRollup?.state === "pending" || (checks?.check_runs ?? []).some((r) => r.status !== "completed") || (status?.statuses ?? []).some((x) => x.state === "pending");
@@ -393,7 +394,7 @@ const stands = pull.merged ? "Merged" : pull.state === "closed" ? "Closed" : qe 
 // "It joins the queue" isn't so any more once it has merged, nor "1st in line" once it's been put out.
 const past = note?.kind === "ok" && (pull.merged ? !/^(?:Merged|Deleted|This was already merged) /.test(note.text) : !queueAnswerHolds(note.text, { place: qe ? ordinal(qe.position) : undefined, waiting: (pull.auto_merge ?? null) !== null }));
 const boxNote = past ? null : note;
-const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && (clear || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
+const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : counting.some((r) => r.state === "CHANGES_REQUESTED") || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.

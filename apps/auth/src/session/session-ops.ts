@@ -1742,6 +1742,8 @@ async function keptDays(
 /**
  * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
  * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ * `pressed`: the wake is all they asked for (Wake, or Start it again), so its computer gives the agent words to
+ * carry on with, whatever stopped it (githost#844). One told of a change hears that from its line instead.
  */
 async function enqueueWake(
   access: RunnerAccess,
@@ -1749,8 +1751,13 @@ async function enqueueWake(
   by: Pick<Principal, "id" | "login">,
   {
     asked,
+    pressed,
     cut,
-  }: { readonly asked: boolean; readonly cut?: string | undefined },
+  }: {
+    readonly asked: boolean;
+    readonly pressed?: boolean | undefined;
+    readonly cut?: string | undefined;
+  },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1781,6 +1788,7 @@ async function enqueueWake(
         agent: jobAgentOf(context, agent),
         session: session.id,
         by: by.login,
+        ...(pressed === true ? { pressed: true as const } : {}),
         ...(cut === undefined ? {} : { cut }),
       },
       agentId: agent.accountId,
@@ -4536,7 +4544,10 @@ async function wakeHeld(
   by: Pick<Principal, "id" | "login">,
   was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by, was);
+  await enqueueWake(access, live, by, {
+    asked: was.asked,
+    pressed: was.asked,
+  });
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -6183,7 +6194,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by, { asked: true });
+    await enqueueWake(access, live, by, { asked: true, pressed: true });
   } catch (error) {
     throw refusalOf(error);
   }

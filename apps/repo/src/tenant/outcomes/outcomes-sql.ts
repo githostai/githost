@@ -1,13 +1,16 @@
-// The Tenant's outcomes aspect's table (migrations/outcomes): each issue a merge closed, kept 9 days.
+// The Tenant's outcomes aspect's tables (migrations/outcomes): each issue a merge closed, and what a
+// closed one offers to try, kept 9 days.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/outcomes/0001-tables.sql";
+import migration0002 from "../../../migrations/outcomes/0002-offers.sql";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as ReachSql from "../reach/reach-sql.ts";
-import type { Outcome } from "./outcomes.ts";
+import type { Offer, Outcome } from "./outcomes.ts";
 
 const outcomesMigrations: readonly Migration[] = [
   { aspect: "outcomes", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "outcomes", version: 2, name: "offers", sql: migration0002 },
 ];
 
 /** An issue a merge closed; the same (repository, issue, pull request) again changes nothing. */
@@ -25,7 +28,7 @@ function insert(sql: SqlStorage, o: Outcome): void {
     .toArray();
 }
 
-/** An issue opened again: nothing it was closed by counts as done any more. */
+/** An issue opened again: nothing it was closed by counts as done any more, nor what it offered. */
 function reopened(sql: SqlStorage, repoId: number, issue: number): void {
   sql
     .exec(
@@ -34,6 +37,7 @@ function reopened(sql: SqlStorage, repoId: number, issue: number): void {
       issue,
     )
     .toArray();
+  removeOffer(sql, repoId, issue);
 }
 
 /** An outcome as SQL answers it: a row type, as exec wants one. */
@@ -52,13 +56,7 @@ type OutcomeRow = {
  */
 function newest(
   sql: SqlStorage,
-  q: {
-    readonly since: number;
-    readonly scan: number;
-    readonly rank: ReachSql.RankSql;
-    readonly least: number;
-    readonly granted: readonly number[] | null;
-  },
+  q: Reading & { readonly since: number; readonly scan: number },
 ): { readonly rows: Outcome[]; readonly scanned: number } {
   const window = sql
     .exec<OutcomeRow>(
@@ -69,10 +67,26 @@ function newest(
     )
     .toArray();
   if (window.length === 0) return { rows: [], scanned: 0 };
+  return { rows: shown(sql, window, q), scanned: window.length };
+}
+
+/** Whom a read is for: their rank as SQL over the `repos` row `r`, the least that reads, and their grant's repositories. */
+interface Reading {
+  readonly rank: ReachSql.RankSql;
+  readonly least: number;
+  readonly granted: readonly number[] | null;
+}
+
+/** Of `window`, those in a repository the reader may read now, their issue not deleted since. */
+function shown<T extends { readonly repoId: number; readonly issue: number }>(
+  sql: SqlStorage,
+  window: readonly T[],
+  q: Reading,
+): T[] {
   const repoIds = [...new Set(window.map((o) => o.repoId))].filter(
     (id) => q.granted === null || q.granted.includes(id),
   );
-  if (repoIds.length === 0) return { rows: [], scanned: window.length };
+  if (repoIds.length === 0) return [];
   // Placeholders, not json_each: at most `scan` of them, and each json_each value is a row read.
   const readable = new Set(
     sql
@@ -89,20 +103,130 @@ function newest(
       .toArray()
       .map((r) => r.repoId),
   );
+  // Not those deleted since: they come back with their issue (deleted-issues).
+  return window.filter(
+    (o) =>
+      readable.has(o.repoId) &&
+      DeletedIssuesSql.select(sql, o.repoId, o.issue) === undefined,
+  );
+}
+
+const OFFER_COLUMNS =
+  "repo_id AS repoId, issue, title, opened_by AS openedBy, closed_at AS closedAt, " +
+  "author_id AS authorId, words, href, image, image_alt AS imageAlt";
+
+/** An offer as SQL answers it: a row type, as exec wants one. */
+type OfferRow = {
+  readonly repoId: number;
+  readonly issue: number;
+  readonly title: string;
+  readonly openedBy: number;
+  readonly closedAt: number;
+  readonly authorId: number;
+  readonly words: string;
+  readonly href: string;
+  readonly image: string | null;
+  readonly imageAlt: string | null;
+};
+
+function offerOf({ image, imageAlt, ...row }: OfferRow): Offer {
   return {
-    // Not those deleted since: they come back with their issue (deleted-issues).
-    rows: window.filter(
-      (o) =>
-        readable.has(o.repoId) &&
-        DeletedIssuesSql.select(sql, o.repoId, o.issue) === undefined,
-    ),
-    scanned: window.length,
+    ...row,
+    image: image === null ? null : { src: image, alt: imageAlt ?? "" },
   };
 }
 
-/** A page of those closed before `cutoff`, oldest first: how many went. */
+/** What a closed issue offers to try, in place of what it did. */
+function putOffer(sql: SqlStorage, o: Offer): void {
+  sql.exec(
+    "INSERT INTO offers (repo_id, issue, title, opened_by, closed_at, author_id, words, href, image, image_alt) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET title = excluded.title, " +
+      "closed_at = excluded.closed_at, author_id = excluded.author_id, words = excluded.words, " +
+      "href = excluded.href, image = excluded.image, image_alt = excluded.image_alt",
+    o.repoId,
+    o.issue,
+    o.title,
+    o.openedBy,
+    o.closedAt,
+    o.authorId,
+    o.words,
+    o.href,
+    o.image?.src ?? null,
+    o.image?.alt ?? null,
+  );
+}
+
+/** What the issue offers now: undefined where it offers nothing. */
+function selectOffer(
+  sql: SqlStorage,
+  repoId: number,
+  issue: number,
+): Offer | undefined {
+  const [row] = sql
+    .exec<OfferRow>(
+      "SELECT " +
+        OFFER_COLUMNS +
+        " FROM offers WHERE repo_id = ? AND issue = ?",
+      repoId,
+      issue,
+    )
+    .toArray();
+  return row === undefined ? undefined : offerOf(row);
+}
+
+function removeOffer(sql: SqlStorage, repoId: number, issue: number): void {
+  sql.exec("DELETE FROM offers WHERE repo_id = ? AND issue = ?", repoId, issue);
+}
+
+/**
+ * What there is to try from the issues closed after `since`: of the newest `scan` the reader opened and
+ * the newest `scan` anybody did, those the reader may read, the reader's own first, then the newest.
+ * `whole` where neither range had more than it read.
+ */
+function toTry(
+  sql: SqlStorage,
+  q: Reading & {
+    readonly since: number;
+    readonly scan: number;
+    readonly reader: number;
+  },
+): { readonly rows: Offer[]; readonly whole: boolean } {
+  const all = sql
+    .exec<OfferRow>(
+      "SELECT " +
+        OFFER_COLUMNS +
+        " FROM offers INDEXED BY offers_closed WHERE closed_at > ? ORDER BY closed_at DESC LIMIT ?",
+      q.since,
+      q.scan,
+    )
+    .toArray();
+  if (all.length === 0) return { rows: [], whole: true };
+  const whole = all.length < q.scan;
+  // The newest of anybody's are all there are, or the reader's own may lie past them.
+  const own = whole
+    ? []
+    : sql
+        .exec<OfferRow>(
+          "SELECT " +
+            OFFER_COLUMNS +
+            " FROM offers INDEXED BY offers_opened WHERE opened_by = ? AND closed_at > ? " +
+            "ORDER BY closed_at DESC LIMIT ?",
+          q.reader,
+          q.since,
+          q.scan,
+        )
+        .toArray();
+  // Each range is newest first already, and `own` holds the reader's newest where `all` isn't the whole.
+  const window = [
+    ...(whole ? all.filter((o) => o.openedBy === q.reader) : own),
+    ...all.filter((o) => o.openedBy !== q.reader),
+  ];
+  return { rows: shown(sql, window, q).map(offerOf), whole };
+}
+
+/** A page of each table's closed before `cutoff`, oldest first: how many went of whichever had more. */
 function prune(sql: SqlStorage, cutoff: number, limit: number): number {
-  return sql
+  const outcomes = sql
     .exec(
       "DELETE FROM outcomes WHERE rowid IN (SELECT rowid FROM outcomes INDEXED BY outcomes_closed " +
         "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
@@ -110,10 +234,25 @@ function prune(sql: SqlStorage, cutoff: number, limit: number): number {
       limit,
     )
     .toArray().length;
+  const offers = sql
+    .exec(
+      "DELETE FROM offers WHERE rowid IN (SELECT rowid FROM offers INDEXED BY offers_closed " +
+        "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
+      cutoff,
+      limit,
+    )
+    .toArray().length;
+  return Math.max(outcomes, offers);
 }
 
 function any(sql: SqlStorage): boolean {
-  return sql.exec("SELECT 1 FROM outcomes LIMIT 1").toArray().length > 0;
+  return (
+    sql
+      .exec(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM outcomes) OR EXISTS (SELECT 1 FROM offers)",
+      )
+      .toArray().length > 0
+  );
 }
 
 export {
@@ -122,5 +261,9 @@ export {
   newest,
   outcomesMigrations as migrations,
   prune,
+  putOffer,
+  removeOffer,
+  selectOffer,
   reopened,
+  toTry,
 };
