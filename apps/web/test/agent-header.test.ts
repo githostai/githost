@@ -48,6 +48,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
     claudeLogin: null,
   },
   goal: null,
+  goalKnown: true,
   halt: null,
   unavailable: false,
   retired: null,
@@ -75,6 +76,7 @@ const seen = (over: Partial<HeaderFacts>) =>
 
 void test("says nothing of an agent whose sessions the viewer can't read, unless it's stopped", () => {
   assert.equal(seen({}).stateKnown, false);
+  assert.equal(seen({}).stands, null);
   const head = seen({ unavailable: true });
   assert.equal(head.stateKnown, true);
   assert.equal(head.state.label, "Not available");
@@ -94,7 +96,10 @@ void test("says who stopped it and when to whoever is told", () => {
 });
 
 void test("a retired agent reads Retired, stopped or not", () => {
-  assert.equal(seen({ unavailable: true, retired: {} }).state.label, "Retired");
+  assert.equal(
+    seen({ unavailable: true, retired: { at: 3 } }).state.label,
+    "Retired",
+  );
 });
 
 /** Its last session, ended by ada at 1,000. */
@@ -347,6 +352,8 @@ void test("its box says when it reads what's written: working, resting, and noth
   const held = {
     words: { head: "Waiting", line: "" },
     yours: true,
+    who: "ada",
+    waitsOn: "somebody" as const,
     didnt: false,
   };
   assert.equal(
@@ -572,6 +579,54 @@ void test("a start held on its person's codespace says what to do to them, and o
     assert.equal(shut.held?.yours, reason === "locked");
     assert.deepEqual(shut.state.held, { didnt: false });
   }
+});
+
+void test("asleep on a computer that's off, its wake waits for as long as that takes (githost#932)", () => {
+  const s: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 5,
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+  };
+  const machineHeld = {
+    person: 1,
+    on: "computer" as const,
+    reason: "offline" as const,
+    machine: { name: "c1", displayName: "studio" },
+    since: 5,
+  };
+  const of = (lost: HeaderFacts["lost"]) =>
+    headerOf(
+      facts({
+        lost,
+        machineHeld,
+        sessions: {
+          sessions: [s],
+          compact: { state: "asleep", since: 5, session: s.id },
+          live: s,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 9 },
+      [],
+    );
+  const head = of(null);
+  assert.equal(
+    head.held?.words.line,
+    "Waiting for you to start studio: turn it on and run githost-runner there. It carries on by itself then.",
+  );
+  assert.equal(waitsFor(head), "scout reads this once studio is back.");
+  // It went offline without a word: the page says that, and that it may move.
+  const lost = of({ computer: "studio", since: 5, movesAt: 900 });
+  assert.equal(lost.held, null);
+  assert.equal(
+    waitsFor(lost),
+    "scout reads this when studio is back, or when it starts somewhere else.",
+  );
 });
 
 void test("asleep, with whom it asked having written back: it waits for them no more, and says when they wrote (githost#666)", () => {
@@ -824,11 +879,19 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
     yourLogin: false,
   };
   assert.equal(
-    seen({ goal: {}, neverRan: true, sessions }).state.label,
+    seen({
+      goal: { state: "working", stateAt: 1, setBy: "ada" },
+      neverRan: true,
+      sessions,
+    }).state.label,
     "Not started",
   );
   // Its sessions let go since, it did run.
-  assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
+  assert.equal(
+    seen({ goal: { state: "working", stateAt: 1, setBy: "ada" }, sessions })
+      .state.label,
+    undefined,
+  );
 });
 
 void test("writing to an agent that has never been at work starts it, and the box says so before it's sent (githost#813)", () => {
@@ -975,8 +1038,8 @@ void test("what its subagents are on: the few longest at work, each with where i
   assert.equal(tasksOf(null, "ada/scout", live, working), null);
 });
 
-void test("waiting for helpers it started, it says how many, in place of a task of its own", () => {
-  const live: AgentSession = {
+void test("under a message it read, with nothing taking its messages, nothing says it's still at work on them", () => {
+  const working: AgentSession = {
     ...endedSession,
     state: "running",
     since: 1_000,
@@ -984,57 +1047,14 @@ void test("waiting for helpers it started, it says how many, in place of a task 
     endedWhy: null,
     stopCause: null,
     usage: {
-      activity: "idle",
+      activity: "working",
       activitySince: 3_000,
       reportedAt: 8_000,
-      waits: "started",
-      started: { count: 2, kind: "helper" },
+      waits: null,
+      started: null,
       wakeAt: null,
       models: [],
     },
-  };
-  const { resting } = headerOf(
-    facts({
-      resting: {
-        kind: "waiting",
-        clauses: [
-          {
-            kind: "background",
-            words: "for a task of its own to finish",
-            from: null,
-            pre: "",
-            on: null,
-            after: "",
-            at: null,
-            answerAt: null,
-          },
-        ],
-        since: 3_000,
-        asking: null,
-        asked: null,
-        wroteBack: null,
-      },
-      sessions: {
-        sessions: [live],
-        compact: { state: "running", since: 1_000, session: "s1" },
-        live,
-        budget: null,
-        yourLogin: false,
-      },
-    }),
-    { id: 1, login: "ada" },
-    { fundedAt: null, now: 9_000 },
-    [],
-  );
-  assert.ok(resting?.kind === "waiting");
-  assert.deepEqual(
-    resting.clauses.map((c) => c.words),
-    ["for 2 helpers it started"],
-  );
-  // And under a message it read: with nothing taking its messages, nothing says it's still at work on them.
-  const working: AgentSession = {
-    ...live,
-    usage: { ...live.usage!, activity: "working" },
   };
   assert.equal(doingOf(working)?.working, true);
   assert.equal(doingOf({ ...working, unheardSince: 8_500 }), null);

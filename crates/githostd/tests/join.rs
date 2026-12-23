@@ -492,7 +492,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
 
     // Finished in another terminal: the one left open here ends by itself (#870).
-    let c = Computer::new("signs-in-elsewhere");
+    let c = Computer::new("elsewhere");
     claude(
         &c,
         "(sleep 3; touch signed-in; echo '{}' > claude/.claude.json) > /dev/null 2>&1 < /dev/null & exec sleep 55",

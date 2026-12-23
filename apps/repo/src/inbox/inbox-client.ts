@@ -500,6 +500,15 @@ async function inboxWakeLost(
   await callInbox(access, ref, "POST", "/lost");
 }
 
+/** `POST /person-said` (auth `person-said`): what a person said to the agent by a press (githost#918). */
+async function inboxPersonSaid(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.PersonSaid,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/person-said", body);
+}
+
 /** `POST /question-answered` (auth `question-answered`): whether the plugin that asked hears of it (githost#841). */
 async function inboxQuestionAnswered(
   access: Inbox.DomainAccess,
@@ -884,6 +893,7 @@ export {
   inboxLeft as left,
   inboxWaits as waits,
   inboxLetIn as letIn,
+  inboxPersonSaid as personSaid,
   inboxQuestionAnswered as questionAnswered,
   inboxWakeLost as wakeLost,
   inboxStats as stats,

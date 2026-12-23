@@ -12,7 +12,8 @@
 // HOLD_BYTES from where the page starts (`?offset=`, or `?latest=1` for the newest words), then stops
 // and links what comes after, so a page never grows with its session. `?before=` is the part that ends
 // where another starts, opened at its end: reading back, a page takes up where the last one began.
-import { LIVE_MS, notLive, paceMs, refusedMs } from "../lib/live-page";
+import { LIVE_MS, notLive, paceMs, refusedMs, update } from "../lib/live-page";
+import { localizeAll } from "../lib/local-times";
 import {
   createContext,
   Fragment,
@@ -25,7 +26,6 @@ import {
 } from "react";
 import { ICONS } from "../components/icons";
 import { lookOf } from "../components/states";
-import { agentWord } from "../lib/account/agent-state";
 import type { SessionTick } from "../lib/account/sessions";
 import type { SubagentSaid } from "../pages/-/read/subagent";
 import type { TranscriptRows } from "../lib/account/transcript-view";
@@ -1399,28 +1399,38 @@ export default function Transcript(p: Props) {
     // One loop for the page's life: it reads the session's first state, and stops itself once the session has ended.
   }, []);
 
-  // The page names the state too, server-rendered: the agent's header for its current session
-  // (#ah-state, in the agent's own words), the session's head for any other (#ss-state). Keep it true.
+  // The page names the state too, server-rendered. The session's head (#ss-state) says how the session is, which is
+  // known here. The agent's header (#ah-state) says how the agent stands, its goal and what's in its way included
+  // (lib's standing.ts), so that's read again, and once more when what its turn's end changed has settled.
   const shown = useRef({ state: p.state, resting: p.resting });
   useEffect(() => {
     if (state === shown.current.state && resting === shown.current.resting)
       return;
     shown.current = { state, resting };
-    const own = document.getElementById("ss-state");
-    const label = own ?? document.getElementById("ah-state");
-    if (label === null) return;
-    const said = own !== null ? { state } : agentWord(state, resting);
-    const l = lookOf(said.state, "session");
-    label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
-    label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${said.label ?? l.word ?? state}`;
-    if (own !== null) return;
-    // What the header said beside the old state (since when, on what, why it rests, Wake) was that state's.
-    for (const x of label.closest(".ah-state")?.children ?? [])
-      if (!x.contains(label)) (x as HTMLElement).hidden = true;
-    const why = document.querySelector<HTMLElement>(".ah-names .resting");
-    if (why !== null) why.hidden = true;
-    const wake = document.querySelector<HTMLElement>(".ah-wake");
-    if (wake !== null) wake.hidden = state !== "asleep";
+    const label = document.getElementById("ss-state");
+    if (label !== null) {
+      const l = lookOf(state, "session");
+      label.className = label.className.replace(/label-\w+/, `label-${l.v}`);
+      label.innerHTML = `<svg class="octicon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">${ICONS[l.icon]}</svg>${l.word ?? state}`;
+      return;
+    }
+    const again = async (): Promise<void> => {
+      const res = await fetch(location.href, {
+        credentials: "same-origin",
+        headers: { accept: "text/html" },
+      });
+      if (!res.ok) return;
+      const html = await res.text();
+      update(document, new DOMParser().parseFromString(html, "text/html"));
+      localizeAll(document);
+    };
+    // Unreachable for a moment, the header says when it was true: its time stands beside its word.
+    const reads = [1_000, 15_000].map((ms) =>
+      window.setTimeout(() => void again().catch(() => undefined), ms),
+    );
+    return () => {
+      for (const t of reads) window.clearTimeout(t);
+    };
   }, [state, resting]);
 
   // Where the page after this one starts, and when this one's last row was: an act between the two

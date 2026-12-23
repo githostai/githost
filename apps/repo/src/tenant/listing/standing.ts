@@ -3,7 +3,7 @@
 // the agent is with it as it's shown. The agent's own account has a reader of its own; what the row doesn't have is
 // `undefined` here, not known.
 import { isCause } from "@githost/lib/causes";
-import { asksNobody } from "@githost/lib/held-words";
+import { saysToAll } from "@githost/lib/held-words";
 import {
   standsOf,
   type StandingFacts,
@@ -59,8 +59,17 @@ const SESSION: Readonly<
 const noneTold = (r: RowFacts): null | undefined =>
   r.spendWithheld === true ? undefined : null;
 
+/** Whether its start is held on a codespace its person may no longer open: it's stuck, with nothing for them to answer. */
+const isShutOut = ({
+  on,
+  thing,
+}: Pick<Listing.Asks, "on" | "thing">): boolean =>
+  Listing.isHeldOn(on) && thing === "access-ended";
+
 function factsOf(r: RowFacts): StandingFacts<number> {
-  const { run, asks, held, incident } = r;
+  const { run, held, incident } = r;
+  const shutOut = r.asks !== null && isShutOut(r.asks) ? r.asks : null;
+  const asks = shutOut === null ? r.asks : null;
   const { resting, rests } = run;
   return {
     retired: r.retiredAt === null ? null : { at: r.retiredAt },
@@ -69,7 +78,9 @@ function factsOf(r: RowFacts): StandingFacts<number> {
     stopped: r.stop === null ? null : { at: r.stop.at },
     hold:
       incident === null
-        ? null
+        ? shutOut !== null
+          ? { cause: null, since: shutOut.at, until: null }
+          : null
         : {
             cause: isCause(incident.cause) ? incident.cause : null,
             since: incident.since,
@@ -83,7 +94,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
             since: asks.at,
             holds: asks.on === IN_SESSION,
             // A start held for a reason that's nobody's to act on, such as no room, or a codespace being set up.
-            forRoom: Listing.isHeldOn(asks.on) && asksNobody(asks.thing),
+            endsByItself: Listing.isHeldOn(asks.on) && saysToAll(asks.thing),
           },
     goal:
       held === null
@@ -107,7 +118,8 @@ function factsOf(r: RowFacts): StandingFacts<number> {
     // session's turns aren't told at all.
     turn:
       run.state === "running"
-        ? { in: resting === null, since: resting ?? run.since ?? 0 }
+        ? // When a turn began isn't told, only when the session came up.
+          { in: resting === null, since: resting }
         : undefined,
     unheardSince: run.state === "unheard" ? (run.since ?? 0) : null,
     writtenSince: held?.state === "idle" ? held.idleSince === null : undefined,
