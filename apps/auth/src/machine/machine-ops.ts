@@ -287,8 +287,9 @@ async function askPerson(
 
 /**
  * Their choice for this agent alone, else their answer for the machine, and which yes it is. Their own object is
- * asked (askAt, 1 call): a machine they've removed since ends a yes (githost#830). With a no it only hears that the agent is
- * at work there, and the no stands, as ending it would have the agent follow a later yes for the machine, and send what they'd refused.
+ * asked (askAt, 1 call): a machine they've removed since ends a yes (githost#830). With a no it only hears that the agent
+ * is at work there, so the machine is on their list while it's in use (githost#916), and the answer doesn't wait on it. The no
+ * stands, as ending it would have the agent follow a later yes for the machine, and send what they'd refused.
  */
 async function answerOf(
   access: Account.ContextAccess,
@@ -305,7 +306,11 @@ async function answerOf(
     );
   const before = choice();
   if (before?.answer === "machine") {
-    await askAt(access, agent, askedId, { machine, look: true, atWork: true });
+    try {
+      await askAt(access, agent, askedId, { machine, atWork: true });
+    } catch (error) {
+      console.error("machine: its person hasn't heard it's in use", error);
+    }
     return { ...UNASKED, answer: "machine" };
   }
   const chosenAt = before?.answer === "githost" ? before.at : undefined;

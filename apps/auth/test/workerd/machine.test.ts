@@ -332,7 +332,8 @@ describe("an agent's session on a person's own machine", () => {
     expect(await alone("machine")).toBe(200);
     expect(await remove(await person())).toBe(204);
     expect((await begin()).transcripts).toBe("machine");
-    expect(await list()).toEqual([]);
+    // The computer is on the list again all the same: it's in use (githost#916).
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
     const asAnotherAgent = await serviceSeal("auth", "machine", { for: AGENT });
     await call(PERSON, asAnotherAgent, "POST", "/machines/ask", {
       machine: MACHINE,
@@ -402,6 +403,12 @@ describe("an agent's session on a person's own machine", () => {
     }
     await begin("8c3fad85-4b5e-4f60-9bc2-3d4e5f607182");
     expect((await kept()).usedAt).toBeGreaterThan(past);
+    // That no needs nobody else: where the person's object fails, it's still the answer.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("ALTER TABLE MachineAnswer RENAME TO Away");
+    });
+    const alone = await begin("9d40be96-5c6f-4071-8cd3-4e5f60718293");
+    expect(alone.transcripts).toBe("machine");
   });
 
   it("counts an ended conversation resumed there as from when it began", async () => {

@@ -2621,7 +2621,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, when it was last used and by that agent, once in 15 minutes (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
     // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
-    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
+    // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
     rows: { read: 270, written: 7 },
   },
   {

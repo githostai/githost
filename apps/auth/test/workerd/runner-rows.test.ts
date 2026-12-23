@@ -12,7 +12,13 @@ import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Runner from "../../src/runner/runner.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
-import { construct, makeWorld, principalSeal, stubOf } from "./replay.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
 import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 
 const PERSON = ACCOUNTS.person;
@@ -72,17 +78,19 @@ async function world(
   });
 }
 
-/** One request at the person's Account, as the person signed in: its status and the rows it spent. */
+/** One request at the person's Account, as the person signed in unless `bearer` is another: its status and the rows it spent. */
 async function rowsOf(
   method: string,
   path: string,
   body: unknown,
+  bearer?: string | undefined,
 ): Promise<{ readonly status: number; readonly rows: Rows }> {
+  const seal = bearer ?? (await principalSeal("person", "session"));
   const count = await countRowsAt("person");
   const response = await stubOf("person").fetch("https://auth" + path, {
     method,
     headers: {
-      Authorization: "Bearer " + (await principalSeal("person", "session")),
+      Authorization: "Bearer " + seal,
       ...(body === null ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === null ? {} : { body: JSON.stringify(body) }),
@@ -146,19 +154,15 @@ describe("a person's computers and machines, beside one and at their caps", () =
   it("POST /machines/ask's first look at a new machine, at the cap", async () => {
     for (const machines of [1, Machine.MAX_MACHINES]) {
       await world(0, 0, machines);
-      const count = await countRowsAt("person");
-      await runInDurableObject(stubOf("person"), (_instance, state) => {
-        MachineSql.ensureMachine(
-          state.storage.sql,
-          PERSON,
-          { id: "new", name: "new" },
-          Date.now(),
-        );
-      });
-      const r = count();
-      const rows = { read: r.read, written: r.written };
+      const { status, rows } = await rowsOf(
+        "POST",
+        "/machines/ask",
+        { machine: { id: "new-machine", name: "new" }, atWork: true },
+        await serviceSeal("auth", "machine", { for: ACCOUNTS.agent }),
+      );
+      expect(status).toBe(200);
       console.log(
-        "MEASURED\tensureMachine beside " +
+        "MEASURED\tPOST /machines/ask beside " +
           String(machines) +
           "\t" +
           JSON.stringify(rows),
