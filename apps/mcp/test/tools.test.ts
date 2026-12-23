@@ -9101,8 +9101,17 @@ describe("the code tools", () => {
           comments: [{ body: "Three are open.", refused: null }],
         },
       ],
-      payload: { event: "schedule" },
     });
+    // Left out, as most of the answer, until it's asked for.
+    const payloadOf = (body: unknown) =>
+      at(body, "result", "structuredContent", "payload");
+    expect(payloadOf(r.body)).toBeUndefined();
+    const whole = await callTool(w, w.accounts.agent.token, "try_mod", {
+      repo: "mona/kiosk",
+      ...asked,
+      with_payload: true,
+    });
+    expect(payloadOf(whole.body)).toMatchObject({ event: "schedule" });
   });
 
   it("compare and pull_files cut long patches at 8,000 characters and drop highlighting", async () => {
