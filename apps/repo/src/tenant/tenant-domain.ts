@@ -598,6 +598,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("creator must be an id");
   if (body.restored !== undefined && typeof body.restored !== "boolean")
     return contract("restored must be a boolean");
+  if (body.judge !== undefined && typeof body.judge !== "boolean")
+    return contract("judge must be a boolean");
   if (body.guess !== undefined && typeof body.guess !== "boolean")
     return contract("guess must be a boolean");
   if (body.along !== undefined && !isInt(body.along))
@@ -610,6 +612,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     deletes: body.deletes,
     counted: body.counted,
     restored: body.restored,
+    judge: body.judge,
     guess: body.guess,
     along: body.along,
     creator: body.creator,
@@ -3046,6 +3049,8 @@ class TenantDomain extends DurableObject<Env> {
           });
         if (body.agent !== undefined)
           ReachOps.requireMayMake(access.context, body.agent);
+        if (body.judge === true)
+          return json({ reservationId: "", bytes: 0, warnings: [] });
         return json(
           storage.transactionSync(() => {
             UsageOps.prune(sql, now);
