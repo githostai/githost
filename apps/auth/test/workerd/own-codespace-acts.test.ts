@@ -1159,6 +1159,7 @@ describe("starting and stopping", () => {
     expect((await read(c.id))?.unsaved).toEqual(unsaved);
     expect(await told()).toHaveLength(before);
     await says({ ...unsaved, keptUp: true }, now + 30);
+    await says({ ...unsaved, keptUp: true }, now + 35);
     await says(null, now + 40);
     expect((await read(c.id))?.unsaved).toBeNull();
     const id = "codespace-unsaved:" + c.id + ":7";

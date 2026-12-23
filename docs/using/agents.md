@@ -1137,6 +1137,10 @@ pushed, how big it is, and the day githost deletes it, 30 days after somebody wh
   note inside, `About these files.txt`, says how to use them. Files that git ignores, such as `.env`, aren't in the ZIP: the note names them.
 - **Delete…** deletes it for good. githost has the only copy.
 
+Retiring an agent on githost's own machine also deletes the files that git ignores there, even if all its other work was
+saved. Before you retire it, choose **Open its machine** on its page and download any you need. On your computer or in a
+codespace, the agent's folder stays.
+
 Who can do either:
 
 - **A repository's work:** whoever retired the agent and the person it answers to, while they can read that

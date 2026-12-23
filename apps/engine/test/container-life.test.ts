@@ -1159,11 +1159,15 @@ void describe("an agent's container", () => {
     await settle();
     const said = { since, saved_at: w.savedAt, stopping: false };
     assert.deepEqual(w.saidUnsaved, [{ ...said, kept_up: false }]);
-    w.unsaved = null;
-    await w.tick();
-    await w.tick();
+    // It can be lost on its way after that, so it's said again now and then, and its end once more.
+    const again = Life.UNSAVED_AGAIN_MS / Life.CHECK_MS;
+    for (let i = 0; i < again; i++) await w.tick();
     await settle();
-    assert.deepEqual(w.saidUnsaved.slice(1), [null]);
+    assert.deepEqual(w.saidUnsaved.slice(1), [{ ...said, kept_up: false }]);
+    w.unsaved = null;
+    for (let i = 0; i < 3 * again; i++) await w.tick();
+    await settle();
+    assert.deepEqual(w.saidUnsaved.slice(2), [null, null]);
   });
 
   void it("says at the first failure that a codespace asked to stop hasn't, and after an hour that it's kept up", async () => {
@@ -1176,11 +1180,12 @@ void describe("an agent's container", () => {
     for (let i = 0; i < Life.KEPT_UP_MS / Life.CHECK_MS + 5; i++)
       await w.tick();
     await settle();
-    assert.deepEqual(w.saidUnsaved.slice(1), [{ ...stopping, kept_up: true }]);
+    assert.deepEqual(w.saidUnsaved.at(-1), { ...stopping, kept_up: true });
+    const n = w.saidUnsaved.length;
     w.unsaved = null;
     await w.tick();
     await settle();
-    assert.deepEqual(w.saidUnsaved.slice(2), [null]);
+    assert.deepEqual(w.saidUnsaved.slice(n), [null]);
     assert.deepEqual(w.signals, [15]);
   });
 

@@ -104,7 +104,7 @@ export const releasePayload = (
   s: Shaping,
   action: string,
   r: ReleaseFacts,
-  changes?: unknown,
+  changes?: Readonly<Record<string, unknown>>,
 ) => ({
   action,
   ...(changes !== undefined ? { changes } : {}),
