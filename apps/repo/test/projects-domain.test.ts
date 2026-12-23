@@ -1265,9 +1265,9 @@ describe("a Project", () => {
           login: "p4805/helper",
           owner,
           chain: [LEAVER],
-          credential: { kind: "agent" },
+          credential: { kind: "signed-in" },
           grantVersion: 0,
-        } as Principal,
+        },
       });
     const give = async (P: never, id: number, role: string) =>
       ok(

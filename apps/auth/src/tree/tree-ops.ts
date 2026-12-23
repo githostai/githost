@@ -1904,11 +1904,13 @@ async function workPage(
               attempt,
               "failed steps",
             );
+            // Nobody has these now but the retired agent: its creator is told, as of what nobody could take.
+            const kept = page.items.filter((x) => x.repoId === repoId).length;
             return {
               done: true,
-              handed: 0,
+              handed: kept,
               above: 0,
-              unreached: 0,
+              unreached: kept,
               failed: false,
             };
           }
@@ -1970,9 +1972,9 @@ function retiredNews(
       ? []
       : [
           unreached === 1
-            ? "1 item couldn't be handed to anyone and was left unassigned"
+            ? "1 item couldn't be handed to anyone, so nobody is on it now"
             : String(unreached) +
-              " items couldn't be handed to anyone and were left unassigned",
+              " items couldn't be handed to anyone, so nobody is on them now",
         ]),
     ...(moved === 0
       ? []

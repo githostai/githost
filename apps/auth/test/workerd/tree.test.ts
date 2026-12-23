@@ -1102,7 +1102,7 @@ describe("retiring an agent", () => {
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
       "mona/lead was retired: 2 open items were handed to you; 1 item couldn't be " +
-        "handed to anyone and was left unassigned; 1 agent it made reports to you now",
+        "handed to anyone, so nobody is on it now; 1 agent it made reports to you now",
     );
     // Ready for them, opening the work.
     expect(told[0]).toContain('"reason":"account"');
@@ -1273,7 +1273,7 @@ describe("retiring an agent", () => {
       .filter((body) => body.includes("was retired"));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
-      "mona/helper was retired: 1 item couldn't be handed to anyone and was left unassigned\"",
+      "mona/helper was retired: 1 item couldn't be handed to anyone, so nobody is on it now\"",
     );
     // Nothing of it is theirs to do.
     expect(told[0]).toContain('"reason":"state_change"');
@@ -1341,6 +1341,14 @@ describe("retiring an agent", () => {
     const settled = await state();
     expect(settled.tree.workPending).toBe(false);
     expect(settled.due).toEqual([]);
+    // What it left there is said, not passed over in silence.
+    const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((sent) => JSON.stringify(sent.body))
+      .filter((body) => body.includes("was retired"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain(
+      "mona/lead was retired: 1 item couldn't be handed to anyone, so nobody is on it now",
+    );
   });
 
   it("moves up a child that joins while a page of its children is being moved, whatever its id", async () => {

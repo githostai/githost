@@ -13,6 +13,8 @@ import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { service, TABLES, tenant } from "./access-set/made-up.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
 
 const PERSON = 11;
 /** Made by the person, then by it, then the new one. */
@@ -344,4 +346,53 @@ it("is given all of another owner's repositories, where that's all its maker has
       ),
   );
   expect(ranks).toEqual(["write", "write"]);
+});
+
+it("stays out of a repository it was taken out of before its maker's roles reached it", async () => {
+  const w = {
+    repos: [501, 502],
+    names: "all",
+    all: { [MAKER]: "write" },
+  } as const;
+  const { id, stub } = await world(w, "home");
+  const removed = await stub.fetch(
+    "https://tenant/reach/access/501/" + String(NEW),
+    {
+      method: "DELETE",
+      headers: {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "auth",
+            key: TEST_KEYS.authPrivate,
+            sub: {
+              kind: "user",
+              id,
+              login: "p" + String(id),
+              owner: null,
+              chain: [],
+              token: null,
+              session: null,
+              credential: { kind: "signed-in" },
+              grantVersion: null,
+            },
+          })),
+      },
+    },
+  );
+  expect(removed.status, await removed.text()).toBeLessThan(300);
+  await runInDurableObject(
+    stub,
+    async (instance: TenantDomain, state: DurableObjectState) => {
+      await copied(instance, state, w.names);
+      const role = (repoId: number) =>
+        ReachSql.roleAt(
+          ReachSql.rankOn(state.storage.sql, repoId, NEW, {
+            public: false,
+            direct: true,
+          }),
+        );
+      expect([role(501), role(502)]).toEqual([null, "write"]);
+    },
+  );
 });

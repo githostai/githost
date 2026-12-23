@@ -710,13 +710,13 @@ function standingAskOf(body: Json): {
 /** POST /projects/roles-ended's body: {accountIds}, a Project's collaborators and those a change names. */
 function rolesEndedAskOf(body: Json): readonly number[] {
   const { accountIds } = body;
-  if (
-    !Array.isArray(accountIds) ||
-    accountIds.length > 2 * Projects.MAX_COLLABORATORS ||
-    !accountIds.every((id) => Number.isSafeInteger(id))
-  )
-    return contract("accountIds must be a Project's collaborators' ids");
-  return accountIds;
+  const ids = (v: unknown): v is number[] =>
+    Array.isArray(v) &&
+    v.length <= 2 * Projects.MAX_COLLABORATORS &&
+    v.every((id) => typeof id === "number" && Number.isSafeInteger(id));
+  return ids(accountIds)
+    ? accountIds
+    : contract("accountIds must be a Project's collaborators' ids");
 }
 
 /** POST /projects's body: {title, ownerLogin}. */

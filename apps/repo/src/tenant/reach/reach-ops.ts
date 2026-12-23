@@ -2921,12 +2921,11 @@ async function removeAccess(
       isAgentId(accountId) &&
       AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined;
     // An agent is kept out (shut_out) until someone gives it a role here: "all of", its roles sent
-    // again and a copy of its maker's rows still to run give it nothing back. Below one with "all
-    // of", those holding "all of" are kept out too.
+    // again and a copy of its maker's rows still to run give it nothing back. So one that holds nothing
+    // yet is too, since that copy may be on its way. Below one with "all of", those holding "all of" are
+    // kept out too.
     const keptOut =
-      isAgentId(accountId) &&
-      (held || all) &&
-      ReachSql.shutOut(context.sql, repoId, accountId);
+      isAgentId(accountId) && ReachSql.shutOut(context.sql, repoId, accountId);
     if (!held && !keptOut) return told;
     const excepts = all;
     if (isAgentId(accountId))
