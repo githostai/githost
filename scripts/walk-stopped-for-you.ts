@@ -60,11 +60,14 @@ export default async function walk(w: Walk): Promise<void> {
     disk_free: 182_400_000_000,
     budgets: true,
   });
-  const repo = await call("POST", "/api/v3/user/repos", seed.token, {
-    name: "tides",
-    auto_init: true,
-  });
-  check("a repository", repo.status === 201, repo.body);
+  // Two, since Home reads the newest few questions in each: those past them go by their number.
+  for (const name of ["harbors", "tides"]) {
+    const repo = await call("POST", "/api/v3/user/repos", seed.token, {
+      name,
+      auto_init: true,
+    });
+    check(`a repository, ${name}`, repo.status === 201, repo.status);
+  }
 
   const lead = await call("POST", "/api/v3/user/agents", seed.token, {
     name: "tide-lead",
@@ -77,7 +80,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   /** An agent her lead makes, up on her computer and in its first turn. */
-  const start = async (name: string) => {
+  const start = async (name: string, on: "harbors" | "tides") => {
     const made = await call(
       "POST",
       "/api/v3/user/agents",
@@ -87,7 +90,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(`the lead makes ${name}`, made.status === 201, made.status);
     await call(
       "PUT",
-      `/api/v3/repos/mara/tides/collaborators/mara%2F${name}`,
+      `/api/v3/repos/mara/${on}/collaborators/mara%2F${name}`,
       seed.token,
       { permission: "push" },
     );
@@ -129,12 +132,12 @@ export default async function walk(w: Walk): Promise<void> {
       ask: async (title: string, markdown: string): Promise<number> => {
         const issue = await call(
           "POST",
-          "/api/v3/repos/mara/tides/issues",
+          `/api/v3/repos/mara/${on}/issues`,
           seed.token,
           { title },
         );
         const asked = await live.host.mcp.call("githost", "comment", {
-          repo: "mara/tides",
+          repo: `mara/${on}`,
           number: issue.body.number,
           markdown,
           asks: true,
@@ -142,6 +145,17 @@ export default async function walk(w: Walk): Promise<void> {
         });
         check(`${name} asks her`, asked.isError !== true, asked);
         return Number(issue.body.number);
+      },
+      /** It's handed what was written to it, as githost's plugin takes it. */
+      take: async (words: string): Promise<void> => {
+        let taken = false;
+        for (let i = 0; i < 6 && !taken; i++) {
+          const r = await live.host.mcp.call("githost", "take_delivery", {
+            wait: 10,
+          });
+          taken = JSON.stringify(r).includes(words);
+        }
+        check(`${name} is handed "${words}"`, taken, taken);
       },
       stop: async (): Promise<void> => {
         await turn(1, "idle");
@@ -163,12 +177,14 @@ export default async function walk(w: Walk): Promise<void> {
     ["wind-watcher", "Add the wind", "@mara Shall I add the wind?"],
   ] as const;
   const onIssue: number[] = [];
+  const started: Awaited<ReturnType<typeof start>>[] = [];
   for (const [name, title, markdown] of questions) {
-    const agent = await start(name);
+    const agent = await start(name, started.length < 2 ? "harbors" : "tides");
+    started.push(agent);
     onIssue.push(await agent.ask(title, markdown));
     await agent.stop();
   }
-  const going = await start("sun-counter");
+  const going = await start("sun-counter", "tides");
   await going.ask("Sunrise by the minute", "@mara To the minute? Going on.");
 
   await page.setViewportSize({ width: 1440, height: 1300 });
@@ -197,8 +213,7 @@ export default async function walk(w: Walk): Promise<void> {
     ({ names, list }) =>
       names.join(" ") === three &&
       list.includes("started by tide-lead") &&
-      (list.includes(`Asked you on ${LONG}. Answer there`) ||
-        list.includes("Asked you on mara/tides#1. Answer there")),
+      list.includes(`Asked you on ${LONG}. Answer there`),
   );
   await until(
     "the rest, and the one that works on, are named after them",
@@ -210,7 +225,7 @@ export default async function walk(w: Walk): Promise<void> {
   await four("three-short", ".hl-short");
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.getByRole("link", { name: /^Answer there kelp-reader/ }).click();
-  await page.waitForURL(/\/mara\/tides\/issues\/\d+/);
+  await page.waitForURL(/\/mara\/harbors\/issues\/\d+/);
   check(
     "Answer there opens the issue it asked on",
     page.url().includes(`/issues/${String(onIssue[0])}`),
@@ -218,10 +233,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await call(
     "POST",
-    `/api/v3/repos/mara/tides/issues/${String(onIssue[0])}/comments`,
+    `/api/v3/repos/mara/harbors/issues/${String(onIssue[0])}/comments`,
     seed.token,
     { body: "@mara/kelp-reader Keep both." },
   );
+  await started[0]?.take("Keep both.");
   await until(
     "answered, its row goes and the next takes one",
     ({ names }) =>
