@@ -4301,7 +4301,7 @@ void describe("server rendering", () => {
       rel,
       /href="\/acceptance\/atlas\/releases\/download\/v0\.1\/atlas\.tar\.gz"/,
     );
-    assert.match(rel, /1\.2 KB|1,234/);
+    assert.match(rel, /1\.2 kB|1,234/);
     assert.match(rel, /Source code \(zip\)/);
     assert.match(rel, /href="\/acceptance\/atlas\/commit\/[0-9a-f]{40}"/);
     // The same, and the tag's commit.
@@ -4327,7 +4327,7 @@ void describe("server rendering", () => {
     assert.equal(draftPage.status, 200);
     const d = await draftPage.text();
     assert.match(d, />atlas-0\.2\.tar\.gz<\/span>/);
-    assert.match(d, /Uploading · 2(\.0)? KB|Uploading · 2,048/);
+    assert.match(d, /Uploading · 2 kB|Uploading · 2,048/);
     assert.doesNotMatch(d, /download\/v0\.2\/atlas-0\.2\.tar\.gz/);
     assert.equal(
       (await get("/releases/download/v0.2/atlas-0.2.tar.gz")).status,

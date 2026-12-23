@@ -842,6 +842,7 @@ fn clone_watched(
     use std::io::Read;
     let mut child = std::process::Command::new("git")
         .args(crate::clones::UNTRUSTED)
+        .args(crate::clones::no_hooks())
         .args(args)
         .env_clear()
         .env(crate::clones::PROTOCOLS.0, crate::clones::PROTOCOLS.1)
