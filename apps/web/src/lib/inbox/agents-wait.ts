@@ -38,12 +38,15 @@ export interface AgentWaits {
 /** Its button, in the words a notice of the same thing uses (./subject.ts askOf), and where it goes. */
 function buttonOf(w: Wait, login: string): { button: string; href: string } {
   const page = accountPath(login, "agent");
+  if (w.at !== null) return { button: w.at.label, href: w.at.href };
   switch (w.act) {
     case "answer":
       return {
         button: "Answer",
         href: `${page}${w.kind === "done" ? "#goal" : "#write-text"}`,
       };
+    case "session":
+      return { button: "Answer", href: `${page}#question` };
     case "fund":
       return { button: "Fund", href: sessionsPath(login, { fund: "1" }) };
     case "start":

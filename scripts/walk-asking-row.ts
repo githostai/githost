@@ -202,6 +202,12 @@ export default async function walk(w: Walk): Promise<void> {
     !notices.includes("ledger-check asked you") && !notices.includes(LEDGER),
     around(notices, "ledger-check"),
   );
+  check(
+    "and says that night-build waits for her computer, not that it asked something",
+    notices.includes("night-build is waiting for you to start mara-laptop") &&
+      !notices.includes("night-build asked you"),
+    around(notices, "night-build"),
+  );
   await views("notifications-answered", "/notifications");
   check(
     "ledger-check's row, once answered",
