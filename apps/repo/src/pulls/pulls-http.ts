@@ -54,6 +54,7 @@ import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
 import * as PullsSessions from "./pulls-sessions.ts";
+import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as PullsSuggest from "./pulls-suggest.ts";
 import * as Pulls from "./pulls.ts";
@@ -565,33 +566,36 @@ async function routePulls(
           asked.commitOid ?? null,
         ),
       };
+      const { accountId } = acting.actor;
       return json(
-        tx(() => {
-          const r = SendsOps.once(
-            access.context,
-            sending,
-            {
-              authorId: acting.actor.accountId,
-              kind: "review",
-              on: number(),
-              make: () =>
-                PullsOps.submitReview(
-                  access,
-                  acting,
-                  number(),
-                  review,
-                  now,
-                  teamMentions,
-                ),
-              madeOf: (made) => ({ number: number(), made: made.reviewId }),
-              read: (sent) =>
-                PullsSql.selectReview(sql, repoId, sent.number, sent.made),
-            },
-            now,
-          );
-          MergeOps.reconsider(access, number(), now);
-          return r;
-        }),
+        PullsBaseRead.telling(access, number(), accountId, now, () =>
+          tx(() => {
+            const r = SendsOps.once(
+              access.context,
+              sending,
+              {
+                authorId: accountId,
+                kind: "review",
+                on: number(),
+                make: () =>
+                  PullsOps.submitReview(
+                    access,
+                    acting,
+                    number(),
+                    review,
+                    now,
+                    teamMentions,
+                  ),
+                madeOf: (made) => ({ number: number(), made: made.reviewId }),
+                read: (sent) =>
+                  PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+              },
+              now,
+            );
+            MergeOps.reconsider(access, number(), now);
+            return r;
+          }),
+        ),
         201,
       );
     }
@@ -741,7 +745,8 @@ async function routePulls(
     }
     case "POST /pulls/:number(\\d+)/reviews/pending/events": {
       const posting = await readBody(request);
-      const { event, body, mentions, teams } = PullsParse.parseSubmit(posting);
+      const { event, body, base, mentions, teams } =
+        PullsParse.parseSubmit(posting);
       // As a review with no comments of its own is digested: once this one's sent, the page's box, sent again,
       // goes by that route.
       const sending = await SendsOps.sending(access, posting, [
@@ -759,35 +764,39 @@ async function routePulls(
         teams,
         acting.actor.accountId,
       );
+      const { accountId } = acting.actor;
       return json(
-        tx(() => {
-          const r = SendsOps.once(
-            access.context,
-            sending,
-            {
-              authorId: acting.actor.accountId,
-              kind: "review",
-              on: number(),
-              make: () =>
-                PullsOps.submitPending(
-                  access,
-                  acting,
-                  number(),
-                  event,
-                  body,
-                  now,
-                  { mentions, teamMentions },
-                  reviewerTeams,
-                ),
-              madeOf: (made) => ({ number: number(), made: made.reviewId }),
-              read: (sent) =>
-                PullsSql.selectReview(sql, repoId, sent.number, sent.made),
-            },
-            now,
-          );
-          MergeOps.reconsider(access, number(), now);
-          return r;
-        }),
+        PullsBaseRead.telling(access, number(), accountId, now, () =>
+          tx(() => {
+            const r = SendsOps.once(
+              access.context,
+              sending,
+              {
+                authorId: accountId,
+                kind: "review",
+                on: number(),
+                make: () =>
+                  PullsOps.submitPending(
+                    access,
+                    acting,
+                    number(),
+                    event,
+                    body,
+                    now,
+                    { mentions, teamMentions },
+                    reviewerTeams,
+                    base,
+                  ),
+                madeOf: (made) => ({ number: number(), made: made.reviewId }),
+                read: (sent) =>
+                  PullsSql.selectReview(sql, repoId, sent.number, sent.made),
+              },
+              now,
+            );
+            MergeOps.reconsider(access, number(), now);
+            return r;
+          }),
+        ),
       );
     }
     case "DELETE /pulls/:number(\\d+)/reviews/pending": {

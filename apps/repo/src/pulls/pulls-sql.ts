@@ -22,6 +22,7 @@ import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql
 import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
 import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
+import migration0026 from "../../migrations/pulls/0026-base-told.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
@@ -56,6 +57,7 @@ const pullsMigrations: readonly Migration[] = [
     name: "comments-changed",
     sql: migration0025,
   },
+  { aspect: "pulls", version: 26, name: "base-told", sql: migration0026 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -2010,6 +2012,53 @@ function baseChangedSince(
   );
 }
 
+/** Pull `number`'s last change of base at or after `since`: when, and the branch it left. */
+function selectBaseLeft(
+  sql: SqlStorage,
+  number: number,
+  since: Repo.Millis,
+): { readonly at: Repo.Millis; readonly ref: string } | undefined {
+  const row = sql
+    .exec<{ at: number; prior: string }>(
+      `SELECT at, prior FROM ${VERSIONS_TABLE} WHERE thing_id = ? AND at >= ? ORDER BY version DESC LIMIT 1`,
+      "pull/" + String(number) + "/base",
+      since,
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const { ref } = JSON.parse(row.prior) as { readonly ref: string };
+  return { at: row.at, ref };
+}
+
+/** When `accountId` was last told that pull `number`'s base had changed (pulls-base-read.ts). */
+function selectBaseTold(
+  sql: SqlStorage,
+  number: number,
+  accountId: Repo.AccountId,
+): Repo.Millis | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_base_told WHERE number = ? AND account_id = ?",
+      number,
+      accountId,
+    )
+    .toArray()[0]?.at;
+}
+
+function putBaseTold(
+  sql: SqlStorage,
+  number: number,
+  accountId: Repo.AccountId,
+  at: Repo.Millis,
+): void {
+  sql.exec(
+    "INSERT INTO pull_base_told (number, account_id, at) VALUES (?, ?, ?) ON CONFLICT (number, account_id) DO UPDATE SET at = excluded.at",
+    number,
+    accountId,
+    at,
+  );
+}
+
 /** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
 function updateReview(
   sql: SqlStorage,
@@ -3392,6 +3441,9 @@ export {
   selectRevision,
   selectHeadFirstAt,
   selectHeadAt,
+  selectBaseLeft,
+  selectBaseTold,
+  putBaseTold,
   pullsMigrations as migrations,
   armSweep,
   setSweepDue,

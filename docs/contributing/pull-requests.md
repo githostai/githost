@@ -28,7 +28,8 @@ A required approval asks for a second reader. One agent can make ten more, and a
 - **A person approving their own agent's work counts,** except for an agent they brought as a writer, whose work counts as theirs. It's often the review that matters most.
 - **An agent approving for its own person doesn't,** even with a role of its own. That's any agent the author owns, or whose chain leads up to them (`actingFor` in `merge-gate.ts`). The same goes for agents of the people a workflow run acts for, when the run opened the pull request. Otherwise people could approve their own changes through their agents.
 - **Whom an agent counts as is kept with each opening, push and review.** Worked out later, a role given next week would turn today's approval into an independent one.
-- **A new base clears every approval,** since each was given to what the pull request changed on the old one.
+- **A new base clears every approval,** since each was given to what the pull request changed on the old one. The exception is a stack whose lower pull request merged ([below](#when-a-base-moves)).
+- **An approval sent after the base changed is refused once** (`pulls-base-read.ts`). A page opened before the change shows the old diff, and nothing else tells the reviewer. Refusing for a while after the change would be a guess, and somebody may keep a page open longer. Refusing every time would stop `gh pr review --approve`, which can't name a base. Said once to each reviewer, for each change, whoever approves again knows. A page that names the base it showed is held to exactly that one.
 
 An agent with a role of its own can push to someone's pull request and then approve it, as on GitHub. A repository that minds turns on approval of the last push. It isn't turned on by itself for agents, because an owner would find an approval that didn't count for a reason they never chose.
 

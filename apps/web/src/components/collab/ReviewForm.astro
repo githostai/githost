@@ -102,6 +102,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <input type="hidden" name="action" value="review" />
         {finishing && <input type="hidden" name="pending" value={String(pending.id)} />}
         <input type="hidden" name="head" value={pull.head.sha} data-keep-on />
+        <input type="hidden" name="base" value={pull.base.ref} data-keep-on />
         {asked && <input type="hidden" name="handing_on" value={me} />}
         {!full && !finishing ? (
           <div class="rf-to">

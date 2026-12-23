@@ -39,6 +39,7 @@ import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsFiles from "./pulls-files.ts";
 import * as PullsLines from "./pulls-lines.ts";
 import * as PullsApplied from "./pulls-applied.ts";
+import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -1994,6 +1995,11 @@ function submitReview(
       invalid(
         "a review that comments or requests changes needs a body or comments",
       );
+    PullsBaseRead.mustBeRead(sql, acting.actor.accountId, row, {
+      event: create.event,
+      commitOid,
+      base: create.base,
+    });
     const reviewId = PullsSql.nextId(sql, "review");
     const tell = reviewTell();
     writeComments(
@@ -2277,6 +2283,8 @@ function submitPending(
   } = { mentions: [] },
   /** The reviewer's teams, which an approval keeps (code owners). */
   teams: readonly number[] = [],
+  /** The base their page showed (Pulls.ReviewCreate). */
+  base?: string,
 ): Pulls.ReviewVal {
   const { context } = access;
   return context.storage.transactionSync(() => {
@@ -2315,6 +2323,11 @@ function submitPending(
       invalid(
         "a review that comments or requests changes needs a body or comments",
       );
+    PullsBaseRead.mustBeRead(sql, acting.actor.accountId, row, {
+      event,
+      commitOid: p.commitOid,
+      base,
+    });
     const ids = PullsSql.selectPendingCommentIds(sql, p.reviewId);
     PullsSql.deletePendingReview(sql, p.reviewId);
     writeComments(
