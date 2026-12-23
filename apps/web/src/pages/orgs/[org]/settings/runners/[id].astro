@@ -36,6 +36,6 @@ const note = flash(Astro.url);
   <PageHeader title={runner.name} />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} />
+    <RunnerView r={runner} here={here} list={runnersPath(o.login)} confirm={Astro.url.searchParams.get("confirm")} viewer={me?.name ?? null} org={o} />
   </div>
 </SettingsLayout>

@@ -181,6 +181,8 @@ export class Doing {
 const SMOOTH = 150;
 /** After those, one picture in this long. */
 const SLOW_MS = 500;
+/** How long it stays smooth when the person asks for that. */
+const ASKED_MS = 60_000;
 
 /**
  * How soon the machine hears that a picture is drawn, which is when it sends another.
@@ -193,9 +195,12 @@ const SLOW_MS = 500;
 export class Pace {
   #left = SMOOTH;
   #last = -Infinity;
+  /** It was asked to be smooth until then. */
+  #until = -Infinity;
 
   /** A picture is drawn at `here`: how long to wait before saying so. */
   drawn(here: number): number {
+    if (here < this.#until) this.acted(here);
     if (this.#last !== -Infinity && here > this.#last)
       this.#left = Math.min(
         SMOOTH,
@@ -215,6 +220,12 @@ export class Pace {
   acted(here: number): void {
     this.#left = SMOOTH;
     this.#last = here;
+  }
+
+  /** The person asked to see it move as it does. */
+  smooth(here: number): void {
+    this.#until = here + ASKED_MS;
+    this.acted(here);
   }
 }
 

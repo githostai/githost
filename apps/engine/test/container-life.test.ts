@@ -67,6 +67,8 @@ class World {
   takes = 0;
   /** Why the platform won't start it. */
   refusal: string | null = null;
+  /** Why a start fails that the platform counts as running until it `exit`s. */
+  halfway: string | null = null;
   /** What its start's options throw, in place of `refusal`. */
   thrown: Error | null = null;
   /** githost's calls, in order. */
@@ -129,6 +131,11 @@ class World {
         if (this.thrown !== null) return Promise.reject(this.thrown);
         if (this.refusal !== null)
           return Promise.reject(new Error(this.refusal));
+        if (this.halfway !== null) {
+          this.running = true;
+          this.#exit = Promise.withResolvers<void>();
+          return Promise.reject(new Error(this.halfway));
+        }
         this.now += this.prepares;
         handed();
         this.now += this.takes;
@@ -427,6 +434,38 @@ void describe("an agent's container", () => {
     w.refusal = null;
     const second = await w.life.boot(OF);
     assert.match(JSON.stringify(second), /"up".*no instance/);
+  });
+
+  void it("tells no end of a start that failed, though it counted as running a moment", async () => {
+    for (const seen of [true, false]) {
+      const w = new World();
+      w.halfway = "Container service had an internal error";
+      const first = await w.life.boot(OF);
+      assert.match(JSON.stringify(first), /"retry".*internal error/);
+      w.halfway = null;
+      if (seen) w.exit(new Error("internal error"));
+      else w.running = false;
+      await settle();
+      assert.equal((await w.life.boot(OF)).kind, "up");
+      assert.ok(!w.calls.includes(ENDED));
+      assert.equal(w.starts, 1);
+      w.exit();
+      await settle();
+      assert.equal(w.calls.at(-1), ENDED);
+    }
+  });
+
+  void it("tells the end of one whose start failed, but which was found running", async () => {
+    const w = new World();
+    w.halfway = "Container service had an internal error";
+    await w.life.boot(OF);
+    // It may be gone in a moment, so nobody is told that it's up before a check finds it there.
+    assert.equal((await w.life.boot(OF)).kind, "retry");
+    await w.tick();
+    assert.equal((await w.life.boot(OF)).kind, "up");
+    w.exit();
+    await settle();
+    assert.equal(w.calls.at(-1), ENDED);
   });
 
   void it("tells githost when it exits, and the next boot starts another", async () => {
