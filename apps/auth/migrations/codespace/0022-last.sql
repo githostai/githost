@@ -46,6 +46,8 @@ CREATE TABLE CodespaceDownload (
   files INTEGER NOT NULL,
   commits INTEGER NOT NULL,
   missing INTEGER NOT NULL,
+  -- 1: a clone whose commits couldn't be read, so it has its files alone.
+  filesOnly INTEGER NOT NULL,
   -- The clone's folder; null for the files in no repository.
   path TEXT,
   -- The agent whose folder it was in; null for its person's own.

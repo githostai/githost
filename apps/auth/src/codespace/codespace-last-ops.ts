@@ -273,6 +273,7 @@ function sentOf(v: unknown): Sent {
   const files = get("files");
   const commits = get("commits");
   const missing = get("missing");
+  const filesOnly = get("filesOnly") ?? false;
   const path = get("path") ?? null;
   const agent = get("agent") ?? null;
   const repository = get("repository") ?? null;
@@ -283,12 +284,13 @@ function sentOf(v: unknown): Sent {
     !isCount(files) ||
     !isCount(commits) ||
     !isCount(missing) ||
+    typeof filesOnly !== "boolean" ||
     !(path === null || isText(path)) ||
     !(agent === null || isText(agent)) ||
     !(repository === null || typeof repository === "string")
   )
     throw invalid(
-      "a download is {name, bytes, files, commits, missing, path?, agent?, repository?}",
+      "a download is {name, bytes, files, commits, missing, filesOnly?, path?, agent?, repository?}",
     );
   return {
     name,
@@ -296,6 +298,7 @@ function sentOf(v: unknown): Sent {
     files,
     commits,
     missing,
+    filesOnly,
     path,
     agent,
     // Whatever a clone's address says: an odd one stops none of the others (`whose`).
@@ -320,14 +323,11 @@ function answerOf(body: unknown):
   if (failed !== undefined && typeof failed !== "string")
     throw invalid("failed must say why");
   // Clones first, those with the most in them before the rest: how the notice names them, and the page lists them.
-  const inOrder = downloads
-    .map(sentOf)
-    .toSorted(
-      (a, b) =>
-        Number(a.path === null) - Number(b.path === null) ||
-        b.commits - a.commits ||
-        b.files - a.files,
-    );
+  const inOrder = downloads.map(sentOf).toSorted((a, b) => {
+    const kind = Number(a.path === null) - Number(b.path === null);
+    if (kind !== 0) return kind;
+    return a.commits === b.commits ? b.files - a.files : b.commits - a.commits;
+  });
   return { downloads: inOrder, failed };
 }
 
@@ -458,7 +458,12 @@ function named(d: Codespace.Download, login: string): string {
     (d.agent === null || d.agent === login ? "you" : d.agent) +
     " left " +
     (what.length === 0 ? "work" : inWords(what)) +
-    (d.path === null ? " in no repository" : " in " + (d.repository ?? d.path))
+    (d.path === null
+      ? " in no repository"
+      : " in " + (d.repository ?? d.path)) +
+    (d.filesOnly
+      ? ", whose commits couldn't be read, so all its files are saved without them"
+      : "")
   );
 }
 
@@ -499,7 +504,8 @@ function tell(
       (missing === 0
         ? ""
         : " " +
-          counted(missing, "file") +
+          String(missing) +
+          (missing === 1 ? " file or folder" : " files or folders") +
           " couldn't be read, and " +
           (missing === 1 ? "isn't" : "aren't") +
           " in them."),

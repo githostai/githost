@@ -118,6 +118,7 @@ and [Your codespaces](https://githost.ai/codespaces) lists each download for 30 
 note on how to use them. Another has your files in no repository. The codespace's Claude sign-in isn't in any of them, nor are hidden files in
 your home folder, or folders that tools fill again, such as `node_modules`. Only you can download them, and one from a repository only while you can read
 that repository. If you open the codespace before it's deleted, everything in it is kept as it was, and the downloads go.
+If some of it couldn't be read from the codespace's disk, the notification says so, and the download names each file.
 If githost can't save the work, it keeps trying, and keeps the codespace meanwhile, for up to 30 days.
 
 When a codespace is almost out of memory, its page says so and names what uses the most, since its terminals can stop

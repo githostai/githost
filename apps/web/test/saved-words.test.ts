@@ -15,6 +15,7 @@ const saved = (over: Partial<Saved> = {}): Saved => ({
   files: 2,
   commits: 3,
   missing: 0,
+  filesOnly: false,
   path: "agents/scout/atlas",
   agent: "ada/scout",
   repository: "ada/atlas",
@@ -51,6 +52,13 @@ void test("one in no repository on githost is called by its folder, and loose fi
 void test("files that couldn't be read are counted, not passed over", () => {
   assert.match(
     savedSays(saved({ missing: 1 }), "ada"),
-    / 1 file couldn't be read, so it isn't in it\.$/,
+    / 1 file or folder couldn't be read, so it isn't in it\.$/,
+  );
+});
+
+void test("a clone saved without its commits says so", () => {
+  assert.match(
+    savedSays(saved({ commits: 0, filesOnly: true }), "ada"),
+    /left 2 files in harbor, .* Its commits couldn't be read, so all its files are saved without them\.$/,
   );
 });

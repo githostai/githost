@@ -8916,6 +8916,8 @@ impl Runner {
         let home = person_home();
         let named = [
             ".claude",
+            // Where `.claude` is a clone itself.
+            ".claude/.credentials.json",
             ".claude.json",
             ".config/gh",
             ".git-credentials",
@@ -8925,7 +8927,12 @@ impl Runner {
         named
             .iter()
             .map(|n| home.join(n))
-            .chain([claude_dir(), self.home.clone(), self.cfg.root(&self.home)])
+            .chain([
+                claude_dir(),
+                claude_dir().join(".credentials.json"),
+                self.home.clone(),
+                self.cfg.root(&self.home),
+            ])
             .collect()
     }
 
@@ -9162,6 +9169,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle: false,
+            into: None,
             agents_own: false,
             taken: &taken,
             digests_until: None,
@@ -9247,6 +9255,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle,
+            into: None,
             agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
             digests_until: self

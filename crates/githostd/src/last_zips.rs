@@ -2,18 +2,20 @@
 //! used for a month (githost#925): one ZIP for each clone with work that was never pushed, whoever's it is, and one for
 //! each folder's files that are in no repository. Nothing is pushed anywhere: only the person can open them.
 //!
-//! A clone's ZIP has its commits as a git bundle, its new and changed files as they are, and what git ignores there,
+//! A clone's ZIP has its commits as a git bundle, written straight into it since the disk may be full, its new and changed files as they are, and what git ignores there,
 //! less what a build or an install makes again. One git can't read has its files alone. The files in no repository
 //! leave out every `.git` folder and the home's hidden ones, where sign-ins are kept: no download ever has one.
 //!
 //! Each is sent as a retired agent's are (kept_zip.rs), and what can't be read is named in it and passed over: tried
 //! again tomorrow, it still couldn't be.
 
-use crate::ended::{self, Beside, KEPT_DIR, Kept, Reach};
+use crate::ended::{self, Beside, Bundle, Kept, Reach};
 use crate::kept_zip::{CHANGED, NOTE, Out, PIECE, Upload, Zip, slashed};
 use crate::memory::path_of;
 use serde::Serialize;
+use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -75,6 +77,9 @@ pub struct Sent {
     pub commits: usize,
     /// Files that couldn't be read, or that are in folders nobody could look in.
     pub missing: usize,
+    /// A clone whose commits couldn't be read: all its files are in it, and none of its commits.
+    #[serde(rename = "filesOnly", skip_serializing_if = "std::ops::Not::not")]
+    pub files_only: bool,
     /// The clone; none for the files in no repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -122,7 +127,27 @@ fn clone(
     let branch = format!("ended/{}/{}", folder.login, from.stamp);
     let limits = ended::Limits {
         ignored: usize::MAX,
+        past_unread: true,
         ..ended::Limits::default()
+    };
+    let at = OneClone {
+        from,
+        folder,
+        repo,
+        name,
+        out,
+    };
+    // What came of the download, but where git was what couldn't be read.
+    let tried = RefCell::new(None);
+    let into = |kept: &Kept, left: &Beside, bundle: Option<Bundle>| {
+        let mut unreadable = None;
+        let sent = at.with_commits(kept, left, bundle, &mut unreadable);
+        if let Some(why) = unreadable {
+            return Err(why);
+        }
+        let said = sent.as_ref().map(|_| ()).map_err(String::clone);
+        *tried.borrow_mut() = Some(sent);
+        said
     };
     // No token, so nothing is asked of githost: what the clone last fetched is what counts as pushed.
     let ctx = ended::Ctx {
@@ -137,98 +162,150 @@ fn clone(
         limits,
         until: Instant::now(),
         bundle: true,
+        into: Some(&into),
         agents_own: true,
         taken: &taken,
         digests_until: None,
         apart: from.apart,
     };
     let kept = ended::keep(folder.path, repo, &ctx, http);
-    if kept.result == "nothing" && kept.left_out.is_empty() {
+    if let Some(sent) = tried.take() {
+        return sent.map(Some);
+    }
+    if kept.result == "nothing" {
         return Ok(None);
     }
-    let sent = clone_zip(from, folder, repo, &kept, name, out);
-    if let Some(bundle) = &kept.bundle {
-        let bundle = folder.path.join(bundle);
-        let _ = std::fs::remove_file(ended::beside(&bundle));
-        let _ = std::fs::remove_file(bundle);
-        // Only once it's empty.
-        let _ = std::fs::remove_dir(folder.path.join(KEPT_DIR));
-    }
-    sent.map(Some)
+    at.files_only(&kept).map(Some)
 }
 
-fn clone_zip(
-    from: &From,
-    folder: &Folder,
-    repo: &Path,
-    kept: &Kept,
-    name: &str,
-    out: &dyn Out,
-) -> Res<Sent> {
-    let of = kept
-        .url
-        .as_deref()
-        .or(kept.remote.as_deref())
-        .unwrap_or(&kept.repo);
-    let mut files = Files::default();
-    let bundle = kept.bundle.as_ref().map(|b| folder.path.join(b));
-    let mut text = format!(
-        "This is what {} hadn't pushed to {of} in the codespace {}, as it was when githost saved it, before deleting \
-         the codespace.\n",
-        folder.login, from.codespace
-    );
-    if let Some(bundle) = &bundle {
-        let beside: Beside = std::fs::read(ended::beside(bundle))
-            .map_err(|e| e.to_string())
-            .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
-            .map_err(|why| format!("what it left out couldn't be read: {why}"))?;
-        for path in &beside.changed {
-            files.add(CHANGED, repo, &path_of(path));
+/// One clone, and the download to be made of it.
+struct OneClone<'a> {
+    from: &'a From<'a>,
+    folder: &'a Folder<'a>,
+    repo: &'a Path,
+    name: &'a str,
+    out: &'a dyn Out,
+}
+
+impl OneClone<'_> {
+    /// Its commits, written straight into the download, and its files. `unreadable`: why, where the commits can't be read.
+    fn with_commits(
+        &self,
+        kept: &Kept,
+        left: &Beside,
+        bundle: Option<Bundle>,
+        unreadable: &mut Option<String>,
+    ) -> Res<Sent> {
+        let mut files = Files::default();
+        for path in &left.changed {
+            files.add(CHANGED, self.repo, &path_of(path));
         }
-        for path in &beside.ignored {
-            files.walk(IGNORED, repo, Path::new(path.trim_end_matches('/')), from);
+        for path in &left.ignored {
+            let path = path_of(path.trim_end_matches('/'));
+            files.walk(IGNORED, self.repo, &path, self.from);
         }
-        if !beside.changed.is_empty() {
+        for path in &kept.unread {
+            let path = path_of(path);
+            files.missing.push(format!("{CHANGED}/{}", slashed(&path)));
+        }
+        let mut text = self.first_words(kept);
+        if !left.changed.is_empty() {
             text += &format!("\n{CHANGED}/\n  Each file that was new or changed.\n");
         }
-        if !beside.ignored.is_empty() {
+        if !left.ignored.is_empty() {
             text += &format!("\n{IGNORED}/\n  What git ignores there, such as .env files.\n");
         }
-        text += &format!(
-            "\ncommits.bundle\n  The same work as git commits. In a clone of the repository:\n\n  \
-             git fetch /path/to/commits.bundle {}\n  git switch -c from-codespace FETCH_HEAD\n",
-            kept.ref_name
-                .as_ref()
-                .map_or_else(String::new, |r| format!("refs/heads/{r}"))
-        );
-    } else if kept.result == "nothing" {
-        for path in &kept.left_out {
-            files.add(CHANGED, repo, Path::new(path));
+        if let Some(bundle) = &bundle {
+            text += &format!(
+                "\ncommits.bundle\n  The same work as git commits. In a clone of the repository:\n\n  \
+                 git fetch /path/to/commits.bundle {}\n  git switch -c from-codespace FETCH_HEAD\n",
+                bundle.refname
+            );
         }
-        text += &format!("\n{CHANGED}/\n  Each file that was new or changed.\n");
-    } else {
-        files.walk(CHANGED, repo, Path::new(""), from);
-        text += &format!(
-            "\n{CHANGED}/\n  Every file there. Its commits aren't here, as they couldn't be read: {}\n",
+        let commits = if bundle.is_some() { kept.commits } else { 0 };
+        let mut zip = Zip::new(Upload::new(self.out, self.name, PIECE));
+        zip.text(NOTE, &text)?;
+        if let Some(bundle) = bundle {
+            zip.written("commits.bundle", 0o644, self.from.now, &mut |out| {
+                let mut out = Watched { out, failed: false };
+                let wrote = (bundle.write)(&mut out);
+                if let Err(why) = &wrote
+                    && !out.failed
+                {
+                    *unreadable = Some(why.clone());
+                }
+                wrote
+            })?;
+        }
+        self.finish(kept, zip, files, commits, false)
+    }
+
+    /// Every file there, where its commits can't be read.
+    fn files_only(&self, kept: &Kept) -> Res<Sent> {
+        let mut files = Files::default();
+        files.walk(CHANGED, self.repo, Path::new(""), self.from);
+        let text = format!(
+            "{}\n{CHANGED}/\n  Every file there. Its commits aren't here, as they couldn't be read: {}\n",
+            self.first_words(kept),
             kept.notes.first().map_or("", String::as_str)
         );
+        let mut zip = Zip::new(Upload::new(self.out, self.name, PIECE));
+        zip.text(NOTE, &text)?;
+        self.finish(kept, zip, files, 0, true)
     }
-    let mut zip = Zip::new(Upload::new(out, name, PIECE));
-    zip.text(NOTE, &text)?;
-    if let Some(bundle) = &bundle {
-        zip.file("commits.bundle", bundle)?;
+
+    fn first_words(&self, kept: &Kept) -> String {
+        let of = kept
+            .url
+            .as_deref()
+            .or(kept.remote.as_deref())
+            .unwrap_or(&kept.repo);
+        format!(
+            "This is what {} hadn't pushed to {of} in the codespace {}, as it was when githost saved it, before \
+             deleting the codespace.\n",
+            self.folder.login, self.from.codespace
+        )
     }
-    let in_it = files.write(&mut zip)?;
-    Ok(Sent {
-        name: name.into(),
-        bytes: zip.finish()?,
-        files: in_it,
-        commits: if bundle.is_some() { kept.commits } else { 0 },
-        missing: files.missing,
-        path: Some(repo.display().to_string()),
-        agent: folder.agent.map(str::to_string),
-        repository: kept.url.as_deref().and_then(|u| on_githost(from.host, u)),
-    })
+
+    fn finish(
+        &self,
+        kept: &Kept,
+        mut zip: Zip,
+        mut files: Files,
+        commits: usize,
+        files_only: bool,
+    ) -> Res<Sent> {
+        let in_it = files.write(&mut zip)?;
+        Ok(Sent {
+            name: self.name.into(),
+            bytes: zip.finish()?,
+            files: in_it,
+            commits,
+            missing: files.missing.len(),
+            files_only,
+            path: Some(self.repo.display().to_string()),
+            agent: self.folder.agent.map(str::to_string),
+            repository: kept
+                .url
+                .as_deref()
+                .and_then(|u| on_githost(self.from.host, u)),
+        })
+    }
+}
+
+/// Tells an error in what's written to from one in what's read.
+struct Watched<'a> {
+    out: &'a mut dyn Write,
+    failed: bool,
+}
+
+impl Write for Watched<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.out.write(data).inspect_err(|_| self.failed = true)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush().inspect_err(|_| self.failed = true)
+    }
 }
 
 /// Where a clone's URL points on this githost, `owner/name` as a rule, whatever sign-in or scheme the URL has; None where
@@ -273,13 +350,15 @@ fn loose(from: &From, folder: &Folder, name: &str, out: &dyn Out) -> Res<Option<
         |at| files.add("", folder.path, at),
     );
     if !whole {
-        files.missing += 1;
+        files
+            .missing
+            .push("What's in folders that couldn't be looked in".into());
     }
     // What an end here couldn't push, where its clone may be gone.
     for (bundle, _) in ended::bundles(folder.path) {
         files.add("", folder.path, Path::new(&bundle));
     }
-    if files.found.is_empty() {
+    if files.found.is_empty() && files.missing.is_empty() {
         return Ok(None);
     }
     let mut zip = Zip::new(Upload::new(out, name, PIECE));
@@ -298,7 +377,8 @@ fn loose(from: &From, folder: &Folder, name: &str, out: &dyn Out) -> Res<Option<
         bytes: zip.finish()?,
         files: in_it,
         commits: 0,
-        missing: files.missing,
+        missing: files.missing.len(),
+        files_only: false,
         path: None,
         agent: folder.agent.map(str::to_string),
         repository: None,
@@ -315,21 +395,24 @@ fn never(at: &Path) -> bool {
 #[derive(Default)]
 struct Files {
     found: Vec<(String, PathBuf)>,
-    missing: usize,
+    /// Those that couldn't be read, and the folders.
+    missing: Vec<String>,
 }
 
 impl Files {
     /// The file `at` in `root`. A link holds nothing itself.
     fn add(&mut self, under: &str, root: &Path, at: &Path) {
         let path = root.join(at);
-        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-            let name = slashed(at);
-            let name = if under.is_empty() {
-                name
-            } else {
-                format!("{under}/{name}")
-            };
-            self.found.push((name, path));
+        let name = slashed(at);
+        let name = if under.is_empty() {
+            name
+        } else {
+            format!("{under}/{name}")
+        };
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if !m.is_file() => {}
+            Ok(_) => self.found.push((name, path)),
+            Err(_) => self.missing.push(name),
         }
     }
 
@@ -338,7 +421,7 @@ impl Files {
         let mut next = VecDeque::from([at.to_path_buf()]);
         while let Some(at) = next.pop_front() {
             let path = root.join(&at);
-            if from.apart.contains(&path) {
+            if path != root && from.apart.contains(&path) {
                 continue;
             }
             if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
@@ -348,11 +431,12 @@ impl Files {
             if path != root && std::fs::symlink_metadata(path.join(".git")).is_ok() {
                 continue;
             }
-            let Ok(entries) = std::fs::read_dir(&path) else {
-                self.missing += 1;
+            let entries = std::fs::read_dir(&path).and_then(Iterator::collect::<Result<Vec<_>, _>>);
+            let Ok(entries) = entries else {
+                self.missing.push(format!("{under}/{}", slashed(&at)));
                 continue;
             };
-            let mut names: Vec<_> = entries.flatten().map(|x| x.file_name()).collect();
+            let mut names: Vec<_> = entries.iter().map(|x| x.file_name()).collect();
             names.sort();
             next.extend(
                 names
@@ -368,20 +452,19 @@ impl Files {
 
     /// All of them into `zip`, then the names of those that couldn't be read: how many are in.
     fn write(&mut self, zip: &mut Zip) -> Res<usize> {
-        let mut missing = String::new();
         let mut written = 0;
         for (name, path) in &self.found {
             if zip.file_if_read(name, path)? {
                 written += 1;
             } else {
-                self.missing += 1;
-                missing += &format!("{name}\n");
+                self.missing.push(name.clone());
             }
         }
-        if !missing.is_empty() {
+        if !self.missing.is_empty() {
+            let names = self.missing.join("\n");
             zip.text(
                 MISSING,
-                &format!("These files couldn't be read:\n\n{missing}"),
+                &format!("These couldn't be read, or not to the end:\n\n{names}\n"),
             )?;
         }
         Ok(written)

@@ -590,8 +590,10 @@ interface CodespaceDownload {
   readonly bytes: number;
   readonly files: number;
   readonly commits: number;
-  /** Files that couldn't be read, so they aren't in it. */
+  /** Files and folders that couldn't be read, so they aren't in it. */
   readonly missing: number;
+  /** A clone whose commits couldn't be read, so it has its files alone. */
+  readonly filesOnly: boolean;
   /** The clone's folder; null for files in no repository. */
   readonly path: string | null;
   /** The agent whose it was; null for its person's own. */

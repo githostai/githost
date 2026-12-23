@@ -74,6 +74,7 @@ impl Here {
             limits,
             until: Instant::now() + Duration::from_secs(120),
             bundle,
+            into: None,
             agents_own: false,
             taken: &std::sync::Mutex::default(),
             digests_until: Some(Instant::now() + Duration::from_secs(20)),
@@ -124,6 +125,7 @@ fn small() -> Limits {
             push: 200_000,
             object: 225_000,
         },
+        past_unread: false,
     }
 }
 

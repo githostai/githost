@@ -107,6 +107,7 @@ function remove(sql: SqlStorage, codespaceId: string): void {
 }
 
 type DownloadRow = {
+  readonly filesOnly: number;
   readonly id: number;
   readonly runner: string;
   readonly codespace: string;
@@ -125,7 +126,12 @@ type DownloadRow = {
 };
 
 const DOWNLOAD =
-  "id, runner, codespace, name, bytes, files, commits, missing, path, agent, repository, repoId, repoOwnerId, madeAt, goesAt";
+  "id, runner, codespace, name, bytes, files, commits, missing, filesOnly, path, agent, repository, repoId, repoOwnerId, madeAt, goesAt";
+
+const downloadOf = (row: DownloadRow): Codespace.Download => ({
+  ...row,
+  filesOnly: row.filesOnly === 1,
+});
 
 /** One as its machine sent it. Sent again, it's the newer one. */
 function putDownload(
@@ -133,8 +139,8 @@ function putDownload(
   d: Omit<Codespace.Download, "id" | "goesAt">,
 ): void {
   sql.exec(
-    "INSERT OR REPLACE INTO CodespaceDownload (runner, codespace, name, bytes, files, commits, missing, path, agent, " +
-      "repository, repoId, repoOwnerId, madeAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO CodespaceDownload (runner, codespace, name, bytes, files, commits, missing, filesOnly, path, agent, " +
+      "repository, repoId, repoOwnerId, madeAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     d.runner,
     d.codespace,
     d.name,
@@ -142,6 +148,7 @@ function putDownload(
     d.files,
     d.commits,
     d.missing,
+    d.filesOnly ? 1 : 0,
     d.path,
     d.agent,
     d.repository,
@@ -169,7 +176,8 @@ function selectDownload(
       `SELECT ${DOWNLOAD} FROM CodespaceDownload WHERE id = ?`,
       id,
     )
-    .toArray()[0];
+    .toArray()
+    .map(downloadOf)[0];
 }
 
 function downloadsOf(
@@ -181,7 +189,8 @@ function downloadsOf(
       `SELECT ${DOWNLOAD} FROM CodespaceDownload WHERE runner = ? ORDER BY id`,
       runner,
     )
-    .toArray();
+    .toArray()
+    .map(downloadOf);
 }
 
 /** Those its person was told of, the last to go first, `limit` at most. */
@@ -196,7 +205,8 @@ function listDownloads(
       now,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map(downloadOf);
 }
 
 function removeDownload(sql: SqlStorage, id: number): void {

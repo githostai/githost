@@ -306,7 +306,7 @@ describe("a codespace nobody uses", () => {
       "Your codespace harbor is deleted in about 3 days, as nobody has used it for a while. Open it to keep it as it is. " +
         "Work in it was never pushed, so githost saved it for you to download, for 30 days: " +
         "mona/scout left 3 commits and 2 files in mona/r501; you left 1 file in no repository. " +
-        "2 files couldn't be read, and aren't in them.",
+        "2 files or folders couldn't be read, and aren't in them.",
     ]);
     await pass(3 * DAY);
     expect(await read()).toBeUndefined();
@@ -319,6 +319,15 @@ describe("a codespace nobody uses", () => {
     await pass(28 * DAY);
     expect(await downloads()).toEqual([]);
     expect(await dropped()).toEqual(["/left"]);
+  });
+
+  it("says where a clone's commits couldn't be read, there and in its list", async () => {
+    await pass(4.1 * DAY);
+    await answer([{ ...AGENTS, commits: 0, filesOnly: true }]);
+    expect((await notices())[0]).toContain(
+      "mona/scout left 2 files in mona/r501, whose commits couldn't be read, so all its files are saved without them.",
+    );
+    expect((await downloads())[0]).toMatchObject({ filesOnly: true });
   });
 
   it("with nothing in it only it has, is deleted with the notice there always was, and no word of work", async () => {

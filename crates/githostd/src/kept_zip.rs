@@ -335,6 +335,31 @@ pub(crate) fn slashed(at: &Path) -> String {
         .join("/")
 }
 
+/// A file as far as it can be read.
+struct AsFar {
+    f: File,
+    /// Why it couldn't be read further.
+    stopped: Option<std::io::Error>,
+}
+
+impl AsFar {
+    fn new(f: File) -> Self {
+        AsFar { f, stopped: None }
+    }
+}
+
+impl Read for AsFar {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.f.read(into).or_else(|x| {
+            if x.kind() == std::io::ErrorKind::Interrupted {
+                return Err(x);
+            }
+            self.stopped = Some(x);
+            Ok(0)
+        })
+    }
+}
+
 /// A ZIP written forward only: each entry deflated as it's read, its sizes after its data.
 pub(crate) struct Zip<'a> {
     ar: rawzip::ZipArchiveWriter<Upload<'a>>,
@@ -357,16 +382,21 @@ impl<'a> Zip<'a> {
 
     /// The file at `path`. Not through a link put there since it was listed.
     pub(crate) fn file(&mut self, name: &str, path: &Path) -> Res<()> {
-        let f = Zip::open(path).map_err(|x| format!("{}: {x}", path.display()))?;
-        self.opened(name, path, f)
+        let said = |x: std::io::Error| format!("{}: {x}", path.display());
+        let mut f = AsFar::new(Zip::open(path).map_err(said)?);
+        self.opened(name, path, &mut f)?;
+        f.stopped.map_or(Ok(()), |x| Err(said(x)))
     }
 
-    /// [`Zip::file`], but one that can't be opened is passed over: whether it's in.
+    /// [`Zip::file`], but one that can't be opened is passed over, and one that can't be read to its end stops where it
+    /// does: whether all of it is in.
     pub(crate) fn file_if_read(&mut self, name: &str, path: &Path) -> Res<bool> {
-        match Zip::open(path) {
-            Ok(f) => self.opened(name, path, f).map(|()| true),
-            Err(_) => Ok(false),
-        }
+        let Ok(f) = Zip::open(path) else {
+            return Ok(false);
+        };
+        let mut f = AsFar::new(f);
+        self.opened(name, path, &mut f)?;
+        Ok(f.stopped.is_none())
     }
 
     fn open(path: &Path) -> std::io::Result<File> {
@@ -380,9 +410,9 @@ impl<'a> Zip<'a> {
         o.open(path)
     }
 
-    fn opened(&mut self, name: &str, path: &Path, mut f: File) -> Res<()> {
+    fn opened(&mut self, name: &str, path: &Path, f: &mut AsFar) -> Res<()> {
         let said = |x: std::io::Error| format!("{}: {x}", path.display());
-        let m = f.metadata().map_err(said)?;
+        let m = f.f.metadata().map_err(said)?;
         #[cfg(unix)]
         let mode = {
             use std::os::unix::fs::PermissionsExt;
@@ -399,11 +429,24 @@ impl<'a> Zip<'a> {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs() as i64);
-        self.add(name, mode, at, &mut f)
+        self.add(name, mode, at, f)
             .map_err(|x| format!("{}: {x}", path.display()))
     }
 
     fn add(&mut self, name: &str, mode: u32, at: i64, data: &mut dyn Read) -> Res<()> {
+        self.written(name, mode, at, &mut |out| {
+            std::io::copy(data, out).map(|_| ()).map_err(e)
+        })
+    }
+
+    /// An entry of what `write` writes. After an error, the ZIP is no more use.
+    pub(crate) fn written(
+        &mut self,
+        name: &str,
+        mode: u32,
+        at: i64,
+        write: &mut dyn FnMut(&mut dyn Write) -> Res<()>,
+    ) -> Res<()> {
         // Two names that read the same once made text would be a ZIP most tools refuse.
         let mut name = name.to_string();
         while !self.names.insert(name.clone()) {
@@ -420,7 +463,7 @@ impl<'a> Zip<'a> {
         let encoder =
             flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::default());
         let mut writer = config.wrap(encoder);
-        std::io::copy(data, &mut writer).map_err(e)?;
+        write(&mut writer)?;
         let (encoder, descriptor) = writer.finish().map_err(e)?;
         encoder.finish().map_err(e)?;
         entry.finish(descriptor).map_err(e)?;

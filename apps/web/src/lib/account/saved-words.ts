@@ -27,10 +27,14 @@ function savedSays(d: Saved, me: string): string {
     ", " +
     bytes(d.bytes) +
     "." +
+    (d.filesOnly
+      ? " Its commits couldn't be read, so all its files are saved without them."
+      : "") +
     (d.missing === 0
       ? ""
       : " " +
-        plural(d.missing, "file") +
+        String(d.missing) +
+        (d.missing === 1 ? " file or folder" : " files or folders") +
         " couldn't be read, so " +
         (d.missing === 1 ? "it isn't" : "they aren't") +
         " in it.")

@@ -158,6 +158,7 @@ function savedDownloads(): readonly Codespace.DownloadSeen[] {
     files: 2,
     commits: 3,
     missing: 0,
+    filesOnly: false,
     path: "agents/builder-7/atlas",
     agent: "ada/builder-7",
     repository: "acceptance/atlas",

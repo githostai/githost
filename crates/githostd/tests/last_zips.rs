@@ -250,15 +250,24 @@ fn a_home_that_is_a_clone_gives_no_sign_in() {
     put(d.0.join(".vimrc"), "set number");
     put(d.0.join(".claude/.credentials.json"), "a sign-in");
     put(d.0.join(".claude.json"), "an account");
+    // Two they've committed: one pushed long ago and one not, both changed since.
+    put(d.0.join(".netrc"), "as committed");
+    git(&d.0, &["add", ".netrc"]);
+    git(&d.0, &["commit", "-qm", "netrc"]);
+    git(&d.0, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    commit(&d.0, ".git-credentials", "as committed");
+    put(d.0.join(".netrc"), "a newer one");
+    put(d.0.join(".git-credentials"), "a newer one");
     let out = Stored::default();
-    let apart = [d.0.join(".claude"), d.0.join(".claude.json")];
+    let apart = [".claude", ".claude.json", ".netrc", ".git-credentials"].map(|n| d.0.join(n));
     let (sent, failed) = send(&[home(&d.0)], &apart, &out);
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(sent.len(), 1);
     let zip = out.read(&sent[0].name);
     assert!(zip.contains_key("files/.vimrc"));
     assert!(
-        !zip.keys().any(|k| k.contains(".claude")),
+        !zip.keys()
+            .any(|k| k.contains(".claude") || k.contains(".netrc") || k.contains(".git-cred")),
         "{:?}",
         zip.keys()
     );
@@ -275,7 +284,96 @@ fn a_home_that_is_a_clone_gives_no_sign_in() {
         ],
     );
     let names = git(&d.0, &["ls-tree", "-r", "--name-only", "FETCH_HEAD"]);
-    assert_eq!(names, ".gitignore\n.vimrc\nREADME.md");
+    assert_eq!(
+        names,
+        ".git-credentials\n.gitignore\n.netrc\n.vimrc\nREADME.md"
+    );
+    for name in [".netrc", ".git-credentials"] {
+        let is = git(&d.0, &["show", &format!("FETCH_HEAD:{name}")]);
+        assert_eq!(is, "as committed", "{name}");
+    }
+}
+
+/// Unreadable by whoever runs this, or None: root reads everything.
+#[cfg(unix)]
+fn closed(at: &Path) -> Option<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let opens = std::fs::read_dir(at).is_ok() || std::fs::File::open(at).is_ok();
+    (!opens).then_some(())
+}
+
+#[cfg(unix)]
+#[test]
+fn what_cannot_be_read_in_a_clone_is_said_and_the_rest_is_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("closed");
+    // All that changed in one is a file that can't be read.
+    let only = d.0.join("only");
+    clone(&only, "only");
+    put(only.join("README.md"), "changed");
+    // Another has commits too, and a folder nobody can look in.
+    let more = d.0.join("work");
+    clone(&more, "work");
+    commit(&more, "one.txt", "1");
+    put(more.join("README.md"), "changed");
+    put(more.join("shut/in.txt"), "in");
+    let all = [
+        only.join("README.md"),
+        more.join("README.md"),
+        more.join("shut"),
+    ];
+    if all.iter().any(|at| closed(at).is_none()) {
+        return;
+    }
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0)], &[], &out);
+    std::fs::set_permissions(more.join("shut"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    let said: Vec<_> = sent
+        .iter()
+        .map(|s| (s.commits, s.files, s.missing, s.files_only))
+        .collect();
+    assert_eq!(said, [(0, 0, 1, false), (1, 1, 2, false)]);
+    let zip = out.read(&sent[1].name);
+    let not_here = String::from_utf8(zip["Not here.txt"].clone()).unwrap();
+    assert!(
+        not_here.contains("files/README.md\n") && not_here.contains("files/shut\n"),
+        "{not_here}"
+    );
+    // As it was committed, rather than deleted.
+    let bundle = d.0.join("b.bundle");
+    std::fs::write(&bundle, &zip["commits.bundle"]).unwrap();
+    let name = "refs/heads/ended/mara/20261223T000000Z";
+    git(&more, &["fetch", "-q", bundle.to_str().unwrap(), name]);
+    assert_eq!(git(&more, &["show", "FETCH_HEAD:README.md"]), "as pushed");
+}
+
+#[test]
+fn commits_go_straight_into_the_download_and_one_that_cannot_be_read_is_said() {
+    let d = dir("damaged");
+    let at = d.0.join("harbor");
+    clone(&at, "harbor");
+    commit(&at, "one.txt", "only in the first commit");
+    commit(&at, "one.txt", "2");
+    // A file where a bundle would be written: nothing is, so nothing is lost for want of room.
+    put(d.0.join(".githost-kept"), "in the way");
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0)], &[], &out);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!((sent[0].commits, sent[0].files_only), (2, false));
+
+    // One of its objects is gone from the disk.
+    let gone = git(&at, &["rev-parse", "HEAD~1:one.txt"]);
+    let object = at.join(".git/objects").join(&gone[..2]).join(&gone[2..]);
+    std::fs::remove_file(object).unwrap();
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0)], &[], &out);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!((sent[0].commits, sent[0].files_only), (0, true));
+    let zip = out.read(&sent[0].name);
+    assert_eq!(zip["files/one.txt"], b"2");
+    assert!(!zip.contains_key("commits.bundle"));
 }
 
 #[test]
@@ -288,7 +386,10 @@ fn a_clone_git_cannot_read_gives_its_files() {
     let out = Stored::default();
     let (sent, failed) = send(&[home(&d.0)], &[], &out);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!((sent.len(), sent[0].commits), (1, 0));
+    assert_eq!(
+        (sent.len(), sent[0].commits, sent[0].files_only),
+        (1, 0, true)
+    );
     let zip = out.read(&sent[0].name);
     assert!(zip.contains_key("files/work.txt"));
     assert!(!zip.keys().any(|k| k.contains(".git/")), "{:?}", zip.keys());
