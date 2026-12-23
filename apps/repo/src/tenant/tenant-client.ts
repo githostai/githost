@@ -14,7 +14,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -1381,6 +1381,8 @@ async function tenantPeopleByRole(
           role: q.role === undefined ? null : (q.role ?? "none"),
           find: q.find ?? null,
           everywhere: q.everywhere === true ? "1" : null,
+          ref: q.ref ?? null,
+          writesRef: q.writesRef === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),
@@ -2143,6 +2145,8 @@ async function tenantListing(
 ): Promise<Listing.Page> {
   const params = new URLSearchParams({ sort: q.sort, limit: String(q.limit) });
   if (q.below !== null) params.set("below", String(q.below));
+  if (q.spentSince !== undefined)
+    params.set("spent_since", String(q.spentSince));
   if (q.ready) params.set("ready", "1");
   if (q.creator !== null) params.set("creator", String(q.creator));
   if (q.repo !== null) params.set("repo", String(q.repo));
@@ -2178,15 +2182,35 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for, or on their day `of`. */
 async function tenantSpent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  of?: number,
 ): Promise<Spent.Val> {
-  return (
-    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+  const spent = await (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/spent?at=" +
+        bounds.join(",") +
+        (of === undefined ? "" : "&of=" + String(of)),
+    )
   ).json<Spent.Val>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
+  // was asked for: not read, rather than told as that day's.
+  if (
+    of !== undefined &&
+    [...spent.agents, ...spent.goals].some((s) => s.days.length !== 1)
+  )
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "One day's spend can't be read yet; try again shortly",
+    });
+  return spent;
 }
 
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
@@ -2241,12 +2265,13 @@ async function tenantStartable(
 }
 
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
- *  `withMe`: each with the caller's own conversation with it. */
+ *  `withMe`: each with the caller's own conversation with it. `retired`: those that have retired too. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
   withMe = false,
+  retired = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
@@ -2255,7 +2280,8 @@ async function tenantListingRows(
       "GET",
       "/agents/listing/rows?ids=" +
         ids.join(",") +
-        (withMe ? "&with_me=1" : ""),
+        (withMe ? "&with_me=1" : "") +
+        (retired ? "&retired=1" : ""),
     )
   ).json<Listing.Rows>();
 }

@@ -167,12 +167,18 @@ if (everyones || changed.includes(".oxlintrc.json") || reached.length > 500)
 else if (reached.length > 0)
   step("lint", "pnpm", "exec", "oxlint", ...reached.sort());
 
-// What a change reads from another part's answer that the last release doesn't send yet (its own page says more).
+// What a change reads from another part's answer that the last release doesn't send yet (its own first lines say more).
 const crossing = changed.filter((f) =>
   /^(?:apps|packages)\/[^/]+\/src\/.*\.ts$/.test(f),
 );
 if (crossing.length > 0)
-  step("answers", "node", "apps/astro-check/answers.ts", ...crossing);
+  step(
+    "answers",
+    "node",
+    "apps/astro-check/answers.ts",
+    `--base=${base}`,
+    ...crossing,
+  );
 
 /**
  * The parts whose types these files can break, each a tsc of its own: a package's folder, "tests/ui", or "." for the

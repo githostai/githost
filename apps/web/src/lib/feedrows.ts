@@ -14,15 +14,39 @@ export type FeedRow =
   | { one: GitEvent; at?: string | undefined }
   | { run: RefUpdate[] };
 
+/** When a row happened: a run's, its last. */
+export const rowAt = (r: FeedRow): number =>
+  "one" in r ? r.one.at : (r.run[0]?.at ?? 0);
+
+/** Rows under the days they fell on, in their order. */
+export function byDay(
+  rows: readonly FeedRow[],
+  dayOf: (at: number) => string,
+): { readonly day: string; readonly at: number; readonly rows: FeedRow[] }[] {
+  const days: { day: string; at: number; rows: FeedRow[] }[] = [];
+  for (const r of rows) {
+    const at = rowAt(r);
+    const day = dayOf(at);
+    const last = days.at(-1);
+    if (last?.day === day) last.rows.push(r);
+    else days.push({ day, at, rows: [r] });
+  }
+  return days;
+}
+
 /** A pull request's own ref (refs/pull/<n>/head): bookkeeping of opening or revising it, not an act. */
 const reviewRef = (ref: string) => /^refs\/pull\/(\d+)\/head$/.exec(ref)?.[1];
 
 /**
  * Rows, newest first. A pull request's ref moving as it's opened or revised folds into that act
  * (its oid shown there); a branch moved by a merge folds into the merge, which already names the
- * commit. What's left is what someone did. Consecutive updates to one ref become one run.
+ * commit. What's left is what someone did. Consecutive updates to one ref on one day become one run
+ * (`dayOf`, for a feed under days).
  */
-export function feedRows(events: GitEvent[]): FeedRow[] {
+export function feedRows(
+  events: GitEvent[],
+  dayOf: (at: number) => string = () => "",
+): FeedRow[] {
   const acts = new Map<string, GitEvent>();
   for (const e of events) {
     if (
@@ -67,6 +91,7 @@ export function feedRows(events: GitEvent[]): FeedRow[] {
       head.agent === e.agent &&
       head.ref === e.ref &&
       head.repo === e.repo &&
+      dayOf(head.at) === dayOf(e.at) &&
       head.reason === e.reason &&
       head.forced === e.forced &&
       head.bypassed === e.bypassed

@@ -11,9 +11,12 @@ import { codespaceStopOf } from "@githost/lib/codespace-stop";
 import type * as Inbound from "@githost/lib/inbound";
 import { HttpError } from "@githost/lib/http-error";
 import {
+  cloneAgent,
   hasWork,
+  inWords,
   machineUnpushedOf,
   nothingUnpushed,
+  unpushedCounts,
 } from "@githost/lib/machine-unpushed";
 import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -689,13 +692,40 @@ function settle(
 
 const DAY_MS = 24 * 60 * 60_000;
 
-/** What goes with it, as far as its machine last said. */
+/** How many clones with work a notice names. */
+const NAMED_CLONES = 2;
+
+/**
+ * What goes with it, as far as its machine last said: how much and whose, since its person may know that they left
+ * nothing there and not think of an agent's (githost/githost#924).
+ */
 function unpushed(c: Codespace.Val): string {
   if (c.unpushed === null) return " It may have work that was never pushed.";
   if (nothingUnpushed(c.unpushed)) return "";
-  return c.unpushed.clones.some(hasWork)
-    ? " It has work that was never pushed."
-    : " It may have work that was never pushed.";
+  const found = c.unpushed.clones.filter(hasWork);
+  if (found.length === 0) return " It may have work that was never pushed.";
+  const named = found.slice(0, NAMED_CLONES).map((clone) => {
+    const agent = cloneAgent(clone);
+    return (
+      unpushedCounts(clone) +
+      " in " +
+      (agent === undefined
+        ? (clone.repository ?? clone.path)
+        : agent + "'s folder")
+    );
+  });
+  const rest = found.length - named.length + c.unpushed.more;
+  return (
+    " It has work that was never pushed: " +
+    (rest === 0
+      ? inWords(named)
+      : named.join(", ") +
+        ", and more in " +
+        String(rest) +
+        " other" +
+        (rest === 1 ? " clone" : " clones")) +
+    "."
+  );
 }
 
 /**

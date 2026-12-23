@@ -24,8 +24,8 @@ export const BOUNDS = {
   spent: 2 + MAX_OWNERS,
 } as const;
 
-/** The reader's days one read answers, today included, and as many where nobody says. */
-const MAX_DAYS = 30;
+/** The reader's days one read answers, today included: a whole month's; and as many where nobody says. */
+const MAX_DAYS = 31;
 const DAYS = 7;
 /** Agents, and things most was spent on, over every owner. */
 const SHOWN = 25;
@@ -68,6 +68,14 @@ export function daysAsked(raw: string | null): number {
   return days;
 }
 
+/** `?day=`: one of the days answered, as 2026-12-21; the lists are of all of them without it. */
+export function dayAsked(raw: string | null): string | undefined {
+  if (raw === null || raw === "") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw))
+    throw invalid("day must be a date, as 2026-12-21");
+  return raw;
+}
+
 /** What `spent` answers. */
 export type Spent = Awaited<ReturnType<typeof spent>>;
 
@@ -75,7 +83,8 @@ export type Spent = Awaited<ReturnType<typeof spent>>;
  * `GET /user/spend?time_zone=&days=`: what they spent in each of the reader's last `days` days, today
  * included; the agents that spent most themselves, each with its days and what it spent most on; and
  * what most was spent on over them all. What isn't named is `agents_rest_usd` and `goals_rest_usd`, so
- * each list adds up to `total_usd`. With `only`, one owner's by its id, past the last included. Calls:
+ * each list adds up to `total_usd`. With `day`, one of those days, the total and both lists are of it
+ * alone, and `days` still has them all. With `only`, one owner's by its id, past the last included. Calls:
  * the person's organizations (1), each owner's GET /agents/spent (≤ MAX_OWNERS, at once), the owners'
  * names (1).
  */
@@ -84,10 +93,12 @@ export async function spent(
   {
     timeZone,
     days,
+    day,
     only,
   }: {
     readonly timeZone: string | null;
     readonly days: number;
+    readonly day?: string | undefined;
     readonly only?: number | undefined;
   },
 ) {
@@ -96,15 +107,22 @@ export async function spent(
   const bounds = Array.from({ length: days + 1 }, (_, i) =>
     dayStart(zone, now, days - 1 - i),
   );
+  const dates = bounds.slice(0, -1).map((b) => dateOf(zone, b));
+  const of = day === undefined ? undefined : dates.indexOf(day);
+  if (of === -1) throw invalid("day must be one of the days asked for");
   const all = await ownersOf(deps);
   const r = await eachOwner(
     deps,
     "spent",
     only === undefined ? all : onlyOwner(all, only),
-    (tenantId) => Tenant.spent(deps.tenant, { tenantId }, bounds),
+    (tenantId) => Tenant.spent(deps.tenant, { tenantId }, bounds, of),
   );
   const login = loginIn(r);
-  const total = r.read.reduce((n, { a }) => n + a.team.microUsd, 0);
+  const total = r.read.reduce(
+    (n, { a }) =>
+      n + (of === undefined ? a.team.microUsd : (a.team.days[of] ?? 0)),
+    0,
+  );
   const agents = r.read
     .flatMap(({ owner, a }) => a.agents.map((agent) => ({ owner, agent })))
     .toSorted((x, y) => y.agent.microUsd - x.agent.microUsd)
@@ -147,9 +165,11 @@ export async function spent(
     // When counting began: spend before it isn't here. Null before anything was heard.
     since: iso(since),
     basis: "estimate" as const,
+    // The day the total and the lists are of; null where that's every day.
+    day: day ?? null,
     total_usd: usd(total),
-    days: bounds.slice(0, -1).map((b, i) => ({
-      date: dateOf(zone, b),
+    days: dates.map((date, i) => ({
+      date,
       usd: usd(r.read.reduce((n, { a }) => n + (a.team.days[i] ?? 0), 0)),
     })),
     agents: agents.map(({ owner, agent }) => {

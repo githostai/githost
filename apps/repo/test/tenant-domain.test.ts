@@ -7,6 +7,7 @@
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
 import { reasonHeader } from "@githost/lib/reason";
+import * as BlocksSql from "../src/tenant/blocks/blocks-sql.ts";
 import * as SteppedInOps from "../src/tenant/stepped-in/stepped-in-ops.ts";
 import type { Cause } from "@githost/lib/causes";
 import checkedMigration from "../migrations/audit-checked/0001-names.sql";
@@ -100,6 +101,7 @@ import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsActor from "../src/tenant/views/views-actor.ts";
+import * as FeedTitles from "../src/tenant/feed/feed-titles.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import type * as Views from "../src/tenant/views/views.ts";
 import {
@@ -4826,6 +4828,88 @@ describe("lists", () => {
       { agent: 1, login: "aaa-new", accountId: NEW_AGENT },
       { agent: 1, login: "aab-old", accountId: OLD_AGENT },
     ]);
+  });
+
+  it("counts who can write to a branch, an agent held by the limits of the one that made it (githost#902)", async () => {
+    const o = tenantName("org");
+    const LEAD = 2 ** 40 + 21;
+    const HELPER = 2 ** 40 + 22;
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        seeded(state, () => {
+          for (const [id, name, chain, refs] of [
+            [LEAD, "lead", [A.person], ["refs/heads/docs/*"]],
+            [HELPER, "helper", [LEAD, A.person], null],
+          ] as const) {
+            sql.exec(
+              "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'Bot', '', ?, ?)",
+              id,
+              name,
+              A.org,
+              JSON.stringify(chain),
+            );
+            sql.exec(
+              "INSERT OR REPLACE INTO logins (account_id, login_lc, holds) VALUES (?, ?, 1)",
+              id,
+              name,
+            );
+            ReachSql.putAccess(
+              sql,
+              REPOS.orgRepo,
+              id,
+              { role: "write", refs, paths: null },
+              Date.now(),
+            );
+          }
+        });
+      },
+    );
+    const asked = async (q: string): Promise<Reach.PeopleByRoleAnswer> =>
+      (await ok(
+        o,
+        "GET",
+        "/reach/people/by-role?repoId=" + String(REPOS.orgRepo) + q,
+        as("person"),
+      )) as Reach.PeopleByRoleAnswer;
+    const ids = (a: Reach.PeopleByRoleAnswer) =>
+      a.groups.flatMap((g) => g.people.map((p) => p.accountId));
+    const main = "&ref=refs/heads/main";
+    const all = await asked("");
+    expect(all.writers).toBeNull();
+    expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
+    // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
+    const there = await asked(main);
+    expect(there.writers?.elsewhere).toBe(2);
+    expect(ids(there)).toEqual(ids(all));
+    const only = await asked(main + "&writesRef=1");
+    expect(only.writers).toEqual(there.writers);
+    expect(ids(only)).toHaveLength(there.writers?.ref ?? -1);
+    expect(ids(only)).not.toEqual(expect.arrayContaining([LEAD]));
+    expect(ids(only)).not.toEqual(expect.arrayContaining([HELPER]));
+    expect((await asked("&ref=refs/heads/docs/tides")).writers).toEqual({
+      ref: (there.writers?.ref ?? 0) + 2,
+      elsewhere: 0,
+    });
+    // Asked for a name, it wasn't everyone, so nothing is counted.
+    expect((await asked(main + "&find=lead")).writers).toBeNull();
+    // Nor does looking for helper alone hide lead's limit, which still holds it.
+    expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
+    expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
+    // One that's blocked can write nowhere.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          BlocksSql.insert(state.storage.sql, HELPER, A.person, Date.now());
+        });
+      },
+    );
+    expect((await asked(main)).writers).toEqual({
+      ref: there.writers?.ref,
+      elsewhere: 1,
+    });
   });
 
   it("lists the Users by login: where each stands, and the repositories a grant gives more on, filtered for a non-owner", async () => {
@@ -14961,6 +15045,161 @@ describe("the feed and reviews, as a reader sees them", () => {
       );
       expect(refused.status).toBe(400);
       await refused.text();
+    }
+  });
+
+  it("forgets what a repository's pushes were titled, in its feed and at each agent's home, and nothing else's", async () => {
+    const home = tenantName("person");
+    const org = tenantName("org");
+    const now = Date.now();
+    const event = (
+      repoId: number,
+      seq: number,
+      kind: string,
+      title: string,
+    ): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at: now + seq,
+      repoId,
+      actorId: A.agent,
+      actorHome: A.person,
+      kind,
+      payload: { ref: "refs/heads/main", old: ZERO_OID, new: "a".repeat(40) },
+      involved: [],
+      subject: { kind: "ref", id: "refs/heads/main" },
+      title,
+    });
+    // Until nothing is queued: a page of each table a step, and a delivery to each home.
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++)
+        for (const name of [org, home])
+          await runInDurableObject(
+            env.TenantDomain.getByName(name),
+            async (instance: TenantDomain, state: DurableObjectState) => {
+              state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+              await instance.alarm();
+            },
+          );
+    };
+    const titles = async (path: string, name: string): Promise<unknown[]> =>
+      eventsOf(await ok(name, "GET", path, as("person")))
+        .events.map((e) => e.title)
+        .toSorted((x, y) => String(x).localeCompare(String(y), "en"));
+    const activityAt = "/views/activity?limit=50&accountId=" + String(A.agent);
+    const here = { kind: "repo" as const, id: REPOS.personRepo };
+    // The same rows' seqs in two accounts' feeds: only the one that said so is cleared.
+    await deliver(home, here, [
+      event(REPOS.personRepo, 2, "refs.pushed", "Another repository's"),
+    ]);
+    await deliver(org, orgStream, [
+      event(REPOS.orgRepo, 2, "refs.pushed", "SECRET one"),
+      event(REPOS.orgRepo, 3, "pulls.opened", "A pull request"),
+      event(REPOS.orgRepo, 4, "refs.pushed", "SECRET two"),
+    ]);
+    await settle();
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      "SECRET one",
+      "SECRET two",
+    ]);
+    await deliver(org, orgStream, [
+      {
+        type: "repo/titles-cleared",
+        seq: 5,
+        at: now + 5,
+        repoId: REPOS.orgRepo,
+      },
+      // Pushed after it: its words aren't the removed commit's.
+      event(REPOS.orgRepo, 6, "refs.pushed", "Pushed since"),
+    ]);
+    await settle();
+    expect(await titles("/feed/events", org)).toEqual([
+      "A pull request",
+      null,
+      null,
+      "Pushed since",
+    ]);
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      null,
+      null,
+      "Pushed since",
+    ]);
+    // Nothing of the words is left in any row, the outbox's included.
+    for (const name of [org, home])
+      expect(
+        await runInDurableObject(
+          env.TenantDomain.getByName(name),
+          (_: TenantDomain, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('feed_events', 'actor_feed', 'views_out')",
+              )
+              .toArray()
+              .filter((r) =>
+                JSON.stringify(
+                  state.storage.sql.exec(`SELECT * FROM ${r.name}`).toArray(),
+                ).includes("SECRET"),
+              ),
+        ),
+      ).toEqual([]);
+  });
+
+  it("clears a full page of titled pushes, in the feed and in agents' activity, within the rows it declares", async () => {
+    const org = tenantName("org");
+    const tenant = env.TenantDomain.getByName(org);
+    await deliver(org, orgStream, [
+      { type: "repo/tags-replaced", seq: 2, at: 1, repoId: REPOS.orgRepo },
+    ]);
+    const { rows } = FeedTitles.policies["feed/titles-clear"];
+    for (const table of ["feed", "acted"] as const) {
+      await runInDurableObject(
+        tenant,
+        (_: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          for (let i = 1; i <= 500; i++)
+            if (table === "feed")
+              sql.exec(
+                "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, title) VALUES (?, ?, ?, 1, 'refs.pushed', '{}', '[]', 't')",
+                i,
+                i,
+                REPOS.orgRepo,
+              );
+            else
+              sql.exec(
+                "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload, title) VALUES (1, ?, ?, ?, ?, 'refs.pushed', '{}', 't')",
+                i,
+                A.org,
+                i,
+                REPOS.orgRepo,
+              );
+          sql.exec("DELETE FROM actor_queue");
+          QueueSql.enqueue<FeedTitles.Message>(
+            sql,
+            {
+              type: "feed/titles-clear",
+              repoId: REPOS.orgRepo,
+              tenantId: A.org,
+              upTo: 500,
+              at:
+                table === "feed"
+                  ? { table, after: 0 }
+                  : { table, after: [0, 0, 0, 0] },
+            },
+            { priority: 0 },
+          );
+        },
+      );
+      const used = await rowsOf(tenant, () =>
+        runInDurableObject(tenant, (instance: TenantDomain) =>
+          instance.alarm(),
+        ),
+      );
+      expect(used.read).toBeLessThanOrEqual(rows?.read ?? 0);
+      expect(used.written).toBeLessThanOrEqual(rows?.written ?? 0);
     }
   });
 

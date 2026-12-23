@@ -1211,6 +1211,7 @@ class TenantDomain extends DurableObject<Env> {
                 access,
                 ListingOps.idsOf(url.searchParams),
                 ListingOps.withMeAsked(url.searchParams),
+                ListingOps.retiredAsked(url.searchParams),
               ),
             )
           : key === "GET /agents/home"
@@ -1255,14 +1256,17 @@ class TenantDomain extends DurableObject<Env> {
                         ListingOps.queryOf(url.searchParams),
                       ),
                     );
-      case "spent":
+      case "spent": {
+        const bounds = SpentOps.boundsOf(url.searchParams, Date.now());
         return json(
           SpentOps.read(
             access,
-            SpentOps.boundsOf(url.searchParams, Date.now()),
+            bounds,
+            SpentOps.ofDay(url.searchParams, bounds),
             Date.now(),
           ),
         );
+      }
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":
@@ -2240,6 +2244,8 @@ class TenantDomain extends DurableObject<Env> {
                   ]),
           find: findParam(url),
           everywhere: url.searchParams.get("everywhere") === "1",
+          ref: url.searchParams.get("ref") ?? undefined,
+          writesRef: url.searchParams.get("writesRef") === "1",
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
         });
