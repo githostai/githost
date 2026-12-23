@@ -249,6 +249,26 @@ void describe("an organization removed for good", () => {
     ready = Date.now();
   }
 
+  /** An agent given a role in somebody else's repository: its owner says yes to the invitation. */
+  async function invite(
+    from: string,
+    repo: string,
+    agent: string,
+    owner: string,
+  ): Promise<void> {
+    const sent = await did(
+      from,
+      "PUT",
+      `/api/v3/repos/${repo}/collaborators/${encodeURIComponent(agent)}`,
+      { permission: "push" },
+    );
+    await did(
+      owner,
+      "PATCH",
+      `/api/v3/user/repository_invitations/${String(field(sent, "id"))}`,
+    );
+  }
+
   /** Stopped, once what it did is held to its ceilings: a serve's count goes with it. */
   async function stop(): Promise<void> {
     const child = serve;
@@ -394,12 +414,7 @@ void describe("an organization removed for good", () => {
       auto_init: true,
     });
     await did(ada.token, "POST", "/api/v3/user/agents", { name: "scout" });
-    await did(
-      bob.token,
-      "PUT",
-      `/api/v3/repos/${ORG}/boats/collaborators/${encodeURIComponent(`${ADMIN}/scout`)}`,
-      { permission: "push" },
-    );
+    await invite(bob.token, `${ORG}/boats`, `${ADMIN}/scout`, ada.token);
     const theirs = await did(
       cal.token,
       "POST",
@@ -423,12 +438,7 @@ void describe("an organization removed for good", () => {
       name: "porter",
       repositories: [`${ORG}/boats`],
     });
-    await did(
-      cal.token,
-      "PUT",
-      `/api/v3/repos/${MEMBER}/home/collaborators/${encodeURIComponent(AGENT)}`,
-      { permission: "push" },
-    );
+    await invite(cal.token, `${MEMBER}/home`, AGENT, bob.token);
     const at = `/api/v3/users/${encodeURIComponent(AGENT)}`;
     const session = String(
       field(
