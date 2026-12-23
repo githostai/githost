@@ -2,6 +2,7 @@
 // repository and an agent from Home, then goes back there before the agent has been started. Only made-up people.
 //
 //   node scripts/look.ts --walk scripts/walk-first-agent.ts
+import { randomBytes } from "node:crypto";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
@@ -183,6 +184,83 @@ export default async function walk(w: Walk): Promise<void> {
     waiting.slice(0, 900),
   );
   await shots("waits");
+
+  // One waits: each page that sets a way up names it, before the press.
+  const names = async (
+    what: string,
+    path: string,
+    want: RegExp,
+    name: string,
+  ): Promise<void> => {
+    const until = Date.now() + 30_000;
+    let saw = "";
+    do {
+      await page.goto(new URL(path, base).href);
+      saw = await words();
+      if (want.test(saw)) break;
+      await page.waitForTimeout(1_000);
+    } while (Date.now() < until);
+    check(what, want.test(saw), saw.slice(0, 1500));
+    await shots(name);
+  };
+  await names(
+    "a new codespace names who starts once its person has signed in to Claude there",
+    "/codespaces/new?agents=1",
+    /tide-reader starts by itself once you've signed in to Claude there\./,
+    "names-codespace",
+  );
+  await names(
+    "a key's button says it starts the one agent that waits",
+    "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com",
+    /tide-reader starts by itself once a key for it is saved\..*Save and start tide-reader/,
+    "names-key",
+  );
+  await page.locator('input[name="agents"][value="selected"]').check();
+  check(
+    "and doesn't once the key is only for chosen agents",
+    (await page.getByRole("button", { name: "Add secret" }).count()) === 1,
+  );
+  // A computer, joined as githost-runner joins one, as far as the yes here; then it's turned away.
+  await page.goto(`${base}/settings/runners`);
+  await page.getByRole("button", { name: /^Add a computer$/ }).click();
+  await page.waitForSelector("#join-command");
+  const command = await page.locator("#join-command").innerText();
+  const code = /([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(command)?.[1];
+  const waitAt = await page
+    .locator("[data-join-wait]")
+    .getAttribute("data-join-wait");
+  if (code === undefined || waitAt === null) throw new Error("no code shown");
+  const secret = randomBytes(32).toString("hex");
+  const computer = async (path: string, body: unknown): Promise<unknown> => {
+    const r = await fetch(new URL(path, base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    return text === "" ? null : JSON.parse(text);
+  };
+  const offer = await computer("/api/runner/join", {
+    code,
+    secret,
+    name: "studio",
+    system: "macOS 26.1 (arm64)",
+    capacity: null,
+  });
+  const join =
+    typeof offer === "object" && offer !== null && "join" in offer
+      ? String(offer.join)
+      : "";
+  await computer("/api/runner/join/answer", { join, secret, yes: true });
+  await names(
+    "adding a computer names who starts once it's added",
+    waitAt,
+    /tide-reader starts by itself once this computer is added\./,
+    "names-computer",
+  );
+  await page.getByRole("button", { name: "Not this computer" }).click();
+  await page.waitForLoadState("load");
 
   // A second one, started from the form itself before there's a way.
   await page.goto(`${base}/settings/agents?new=1`);
