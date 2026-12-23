@@ -39,14 +39,13 @@ async function here(
       message: "Not an agent of this owner",
     });
   if (!containers) return { containers, credential: null };
-  const { has, name, notChosen, elsewhere } = await RunnerOps.credentialFor(
-    access,
-    agentId,
-  );
+  // Where the agent works is its start's to find out: the page says that one is for some repositories.
+  const { has, byRepo, name, notChosen, elsewhere } =
+    await RunnerOps.credentialFor(access, agentId, undefined);
   return {
     containers,
     credential: has
-      ? { state: "kept", secret: name }
+      ? { state: "kept", secret: name, byRepo }
       : notChosen === undefined
         ? { state: "none", elsewhere }
         : { state: "not-chosen", secret: notChosen },
@@ -213,6 +212,7 @@ async function spend(
   return {
     may: true,
     ownerId: owner.accountId,
+    ownerType: owner.type,
     agentId,
     budgetId,
     noKey:

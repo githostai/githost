@@ -33,6 +33,10 @@ export function claudeKeyPath(
 export const secretPath = (name: string): string =>
   `/settings/codespaces/secrets/${encodeURIComponent(name)}/edit`;
 
+/** One of an organization's, where which repositories it's for is chosen. */
+export const orgSecretPath = (org: string, name: string): string =>
+  `/orgs/${encodeURIComponent(org)}/settings/secrets/codespaces/${encodeURIComponent(name)}`;
+
 /** One way: where the agent would run, how it uses Claude there, and the page that sets it up. */
 export interface Way {
   readonly icon: "device-desktop" | "terminal" | "key";
@@ -138,7 +142,7 @@ export function waysFor(
             act: "Make a codespace",
           },
         ];
-  return [...codespace, computer, ...keyWay(owner, claude, maySet, org)];
+  return [...codespace, computer, ...keyWay(owner, claude, maySet)];
 }
 
 /** The API key's own way: one to add, or one kept already that this agent isn't chosen for. */
@@ -146,7 +150,6 @@ function keyWay(
   owner: { readonly login: string; readonly org: boolean },
   claude: ClaudeHere,
   maySet: boolean,
-  org: string,
 ): readonly Way[] {
   const kept = claude.containers ? claude.credential : null;
   if (!maySet || kept === null) return [];
@@ -171,7 +174,7 @@ function keyWay(
         where: "On githost, with the key you keep",
         how: `${kept.secret} isn't for this agent yet. Choose which agents may use it.`,
         href: owner.org
-          ? `${org}/secrets/codespaces/${encodeURIComponent(kept.secret)}`
+          ? orgSecretPath(owner.login, kept.secret)
           : secretPath(kept.secret),
         act: "Open the key",
       },

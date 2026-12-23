@@ -6593,6 +6593,21 @@ jobs:
       const removal = await b.get(asked.location!);
       expect(removal.status === 200, `the removal: ${removal.status}`);
       await audit(asked.location!, removal.html);
+
+      // Remove a file kept in Git LFS: one that isn't here any more is said to be gone, on the same page.
+      const file = `${removals}/file?file=${"ab".repeat(32)}&path=film.mov&ref=main`;
+      const remove = await b.get(file);
+      expect(
+        remove.status === 200 &&
+          remove.html.includes("change the secret first"),
+        `the page to remove a file: ${remove.status}`,
+      );
+      await audit(file, remove.html);
+      const refused = await b.post(file, {});
+      expect(
+        refused.status === 422 && refused.html.includes("on githost anymore."),
+        `removing a file that isn't here: ${refused.status}`,
+      );
     },
   );
 

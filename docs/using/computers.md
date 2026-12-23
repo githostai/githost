@@ -135,12 +135,58 @@ Claude Code settings let it. On githost it works under its own name: its commits
 - **Whether it asks before it acts** is decided as it is for you: by the mode you, your organization or the repository
   set (`permissions.defaultMode`), or Claude Code's `auto` where nobody did. When you change yours, an agent follows at
   its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another mode
-  than your own, set `permission_mode` in githost-runner's `config.json`.
+  than your own, set `permissions.defaultMode` in [their own settings](#limit-what-they-can-reach).
 - **Its environment** is the one Claude Code's background service (`claude --bg`) started with, except that a GitHub token
   exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by accident. To give your agents one, set
   it in your Claude Code settings, under `env`.
 - **Claude Code's sandbox is on for your agents if you've turned it on for yourself.** On Linux it runs on `bubblewrap`
   and `socat`, which Homebrew installs with `githost-runner`.
+
+### Limit what they can reach
+
+Your agents work with your own Claude Code settings. To set something for them alone, write it in
+`~/.githost-runner/settings.json`, in the same format as
+[Claude Code's own](https://code.claude.com/docs/en/settings). Your agents get it on top of your own settings. Nothing
+changes for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
+
+**You need githost-runner 0.8.0 or later.** `githost-runner --version` says which you have. An older one doesn't read the file, and
+doesn't say so, so [update it](#update-githost-runner) before you rely on this.
+
+If you'd like your agents kept to less than you, for example, this closes two folders to them and keeps their commands off
+other websites, on a Mac or Linux. Put your own folders in place of `~/Documents` and `~/.ssh`:
+
+```json
+{
+  "permissions": { "deny": ["Read(~/Documents/**)", "Read(~/.ssh/**)"] },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "failIfUnavailable": true,
+    "network": { "strictAllowlist": true }
+  }
+}
+```
+
+With it:
+
+- **They can't read anything in those folders,** in Claude Code or with a command they run. Name each folder you want closed.
+- **They can't change these settings, or your own Claude Code's.** You edit both files yourself.
+- **Their commands write only in the agent's own folder,** and a few others, such as a temporary one. Claude Code's own
+  editing follows your permission rules instead.
+- **Their commands reach githost and the sites you've allowed yourself, and no others.** To allow more, name them under
+  `network`, as in `"allowedDomains": ["registry.npmjs.org"]`. `npm install` also needs its own folder: add
+  `"filesystem": { "allowWrite": ["~/.npm"] }` under `sandbox`, and make that folder if it isn't there. For git with
+  GitHub, name `github.com` and use HTTPS addresses, since SSH doesn't work in the sandbox.
+- **Where the sandbox can't run, no agent starts,** and the computer's page says why. That includes Windows, where Claude
+  Code has no sandbox.
+
+Claude Code's pages on [its sandbox](https://code.claude.com/docs/en/sandboxing) and
+[permission rules](https://code.claude.com/docs/en/permissions) have the rest.
+
+**For a firmer line, give them an account of their own.** The settings above keep an agent from straying. If your Claude
+Code may edit any file without asking, an agent could still change one that runs outside these limits, such as your
+shell's startup file. Make another account on the computer, sign in to Claude Code there, and run `githost-runner` in it.
+Your agents can then reach what that account can.
 
 ## Run it and stop it
 
@@ -189,11 +235,12 @@ yourself, its agents wait for that computer however long it takes, unless you pr
 
 **An agent that moves** starts as whoever started it before, never as whoever wrote to it. It begins a new conversation
 with its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its
-old session stops on the first computer once that's back within a day, and what it hadn't pushed from its repositories is
-pushed then, to a branch beginning `ended/` that nothing merges by itself. The agent is told which branch, so it can take
-that work up, and so are you: in your notifications, on the agent's page, and where `githost-runner` runs on that
-computer. The new conversation has the repositories the old one was started with. With nowhere else to go, the agent
-waits for its computer, and a start says so.
+old session stops on the first computer once that's back within a day, and what it hadn't pushed from its repositories
+is pushed then, to a branch beginning `ended/` that nothing merges by itself. The agent is told which branch, so it can
+take that work up, and so are you: in your notifications, on the agent's page, and where `githost-runner` runs on that
+computer. Files the save left out, such as one that's too large, stay in the agent's folder on the first computer, and
+you're both told how many. The new conversation has the repositories the old one was started with. With nowhere else to
+go, the agent waits for its computer, and a start says so.
 
 **You're told when a computer goes offline and cuts an agent off,** without its `githost-runner` being stopped. Stopping
 it yourself tells nobody. Once it has been gone for five minutes, whoever made those agents gets one line in their
@@ -227,7 +274,8 @@ the project it's for; or run `githost-runner leave`, join your own, then join th
 Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
 `~/.githost-runner/projects`, such as `40438a6cd9303da5-harbor`: `githost-runner status`, run in the project, says
 which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json`
-there overrides yours. If you move or rename the project's folder, join again there.
+there overrides yours. Its agents follow your [settings for agents](#limit-what-they-can-reach) too, unless you write a
+`settings.json` beside that `config.json`, which takes their place. If you move or rename the project's folder, join again there.
 
 ## Update githost-runner
 

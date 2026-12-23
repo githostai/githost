@@ -187,7 +187,7 @@ export const asksOnlyForKey = (p: Place, v: FormView): boolean =>
   (v.typed.repoNames ?? []).length === 0 &&
   (choosesAgents(p)
     ? v.typed.agents === "all"
-    : v.typed.visibility === "private") &&
+    : v.typed.visibility === "all") &&
   Object.keys(v.problems).every((k) => k === "value" || k === "form");
 
 /** A conversation's address as a link gives it: `owner/repo#N`. */
@@ -231,9 +231,10 @@ function itsForm(p: Place, name: string, q: URLSearchParams): string {
 function fresh(p: Place, q: URLSearchParams): Typed {
   const { name, hosts, held, thread, repoNames } = askedBy(q);
   // A model login starts as githost keeps a new one (secret-names.ts newSecretDefaults): held back to Anthropic's
-  // API and, a person's own, for all their agents. Shown so, since a save sends what's shown.
+  // API, for all its account's agents: an organization's by being for all its repositories, since one for some of them
+  // leaves out every agent that works in none. Shown so, since a save sends what's shown.
   const startsHeld = MODEL_LOGIN_NAMES.has(name) && holdsBack(p, name) && !held;
-  const login = p.level.kind === "user" && MODEL_LOGIN_NAMES.has(name);
+  const login = MODEL_LOGIN_NAMES.has(name);
   return {
     was: undefined,
     name,
@@ -241,13 +242,15 @@ function fresh(p: Place, q: URLSearchParams): Typed {
       p.level.kind === "organization"
         ? repoNames.length > 0
           ? "selected"
-          : "private"
+          : login
+            ? "all"
+            : "private"
         : "selected",
     repoIds: [],
     held: holdsBack(p, name) && (held || startsHeld),
     asksHeld: held && !holdsBack(p, name),
     hosts: startsHeld ? MODEL_LOGIN_HOSTS.join("\n") : hosts,
-    agents: login ? "all" : "selected",
+    agents: login && p.level.kind === "user" ? "all" : "selected",
     agentIds: [],
     thread,
     reply: true,

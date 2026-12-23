@@ -382,10 +382,10 @@ fn from_githostd(r: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 }
 
 /// The person's terminal set another way, until this is dropped.
-struct Terminal(libc::termios);
+pub(crate) struct Terminal(libc::termios);
 
 impl Terminal {
-    fn new(set: impl FnOnce(&mut libc::termios)) -> std::io::Result<Terminal> {
+    pub(crate) fn new(set: impl FnOnce(&mut libc::termios)) -> std::io::Result<Terminal> {
         // SAFETY: a termios is plain numbers, and tcgetattr fills it in.
         unsafe {
             let mut was: libc::termios = std::mem::zeroed();

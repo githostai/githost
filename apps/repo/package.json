@@ -35,6 +35,7 @@
     "./codespaces-claude": "./src/codespaces/codespaces-claude.ts",
     "./codespaces-claude-client": "./src/codespaces/codespaces-claude-client.ts",
     "./codespaces-repo-client": "./src/codespaces/codespaces-repo-client.ts",
+    "./works-in": "./src/codespaces/works-in.ts",
     "./keys": "./src/keys/keys.ts",
     "./keys-client": "./src/keys/keys-client.ts",
     "./keys-repo-client": "./src/keys/keys-repo-client.ts",

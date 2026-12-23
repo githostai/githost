@@ -220,6 +220,21 @@ const notForAgent = (name: string): string =>
   name +
   " isn't for this agent. Its person can choose it under “Which of your agents”, on that secret in Settings › Codespaces";
 
+/**
+ * Why an agent can't use a Claude credential its organization keeps for some repositories: a start's refusal and a model
+ * call's. `repo` is its goal's, `owner/name`; null where it's another, which isn't named; `nowhere`, it works in none.
+ */
+const notForRepo = (
+  name: string,
+  at: { readonly repo: string | null; readonly nowhere: boolean },
+): string => {
+  const choose =
+    ", under “Repository access” on that secret in the organization's Settings › Codespaces";
+  return at.nowhere
+    ? `${name} is only for the repositories chosen for it, and this agent has no goal in a repository. Give it a goal in one of them, or ask an owner of the organization to choose “All repositories”${choose}`
+    : `${name} isn't for ${at.repo ?? "the only repository this agent can write to"}, where this agent works. An owner of the organization can choose that repository${choose}`;
+};
+
 /** Why no agent runs on a secret its account keeps for other hosts or calls: a start's refusal and a model call's. */
 const notForClaude = (name: string): string =>
   name +
@@ -240,6 +255,7 @@ export {
   newSecretDefaults,
   notForAgent,
   notForClaude,
+  notForRepo,
   notHeldBack,
   refusedInMachine,
   secretName,

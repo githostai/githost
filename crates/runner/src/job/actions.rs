@@ -705,7 +705,7 @@ impl Runner<'_> {
             if !run_it {
                 continue;
             }
-            self.report("in_progress", None);
+            self.report("in_progress", None, None);
             self.line(&format!("##[group]Post {name}"));
             let mut conclusion = "success";
             match p {
@@ -761,7 +761,7 @@ impl Runner<'_> {
             last.status = "completed".into();
             last.conclusion = Some(conclusion.into());
             last.completed_at = Some(now());
-            self.report("in_progress", None);
+            self.report("in_progress", None, None);
         }
     }
 

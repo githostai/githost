@@ -1749,6 +1749,7 @@ describe("each route's calls, within its row", () => {
         ),
     );
     expect(picked).toEqual(["a" + String(ACCOUNTS.person)]);
-    expect(picked.length).toBe(ceiling("POST /runners/pick"));
+    // An organization's credential for some repositories takes the rest.
+    expect(picked.length).toBeLessThanOrEqual(ceiling("POST /runners/pick"));
   });
 });

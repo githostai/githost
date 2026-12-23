@@ -4,6 +4,7 @@
 //
 // Bounds, in subrequests: each call 1.
 
+import * as LfsClient from "@githost/repo/lfs-client";
 import * as RemovalClient from "@githost/repo/removal-client";
 import type * as Removal from "@githost/repo/removal";
 import { repoPath } from "../format";
@@ -37,6 +38,33 @@ export const confirmRemoval = (s: Services, repoId: number, id: number) =>
   onRepo(s, "repo confirm removal", (a) =>
     RemovalClient.confirmRemoval(a, repoId, id),
   );
+
+/** The page that removes the file `oid` kept in Git LFS, then returns to `path` at `ref`. */
+export const removeFilePath = (
+  repo: string,
+  ref: string,
+  path: string,
+  oid: string,
+) =>
+  `${removalsPath(repo)}/file?${new URLSearchParams({ file: oid, path, ...(ref === "" ? {} : { ref }) }).toString()}`;
+
+/**
+ * Remove a file kept in Git LFS for good; 404 for one that isn't here, and 409 when the default branch
+ * uses it, unless `inUse` says they were told.
+ */
+export const removeLfsFile = (
+  s: Services,
+  repoId: number,
+  oid: string,
+  inUse: boolean,
+) =>
+  onRepo(s, "repo remove lfs file", (a) =>
+    LfsClient.remove(a, repoId, oid, inUse),
+  );
+
+/** How a file kept in Git LFS stands, for somebody who may write: what uses it, or who removed it. */
+export const lfsStand = (s: Services, repoId: number, oid: string) =>
+  onRepo(s, "repo lfs file", (a) => LfsClient.stand(a, repoId, oid));
 
 /** A removal whose next step runs without anyone: the page says so and offers to look again. */
 export const underWay = (r: Removal.State): boolean =>
