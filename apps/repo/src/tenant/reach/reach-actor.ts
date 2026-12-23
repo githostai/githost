@@ -160,6 +160,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/blocked-roles": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with a block of somebody with more roles on deleted repositories than its act takes away (BLOCKED_ROLES_PAGE), one page a message: lost, restoring one of the rest would give a blocked person's role back. The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // As reach/brought-ended: BLOCKED_ROLES_PAGE (20) rows a page, each with its indexes and audit entry, a told
