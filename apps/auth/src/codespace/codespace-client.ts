@@ -4,6 +4,7 @@ import type {
   RunnerCodespaceUnsavedMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
+import type { Older } from "@githost/lib/older";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -12,19 +13,22 @@ import type * as Runner from "../runner/runner.ts";
 import type * as Session from "../session/session.ts";
 import * as Codespace from "./codespace.ts";
 
-/** A codespace's save as the version before this answers it. */
-type OlderSave = Omit<Codespace.Save, "left"> &
-  Partial<Pick<Codespace.Save, "left">>;
+/** A codespace as deploy 58 answers it: nothing said of files too large to save. */
+type OlderVal = Omit<Codespace.Val, "save"> & {
+  readonly save: Older<Codespace.Save, "left"> | null;
+};
 
 /**
  * `c` whole: for a few minutes after a deploy an object still on the version before this answers without
- * `unsaved`, or its save's `left` (new in deploy 59), and has nothing to say of it.
+ * `unsaved`, or its save's `left`, and has nothing to say of it.
  */
-function whole(c: Codespace.Val): Codespace.Val {
+function whole<T extends OlderVal>(
+  c: T,
+): Omit<T, "save"> & Pick<Codespace.Val, "save" | "unsaved"> {
   const {
     unsaved,
   }: { readonly unsaved?: Codespace.Val["unsaved"] | undefined } = c;
-  const save: OlderSave | null = c.save ?? null;
+  const { save } = c;
   return {
     ...c,
     unsaved: unsaved ?? null,
@@ -50,8 +54,12 @@ async function listCodespaces(
     "/codespaces?" + params.toString(),
     null,
   );
-  const page = await response.json<Codespace.Page>();
-  return { ...page, codespaces: page.codespaces.map(whole) };
+  const page = await response.json<
+    Omit<Codespace.Page, "codespaces"> & {
+      readonly codespaces: readonly OlderVal[];
+    }
+  >();
+  return { ...page, codespaces: page.codespaces.map((c) => whole(c)) };
 }
 
 /** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
@@ -136,7 +144,7 @@ async function getCodespace(
     "/codespaces/" + encodeURIComponent(name),
     null,
   );
-  return whole(await response.json<Codespace.Val>());
+  return whole(await response.json<OlderVal>());
 }
 
 /** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
@@ -152,9 +160,11 @@ async function getWithTunnel(
     "/codespaces/" + encodeURIComponent(name) + "?internal=1",
     null,
   );
-  return response.json<
-    Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }
-  >();
+  return whole(
+    await response.json<
+      OlderVal & { readonly tunnel: Session.CodespaceTunnel }
+    >(),
+  );
 }
 
 /**
@@ -227,7 +237,7 @@ async function makeCodespaces(
     "/codespaces",
     { json: body },
   );
-  return (await response.json<readonly Codespace.Val[]>()).map(whole);
+  return (await response.json<readonly OlderVal[]>()).map((c) => whole(c));
 }
 
 /** `PATCH /codespaces/:name`; 409 `deletes-now` unless `evenIfDue`. */
@@ -244,7 +254,7 @@ async function changeCodespace(
     "/codespaces/" + encodeURIComponent(name),
     { json: body },
   );
-  return whole(await response.json<Codespace.Val>());
+  return whole(await response.json<OlderVal>());
 }
 
 /**
