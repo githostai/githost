@@ -15399,6 +15399,25 @@ describe("the feed and reviews, as a reader sees them", () => {
       null,
       "Pushed since",
     ]);
+    // Moved to another owner, who alone hears of a commit removed there later: what was copied before goes now.
+    await deliver(org, orgStream, [
+      {
+        type: "repo/removed",
+        seq: 7,
+        at: now + 7,
+        repoId: REPOS.orgRepo,
+        why: "repository-transferred",
+        cause: null,
+      },
+    ]);
+    await settle();
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      null,
+      null,
+      null,
+    ]);
     // Nothing of the words is left in any row, the outbox's included.
     for (const name of [org, home])
       expect(
@@ -19810,6 +19829,34 @@ describe("retention", () => {
     );
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.event).toContain('"elsewhere"');
+  });
+
+  it("keeps a push it couldn't apply without its title, which nothing goes back to clear", async () => {
+    const t = tenantName("org");
+    const pushed = {
+      type: "feed/event" as const,
+      at: 0,
+      repoId: 999,
+      actorId: A.person,
+      actorHome: null,
+      payload: { ref: "refs/heads/main" },
+      involved: [],
+      subject: { kind: "ref", id: "refs/heads/main" } as const,
+    };
+    expect(
+      await deliver(t, orgStream, [
+        { ...pushed, seq: 2, kind: "refs.pushed", title: "SECRET" },
+        { ...pushed, seq: 3, kind: "issues.opened", title: "An issue" },
+      ]),
+    ).toEqual({ acked: 3, refused: [2, 3] });
+    const kept = await inOrg((sql) =>
+      sql
+        .exec<{ title: string | null }>(
+          "SELECT json_extract(event, '$.title') AS title FROM rejected ORDER BY seq",
+        )
+        .toArray(),
+    );
+    expect(kept).toEqual([{ title: null }, { title: "An issue" }]);
   });
 
   it("forgets what it refused of a repository that starts its stream over", async () => {

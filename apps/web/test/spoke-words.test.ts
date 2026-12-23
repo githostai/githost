@@ -210,6 +210,17 @@ void test("the box says when the agent reads it, by what it's doing", () => {
     ),
     /^Its computer is offline\. .*once that's back/,
   );
+  assert.equal(
+    whenRead(
+      {
+        ...a,
+        asleep: true,
+        trouble: { kind: "away", computer: "laptop", since: 0 },
+      },
+      "mara",
+    ),
+    "It reads this when laptop is back.",
+  );
   assert.match(
     whenRead(
       {
@@ -358,6 +369,12 @@ void test("needsYou: what a person has something to do about, and never a stop s
     },
   });
   assert.equal(needsYou(a, 7, "mara"), false);
+  // Its computer away, it goes on by itself; what it asked them can still be answered (githost#944).
+  const away: Spoke = {
+    ...a,
+    trouble: { kind: "away", computer: "laptop", since: 5 },
+  };
+  assert.equal(needsYou(away, 7, "mara"), false);
   assert.equal(needsYou(fault(null), 7, "mara"), true);
   // githost starts it again by itself.
   assert.equal(needsYou(fault(9), 7, "mara"), false);

@@ -81,11 +81,9 @@ function troubleOf(a: Row): Trouble | null {
     };
   if (a.offline !== null)
     return {
-      kind: "fault",
-      cause: "machine-lost",
+      kind: "away",
+      computer: a.offline.computer,
       since: ms(a.offline.since),
-      until: null,
-      asleep: true,
     };
   if (s !== null)
     return {
@@ -143,6 +141,8 @@ function goalOf(a: Row): HeldGoal | null {
 
 export function spokeOf(a: Row): Spoke {
   const trouble = troubleOf(a);
+  // Its computer away, it's between turns as any other: what it asked can be answered, and it reads that when it's back.
+  const clear = trouble === null || trouble.kind === "away";
   // A start is queued too: waiting for a place is its machine's word.
   const waiting =
     trouble === null &&
@@ -176,9 +176,9 @@ export function spokeOf(a: Row): Spoke {
     starting:
       trouble === null && !waiting && !held && a.run?.status === "queued",
     waiting,
-    asleep: trouble === null && a.run?.status === "waiting",
+    asleep: clear && a.run?.status === "waiting",
     asks:
-      trouble === null && a.waiting_for !== null
+      clear && a.waiting_for !== null
         ? "reason" in a.waiting_for
           ? {
               id: a.waiting_for.id,
@@ -204,7 +204,7 @@ export function spokeOf(a: Row): Spoke {
             }
         : null,
     wroteBack:
-      trouble === null && a.wrote_back !== null
+      clear && a.wrote_back !== null
         ? { id: a.wrote_back.id, at: ms(a.wrote_back.at) ?? 0 }
         : null,
     retired: a.retired_at !== null,

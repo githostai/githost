@@ -108,7 +108,7 @@ export type Tally =
 export function tallyOf(a: TeamAgent): Tally {
   const s = a.condition;
   if (s.state === "running" || s.state === "starting") return "working";
-  if (s.state === "asleep") return "asleep";
+  if (s.state === "asleep" || s.state === "away") return "asleep";
   if (s.state === "unheard") return "unheard";
   if (s.state === "exhausted") return "budget";
   if (s.chosen) return "chosen";

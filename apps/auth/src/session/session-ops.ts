@@ -3462,7 +3462,7 @@ function onlyRepo(
 /**
  * A start's job with the repository it clones, where it named none and its goal names none, as one begun by a message:
  * the one its agent works in, where its home knows of exactly one (Views.Writes' `only`: 1), read now as the agent may
- * (its id's name, 1; its Repo's GET /starts/devcontainer, 1), so a name it may no longer see isn't told it. With several
+ * (its id's name, 1; its Repo's GET /starts/unasked, 1), so a name it may no longer see isn't told it. With several
  * there's no one to choose: nothing is cloned, and githostd says so in its first words. A resumed conversation has its
  * folder already, so nothing is chosen for it.
  */
@@ -3496,7 +3496,7 @@ async function withOnlyRepo(
     if (only === null) return job;
     repo = (await reposByIds(context.directory, [only])).get(only);
     if (repo === undefined) return job;
-    await StartsClient.readDevcontainer(
+    await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3517,7 +3517,7 @@ async function withOnlyRepo(
 
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
+ * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/unasked). A goal that names
  * no repository reads the one repository the start clones, as a codespace is always of one; with several
  * there's no one to choose, and it starts on the default image. githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
@@ -3558,9 +3558,9 @@ async function withDevcontainer(
     acting: { for: agent.accountId },
     rid,
   });
-  let read: Awaited<ReturnType<typeof StartsClient.readDevcontainer>>;
+  let read: Awaited<ReturnType<typeof StartsClient.readUnasked>>;
   try {
-    read = await StartsClient.readDevcontainer(
+    read = await StartsClient.readUnasked(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
@@ -3579,18 +3579,32 @@ async function withDevcontainer(
     }
     throw error;
   }
-  if (read === null) return job;
-  if (read.size !== undefined) noteMachineSizeAtLeast(context, read.size);
+  // Whose settings and instructions its session begins with, where it clones this repository and no other (#942).
+  const url = reposOf([of], null, context.env.PUBLIC_ORIGIN)?.[0]?.url;
+  const only = spec.repos?.length === 1 && spec.repos[0]?.url === url;
+  const begun: PrepareJob =
+    url === undefined || !only || read.stranger === undefined
+      ? job
+      : {
+          ...job,
+          spec: {
+            ...spec,
+            begins_in: { url, stranger: read.stranger ?? undefined },
+          },
+        };
+  const setup = read.devcontainer;
+  if (setup === null) return begun;
+  if (setup.size !== undefined) noteMachineSizeAtLeast(context, setup.size);
   return {
-    ...job,
-    spec: { ...spec, devcontainer: read.devcontainer },
+    ...begun,
+    spec: { ...begun.spec, devcontainer: setup.devcontainer },
     container: {
       ...container,
-      ...(read.size === undefined ? {} : { sizeAtLeast: read.size }),
+      ...(setup.size === undefined ? {} : { sizeAtLeast: setup.size }),
       // An image the start named wins over the file's, as a machine type named at create does.
-      ...(read.image === undefined || container.image !== undefined
+      ...(setup.image === undefined || container.image !== undefined
         ? {}
-        : { image: read.image }),
+        : { image: setup.image }),
     },
   };
 }
