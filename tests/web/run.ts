@@ -5752,6 +5752,26 @@ export function register(on) {
       );
       const w5 = await audit(`${P}/mods/fix-the-build`, starts.html);
       expect(w5.length === 0, w5.join("\n    "));
+      // What each would do here comes after its page: one on a schedule, one that runs on what happened, one that refuses.
+      for (const [mod, says] of [
+        ["what-landed", 'class="trials"'],
+        ["fix-the-build", "It would have done"],
+        ["no-large-files", "It would have refused"],
+      ] as const) {
+        const its = (await owns.get(`${P}/mods/${mod}`)).html;
+        const trial = await owns.get(
+          must(
+            /fetch\("(\/_server-islands\/LateModTrial\?[^"]+)"/.exec(its)?.[1],
+            `${mod}'s trial`,
+          ),
+        );
+        expect(
+          trial.status === 200 &&
+            trial.html.includes(says) &&
+            !trial.html.includes("trial-failed"),
+          `${mod}'s trial: ${String(trial.status)} ${trial.html.slice(0, 600)}`,
+        );
+      }
       const added = await owns.post(`${P}/mods/what-landed`, {});
       expect(
         added.location?.includes("did=added") === true,
