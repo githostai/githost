@@ -25,6 +25,8 @@ const CREATE = service(["api", "mcp", "web"], "create");
 /** repo's own call to a parent, for a fork's copy step. */
 const FORK = service(["repo"], "fork");
 const COLLAB = service(FRONTS, "collab");
+/** Its owner's Tenant, as it tells a repository of a role that changed. */
+const TENANT = service(["repo"], "roles");
 
 const FORKS_ROUTES: readonly Route[] = [
   {
@@ -221,9 +223,19 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [FORK],
     subrequests: 1,
     summary:
-      "In a fork, deleted or not, from the repository it was forked from, which isn't public and was deleted, restored or purged ({parentId, ownerId, name, stands, seq, until} → {goes}). A public fork stays. A live private one is deleted before this answers, restorable only with its parent; forks/with-parent brings it back, or purges it, and tells its people. `goes`: whether it goes for good if its parent does. `seq` is the parent's own event, and one no newer than the last heard changes nothing. Who has work open here and reads it, the Tenant's roles 1. 404 once it's gone, or before it's made.",
+      "In a fork, deleted or not, from the repository it was forked from, which isn't public and was deleted, restored or purged ({parentId, ownerId, name, stands, seq, until, org?: {id, by}} → {goes}). A public fork stays. A live private one is deleted before this answers, restorable only with its parent; forks/with-parent brings it back, or purges it, and tells its people. `goes`: whether it goes for good if its parent does. `org`: its organization was, with who deleted it, and a fork inside that organization is left to its own Tenant. `seq` numbers the parent's tellings, and one no newer than the last heard changes nothing. Who has work open here and reads it, the Tenant's roles 1. 404 once it's gone, or before it's made.",
     // The newest 200 open issues and pull requests, for whose they are, then what a delete writes.
     rows: { read: 700, written: 60 },
+  },
+  {
+    aspect: "forks",
+    method: "POST",
+    path: "/forks/owner-stands",
+    accepts: [TENANT],
+    subrequests: 0,
+    summary:
+      "From its organization's Tenant, as the organization is deleted or restored ({org, at, deletion: {by, until} | null}): its private forks outside the organization go with it, or come back, through forks/tell-forks. `at` no newer than the last heard changes nothing. The repository itself stays as it is. 204.",
+    rows: { read: 20, written: 8 },
   },
   {
     aspect: "forks",

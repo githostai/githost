@@ -29,6 +29,9 @@ const SETTLING_MS = 5_000;
 /** A fork that can't come back for want of room has at least this long for its owner to make some. */
 const ROOM_MS = 7 * 24 * 3600_000;
 
+/** How long after UTC's midnight begins a day may still end somewhere (UTC-12): the day itself, and 12 hours. */
+const ZONES_MS = 36 * 3600_000;
+
 /** What the fork heard, done and said to its people: one step a telling. */
 interface ForksWithParentMessage {
   readonly type: "forks/with-parent";
@@ -53,6 +56,8 @@ async function hear(
       type: "validation",
       message: "not a fork of that repository",
     });
+  // Its parent's organization is its own payer: its own Tenant went, and comes back, by itself.
+  if (told.org?.id === context.entity.tenantId) return { goes: false };
   const people =
     told.stands === "deleted" &&
     context.entity.state === "live" &&
@@ -157,13 +162,28 @@ async function step(
   if (last() === undefined || context.entity.state !== "deleted") return;
   const { repoId, tenantId, ownerId, name } = context.entity;
   const [logins, admins] = await Promise.all([
-    context.ports.directory.logins([ownerId, told.ownerId]),
+    context.ports.directory.logins([
+      ownerId,
+      told.ownerId,
+      ...(told.org === undefined ? [] : [told.org.id]),
+      ...(told.org === undefined || told.org.by === null ? [] : [told.org.by]),
+    ]),
     context.ports.tenant.approvers(tenantId, repoId, null, ownerId),
   ]);
   const owner = logins.get(ownerId) ?? null;
   const parentOwner = logins.get(told.ownerId) ?? "its owner";
   const it = `${owner ?? "r" + String(repoId)}/${name}`;
   const parent = `${parentOwner}/${told.name}`;
+  // Its parent's organization, where that's what went; else null, and it was the parent alone.
+  const org =
+    told.org === undefined
+      ? null
+      : (logins.get(told.org.id) ?? "the organization");
+  // Whoever deleted it, by name, for its page is gone and they're whom to ask: null once their account is.
+  const by =
+    told.org === undefined || told.org.by === null
+      ? null
+      : (logins.get(told.org.by) ?? null);
   const say = (to: readonly number[], title: string, url: string): void => {
     const ids = [...new Set(to)];
     countItems(ids.length);
@@ -186,7 +206,9 @@ async function step(
       if (heard?.fate !== "with") return;
       say(
         [...admins, ...heard.people],
-        `${it} was deleted with ${parent}, the private repository it was forked from. It comes back if ${parent} is restored by ${day(told.until)}. Until then ${parentOwner} can also delete both for good, so ask ${parentOwner} if you need it.`,
+        org === null
+          ? `${it} was deleted with ${parent}, the private repository it was forked from. It comes back if ${parent} is restored by ${day(told.until)}. Until then ${parentOwner} can also delete both for good, so ask ${parentOwner} if you need it.`
+          : `${it} was deleted along with ${parent}, the private repository it was forked from, when ${by === null ? `the ${org} organization was deleted` : `${by} deleted the ${org} organization`}. ${it} comes back if an owner restores ${org} by ${day(told.until)}. If you need it, ask ${by ?? `an owner of ${org}`}.`,
         FORKS_DOC,
       );
     });
@@ -199,7 +221,8 @@ async function step(
         return;
       say(
         [...admins, ...heard.people],
-        `${it} is gone for good, with ${parent}, the private repository it was forked from.`,
+        `${it} is gone for good, with ${parent}, the private repository it was forked from.` +
+          (org === null ? "" : ` Nobody restored ${org} in time.`),
         FORKS_DOC,
       );
     });
@@ -232,7 +255,9 @@ async function step(
       RepoOps.makeLive(context, null, Acts.NOBODY, held.reservationId, now);
       say(
         [...admins, ...heard.people],
-        `${it} is back, with ${parent}, the repository it was forked from.`,
+        org === null
+          ? `${it} is back, with ${parent}, the repository it was forked from.`
+          : `${it} is back: ${org} was restored, and with it ${parent}, the private repository it was forked from.`,
         `/${it}`,
       );
       return;
@@ -242,7 +267,7 @@ async function step(
     ForksSql.ownFate(context.sql);
     say(
       admins,
-      `${parent} was restored, but ${it} couldn't come back with it: ${owner ?? "its owner"}'s plan has no room for another repository. Make room, then restore it by ${day(until)}.`,
+      `${org ?? parent} was restored, but ${it} couldn't come back with it: ${owner ?? "its owner"}'s plan has no room for another repository. Make room, then restore ${it} by ${day(until)}.`,
       FORKS_DOC,
     );
   });
@@ -251,14 +276,14 @@ async function step(
 const FORKS_DOC =
   "/docs/using/repositories#deleting-a-repository-that-has-forks";
 
-/** A day in a notice, which has no reader's zone to put it in: UTC's, and says so. */
+/** A day in a notice has no reader's zone to put it in, so it's the last one over everywhere before `at`. */
 const day = (at: number): string =>
-  new Date(at).toLocaleDateString("en-US", {
+  new Date(at - ZONES_MS).toLocaleDateString("en-US", {
     timeZone: "UTC",
     month: "long",
     day: "numeric",
     year: "numeric",
-  }) + " (UTC)";
+  });
 
 export type { ForksWithParentMessage as WithParentMessage };
 export { MAX_HEARERS, hear, step };

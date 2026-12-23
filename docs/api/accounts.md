@@ -70,6 +70,9 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
   hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
 - its computers are removed. Each stops the agents working there and keeps their folders;
 - its paid plan isn't renewed ([When a plan ends](../using/billing.md#when-a-plan-ends));
+- other people's private forks of its private repositories are deleted with it
+  ([Deleting a repository that has forks](../using/repositories.md#deleting-a-repository-that-has-forks)). They come
+  back when it's restored, and the fork's administrators, and anyone with open work in it, are told both times;
 - its name stays taken, and forks of its public repositories that others own stay.
 
 Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
