@@ -13,7 +13,7 @@
  */
 import { moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
-import { agentPath, codespaceSecretsPath, issuePath, pullPath, repoActionsPath, runPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespaceSecretsPath, commitPath, issuePath, pullPath, repoActionsPath, runPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -26,10 +26,11 @@ interface Props {
 }
 const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
-/** Where the failed check is: its run here, else its own page where that's a web address, else the repository's runs. */
+/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
 const checkHref = (f: Failing) =>
   f.check?.run != null ? runPath(f.repo, f.check.run)
   : f.check?.url != null && /^https?:\/\//.test(f.check.url) ? f.check.url
+  : f.commit !== null ? commitPath(f.repo, f.commit)
   : repoActionsPath(f.repo);
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
@@ -70,7 +71,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "No open issue or pull request mentions it yet."}</p>
+              : "githost found no open issue or pull request about it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={checkHref(f)}>See why</a>}</p>

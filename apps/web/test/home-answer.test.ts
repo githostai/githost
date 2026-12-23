@@ -412,6 +412,7 @@ const failing = (
   branch: "main",
   since,
   check: { name: "test", url: null, run: 12 },
+  commit: null,
   on,
   checking: false,
 });
