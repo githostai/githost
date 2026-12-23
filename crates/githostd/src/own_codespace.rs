@@ -206,6 +206,8 @@ pub enum Cloned {
     Whole,
     /// Its files, with its newest commits: the rest of its history and its other branches are still to come.
     Files,
+    /// All of its branch: only the other branches and the tags are still to come.
+    Branch,
 }
 
 /// What a terminal says while a clone's history is on its way. To git the oldest commit it has is the first there ever

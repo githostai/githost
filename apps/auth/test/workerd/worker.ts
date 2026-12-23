@@ -398,9 +398,20 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         );
       return new Response(null, { status: 204 });
     }
-    // A repository's devcontainer.json, as a start reads it: what a test stored (`devcontainer`), else
-    // none. `devcontainerFor` keeps whom it was read for.
-    if (request.method === "GET" && url.pathname === "/starts/devcontainer") {
+    // What of a repository's own runs unasked, as a start reads it: the devcontainer.json's part and whose files they
+    // are, as a test stored them (`devcontainer`, `stranger`), else none. `devcontainerFor` keeps whom it was read for.
+    // `older`: a repository still on 59, with the route it had, which answers the first of the two alone.
+    const older = (await this.ctx.storage.get<boolean>("older")) === true;
+    if (
+      request.method === "GET" &&
+      (url.pathname === "/starts/unasked" ||
+        url.pathname === "/starts/devcontainer")
+    ) {
+      if (older === (url.pathname === "/starts/unasked"))
+        return Response.json(
+          { type: "not-found", message: "No such route" },
+          { status: 404 },
+        );
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
         chain: url.searchParams.get("chain"),
@@ -410,9 +421,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           { type: "not-found", message: "No" },
           { status: 404 },
         );
-      return Response.json(
-        (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
-      );
+      const devcontainer =
+        (await this.ctx.storage.get<unknown>("devcontainer")) ?? null;
+      if (older) return Response.json(devcontainer);
+      return Response.json({
+        devcontainer,
+        stranger: (await this.ctx.storage.get<unknown>("stranger")) ?? null,
+      });
     }
     // A wiki, as a start hears of it: what a test stored (`wiki`), 404 to an agent it hides from (`hidden`), down for
     // good (`wikiDown`), or never answering (`wikiSilent`). `wikiFor` keeps whom it was read for.
