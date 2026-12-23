@@ -65,6 +65,10 @@ interface ReserveBody {
    */
   readonly creator?: number | undefined;
   /**
+   * Hold nothing: only whether `creator` or `agent` may create here, refused as a create of theirs is.
+   */
+  readonly judge?: boolean | undefined;
+  /**
    * A create by the owner's own agent: refused unless its roles, held here at its home, and
    * the people in its chain let it make repositories (ReachOps.requireMayMake).
    */
@@ -81,7 +85,7 @@ interface MakingAgent {
 
 /** 403 `over-limit` refuses, with the readable text (it names the largest repositories). */
 interface ReserveAnswer {
-  /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted). */
+  /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted or judge). */
   readonly reservationId: string;
   /** What's held: `bytes`, or for a guess, what was left. */
   readonly bytes: number;
