@@ -17,6 +17,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   isPersons,
   contentDigest,
@@ -169,8 +170,15 @@ type Naming =
       readonly kind: "file" | "folder";
       readonly dir: string;
       readonly text: string;
+      /** The row whose menu asked for it; undefined from the button over the tree. */
+      readonly row?: string | undefined;
     }
   | { readonly kind: "move"; readonly from: string; readonly text: string };
+
+/** The tree's rows as they show, from the top. */
+const rowsOf = (tree: HTMLElement | null): readonly HTMLElement[] => [
+  ...(tree?.querySelectorAll<HTMLElement>(".mc-row-open") ?? []),
+];
 
 /** Those of `paths` that are `path` or in it. */
 const under = (path: string, paths: readonly string[]): string[] =>
@@ -255,6 +263,13 @@ export default function Workspace({
   /** The terminals fill the page, with the files behind them. */
   const [onlyTerminal, onOnlyTerminal] = useState(wasOn?.full === true);
   const [toSession, setToSession] = useState(0);
+  /** The keyboard is to go to the terminal, once there's one to take it. */
+  const [takeKeys, setTakeKeys] = useState(false);
+  const tookKeys = useCallback(() => setTakeKeys(false), []);
+  /** Where the keyboard was before it went to the terminal by its key, and goes again as that puts the terminal away. */
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const dockbar = useRef<HTMLButtonElement>(null);
+  const newFile = useRef<HTMLButtonElement>(null);
   const [clones, setClones] = useState<readonly Clone[] | undefined>();
   /** Files with words this person left unsaved in another window. */
   const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
@@ -303,6 +318,17 @@ export default function Workspace({
   }, [note, whose]);
   const [naming, setNaming] = useState<Naming | undefined>();
   const [menu, setMenu] = useState<MenuAt | undefined>();
+  const tree = useRef<HTMLElement>(null);
+  /** The row the keyboard is to be on, once it's drawn, unless they've gone somewhere else by then. */
+  const [toRow, setToRow] = useState<string | undefined>();
+  useEffect(() => {
+    if (toRow === undefined) return;
+    if (document.activeElement === document.body)
+      rowsOf(tree.current)
+        .find((r) => r.dataset["path"] === toRow)
+        ?.focus();
+    setToRow(undefined);
+  }, [toRow]);
   const [drag, setDrag] = useState<
     { readonly over: string; readonly name: string } | undefined
   >();
@@ -639,6 +665,27 @@ export default function Workspace({
     seeTerminals();
   }, [seeTerminals]);
 
+  /** The terminals, with the keyboard in the one in front. */
+  const toTerminal = useCallback((): void => {
+    const from = document.activeElement;
+    cameFrom.current =
+      from instanceof HTMLElement && from !== document.body ? from : null;
+    seeTerminals();
+    setTakeKeys(true);
+  }, [seeTerminals]);
+  /** The terminals go, and the keyboard is back where it was, or on the bar that brings them again. */
+  const putAway = useCallback((): void => {
+    flushSync(() => {
+      setTakeKeys(false);
+      setDock(false);
+      onOnlyTerminal(false);
+    });
+    const to = cameFrom.current;
+    cameFrom.current = null;
+    to?.focus();
+    if (to === null || document.activeElement !== to) dockbar.current?.focus();
+  }, []);
+
   // Arriving with `?view=`: a link that says where to land, such as an agent's page asking its person to type
   // in the terminal (`terminal`), to answer it in its session (`session`), or to look at what changed (`changes`,
   // `search`, `files`). Read once.
@@ -687,8 +734,9 @@ export default function Workspace({
       // Ctrl's letters are the terminal's own while it has the keyboard.
       if (inTerminal && !e.metaKey && e.key !== "`") return;
       if (e.ctrlKey && e.key === "`") {
-        if (dock) setDock(false);
-        else showTerminal();
+        // From anywhere else it goes to the terminal, open or not, so that what's typed next is never put in a file.
+        if (inTerminal) putAway();
+        else toTerminal();
       } else if (cmd && !e.altKey && e.shiftKey && e.key.toLowerCase() === "f")
         search();
       else if (cmd && !e.altKey && !e.shiftKey && e.key === "p") find();
@@ -700,7 +748,7 @@ export default function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dock, on, find, search, showTerminal]);
+  }, [on, find, search, putAway, toTerminal]);
 
   const toggle = (path: string): void =>
     setOpen((had) => {
@@ -842,6 +890,7 @@ export default function Workspace({
     if (n.kind === "move") {
       if (path === n.from) {
         setNaming(undefined);
+        setToRow(path);
         return;
       }
       await saveAll();
@@ -879,6 +928,7 @@ export default function Workspace({
       });
       setNaming(undefined);
       await Promise.all([readAbove(n.from), readAbove(path)]);
+      setToRow(path);
       return;
     }
     const made =
@@ -894,6 +944,7 @@ export default function Workspace({
     await readAbove(path);
     if (n.kind === "folder") {
       setOpen((had) => new Set([...had, ...above(path), path]));
+      setToRow(path);
       return;
     }
     touched(path);
@@ -936,7 +987,12 @@ export default function Workspace({
       const went = under(path, dirs);
       return new Set(dirs.filter((d) => !went.includes(d)));
     });
+    // The row it was asked for on goes with it: the keyboard is on the one that takes its place, or the one before.
+    const rows = rowsOf(tree.current).map((r) => r.dataset["path"] ?? "");
+    const at = rows.indexOf(path);
+    const next = rows.find((r, i) => i > at && !r.startsWith(`${path}/`));
     await readAbove(path);
+    setToRow(next ?? rows[at - 1]);
   };
 
   const act = (what: RowAct, path: string, folder: boolean): void => {
@@ -949,6 +1005,7 @@ export default function Workspace({
         kind: what === "new-file" ? "file" : "folder",
         dir,
         text: "",
+        row: path,
       });
   };
 
@@ -1068,6 +1125,7 @@ export default function Workspace({
             <button
               type="button"
               className="mc-ico"
+              ref={newFile}
               title="New file"
               onClick={() => setNaming({ kind: "file", dir: here, text: "" })}
             >
@@ -1163,13 +1221,21 @@ export default function Workspace({
                   setNaming(undefined);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setNaming(undefined);
+                if (e.key === "Escape") {
+                  // Back to the row it was asked for on, or to the button.
+                  const row = naming.kind === "move" ? naming.from : naming.row;
+                  setNaming(undefined);
+                  if (row === undefined)
+                    window.setTimeout(() => newFile.current?.focus());
+                  else setToRow(row);
+                }
                 e.stopPropagation();
               }}
             />
           </form>
         )}
         <nav
+          ref={tree}
           className="ws-tree"
           aria-label="Files"
           hidden={side !== "files"}
@@ -1413,6 +1479,8 @@ export default function Workspace({
                 run={run}
                 asking={asking}
                 toSession={toSession}
+                takeKeys={takeKeys}
+                onTook={tookKeys}
                 onSession={onSession}
                 running={
                   <Running
@@ -1454,10 +1522,14 @@ export default function Workspace({
         )}
         {!terminalShows && (
           <button
+            ref={dockbar}
             type="button"
             className="ws-dockbar"
             aria-expanded="false"
-            onClick={showTerminal}
+            onClick={() => {
+              setWants(true);
+              toTerminal();
+            }}
           >
             <Ico name="terminal" />
             <b>Terminal</b>
