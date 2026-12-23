@@ -6,13 +6,35 @@
 // Chrome keeps a page in memory when it was left by a link, though it's marked not to be stored, and reads it again when
 // it was left by an address (page.goto). Each box is walked both ways, and which one it was is checked, since a page that
 // was kept runs nothing again but `pageshow`.
+//
+// A browser that Playwright starts never keeps a page, unlike the Chrome people have, so this starts one without that switch.
+import { chromium } from "playwright-core";
+import { env } from "./env.ts";
 import type { Walk } from "./look.ts";
 
 const SENT = "Sent once, and only once.";
 const UNSENT = "Not sent yet, so it's still mine to finish.";
 
 export default async function walk(w: Walk): Promise<void> {
-  const { base, seed, page, shot, check } = w;
+  // A Chrome that was given ($PROGRAM_BROWSER) was started without the switch.
+  if (env("PROGRAM_BROWSER") !== undefined) return steps(w);
+  const browser = await chromium.launch({
+    channel: "chrome",
+    ignoreDefaultArgs: ["--disable-back-forward-cache"],
+  });
+  try {
+    const context = await browser.newContext({
+      storageState: await w.context.storageState(),
+    });
+    await steps({ ...w, context, page: await context.newPage() });
+  } finally {
+    await browser.close();
+  }
+}
+
+async function steps(w: Walk): Promise<void> {
+  const { base, seed, page, check } = w;
+  const shot = (name: string): Promise<void> => w.shot(name, false, page);
   await page.setViewportSize({ width: 390, height: 844 });
   /** As the browser's button does. */
   const back = async (): Promise<void> => {
