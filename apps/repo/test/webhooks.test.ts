@@ -1511,6 +1511,9 @@ async function delivered(
       const context = instance.initContext(reads(env.directory));
       if (context === undefined) throw new Error("not constructed");
       await fn({ context, claims: undefined, iss: undefined });
+      // Recorded in 1970, a push is past the six hours its workflows are tried for, and would show a
+      // failed run with deliveries of its own. These are about the event's.
+      context.sql.exec("DELETE FROM ci_dispatches");
       // An alarm runs a bounded part of the queue.
       const queued = () =>
         context.sql
