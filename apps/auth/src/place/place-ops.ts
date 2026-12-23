@@ -10,6 +10,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionClient from "../session/session-client.ts";
 import { signService } from "../sign.ts";
 import * as InCodespaces from "./in-codespaces.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as Place from "./place.ts";
 import * as PlaceSql from "./place-sql.ts";
 
@@ -124,9 +125,11 @@ function choose(
   by: number,
   now: number,
 ): void {
-  context.storage.transactionSync(() =>
-    PlaceSql.set(context.sql, agentId, choice, { id: by, at: now }),
-  );
+  context.storage.transactionSync(() => {
+    PlaceSql.set(context.sql, agentId, choice, { id: by, at: now });
+    // There may be somewhere for it to run now.
+    WaitingStartQueue.look(context.sql);
+  });
 }
 
 /**

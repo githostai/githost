@@ -87,7 +87,10 @@ export default defineConfig({
         },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],
-        queueProducers: { WakeQueue: "githost-wake" },
+        queueProducers: {
+          WakeQueue: "githost-wake",
+          ModStartQueue: "githost-mod-start",
+        },
         // Sign-in's GitHub and OAuth's client document are fakes (test/fake-github.ts,
         // test/fake-client.ts); nothing else is reachable.
         outboundService: async (req: Request) => {

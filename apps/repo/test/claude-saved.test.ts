@@ -137,8 +137,15 @@ async function drain(stub: ReturnType<typeof tenant>): Promise<void> {
   for (let n = 0; n < 20 && (await runDurableObjectAlarm(stub)); n++);
 }
 
+/** The agents told, their owner aside. */
 const told = (): number[] =>
-  sent.flat().map((message) => message.agentId - FIRST);
+  sent
+    .flat()
+    .flatMap(({ agentId }) => (agentId === A.person ? [] : [agentId - FIRST]));
+
+/** How often their owner was told, where agents that never ran wait (githost#870). */
+const ownerTold = (): number =>
+  sent.flat().filter(({ agentId }) => agentId === A.person).length;
 
 beforeEach(async () => {
   await applyDirectory(env.directory);
@@ -206,6 +213,7 @@ describe("a Claude secret saved at the person's account", () => {
     for (let n = 0; n < 5 && (await runDurableObjectAlarm(keys())); n++);
     await drain(tenant());
     expect(told()).toEqual([1, 2, 3, 7]);
+    expect(ownerTold()).toBe(1);
     const [first] = sent.flat();
     expect(first).toMatchObject({
       kind: "claude/saved",
@@ -367,6 +375,14 @@ describe("the audit copies the Tenant hears it from", () => {
     expect(told()).toEqual([]);
   });
 
+  it("reaches their owner though no agent is asleep: one that never ran waits there (githost#870)", async () => {
+    // Given to an agent that has no session.
+    await keep([given(FIRST + 9)]);
+    await drain(tenant());
+    expect(told()).toEqual([]);
+    expect(ownerTold()).toBe(1);
+  });
+
   it("cost within what the route declares, for one save and for a secret given to many", async () => {
     const route = declared(TENANT_ROUTES, "POST", "/audit/copies");
     const each = { read: 3, written: 6 };
@@ -388,7 +404,8 @@ describe("the audit copies the Tenant hears it from", () => {
     await keep([copy()]);
     await drain(tenant());
     expect(sent.map((batch) => batch.length)).toEqual([
-      ClaudeSavedActor.PAGE,
+      // Their owner's word goes with the first.
+      ClaudeSavedActor.PAGE + 1,
       3,
     ]);
     expect(new Set(told()).size).toBe(count);

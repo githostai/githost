@@ -789,6 +789,11 @@ interface SessionList {
   readonly held: SessionListHeld | null;
   /** The next of the timers it set itself, null with none to come (githost#861). */
   readonly timer: Timer.Next | null;
+  /**
+   * It starts by itself once there's somewhere for it to run (githost#870): when what it starts on was written or
+   * assigned, null when nothing waits.
+   */
+  readonly waitsToStart: number | null;
   readonly next: number | null;
 }
 
