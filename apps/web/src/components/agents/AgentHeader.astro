@@ -254,7 +254,6 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
       {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {mayRestart && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
-      {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
@@ -267,6 +266,8 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksNow.since} format="words" />.</>;
         })()}</p>
       )}
+      {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
+      {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}

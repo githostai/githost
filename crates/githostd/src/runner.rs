@@ -7737,11 +7737,11 @@ impl Runner {
             Ok(v)
         };
         let Some(native_id) = job.native_id.clone().filter(|n| !n.is_empty()) else {
-            return fresh("no native id on the job".into());
+            return fresh("its last conversation never got going".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
         let Ok(workdir) = folder.real() else {
-            return fresh("its folder was reclaimed".into());
+            return fresh("its folder had been cleared away".into());
         };
         self.check_budget(job)?;
         self.check_claude()?;

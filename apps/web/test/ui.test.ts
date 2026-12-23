@@ -1219,7 +1219,7 @@ void describe("server rendering", () => {
     // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
     assert.match(
       await (await get("/agents/ada/builder-1")).text(),
-      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>renew it<\/a>/,
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>start it on a fresh conversation<\/a>/,
     );
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();

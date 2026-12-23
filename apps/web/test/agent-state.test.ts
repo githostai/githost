@@ -686,9 +686,12 @@ void test("Restart says what it keeps, and a session that couldn't go on with it
     "tern couldn't go on with its last conversation, so it began a fresh one, on the same goal.",
   );
   assert.match(
-    beganFresh("tern", { ...s, freshWhy: "its folder was reclaimed" }, 2_000) ??
-      "",
-    /conversation \(its folder was reclaimed\), so/,
+    beganFresh(
+      "tern",
+      { ...s, freshWhy: "its folder had been cleared away" },
+      2_000,
+    ) ?? "",
+    /conversation \(its folder had been cleared away\), so/,
   );
   assert.equal(beganFresh("tern", s, 86_401_000), null);
   // Going on with it, or not yet known, or a start that never meant to.
