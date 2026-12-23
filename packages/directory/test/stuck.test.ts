@@ -61,6 +61,27 @@ void describe("steps that are stuck", () => {
     ]);
   });
 
+  void it("say since when they first failed, however late the time they're said again with", async () => {
+    const d1 = fresh();
+    const said = (since: number, until: number) =>
+      tellStuck(
+        d1,
+        ACCOUNT,
+        [{ type: "queue/member-left", means: "access", since, until }],
+        since,
+      );
+    await said(100, 1_000);
+    await said(900, 2_000);
+    assert.deepEqual(await read(d1, 1_500), [
+      "account 7 queue/member-left access 100",
+    ]);
+    // Over, and stuck again long after: that's another time.
+    await said(5_000, 6_000);
+    assert.deepEqual(await read(d1, 5_000), [
+      "account 7 queue/member-left access 5000",
+    ]);
+  });
+
   void it("stop counting by themselves when their object says nothing more, and go with the next telling", async () => {
     const d1 = fresh();
     await tellStuck(
