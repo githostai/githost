@@ -64,6 +64,7 @@ QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
 - Leave it out for the next page, or for waiting on something that's only slow.
 - `failing: "still"` is for a walk that comes back later to what failed: this step didn't meet it, and it isn't over.
 - A step whose work goes on in a job after the step ends can't say it: name its type in `packages/lib/src/stuck-unseen.ts`, which administrators are shown.
+- An object with an alarm of its own and no queue (`ProjectDomain`, `KeysDomain`, `ContainerDomain`) says after each alarm which of its work is failing (`packages/lib/src/alarm-stuck.ts`). The engine has no database, so its container's goes to repo by a Cloudflare queue, `githost-stuck`.
 - A Cloudflare queue's message that ends somebody's access is told the same way, from its seventh try (`apps/auth/src/stuck/stuck-queue.ts`).
 
 **Order holds within an aspect, never between two.** A handler that needs another aspect's work done reads it again, or is queued by it. Don't loosen this by letting later messages pass a failed one, or by asking each type to say whether its order matters. Both were tried. The answer depends on what every other handler reads, and a wrong one passes the tests and corrupts state only when something fails in production.

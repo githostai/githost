@@ -35,6 +35,8 @@ import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as RepoClient from "../repo/repo-client.ts";
 import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
+import * as AlarmStuck from "@githost/lib/alarm-stuck";
+import { tellStuck } from "@githost/directory/stuck";
 import * as TenantClient from "../tenant/tenant-client.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
@@ -550,7 +552,7 @@ class ProjectDomain extends DurableObject<Env> {
    * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, the
    * directory told what it may not have (projects-ops.ts relist), and a page of open_values' filling
    * (projects-sql.ts fillOpenValues).
-   * At most 3 subrequests (routes.ts ALARM_BUDGETS).
+   * At most 4 subrequests, the last to say what of these is stuck (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
     const { env } = this;
@@ -566,15 +568,54 @@ class ProjectDomain extends DurableObject<Env> {
         undefined,
         rememberedFor(new Map(), "visitor"),
       );
-      try {
-        await ProjectsOps.archiveDue(this.sql, ports, Date.now());
-      } catch (error) {
-        console.error("project auto-archive:", error);
-      }
+      const archive = await ProjectsOps.archiveTried(
+        this.sql,
+        ports,
+        Date.now(),
+      );
       await ProjectsOps.relist(this.sql, ports, Date.now());
       ProjectsSql.fillOpenValues(storage.sql);
+      await this.sayStuck(archive);
     }
     if (built) await this.schedule();
+  }
+
+  /** What of the alarm's has been failing for half an hour, told to the directory; `archive`: ProjectsOps.archiveTried. */
+  private async sayStuck(archive: boolean | undefined): Promise<void> {
+    const { storage } = this.ctx;
+    const project = ProjectsSql.selectProject(this.sql);
+    if (project === undefined) return;
+    const now = Date.now();
+    await AlarmStuck.sayStuck(storage.kv, {
+      entity: "project:p" + String(project.id),
+      steps: [
+        // The directory may still list it to people who may no longer read it.
+        {
+          type: "project/relist",
+          means: "access",
+          failing: ProjectsOps.relistFailing(this.sql),
+        },
+        {
+          type: "project/audit",
+          means: "untold",
+          failing: ProjectsAudit.failing(this.sql),
+        },
+        { type: "project/archive", means: "tidying", failing: archive },
+      ],
+      retryMs: ProjectsAudit.RETRY_CAP_MS,
+      now,
+      tell: (stuck) =>
+        tellStuck(
+          this.env.directory,
+          {
+            object: this.ctx.id.toString(),
+            kind: "project",
+            number: project.id,
+          },
+          stuck,
+          now,
+        ),
+    });
   }
 
   /**

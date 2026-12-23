@@ -595,8 +595,6 @@ function stillChecking(
  */
 const relistIn = (tries: number): number =>
   Math.min(2_000 * 4 ** tries, 600_000);
-/** After this many failed tries (about 3 minutes), the log says a Project's lists have been behind. */
-const RELIST_LONG = 4;
 
 /** A telling under way, and whether another was under way in any of its time. */
 interface Telling {
@@ -683,13 +681,12 @@ async function relist(
     true,
   );
   if (told) return;
-  const tries = behind.tries + 1;
-  ProjectsSql.setListFailed(sql, now + relistIn(tries));
-  if (tries >= RELIST_LONG)
-    console.error(
-      `the directory's row of Project ${String(project.id)} has been behind for ${String(tries)} tries, and may show what it no longer says`,
-    );
+  ProjectsSql.setListFailed(sql, now + relistIn(behind.tries + 1));
 }
+
+/** Whether the alarm's last try to tell the directory failed. */
+const relistFailing = (sql: SqlStorage): boolean =>
+  (ProjectsSql.selectUnlisted(sql)?.tries ?? 0) > 0;
 
 /** The directory's counts, as the Project holds them now (after an item or a field comes or goes). */
 async function recount(ctx: ProjectContext): Promise<void> {
@@ -2796,6 +2793,31 @@ async function archiveDue(
   if (pass.length === 0) return;
   ProjectsSql.touchProject(sql, now);
   ProjectsSql.setUnlisted(sql, now);
+}
+
+/** A pass of auto-archive that failed is tried again this much later. */
+const ARCHIVE_AGAIN = 10 * 60_000;
+
+/**
+ * The alarm's auto-archive, when it's due: whether it failed, and undefined when it wasn't due. One that failed is
+ * put off, or the alarm would go off again at once for as long as it fails.
+ */
+async function archiveTried(
+  sql: SqlStorage,
+  ports: Pick<ProjectPorts, "accounts">,
+  now: number,
+): Promise<boolean | undefined> {
+  const due = archiveNext(sql);
+  if (due === null) return false;
+  if (due > now) return undefined;
+  try {
+    await archiveDue(sql, ports, now);
+    return false;
+  } catch (error) {
+    console.error("project auto-archive:", error);
+    ProjectsSql.setArchiveNext(sql, now + ARCHIVE_AGAIN);
+    return true;
+  }
 }
 
 /**
@@ -5555,6 +5577,7 @@ export {
   refusal,
   relist,
   relistNext,
+  relistFailing,
   checkOwners,
   updateTeamCollaborators,
   grid,
@@ -5590,7 +5613,7 @@ export {
   deleteWorkflow,
   setAutoArchive,
   archiveNext,
-  archiveDue,
+  archiveTried,
   archiveSoon,
   createAutoAdd,
   patchAutoAdd,

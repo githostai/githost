@@ -10408,6 +10408,45 @@ describe("what the lists of Projects have", () => {
     expect((await behind(P)).row).toBeUndefined();
   });
 
+  it("are said to be stuck once telling them has failed for half an hour, until it's told", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Stuck");
+    const P = projectOf(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: true }));
+    const stuck = async () =>
+      (
+        await env.directory
+          .prepare(
+            "SELECT step, means FROM stuck_steps WHERE kind = 'project' AND number = ?",
+          )
+          .bind(p.id)
+          .all()
+      ).results;
+    const kept = () =>
+      runInDurableObject(P, (_: ProjectDomain, state) =>
+        state.storage.kv.get("alarm-stuck"),
+      );
+    const directory = await away(p.id);
+    await ok(call(P, owner, "PATCH", "/", { public: false }));
+    await tryNow(P);
+    // Failing, and not for long.
+    expect(await stuck()).toEqual([]);
+    await runInDurableObject(P, (_: ProjectDomain, state) => {
+      state.storage.kv.put("alarm-stuck", {
+        since: { "project/relist": Date.now() - 31 * 60_000 },
+      });
+    });
+    await tryNow(P);
+    expect(await stuck()).toEqual([
+      { step: "project/relist", means: "access" },
+    ]);
+
+    await directory.back();
+    await tryNow(P);
+    expect(await stuck()).toEqual([]);
+    expect(await kept()).toBeUndefined();
+  });
+
   it("catch up with a Project from before this, when a stranger is refused it", async () => {
     const p = await makeProject(OWNER, "p4801", OWNER, "From before");
     const P = projectOf(p.id);

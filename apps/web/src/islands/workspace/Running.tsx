@@ -288,8 +288,11 @@ export function Running({
   pressed: PortPressed | undefined;
   /** The port of the app shown beside the files, if one is. */
   showing: number | undefined;
-  /** Shows one there, or puts it away. Undefined where it can't be: then its box says how else to see it. */
-  onShow: ((app: AppHere) => void) | undefined;
+  /**
+   * Shows one there, or puts it away, which `stays` never does: it was asked for by its address. Undefined where it
+   * can't be shown: then its box says how else to see it.
+   */
+  onShow: ((app: AppHere, stays?: boolean) => void) | undefined;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -337,11 +340,14 @@ export function Running({
       show !== undefined &&
       !known.stopped.some((a) => a.port === pressed.port)
     )
-      show({
-        port: pressed.port,
-        program: at?.program ?? undefined,
-        codespace: known.codespace,
-      });
+      show(
+        {
+          port: pressed.port,
+          program: at?.program ?? undefined,
+          codespace: known.codespace,
+        },
+        true,
+      );
     else setOpen(pressed.port);
   }, [pressed]);
 
