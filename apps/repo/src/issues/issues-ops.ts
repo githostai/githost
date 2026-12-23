@@ -11,6 +11,7 @@
 // rules (an author edits their own; labels need triage) from it, inside the transaction. Mentions
 // arrive resolved to account ids, for the same reason: logins resolve through the directory.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
@@ -2613,11 +2614,22 @@ function readIssuePage(
   const repoId = context.entity.repoId;
   const row = mustIssueRow(access, number);
   const issue = mustIssue(access, number);
+  // A stranger has left off nowhere.
+  const fresh =
+    params.since === undefined || acting === null
+      ? null
+      : IssuesSql.selectFresh(
+          sql,
+          number,
+          params.since,
+          acting.actor.accountId,
+          issue.isPull,
+        );
   const timeline = IssuesSql.selectTimelineWindow(
     sql,
     repoId,
     number,
-    sliceOf(params),
+    sliceOf(params) ?? (fresh === null ? undefined : { new: fresh.first }),
   );
   const comments = [
     ...timeline.head,
@@ -2639,6 +2651,14 @@ function readIssuePage(
             ),
     },
     timeline,
+    fresh:
+      fresh === null
+        ? null
+        : {
+            comments: fresh.comments,
+            reviews: fresh.reviews,
+            firstAt: fresh.first.at,
+          },
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2649,6 +2669,7 @@ function readIssuePage(
     ),
     types: IssuesSql.selectHeldTypes(sql),
     dependencies: IssuesSql.selectDependencies(sql, repoId, number),
+    quiet: ActedSql.selectQuiet(sql, issue.assignees, Date.now()),
   };
 }
 
