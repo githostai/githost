@@ -3471,35 +3471,47 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
   a.agent !== b.agent ? a.agent > b.agent : keyAfter(a, b);
 
 /**
- * Whether each of `everyone` who can write here can write to `ref`: neither their own limit on refs nor that of an
- * agent above them leaves it out, as GET /reach/role holds them. `everyone` is all who hold a role here, so whoever
- * isn't among them holds no limit. A limit does nothing where another source gives write (narrowing).
+ * Whether one who can write here can write to `ref` ("there") or only to other branches ("elsewhere"); undefined for one who can write
+ * nowhere here, a blocked one included. It asks what a push asks (role, above): the limits on refs of an agent's own grant and of
+ * everyone's above it, each where nothing else gives them write (narrowing). Each account is looked at once.
+ * Not seen: the limit of an agent above one from another account, whose chain this Tenant doesn't keep; its person's is.
  */
 function writingTo(
-  sql: SqlStorage,
+  context: Tenant.Context,
+  repoId: number,
   ref: string,
-  everyone: readonly Person[],
-): (p: Person) => boolean {
-  const write = ReachSql.rankOf("write");
-  const keptOut = new Set(
-    everyone
-      .filter(
-        (p) =>
-          p.refs !== null &&
-          !matchesAny(ref, p.refs) &&
-          !p.sources.some(
-            (x) => x.kind !== "direct" && ReachSql.rankOf(x.role) >= write,
-          ),
-      )
-      .map((p) => p.accountId),
-  );
-  return (p) =>
-    ReachSql.rankOf(p.role) >= write &&
-    (keptOut.size === 0 ||
-      ![
-        p.accountId,
-        ...(AccessSetSql.selectLineage(sql, p.accountId)?.chain ?? []),
-      ].some((id) => keptOut.has(id)));
+): (p: Person) => "there" | "elsewhere" | undefined {
+  const { sql } = context;
+  const held = new Map<number, "blocked" | "limited" | "free">();
+  const heldAs = (id: number): "blocked" | "limited" | "free" => {
+    const known = held.get(id);
+    if (known !== undefined) return known;
+    const grant = ReachSql.selectAccess(sql, repoId, id);
+    const { refs } =
+      grant === undefined
+        ? { refs: null }
+        : narrowing(sql, repoId, id, grant, undefined);
+    const as = BlocksSql.anyBlocked(sql, [id])
+      ? "blocked"
+      : refs !== null && !matchesAny(ref, refs)
+        ? "limited"
+        : "free";
+    held.set(id, as);
+    return as;
+  };
+  return (p) => {
+    if (ReachSql.rankOf(p.role) < ReachSql.rankOf("write")) return undefined;
+    const as = [
+      p.accountId,
+      ...(AccessSetSql.selectLineage(sql, p.accountId)?.chain ?? []),
+      ...(p.person === undefined ? [] : [p.person]),
+    ].map(heldAs);
+    return as.includes("blocked")
+      ? undefined
+      : as.includes("limited")
+        ? "elsewhere"
+        : "there";
+  };
 }
 
 /**
@@ -3571,12 +3583,15 @@ async function peopleByRole(
     p.sources.some((x) => x.kind === "all");
   // One given a role here too is here by that one, which decides alone (ReachSql.agentRank).
   const everyone = await actingAsHere(context, r, rows);
+  // Trimmed, a reader isn't shown what else gives somebody write, so nothing is said of who writes where.
   const writes =
-    q.ref === undefined ? undefined : writingTo(r.sql, q.ref, everyone);
+    q.ref === undefined || r.trimmed
+      ? undefined
+      : writingTo(context, q.repoId, q.ref);
   const acting = everyone.filter(
     (p) =>
       (!everywhere || isEverywhere(p)) &&
-      (q.writesRef !== true || writes === undefined || writes(p)),
+      (q.writesRef !== true || writes === undefined || writes(p) === "there"),
   );
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
@@ -3606,18 +3621,20 @@ async function peopleByRole(
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   const you = ownSources(access, r);
-  const writers = everyone.filter(
-    (p) => ReachSql.rankOf(p.role) >= ReachSql.rankOf("write"),
-  );
-  const there =
+  const writing =
     writes === undefined || !whole || find !== undefined || everywhere
       ? null
-      : writers.filter(writes).length;
+      : everyone.map(writes);
   return {
     groups,
     everywhere: whole ? acting.filter(isEverywhere).length : null,
     writers:
-      there === null ? null : { ref: there, elsewhere: writers.length - there },
+      writing === null
+        ? null
+        : {
+            ref: writing.filter((w) => w === "there").length,
+            elsewhere: writing.filter((w) => w === "elsewhere").length,
+          },
     shutOut,
     trimmed: r.trimmed,
     ...(you === undefined ? {} : { you }),

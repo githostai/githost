@@ -7,6 +7,7 @@
 // except in the cross-test, which writes the rule's rows directly to reach worlds no route builds
 // in a few calls.
 import { reasonHeader } from "@githost/lib/reason";
+import * as BlocksSql from "../src/tenant/blocks/blocks-sql.ts";
 import * as SteppedInOps from "../src/tenant/stepped-in/stepped-in-ops.ts";
 import type { Cause } from "@githost/lib/causes";
 import checkedMigration from "../migrations/audit-checked/0001-names.sql";
@@ -4771,6 +4772,22 @@ describe("lists", () => {
     });
     // Asked for a name, it wasn't everyone, so nothing is counted.
     expect((await asked(main + "&find=lead")).writers).toBeNull();
+    // Nor does looking for helper alone hide lead's limit, which still holds it.
+    expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
+    expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
+    // One that's blocked can write nowhere.
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          BlocksSql.insert(state.storage.sql, HELPER, A.person, Date.now());
+        });
+      },
+    );
+    expect((await asked(main)).writers).toEqual({
+      ref: there.writers?.ref,
+      elsewhere: 1,
+    });
   });
 
   it("lists the Users by login: where each stands, and the repositories a grant gives more on, filtered for a non-owner", async () => {
