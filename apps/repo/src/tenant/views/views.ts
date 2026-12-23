@@ -194,6 +194,12 @@ interface AgentRepo {
   readonly tenantId: number;
   readonly role: Reach.Role;
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /**
+   * Whether the reader changes its role on the repository's own page: they administer it, and the account was given
+   * that role there, not by one on every repository. False elsewhere, where the reader's role isn't known here.
+   */
+  readonly mayChange: boolean;
 }
 
 interface AgentReposAnswer {

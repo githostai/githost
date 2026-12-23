@@ -2224,8 +2224,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
-    rows: { read: 20, written: 0 },
+      "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted, each with whether it's public and whether the reader changes that role there; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
+    // 887 read for a page of 50 in a home of 60, each ranked for the agent and for the reader. A quarter more.
+    rows: { read: 1_110, written: 0 },
   },
   {
     aspect: "views",

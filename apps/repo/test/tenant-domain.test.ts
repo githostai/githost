@@ -9142,6 +9142,9 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Theirs as its owner: no role was given there to change.
+      mayChange: false,
     };
     const whole = {
       every: null,
@@ -9152,8 +9155,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: false,
+          mayChange: false,
         },
-        { repoId: 509, tenantId: A.person, role: "admin", effective: true },
+        {
+          repoId: 509,
+          tenantId: A.person,
+          role: "admin",
+          effective: true,
+          isPublic: false,
+          mayChange: false,
+        },
       ],
       next: null,
     };
@@ -9224,6 +9236,8 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: true,
+          mayChange: false,
         },
       ],
       next: null,
@@ -9272,12 +9286,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Given there, and read by somebody who administers it.
+      mayChange: true,
     };
     const granted = {
       repoId: REPOS.orgRepo,
       tenantId: A.org,
       role: "write",
       effective: false,
+      isPublic: false,
+      mayChange: false,
     };
     // Its person's repository, with the role it acts with; org's, as granted.
     expect(await repos("person", "")).toEqual({
@@ -9337,7 +9356,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     ]);
     expect(await repos("member", "")).toEqual({
       every: null,
-      repos: [{ ...mine, role: "read" }, granted],
+      repos: [{ ...mine, role: "read", mayChange: false }, granted],
       next: null,
     });
     // A role on all of its person's repositories is said once, for those made later too (githost#734).
