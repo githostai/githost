@@ -9364,7 +9364,7 @@ void describe("server rendering", () => {
     // scout's direct grant, limited to feature branches; builder-1's and hopper's invitations;
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
-    assert.match(page, /limited to <span[^>]*>branches under feature\/</);
+    assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
@@ -9471,6 +9471,11 @@ void describe("server rendering", () => {
       /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
     );
     assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // The heading says what they can do; a row says only what's narrower than that.
+    const teamsFrom = page.indexOf('id="teams-h"');
+    assert.ok(teamsFrom > 0);
+    assert.doesNotMatch(page.slice(0, teamsFrom), /pushes to any branch/);
+    assert.match(page.slice(0, teamsFrom), />\s*Limited to </);
     // One of them, by name, and nobody else.
     const found = await get(
       "/acceptance/atlas/settings/access?find=acceptance%2Fscout",
