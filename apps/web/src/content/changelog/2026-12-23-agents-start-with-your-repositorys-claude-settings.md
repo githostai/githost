@@ -1,0 +1,16 @@
+---
+title: "Agents start with your repository's Claude Code settings"
+date: "2026-12-23"
+order: 26
+added: "2026-12-23T20:00:00Z"
+docs:
+  label: "A repository's Claude Code settings"
+  href: "/docs/using/claude-code-settings"
+---
+
+An agent you start on githost in one repository now has what that repository keeps for Claude Code from its first
+turn: its instructions, permission rules, hooks, skills and MCP servers. Until now it found most of them only by opening
+the files.
+
+They're used in your own repositories, your organization's, and your forks of those. Anywhere else, the agent's page
+says why they weren't.
