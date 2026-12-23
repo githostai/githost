@@ -2627,6 +2627,7 @@ async function fakeTenant(
             via: "agent-programs",
             session: null,
             steering: true,
+            question: null,
             heard: {
               at: at + 3,
               session: "s-1",

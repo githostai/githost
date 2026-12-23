@@ -116,17 +116,6 @@ async function wakeSession(
   await Client.callAccount(access, ref, "POST", "/session/wake", null);
 }
 
-/** `POST /session/undo`: undo a start whose enqueue failed (auth `session`). */
-async function undoSessionStart(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  body: Session.UndoBody,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/session/undo", {
-    json: body,
-  });
-}
-
 /** `GET /session`: the agent's current session. */
 async function getSession(
   access: Client.AccountAccess,
@@ -1095,7 +1084,6 @@ export {
   setSessionGoal,
   setSessionRole,
   wakeSession,
-  undoSessionStart,
   getSession,
   getReach,
   listSessions,

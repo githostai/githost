@@ -52,9 +52,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "construct")],
     subrequests: 0,
     summary: "Construct (Account's create). 201, or 409 once constructed.",
-    // Its schema made, table by table, and its record: once in its life. Measured: 833 read, 197 written:
+    // Its schema made, table by table, and its record: once in its life. Measured: 953 read, 227 written:
     // a dropped column (chain 0003) reads the whole schema again, so each migration adds more than its own table.
-    rows: { read: 920, written: 220 },
+    rows: { read: 1050, written: 250 },
   },
   {
     aspect: "inbox",
@@ -365,8 +365,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). And the messages in ?messages= (ids, at most 50) that the owner was sent, in their words. Within a narrowed token's repositories, and then no messages.",
-    rows: { read: 100, written: 0 },
+      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). And the messages in ?messages= (ids, at most 50) that the owner was sent, in their words, and when they answered each (`answeredAt`: they've written to its sender since, and had seen it by then; else null). Within a narrowed token's repositories, and then no messages.",
+    // Measured: 150 for 50 messages.
+    rows: { read: 200, written: 0 },
   },
   {
     aspect: "slots",
