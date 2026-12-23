@@ -117,8 +117,8 @@ function inDays(at: number, now: number): string {
 
 /**
  * In the caller's transaction: `keep` of `c` couldn't be kept, `why` (its githostd's words, kept for the logs
- * and never shown), with `repositories` the clones that couldn't be by name, if it said. Kept with it. Its
- * person is told the first time, in githost's words. Its repository's owners are told the first time `owners`
+ * and never shown), with `repositories` the clones that couldn't be by name, if it said, and `because` what
+ * somebody could do something about. Kept with it. Its person is told the first time, in githost's words. Its repository's owners are told the first time `owners`
  * says a clone of their own repository couldn't be kept, and never of another's.
  */
 function failed(
@@ -129,6 +129,7 @@ function failed(
   repositories: readonly string[],
   owners: boolean,
   now: number,
+  because?: Codespace.UnsavedFor,
 ): void {
   const { sql } = context;
   CodespaceSql.failKeep(
@@ -139,24 +140,45 @@ function failed(
     now,
   );
   const at = c.expiresAt ?? now;
-  if (keep.failedAt === null)
+  // Each reason once: one somebody can do something about may come after a first that said nothing.
+  const said = because === undefined ? "" : ":" + because;
+  if (keep.failedAt === null || because !== undefined)
     NoticeOps.record(
       context,
-      "codespace-unsaved:" + keep.id,
+      "codespace-unsaved:" + keep.id + said,
       "Your access to the repository of your codespace " +
         c.displayName +
         " ended, and what you hadn't pushed couldn't be saved " +
         (repositories.length === 0
           ? "yet"
           : "to " + listed(repositories) + " yet") +
-        ". githost tries again until the codespace is deleted, " +
+        (because === "storage"
+          ? ", because its owner's storage is used up"
+          : because === "secrets"
+            ? ", because it has keys in it that push protection refuses"
+            : "") +
+        ". githost tries again each day until the codespace is deleted, " +
         inDays(at, now) +
-        ".",
+        ". Its owner can " +
+        (because === "storage"
+          ? "free some storage"
+          : because === "secrets"
+            ? "turn push protection off there"
+            : "let it through") +
+        ", or give you access again: you'd find the codespace as you left it.",
       "/codespaces",
       now,
     );
-  if (owners && keep.ownersTold === null)
-    tellOwners(context, c, { ...keep, ownersTold: now }, "failed", at, now);
+  if (owners && (keep.ownersTold === null || because !== undefined))
+    tellOwners(
+      context,
+      c,
+      { ...keep, ownersTold: now },
+      "failed",
+      at,
+      now,
+      because,
+    );
 }
 
 /** In the caller's transaction: its repository's owner is told of `keep` (a message, 1 call). */
@@ -167,6 +189,7 @@ function tellOwners(
   kind: Codespace.SaveKind,
   at: number,
   now: number,
+  because?: Codespace.UnsavedFor,
 ): void {
   const { entity } = context;
   // Told only once a clone of their own repository couldn't be kept (failed), and of nothing else.
@@ -175,7 +198,13 @@ function tellOwners(
   CodespaceActor.queueSaveNotice(
     context.sql,
     c.on,
-    { kind, login: entity.login, ref: keep.ref, at },
+    {
+      kind,
+      login: entity.login,
+      ref: keep.ref,
+      at,
+      ...(because === undefined ? {} : { because }),
+    },
     now,
   );
 }
@@ -299,6 +328,11 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
       : isField(url)
         ? { url }
         : {};
+    const given: unknown = Reflect.get(one, "left");
+    const left = Codespace.leftOf(given);
+    if (given !== undefined && left === undefined)
+      throw invalid("left is {files, named}, the first few by name");
+    const beside = left === undefined ? {} : { left };
     if (typeof kept === "object" && kept !== null) {
       const at: unknown = Reflect.get(kept, "ref");
       const sha: unknown = Reflect.get(kept, "sha");
@@ -310,11 +344,19 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
         throw invalid(
           "kept must be {ref, sha}, at the keep's ref or one beginning with it and -",
         );
-      return { path, ...where, kept: { ref: at, sha } };
+      return { path, ...where, kept: { ref: at, sha }, ...beside };
     }
     if (Reflect.get(one, "nothing") === true)
-      return { path, ...where, nothing: true };
-    if (isField(failed)) return { path, ...where, failed };
+      return { path, ...where, nothing: true, ...beside };
+    if (isField(failed)) {
+      const because = Codespace.unsavedFor(Reflect.get(one, "because"));
+      return {
+        path,
+        ...where,
+        failed,
+        ...(because === undefined ? {} : { because }),
+      };
+    }
     if (isField(unkept)) return { path, ...where, unkept };
     throw invalid("each clone is kept, nothing, failed or unkept");
   });
@@ -359,11 +401,20 @@ function answer(
   const unkept = [
     ...new Set(clones.flatMap((one) => ("unkept" in one ? [nameOf(one)] : []))),
   ];
+  const left = Codespace.leftIn(clones);
   context.storage.transactionSync(() => {
     const c = CodespaceSql.selectById(sql, keep.codespaceId);
     if (why !== undefined) {
       CodespaceSql.answerKeep(sql, id, JSON.stringify(said));
       const unsaved = clones.filter((one) => "failed" in one);
+      // Nothing stands in its way: it's on its way in parts, and nobody has anything to do.
+      if (
+        said.failed === undefined &&
+        unsaved.every((one) => one.because === "parts")
+      )
+        return;
+      const whys = new Set(unsaved.map((one) => one.because));
+      const [because] = whys.size === 1 ? whys : [];
       // Its owners hear only when the work in their own repository is what wasn't kept, or nothing was.
       const owners =
         said.failed !== undefined || unsaved.some((one) => "own" in one);
@@ -376,6 +427,7 @@ function answer(
           [...new Set(unsaved.map(nameOf))],
           owners,
           now,
+          because,
         );
       return;
     }
@@ -391,7 +443,7 @@ function answer(
         c.displayName +
         " ended, so it closed. " +
         (savedAs === null
-          ? unkept.length > 0
+          ? unkept.length > 0 || left !== null
             ? ""
             : "It held nothing you hadn't pushed there."
           : "What you hadn't pushed was saved at " +
@@ -409,6 +461,17 @@ function answer(
             "Work you hadn't pushed in " +
             listed(unkept) +
             " couldn't be saved to githost, and goes with the codespace.") +
+        (left === null
+          ? ""
+          : " " +
+            (left.files === 1
+              ? "A file was"
+              : String(left.files) + " files were") +
+            " too large to save, and " +
+            (left.files === 1 ? "goes" : "go") +
+            " with the codespace: " +
+            Codespace.leftNames(left) +
+            ".") +
         " If your access comes back within 7 days, you'll find it as you left it.",
       "/codespaces",
       now,

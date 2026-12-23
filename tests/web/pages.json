@@ -684,6 +684,9 @@
   "agents/made-by.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "agents/needs.astro": [
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
+  ],
   "agents/spend.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

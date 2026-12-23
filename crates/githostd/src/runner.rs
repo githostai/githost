@@ -1029,11 +1029,27 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
             k.notes.join("; ")
         }
     };
+    // They go with the disk, which their person is told, by name.
+    let left_beside = |v: &mut serde_json::Value| {
+        if !k.left_out.is_empty() {
+            let named: Vec<String> = k
+                .left_out
+                .iter()
+                .take(ended::NAMED)
+                .map(|n| n.chars().take(200).collect())
+                .collect();
+            v["left"] = json!({ "files": k.left_out.len(), "named": named });
+        }
+    };
     match (k.result, &k.ref_name, &k.sha) {
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
+            left_beside(&mut v);
         }
-        ("nothing", _, _) => v["nothing"] = json!(true),
+        ("nothing", _, _) => {
+            v["nothing"] = json!(true);
+            left_beside(&mut v);
+        }
         _ if k.elsewhere => {
             v["unkept"] = json!(why());
             if repository.is_none()
@@ -1042,7 +1058,12 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
                 v["url"] = json!(u);
             }
         }
-        _ => v["failed"] = json!(why()),
+        _ => {
+            v["failed"] = json!(why());
+            if let Some(because) = k.because {
+                v["because"] = json!(because);
+            }
+        }
     }
     v
 }
@@ -1705,14 +1726,14 @@ fn persons_refusal(why: &str, by: Option<&str>) -> String {
     }
 }
 
-/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
-/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 1 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows, and says what was measured).
 fn room_of(size: &str) -> usize {
     match size {
-        "standard-2" => 3,
-        "standard-3" => 4,
-        "standard-4" => 6,
-        _ => 2,
+        "standard-2" => 6,
+        "standard-3" => 8,
+        "standard-4" => 12,
+        _ => 4,
     }
 }
 
@@ -2033,7 +2054,7 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-fn claude_dir() -> PathBuf {
+pub(crate) fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
@@ -5761,7 +5782,8 @@ impl Runner {
 
     /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
     /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
+    /// githostd stopped itself isn't waited for at all.
     fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
         let seen = self
             .listed_alive
@@ -5773,7 +5795,7 @@ impl Runner {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -5984,10 +6006,25 @@ impl Runner {
             p += &format!(
                 "\nYour folder, {}, is kept while you sleep; $CLAUDE_JOB_DIR/tmp and other \
                  temporary folders aren't. Keep clones, virtual environments and anything you'll want \
-                 after a wake in your folder: the repositories you were given are cloned there. Build \
+                 after a wake in your folder{}. Build \
                  caches (cargo's registry, pnpm's store, target/, node_modules) aren't kept either, so \
                  the first build after a wake fetches them again, and `--offline` fails until it has.",
-                folder.display()
+                folder.display(),
+                if job.repos.is_empty() {
+                    ""
+                } else {
+                    ": the repositories you were given are cloned there"
+                }
+            );
+        }
+        // Else it takes an empty folder for its code, and reports on that (githost#938). A conversation that goes on
+        // has its folder already.
+        if job.repos.is_empty() && job.kind != "resume" {
+            p += &format!(
+                "\nThis start named no repository, so none was cloned for you, and your folder itself isn't one. If your \
+                 work needs code, githost's `repos` tool lists your repositories, and `git clone {}/<owner>/<name>.git` \
+                 in your folder gets one. If you can't tell which one is meant, ask.",
+                self.cfg.host()
             );
         }
         if let Some(taken) = &job.taken_over {
@@ -8415,8 +8452,11 @@ impl Runner {
                     .unwrap_or_default()
                     .to_string(),
             };
+            // One in a commit is in the bundle of the whole, with the files as they are now (`ended::keep`).
+            let bundled = k["bundle"].is_string();
             if let Ok(files) = found
                 && !files.is_empty()
+                && !bundled
             {
                 beyond.push(kept_zip::Beyond {
                     repo,
@@ -8424,8 +8464,13 @@ impl Runner {
                     files,
                 });
             }
-            let left_out =
+            let mut left_out =
                 json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if bundled {
+                for of in ["bundle", "bundle_bytes", "ref"] {
+                    left_out[of] = k[of].clone();
+                }
+            }
             if k["result"] == "kept" {
                 beside.push(left_out);
             } else {
@@ -9607,8 +9652,10 @@ impl Runner {
             }
         };
         let mut sessions = self.sessions();
-        // The one finished longest gives its place up first.
-        if self.wants_room() {
+        // The one finished longest gives its place up first. Heard of partway through, it waits for the next look,
+        // which has them in order.
+        let room = self.wants_room();
+        if room {
             sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
         }
         for s in sessions {
@@ -9751,7 +9798,7 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
-                            } else if self.wants_room() {
+                            } else if room && self.wants_room() {
                                 secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
@@ -12085,6 +12132,10 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
     match job.kind.as_str() {
         "start" | "resume" | "fresh" => Some(format!("{agent} started{by}{}", what_for(job))),
         "wake" => Some(format!("{agent} woke{}", what_for(job))),
+        "stop" if job.moved => Some(format!(
+            "{agent} went on somewhere else while this computer was offline, so it stopped here.{}",
+            saved_here(v)
+        )),
         "stop" => Some(format!("{agent} stopped{by}")),
         "retire" => Some(format!(
             "{agent} stopped, retired{}",
@@ -12092,6 +12143,34 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// Where what an agent hadn't pushed here went as it ended, from the end's answer: said with a space before it, and
+/// nothing where there was nothing to save.
+fn saved_here(v: &serde_json::Value) -> String {
+    let kept = v["kept"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut said = String::new();
+    let saved: Vec<String> = kept
+        .iter()
+        .filter(|k| k["result"] == "kept")
+        .filter_map(|k| {
+            Some(format!(
+                "{} in {}",
+                plain(k["ref"].as_str()?, 200),
+                plain(k["repo"].as_str()?, 100)
+            ))
+        })
+        .collect();
+    if !saved.is_empty() {
+        said += &format!(
+            " What it hadn't pushed here is saved on {}.",
+            saved.join(", ")
+        );
+    }
+    if kept.iter().any(|k| k["result"] == "failed") {
+        said += " Some of its work couldn't be pushed, and is still in its folder here.";
+    }
+    said
 }
 
 /// What an agent is here for, shortened for one line: its goal's issue and the start of its words,
@@ -12188,6 +12267,22 @@ fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
         )
     } else if let Some(saves) = saves_line(from) {
         format!("{saves} See what's already pushed before you do anything again.")
+    } else if !from.saved.is_empty() {
+        let on: Vec<String> = from
+            .saved
+            .iter()
+            .map(|s| format!("`{}` in {}", s.branch, s.repo))
+            .collect();
+        format!(
+            "Work you hadn't pushed was saved as you were stopped, and isn't merged anywhere: {}.{} Look there, \
+             and at what else is pushed, before you do anything again.",
+            on.join(", "),
+            if from.unsaved {
+                " Some of it couldn't be saved, and is only in your folder on that machine."
+            } else {
+                ""
+            }
+        )
     } else {
         format!(
             "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
@@ -12751,6 +12846,34 @@ mod tests {
             stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
             "{stopped}"
         );
+        let named = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+                { "repo": "ada/docs", "ref": "ended/ada/wren/2" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            named.contains(
+                "isn't merged anywhere: `ended/ada/wren/1` in ada/site, `ended/ada/wren/2` in ada/docs. Look"
+            ),
+            "{named}"
+        );
+        let partly = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "unsaved": true, "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            partly.contains(
+                "Some of it couldn't be saved, and is only in your folder on that machine."
+            ),
+            "{partly}"
+        );
+        assert!(!named.contains("<time>"), "{named}");
         // What its machine still has is on no branch yet, so it isn't sent to look for one.
         for (saves, says) in [
             ("now", "being saved to a branch now"),
@@ -14723,14 +14846,14 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("config.json");
         // First, from its size, and written down where its person can change it.
-        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-3"), 8);
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
-                .contains("\"capacity\": 4")
+                .contains("\"capacity\": 8")
         );
         // The disk keeps it, whatever size the codespace is later.
-        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-1"), 8);
         // Their number counts from the next start.
         std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
         assert_eq!(codespace_capacity(&file, "standard-3"), 7);
@@ -14742,10 +14865,10 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&file, bad).unwrap();
-            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(codespace_capacity(&file, "standard-4"), 12, "{bad}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
         }
-        assert_eq!(room_of(""), 2);
+        assert_eq!(room_of(""), 4);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -16661,6 +16784,25 @@ mod tests {
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),
             "harbor/scout stopped by lead"
+        );
+        let moved = Job {
+            moved: true,
+            by: None,
+            ..job("stop", json!(null), None)
+        };
+        let gone = "harbor/scout went on somewhere else while this computer was offline, so it stopped here.";
+        assert_eq!(said_of(&moved, &ok).unwrap(), gone);
+        let ended = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1" },
+            { "repo": "wide", "result": "failed" },
+            { "repo": "same", "result": "nothing" },
+        ] });
+        assert_eq!(
+            said_of(&moved, &ended).unwrap(),
+            format!(
+                "{gone} What it hadn't pushed here is saved on ended/harbor/scout/1 in atlas. Some of its work \
+                 couldn't be pushed, and is still in its folder here."
+            )
         );
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(

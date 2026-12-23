@@ -1245,6 +1245,9 @@ describe("stopping an agent with everyone under it", () => {
     await move(2, "asleep", "machine-lost: laptop went offline");
     await take();
     await within(id, (c) => {
+      SessionSql.setRepos(c.sql, { accountId: id, id: session }, [
+        "acme/ledger",
+      ]);
       c.sql
         .exec(
           "UPDATE Session SET since = since - 15 * 60000 WHERE id = ? RETURNING id",
@@ -1299,6 +1302,8 @@ describe("stopping an agent with everyone under it", () => {
       moved_from: { session, computer: "laptop" },
       taken_over: { by: "hubot" },
     });
+    // Nor which repositories that session was started with (githost#237).
+    expect(JSON.stringify(spec)).not.toContain("acme/ledger");
     expect(spec["moved_from"]).not.toHaveProperty("message");
     expect(spec["moved_from"]).not.toHaveProperty("transcript");
   });
