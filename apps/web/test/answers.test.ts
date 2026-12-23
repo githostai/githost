@@ -8,6 +8,7 @@ import {
   SETTLES_MS,
   toAsk,
   unsettled,
+  ARRIVES_MS,
   type Asked,
 } from "../src/lib/account/answers.ts";
 
@@ -119,7 +120,19 @@ void test("an open page asks again while the turn goes on, and a little after fo
   const said = answer("1", { last: words("Done.", 5, 1000) });
   assert.deepEqual(again([said], 1000 + SETTLES_MS - 1), ["s1.d1"]);
   assert.deepEqual(again([said], 1000 + SETTLES_MS), []);
-  assert.deepEqual(again([], 1000), []);
+});
+
+void test("an open page asks again about a message just read, before any of its conversation is here", () => {
+  const m = note("1");
+  const from = m.heard?.at ?? 0;
+  const at = (now: number) => unsettled([m], [], now).of;
+  assert.deepEqual(at(from + ARRIVES_MS - 1), ["s1.d1"]);
+  assert.deepEqual(at(from + ARRIVES_MS), []);
+  // The page compares what comes with having had nothing.
+  assert.notEqual(
+    unsettled([m], [], from).stamp,
+    answersStamp([answer("1", { over: false })]),
+  );
 });
 
 void test("what the page compares moves when words come and when the turn ends", () => {

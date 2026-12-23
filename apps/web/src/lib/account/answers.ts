@@ -40,6 +40,9 @@ export const ANSWERS_ASKED = Session.MAX_ANSWERS;
 /** How long after a turn its last lines may still be on their way: its answer is asked for once more within it. */
 export const SETTLES_MS = 30_000;
 
+/** How long after a message is read the first of its conversation may take to come here: a page may be read before any has. */
+export const ARRIVES_MS = 300_000;
+
 /** Two messages read within this of each other, the first with a turn of its own and no words in it, were taken in one after the other. */
 const TOGETHER_MS = 60_000;
 
@@ -113,16 +116,19 @@ export interface Unsettled {
   readonly stamp: string;
 }
 
-/** Those of these messages whose turn goes on, or whose turn's last lines may still be coming. */
+/** Those of these messages whose turn goes on, or whose turn's first or last lines may still be coming. */
 export function unsettled(
   messages: readonly Asked[],
   answers: readonly Answer[],
   now: number,
 ): Unsettled {
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
+  const readAt = new Map(
+    messages.map((m) => [askedKey(m), m.heard?.at ?? 0] as const),
+  );
   const of = toAsk(messages).filter((key) => {
     const a = byKey.get(key);
-    if (a === undefined) return false;
+    if (a === undefined) return now - (readAt.get(key) ?? 0) < ARRIVES_MS;
     const last = a.last ?? a.first;
     // Nothing said, and nothing to say when: until the page is next read whole.
     return (
