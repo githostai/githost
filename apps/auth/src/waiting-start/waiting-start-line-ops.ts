@@ -14,20 +14,9 @@ import type * as WaitingStart from "./waiting-start.ts";
 import type * as WaitingStartQueue from "./waiting-start-queue.ts";
 import * as WaitingStartSql from "./waiting-start-sql.ts";
 
-/** " on kelp/site#7", for an issue of the organization's own: its owners may not read another's. */
-function issueOf(
-  org: string,
-  on: { readonly repo: string; readonly number: number } | null,
-): string | undefined {
-  return on !== null &&
-    on.repo.toLowerCase().startsWith(org.toLowerCase() + "/")
-    ? on.repo + "#" + String(on.number)
-    : undefined;
-}
-
-/** Who asked `agent` to start, and for which issue; never what they wrote, which an owner may not read. */
+/** Who asked `agent` to start, and for which issue of the organization's own: its owners may not read another's. */
 function askedWords(
-  org: string,
+  org: Account.Val,
   agent: string,
   start: WaitingStart.Start,
 ): string {
@@ -35,21 +24,29 @@ function askedWords(
   switch (start.kind) {
     case "message-start":
       return who + " wrote to " + agent + ".";
-    case "assign-start": {
-      const issue = issueOf(org, {
-        repo: start.repo.name,
-        number: start.issue,
-      });
-      return who + " assigned " + agent + " " + (issue ?? "an issue") + ".";
-    }
+    case "assign-start":
+      return (
+        who +
+        " assigned " +
+        agent +
+        " " +
+        (start.repo.tenantId === org.accountId
+          ? start.repo.name + "#" + String(start.issue)
+          : "an issue") +
+        "."
+      );
     case "asked-start": {
-      const issue = issueOf(org, start.on);
+      // A start by hand names its repository, and not whose it is.
+      const { on } = start;
+      const own =
+        on?.repo.toLowerCase().startsWith(org.login.toLowerCase() + "/") ===
+        true;
       return (
         who +
         " asked " +
         agent +
         " to start" +
-        (issue === undefined ? "" : " on " + issue) +
+        (on !== null && own ? " on " + on.repo + "#" + String(on.number) : "") +
         "."
       );
     }
@@ -75,7 +72,7 @@ function standing(
           " more of " +
           entity.login +
           "'s agents can't start until they have a way to use Claude. ") +
-      askedWords(entity.login, agent, first.start),
+      askedWords(entity, agent, first.start),
     url: "/agents/" + agent,
   };
 }

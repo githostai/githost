@@ -1059,23 +1059,26 @@ describe("an organization's owners, while its agents can't start", () => {
 
   it("are named an issue of the organization's, and never another's", async () => {
     const diver = await made("diver");
-    const words = (repo: string): Promise<string | undefined> =>
+    const words = (
+      repo: string,
+      tenantId: number,
+    ): Promise<string | undefined> =>
       Money.inAccount(ORG, (context) => {
         WaitingStartSql.put(
           context.sql,
           assigned({
             agentId: diver,
             at: Date.now(),
-            repo: { repoId: REPO, tenantId: ORG, name: repo },
+            repo: { repoId: REPO, tenantId, name: repo },
           }),
         );
         WaitingStartLineOps.say(context, Date.now());
         return WaitingStartSql.selectLine(context.sql)?.title;
       });
-    expect(await words("octo-org/site")).toContain(
+    expect(await words("octo-org/site", ORG)).toContain(
       "mona assigned octo-org/diver octo-org/site#7.",
     );
-    const other = await words("octo-organ/secret");
+    const other = await words("octo-org/secret", OWNER);
     expect(other).toContain("mona assigned octo-org/diver an issue.");
   });
 
