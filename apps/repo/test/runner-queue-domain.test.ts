@@ -4445,11 +4445,17 @@ describe("a start no runner takes", () => {
     expect(f.helds.slice(1)).toMatchObject([
       { agentId: 903, ask: { reason: "full" } },
     ]);
+    // The computer hears that one there is wanted for its place, and that none is while a place is free.
+    const asked = () => ok(RN1, "POST", "/jobs/take", runnerSeal);
+    expect(await asked()).toEqual({ job: null, wants_room: true });
     // Ann falls asleep: Bob is handed its place, and the last still waits for one.
     await ok(RN1, "PUT", "/sessions/a-1/state", runnerSeal, {
       state: "asleep",
     });
-    expect(await take()).toMatchObject({ kind: "start", session: "b-1" });
+    expect(await asked()).toMatchObject({
+      job: { kind: "start", session: "b-1" },
+      wants_room: true,
+    });
     await later(0);
     await later(0);
     expect(f.helds.slice(2)).toEqual([

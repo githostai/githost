@@ -949,6 +949,33 @@ struct CutOffNote {
 /// The longest a session cut off from githost is idle before it's put to sleep: long enough that somebody
 /// talking with it isn't likely partway through.
 const CUT_OFF_QUIET_SECS: i64 = 30;
+/// The longest a finished agent keeps its place while another waits for one: a message wakes it in seconds
+/// (program#489).
+const ROOM_QUIET_SECS: i64 = 30;
+/// How long after an agent gives up its place githost may still answer as it was before.
+const ROOM_SETTLES: Duration = Duration::from_secs(10);
+/// Whether an agent waits for a place here, every one being taken, as githost last said.
+#[derive(Default)]
+struct Room {
+    wanted: bool,
+    /// When an agent here last gave its place up for it.
+    made: Option<Instant>,
+}
+impl Room {
+    /// githost's answer to what was asked at `asked`. One that may be from before a place was given up says
+    /// nothing of now, and would cost a second agent its place.
+    fn hear(&mut self, wanted: bool, asked: Instant) {
+        if self.made.is_none_or(|at| asked >= at + ROOM_SETTLES) {
+            self.wanted = wanted;
+        }
+    }
+    fn make(&mut self) {
+        *self = Room {
+            wanted: false,
+            made: Some(Instant::now()),
+        };
+    }
+}
 
 /// How often a long turn's transcript goes up while it grows and someone is watching it: the run
 /// page's live view.
@@ -1291,6 +1318,7 @@ pub struct Runner {
     /// Claude Code's own sign-in is open at this terminal: githost hears that, and nothing starts until it ends
     /// (`signs_in`).
     signing_in: AtomicBool,
+    room: Mutex<Room>,
     /// What `check_claude` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
@@ -1790,11 +1818,7 @@ impl crate::machine_door::Machine for OnDoor {
         }
         self.0.cfg.codespace().then(|| {
             let says = if self.0.stands_by() {
-                format!(
-                    "{}\n{}\n\n",
-                    crate::sign_in::STANDS_BY,
-                    crate::sign_in::GOES_ON
-                )
+                READY.into()
             } else {
                 GREETING.into()
             };
@@ -1870,6 +1894,13 @@ impl crate::machine_door::Machine for OnDoor {
 const GREETING: &str = "\
 claude          work with Claude here
 githost-runner  let your agents work here
+
+";
+
+/// The same where agents start already, on its person's sign-in: nothing there needs typing for them.
+const READY: &str = "\
+Your agents can start here.
+claude  work with Claude here yourself
 
 ";
 
@@ -2909,6 +2940,7 @@ impl Runner {
             workflows,
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
+            room: Mutex::default(),
             claude_wanting: Mutex::default(),
             claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
@@ -5348,8 +5380,9 @@ impl Runner {
     }
 
     /// Whether a person's first terminal here should open on githost-runner: a codespace whose person has
-    /// it stand by (one made for agents does from the start, and any after a sleep), with githost-runner in
-    /// front in no terminal. Where githost's word isn't in yet, `ask` waits for it.
+    /// it stand by (one made for agents does from the start, and any after a sleep), with nobody signed in to
+    /// Claude and githost-runner in front in no terminal. It leads them through that sign-in; once there is one,
+    /// agents start without it, and the terminal is theirs (program#489). Where githost's word isn't in yet, `ask` waits for it.
     fn opens_on_runner(&self, ask: bool) -> bool {
         self.cfg.codespace()
             && self.in_front.lock().unwrap().is_empty()
@@ -5359,6 +5392,14 @@ impl Runner {
                 self.known.load(Ordering::SeqCst)
             })
             && self.choice.lock().unwrap().on
+            && !self.seems_signed_in()
+    }
+
+    /// Whether somebody is signed in to Claude here, as Claude Code last said. Before it has, as after a wake,
+    /// whether it keeps a sign-in.
+    fn seems_signed_in(&self) -> bool {
+        let said = self.sign_in.lock().unwrap().signed_in;
+        said.unwrap_or_else(|| self.sign_in_changed().is_some())
     }
 
     /// Do `f` once githost has taken a report from this githostd, and its jobs' socket is open or has had
@@ -6234,6 +6275,11 @@ impl Runner {
                 .or_insert_with(now);
         }
         up
+    }
+
+    /// Whether an agent waits for a place here that a finished one could give it.
+    fn wants_room(&self) -> bool {
+        self.room.lock().unwrap().wanted
     }
 
     /// Whether the session, with a command still running after its turn, stays up until that ends: a build or a test
@@ -9501,7 +9547,12 @@ impl Runner {
                 None
             }
         };
-        for s in self.sessions() {
+        let mut sessions = self.sessions();
+        // The one finished longest gives its place up first.
+        if self.wants_room() {
+            sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
+        }
+        for s in sessions {
             let lock = self.agent_lock(&s.agent.login);
             let Ok(_g) = lock.try_lock() else {
                 self.note_still_up(&s, || json!("a job has its agent"));
@@ -9636,6 +9687,8 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
+                            } else if self.wants_room() {
+                                secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
                             }
@@ -9688,6 +9741,9 @@ impl Runner {
                     match self.stop_here(&s, &env) {
                         Ok(()) => {
                             alive = false;
+                            if self.wants_room() {
+                                self.room.lock().unwrap().make();
+                            }
                             if let Some(quiet) = command.filter(|_| idle) {
                                 self.note_command_stopped(&s, quiet);
                             }
@@ -10228,8 +10284,10 @@ impl Runner {
             body["agent_folders"] = folders.clone();
         }
         let stands;
+        let asked = Instant::now();
         match self.api.report(&body) {
             Ok(a) => {
+                self.room.lock().unwrap().hear(a.wants_room, asked);
                 self.heard.store(true, Ordering::SeqCst);
                 *self.last_sent.lock().unwrap() = Some(said);
                 stands = a.standing_by;
@@ -11677,7 +11735,9 @@ impl Runner {
             }
             // Taken while it isn't standing by too: what ends an agent here still comes, and so does a press.
             let take = |wait| {
+                let asked = Instant::now();
                 self.api.take(wait).map(|t| {
+                    self.room.lock().unwrap().hear(t.wants_room, asked);
                     if t.standing_by.is_some() {
                         self.hear_choice(t.standing_by, None);
                     }
@@ -14473,8 +14533,15 @@ mod tests {
         // Standing by with githost-runner in front nowhere, as after a sleep or in one made for agents: its
         // person's first terminal opens on it, which says what the greeting would. In front somewhere,
         // it's a shell with its greeting.
+        let signed_in = |yes| woken.sign_in.lock().unwrap().signed_in = Some(yes);
+        signed_in(false);
         assert_eq!(door.first().as_deref(), Some("githost-runner"));
         assert_eq!(door.greeting(), None);
+        // Signed in, agents start without it: the terminal is its person's.
+        signed_in(true);
+        assert_eq!(door.first(), None);
+        assert!(door.greeting().is_some_and(|g| g.ends_with(READY)));
+        signed_in(false);
         woken.front_in("d");
         assert_eq!(door.first(), None);
         assert!(door.greeting().is_some());
@@ -14488,6 +14555,21 @@ mod tests {
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_answer_from_before_a_place_was_given_up_costs_nobody_another() {
+        let mut room = Room::default();
+        let asked = Instant::now();
+        room.hear(true, asked);
+        assert!(room.wanted);
+        room.make();
+        room.hear(true, asked);
+        assert!(!room.wanted);
+        room.hear(true, Instant::now() + ROOM_SETTLES);
+        assert!(room.wanted);
+        room.hear(false, Instant::now() + ROOM_SETTLES);
+        assert!(!room.wanted);
     }
 
     #[test]
