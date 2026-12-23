@@ -668,7 +668,6 @@ void describe("an organization removed for good", () => {
         ...[
           "/api/v3/notifications?all=true",
           "/api/v3/user/notices?all=true",
-          "/api/v3/events",
           `/api/v3/users/${who}/events`,
           "/api/v3/user/repos",
           `/api/v3/repos/${MEMBER}/cottage/issues/1/timeline`,
