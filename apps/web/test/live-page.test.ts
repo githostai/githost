@@ -381,3 +381,26 @@ void test("a row somebody writes in is left, and the others still say what's so"
   assert.ok(d.querySelector("textarea") !== null);
   assert.deepEqual(read(d), ["", "three"]);
 });
+
+void test("one that already waited under the rows isn't said to begin when it moves up into them", () => {
+  const under = (...keys: readonly string[]): string =>
+    `<li data-live-key="also" data-live-also='${JSON.stringify(keys)}'>Also waiting</li>`;
+  const d = doc(
+    list(
+      "",
+      row("a", "asks", true) +
+        row("b", "asks too", true) +
+        under("review /ada/tides/pull/5", "c"),
+    ),
+  );
+  const said: string[] = [];
+  const hold = (h: HeldBack): void => {
+    said.push(heldWords(h));
+  };
+  // a was seen to, so there's room for c; then d begins to wait.
+  const moved = row("b", "asks too", true) + row("c", "asks as well", true);
+  update(d, doc(list("", moved)), hold);
+  assert.deepEqual(read(d), ["asks", "asks too", "Also waiting"]);
+  update(d, doc(list("", row("d", "new", true) + moved)), hold);
+  assert.deepEqual(said, ["2 changed", "d is waiting for you"]);
+});

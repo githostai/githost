@@ -80,7 +80,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         );
       })}
       {also.length > 0 && (
-        <li class="item-row wt-also" data-live-key="also">
+        <li class="item-row wt-also" data-live-key="also" data-live-also={JSON.stringify(rest.map((r) => r.key))}>
           <p class="ink-links">Also waiting for you: {also.map((x, k) => <>{joined(k)}<a href={x.href}>{x.words}</a></>)}.</p>
         </li>
       )}

@@ -285,8 +285,17 @@ const rowsOf = (part: Element): readonly Element[] => [
   ...part.querySelectorAll("[data-live-row]"),
 ];
 const waits = (row: Element): boolean => row.hasAttribute("data-live-waits");
+/** Those that wait in `part`: its rows, and those it only counts or names under them (`data-live-also`, their keys as JSON). */
 const waitingIn = (part: Element): ReadonlySet<string | null> =>
-  new Set(rowsOf(part).filter(waits).map(key));
+  new Set([
+    ...rowsOf(part).filter(waits).map(key),
+    ...[...part.querySelectorAll("[data-live-also]")].flatMap((e): string[] => {
+      const keys: unknown = JSON.parse(e.getAttribute("data-live-also") ?? "");
+      return Array.isArray(keys)
+        ? keys.filter((k) => typeof k === "string")
+        : [];
+    }),
+  ]);
 
 /** Which rows waited for the reader when each list was last in order: its rows' own words are kept true since. */
 const waitedThen = new WeakMap<Element, ReadonlySet<string | null>>();

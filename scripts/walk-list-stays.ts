@@ -161,6 +161,7 @@ export default async function walk(w: Walk): Promise<void> {
     const y = async (): Promise<number> =>
       Math.round((await second.boundingBox())?.y ?? -1);
     const was = await y();
+    const also = await page.locator("[data-live-also]").allInnerTexts();
     const other = await page.context().newPage();
     await other.goto(base);
     await other
@@ -175,6 +176,16 @@ export default async function walk(w: Walk): Promise<void> {
       JSON.stringify(await names()) === JSON.stringify(before) &&
         Math.abs((await y()) - was) <= 1,
       { closed, below, was, now: await y(), said: await held.innerText() },
+    );
+    // The next one moves up from "Also waiting for you" into the room: it waited all along.
+    const says = await held.innerText();
+    const named = / is waiting for you$/.test(says)
+      ? says.replace(/ is waiting for you$/, "")
+      : undefined;
+    check(
+      "and the button names nobody who already waited",
+      named === undefined || !also.join(" ").includes(named),
+      { says, also },
     );
     await shot(`home-held-${String(width)}-${colorScheme}`);
     await held.click();
