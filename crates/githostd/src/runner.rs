@@ -8877,7 +8877,11 @@ impl Runner {
             let mut of = agents.iter().filter(|(_, (path, ..))| path == folder);
             of.next().map(|(login, _)| login.as_str())
         };
-        let found = self.work_folders();
+        let mut found = self.work_folders();
+        for (_, except) in &mut found {
+            // The setup's log and what else githost keeps beside the clones, in every codespace: none of it is theirs.
+            except.push(workspaces().join(".codespaces"));
+        }
         let folders: Vec<_> = found
             .iter()
             .map(|(path, except)| {

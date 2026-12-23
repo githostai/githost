@@ -300,7 +300,8 @@ describe("a codespace nobody uses", () => {
 
   it("tells its person whose work it is and until when, and not again as it goes", async () => {
     await pass(4.1 * DAY);
-    await answer([AGENTS, { ...LOOSE, missing: 2 }]);
+    // As it was sent, whatever's in no repository came first.
+    await answer([{ ...LOOSE, missing: 2 }, AGENTS]);
     expect(await notices()).toEqual([
       "Your codespace harbor is deleted in about 3 days, as nobody has used it for a while. Open it to keep it as it is. " +
         "Work in it was never pushed, so githost saved it for you to download, for 30 days: " +

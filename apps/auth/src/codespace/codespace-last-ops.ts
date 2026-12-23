@@ -319,7 +319,16 @@ function answerOf(body: unknown):
   const failed: unknown = Reflect.get(Object(body), "failed");
   if (failed !== undefined && typeof failed !== "string")
     throw invalid("failed must say why");
-  return { downloads: downloads.map(sentOf), failed };
+  // Clones first, those with the most in them before the rest: how the notice names them, and the page lists them.
+  const inOrder = downloads
+    .map(sentOf)
+    .toSorted(
+      (a, b) =>
+        Number(a.path === null) - Number(b.path === null) ||
+        b.commits - a.commits ||
+        b.files - a.files,
+    );
+  return { downloads: inOrder, failed };
 }
 
 type Whose = {
