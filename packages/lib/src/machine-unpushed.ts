@@ -132,5 +132,38 @@ const nothingUnpushed = (u: MachineUnpushed): boolean =>
   !u.cut &&
   u.clones.every((c) => !hasWork(c) && !c.unsure);
 
+const inWords = (parts: readonly string[]): string =>
+  parts.length <= 1
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+
+/** What a clone has that was never pushed: "2 commits and 1 changed file". */
+function unpushedCounts(c: UnpushedClone): string {
+  const counts = (
+    [
+      [c.commits, "commit", "commits"],
+      [c.files, "changed file", "changed files"],
+      [c.stashes, "stash", "stashes"],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(
+      ([n, one, many]) =>
+        `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`,
+    );
+  return `${c.unsure ? "about " : ""}${inWords(counts)}`;
+}
+
+/** The agent whose folder a clone is in, by its name without its owner's, where githost-runner gave an agent one. */
+const cloneAgent = ({ path }: UnpushedClone): string | undefined =>
+  /(?:^|\/)\.githost-runner\/agents\/[^/]+\/([^/]+)\//.exec(path)?.[1];
+
 export type { MachineUnpushed, UnpushedClone };
-export { hasWork, machineUnpushedOf, nothingUnpushed };
+export {
+  cloneAgent,
+  hasWork,
+  inWords,
+  machineUnpushedOf,
+  nothingUnpushed,
+  unpushedCounts,
+};
