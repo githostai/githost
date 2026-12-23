@@ -448,6 +448,31 @@ describe("a trial of an event", () => {
     ]);
   });
 
+  it("says what's wrong with a push it can't make up", async () => {
+    const w = await world();
+    const judge = one("pre-receive", "judge", () => undefined, {}, {});
+    for (const [on, says] of [
+      [{ event: "pre-receive" }, "Name a branch to try pushing"],
+      [{ head: "nope" }, "there's no branch nope here"],
+      [{ head: "a..b" }, "on.head: the branch to push"],
+      [{ head: "nope", id: 1 }, "a branch as it would be pushed"],
+      [{ head: "nope", event: "issues.opened" }, "a branch as it would be"],
+    ] as const) {
+      const got = await w.ask(OCTO, judge, { on });
+      expect([got.status, got.text]).toEqual([
+        422,
+        expect.stringContaining(says),
+      ]);
+    }
+    // What a push is about is code, and the pull requests it's in.
+    const token = { contents: "write" } as const;
+    const unread = await w.ask(OCTO, judge, { on: { head: "nope" } }, token);
+    expect([unread.status, unread.text]).toEqual([
+      403,
+      expect.stringContaining("trying a mod on this event takes"),
+    ]);
+  });
+
   it("says what githost would refuse, and who wouldn't hear", async () => {
     const w = await world();
     await w.send(CY, "POST", "/issues", { title: "One" });
@@ -492,7 +517,9 @@ describe("a trial of an event", () => {
     expect(t.hooks[1]?.why).toBe(
       "it hears issues.closed, and this is issues.opened",
     );
-    expect(t.hooks[2]?.why).toMatch(/can't be tried yet/);
+    expect(t.hooks[2]?.why).toMatch(
+      /it judges pushes, and this is issues.opened/,
+    );
   });
 });
 

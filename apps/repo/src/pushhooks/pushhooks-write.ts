@@ -89,7 +89,7 @@ function leafOf(context: Repo.Context): HooksService {
 /** The engine's push-hooks answer for `w`, or why there is none (fail closed). */
 async function engineAnswer(
   access: Repo.ContextAccess,
-  w: Write,
+  w: Pick<Write, "ref" | "old" | "new" | "pack">,
   mods: readonly Mod[],
 ): Promise<HookChanges | string> {
   const { context } = access;
@@ -296,6 +296,7 @@ export type { Switch, Write, WriteJudged };
 export {
   commitSwitch,
   commitWrite,
+  engineAnswer,
   judgeSwitch,
   judgeWrite,
   leafOf,

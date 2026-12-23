@@ -1608,6 +1608,8 @@ export interface HookChange {
   from?: string;
   oldOid?: string;
   newOid?: string;
+  /** How big the file is after the push, in bytes, whatever its size. A deletion and a submodule have none. */
+  size?: number;
   /** The text before (D, M, R), for a hook with `content: true`, within the caps. */
   old?: string;
   /** The text after (A, M, R). */

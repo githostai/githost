@@ -332,12 +332,14 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         if (c.from !== undefined) v.from = c.from;
         if (c.old_oid !== undefined) v.oldOid = c.old_oid;
         if (c.new_oid !== undefined) v.newOid = c.new_oid;
+        if (c.size !== undefined) v.size = c.size;
         if (content) {
           if (c.old !== undefined) v.old = c.old;
           if (c.new !== undefined) v.new = c.new;
           if (c.binary === true) v.binary = true;
           if (c.omitted !== undefined) v.omitted = c.omitted;
-        }
+        } else if (c.omitted === "unreadable" && c.size === undefined)
+          v.omitted = c.omitted;
         return v;
       });
 

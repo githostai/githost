@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { nameIn, type RegisteredHook } from "@githost/hooks/types";
 import { checkRegistered } from "../src/pushhooks/pushhooks-check.ts";
+import { judge } from "../src/pushhooks/pushhooks-judge.ts";
 import { parseVerdict } from "../src/pushhooks/pushhooks-messages.ts";
 
 const EVERY: Required<RegisteredHook> = {
@@ -74,5 +75,75 @@ describe("a registered hook's every field, and what its file declares", () => {
       hooks: HOOKS,
       permissions: PERMISSIONS,
     });
+  });
+});
+
+describe("a push whose file's size couldn't be read", () => {
+  it("is refused for a hook that would have seen it, content or not, unless it takes part of a push", async () => {
+    const hook: RegisteredHook = {
+      name: "sizes/small",
+      event: "pre-receive",
+      ref: null,
+      paths: null,
+      content: false,
+      partial: false,
+      work: false,
+      catches: false,
+      from: null,
+    };
+    const ref = "refs/heads/main";
+    const asked: string[] = [];
+    const verdictOf = (partial: boolean, size?: number) =>
+      judge({
+        leaf: {
+          key: "k",
+          now: 0,
+          hooks: {
+            fetch: (url) => {
+              asked.push(url);
+              return Promise.resolve(Response.json([]));
+            },
+          },
+        },
+        mods: [
+          {
+            file: "sizes.ts",
+            bundle: "b",
+            hooks: [{ ...hook, partial }],
+            permissions: null,
+          },
+        ],
+        codes: { "sizes.ts": "" },
+        engine: {
+          refs: [
+            {
+              ref,
+              changes: [
+                {
+                  path: "big.bin",
+                  status: "A",
+                  m: [0],
+                  size,
+                  omitted: "unreadable",
+                },
+              ],
+            },
+          ],
+        },
+        updates: [{ ref, old: "0".repeat(40), new: "1".repeat(40) }],
+        pusher: { name: "cy", kind: "user" },
+        admin: false,
+        skip: false,
+        isPublic: false,
+        registering: { count: 0, limit: 100, resets: 0 },
+      });
+    const blind = await verdictOf(false);
+    expect(blind.runs.map((r) => r.outcome)).toEqual(["cut"]);
+    expect(blind.lines.join()).toContain("big.bin couldn't be read");
+    expect(asked).toEqual([]);
+    // Its text alone, which this hook never asked for, or a hook that takes part of a push: they're run.
+    await verdictOf(false, 5);
+    await verdictOf(true);
+    expect(asked).toHaveLength(2);
   });
 });

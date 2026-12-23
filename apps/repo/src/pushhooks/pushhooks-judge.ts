@@ -590,9 +590,13 @@ async function judge(x: JudgeInput): Promise<Verdict> {
       const { h } = j;
       if (cut.has(i))
         return [{ j, why: "over 1,000 changed paths, or too large a tree" }];
-      const om = h.content
-        ? changes.find((c) => c.m.includes(i) && c.omitted !== undefined)
-        : undefined;
+      // A file whose size couldn't be read hides something from every hook; its text, from one that reads text.
+      const om = changes.find(
+        (c) =>
+          c.m.includes(i) &&
+          c.omitted !== undefined &&
+          (h.content || (c.omitted === "unreadable" && c.size === undefined)),
+      );
       if (om !== undefined)
         return [
           {
