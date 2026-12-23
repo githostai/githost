@@ -160,7 +160,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a question where she's assigned says who asks",
     assigned.includes(
-      "gauge-reader needs your answer on Choose the slip's color",
+      "gauge-reader (agent) needs your answer on Choose the slip's color",
     ),
     assigned,
   );
