@@ -52,6 +52,26 @@ Some copies are out of reach: a notification already on a phone, a line an agent
 
 When you keep an issue's title or words somewhere new, add it here.
 
+## Copied from GitHub
+
+A GitHub repository's labels, milestones, issues and comments can be copied into a repository that has no
+numbers of its own yet (`apps/repo/src/github-import`, githost#605).
+
+- **One queued message a page** (`github-import/step`): it asks whether whoever began it still may, asks
+  GitHub for up to 100 items, and writes them with the address of the next page in one transaction. So a
+  step makes two calls however large the repository is, and one that dies or runs twice brings nothing
+  twice. GitHub's limit and its trouble are waited out from the queue. Anything else stops the copy, with why.
+- **Quiet:** `issues-copied.ts` writes the rows and records no event, mention or subscription. The owner's
+  lists and search hear of them once, at the end, through the same retell a restore uses.
+- **An author from there is no account.** `Repo.Author` is an account or an outsider, so the compiler finds
+  whatever reads one. An outsider is kept as `github:<id>:<login>` in an `_outside` column beside account 0.
+  Every outsider's account id is 0, so never compare two authors by account id alone.
+- **Names in copied text are GitHub's.** The renderer links an `@name` there, and an edit here tells nobody.
+- **Numbers** through GitHub's newest are taken as it starts, so an issue opened here meanwhile comes after
+  them. A pull request's number is kept as one's, though its content doesn't come yet.
+- **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
+- **What didn't come is counted,** by kind, on the import's row, and shown with why.
+
 ## Links across repositories
 
 Sub-issues and "blocked by" links can cross repositories, and no transaction covers two of them.

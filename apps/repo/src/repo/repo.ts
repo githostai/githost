@@ -8,6 +8,7 @@
 // These are Repo's own shapes. GitHub's REST and webhook shapes are built from them by
 // @githost/github-shapes, in the fronts and in the webhook delivery consumer, never here.
 
+import type * as GithubImport from "../github-import/github-import.ts";
 import type * as Audit from "@githost/lib/audit";
 import type { HooksService } from "@githost/hooks/client";
 import type * as Inbound from "@githost/lib/inbound";
@@ -220,6 +221,11 @@ interface RepoView {
    * who holds roles is shown to those inside.
    */
   readonly inside: boolean;
+  /**
+   * The copy of a GitHub repository's issues made here, once somebody has begun one (github-import): how far it is,
+   * and what came. One row.
+   */
+  readonly copied?: GithubImport.View;
   /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
   readonly subscribed?: true;
   /**
