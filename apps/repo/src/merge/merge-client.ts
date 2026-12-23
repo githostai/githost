@@ -2,7 +2,6 @@
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
-import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import * as ForksClient from "../forks/forks-client.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";

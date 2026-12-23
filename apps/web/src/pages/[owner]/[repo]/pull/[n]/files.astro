@@ -151,7 +151,7 @@ const data = await load(Astro, async () => {
       // discarded meanwhile (404), or unread, they're drawn as the page read had them: outdated.
       page.pending?.comments.some((c) => c.line !== null && c.at === null) === true ? onRepo(s, "repo pending review", (a) => PullsClient.pendingReview(a, found.repoId, num, head)).catch(() => page.pending) : page.pending,
       // Whether approving it merges it, said beside Approve. Left out where it can't be read: the page is for its files.
-      weighs && p.issue.state === "open" && p.author.accountId !== s.viewerId ? onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)).catch(() => null) : null,
+      weighs && p.issue.state === "open" && !("accountId" in p.issue.author && p.issue.author.accountId === s.viewerId) ? onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)).catch(() => null) : null,
     ]);
     const lines = ts.items.flatMap((t) => t.comments);
     const drafts = pending?.comments ?? [];
