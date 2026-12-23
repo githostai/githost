@@ -1,4 +1,7 @@
-// Words typed before the page's script is ready, then left and come back to, are still there (githost#388).
+// Words typed before the page's script is ready, then left and come back to, are still there, and so are the newest
+// ones typed on a page that was come back to, time after time (githost#388).
+//
+//   node scripts/look.ts --walk scripts/walk-typed-early.ts
 import { chromium } from "playwright-core";
 import type { Walk } from "./look.ts";
 
@@ -47,13 +50,13 @@ export default async function walk(w: Walk): Promise<void> {
       await box.fill(EARLY);
       const early = await state();
       await page.waitForLoadState("load");
-      await page.unroute((u) => u.pathname.endsWith(".js"));
       await page.unrouteAll({ behavior: "wait" });
       await page.waitForTimeout(500);
-      w.check(`${name}: typed early, kept once it's ready`, true, {
-        early,
-        ready: await state(),
-      });
+      w.check(
+        `${name}: typed early, kept once it's ready`,
+        JSON.stringify(await state()).includes(EARLY),
+        { early, ready: await state() },
+      );
       await page.goto(`${w.base}/agents`);
       await back();
       w.check(

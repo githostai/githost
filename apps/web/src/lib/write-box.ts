@@ -3,13 +3,14 @@
 // (lib/write-draft.ts). A list that opens a box in a row calls it for the one it put there
 // (components/agents/AgentsSaid.astro).
 import { cameBack, justDone } from "./came-back";
+import { wasLetGo } from "./let-go";
 import { newSendId, SEND_ID } from "./sent";
 import * as Draft from "./write-draft";
 
 /** Forget what was typed to `login` in a list: it was sent. */
 export const forgetRow = (login: string): void => {
   try {
-    Draft.drop(sessionStorage, `row:${login}`);
+    Draft.sent(sessionStorage, `row:${login}`);
   } catch {
     // Storage refused: nothing was kept.
   }
@@ -86,19 +87,17 @@ export function bindWriteBox(box: HTMLElement): void {
   const title = form.querySelector<HTMLInputElement>("input[name=title]");
   const id = form.querySelector<HTMLInputElement>(`input[name="${SEND_ID}"]`);
   try {
-    if (!inRow && justDone()) Draft.drop(sessionStorage, key);
+    const fill = (kept: Draft.WriteDraft): void => {
+      if (tabs.some((t) => t.dataset["writeTab"] === kept.tab)) show(kept.tab);
+      text.value = kept.text;
+      if (title !== null) title.value = kept.title;
+      if (id !== null && kept.id !== undefined) id.value = kept.id;
+    };
+    if (!inRow && justDone()) Draft.sent(sessionStorage, key);
     else if (text.value === "") {
       const kept = Draft.kept(sessionStorage, key, login);
-      if (kept !== undefined) {
-        if (tabs.some((t) => t.dataset["writeTab"] === kept.tab))
-          show(kept.tab);
-        text.value = kept.text;
-        if (title !== null) title.value = kept.title;
-        if (id !== null && kept.id !== undefined) id.value = kept.id;
-      }
+      if (kept !== undefined) fill(kept);
     }
-    /** Storage refused what they typed last: that it isn't kept says nothing of whether it was sent. */
-    let unkept = false;
     const keep = () => {
       const titled = title?.value ?? "";
       try {
@@ -111,26 +110,37 @@ export function bindWriteBox(box: HTMLElement): void {
             tab: current(),
             id: id?.value,
           });
-        unkept = false;
       } catch {
-        unkept = true;
+        // Storage refused or full: the box still holds the text.
       }
     };
     // What's typed outlasts leaving the page, closing the box in a list, or opening another's, until it's sent.
     form.addEventListener("input", keep);
     form.addEventListener("submit", keep);
     // Back to this page once what it sent is done: the browser puts those words in the box again. They go, and the
-    // next ones are another message. Words that weren't sent are kept, and stay.
+    // next ones are another message. Any other words stay, and are kept from here on, as those typed before this ran are.
     window.addEventListener("pageshow", (e) => {
-      if (
-        !(e.persisted || cameBack()) ||
-        unkept ||
-        Draft.kept(sessionStorage, key, login) !== undefined
-      )
+      const kept = Draft.kept(sessionStorage, key, login);
+      if (kept !== undefined) {
+        // The browser can fill a page it reads again with what the box held before the last words. Those kept are the
+        // newest, unless they're typing in it now.
+        if (
+          !e.persisted &&
+          cameBack() &&
+          text.value !== kept.text &&
+          document.activeElement !== text
+        )
+          fill(kept);
         return;
-      text.value = text.defaultValue;
-      if (title !== null) title.value = title.defaultValue;
-      if (id !== null) id.value = newSendId();
+      }
+      if (e.persisted || cameBack()) {
+        if (id !== null) id.value = newSendId();
+        if (wasLetGo(sessionStorage, key, login, text.value)) {
+          text.value = text.defaultValue;
+          if (title !== null) title.value = title.defaultValue;
+        }
+      }
+      if (text.value !== text.defaultValue) keep();
     });
   } catch {
     // Storage refused (a private window): the box works, without putting words back.

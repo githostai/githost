@@ -2,6 +2,7 @@
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
 import { cameBack, justDone } from "./came-back";
+import { letGo, wasLetGo } from "./let-go";
 import { WRITTEN } from "./live-page";
 import { newSendId, SEND_ID } from "./sent";
 
@@ -56,8 +57,6 @@ export function keepBoxes(store: Storage, login: string): void {
     )?.value;
     let on = now;
     let from = lf(box.defaultValue);
-    /** Storage refused what they typed last: that it isn't kept says nothing of whether it was sent. */
-    let unkept = false;
     const save = (sent = false): void => {
       const choice = answers(box).find((a) => a.checked)?.value ?? "";
       try {
@@ -74,10 +73,8 @@ export function keepBoxes(store: Storage, login: string): void {
             id: id?.value,
             sent,
           });
-        unkept = false;
       } catch {
         // Storage refused or full: the box still holds the text.
-        unkept = true;
       }
     };
     const left = Box.kept(store, at, login);
@@ -85,39 +82,54 @@ export function keepBoxes(store: Storage, login: string): void {
       on = left.on;
       sayMoved(box.form, left.on);
     }
-    // Nothing typed here yet: a browser that filled the box itself (Back) has it already.
-    if (left !== undefined && lf(box.value) === from) {
+    const fill = (words: Box.BoxDraft): void => {
       // An edit begun from an older text still says so, and the save is compared with that.
       if (was !== undefined && was !== null) {
-        was.value = left.from;
-        from = left.from;
+        was.value = words.from;
+        from = words.from;
       }
-      box.value = left.text;
-      if (id !== undefined && id !== null && left.id !== undefined)
-        id.value = left.id;
-      const answer = answers(box).find((a) => a.value === left.choice);
+      box.value = words.text;
+      if (id !== undefined && id !== null && words.id !== undefined)
+        id.value = words.id;
+      const answer = answers(box).find((a) => a.value === words.choice);
       if (answer !== undefined) answer.checked = true;
       const folded = box.closest("details");
       if (folded !== null) folded.open = true;
       // What reads the box as it's typed in (the reach line) hears of it.
       box.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    };
+    // Nothing typed here yet.
+    if (left !== undefined && lf(box.value) === from) fill(left);
     box.addEventListener("input", () => {
       save();
     });
     // Back to this page once what it sent is done: the browser puts those words in the box again, where they'd be
-    // posted twice. They go, and what's written next is another. Words that weren't sent are kept, and stay.
+    // posted twice. They go, and what's written next is another. Any other words stay, and are kept from here on, as
+    // those typed before this ran are.
     window.addEventListener("pageshow", (e) => {
-      if (
-        !(e.persisted || cameBack()) ||
-        id === undefined ||
-        id === null ||
-        unkept ||
-        Box.kept(store, at, login) !== undefined
-      )
+      const words = Box.kept(store, at, login);
+      if (words !== undefined) {
+        // The browser can fill a page it reads again with what the box held before the last words. Those kept are the
+        // newest, unless they're typing in it now.
+        if (
+          !e.persisted &&
+          cameBack() &&
+          lf(box.value) !== lf(words.text) &&
+          document.activeElement !== box
+        )
+          fill(words);
         return;
-      id.value = newSendId();
-      if (lf(box.value) === lf(box.defaultValue)) return;
+      }
+      const typed = lf(box.value) !== lf(box.defaultValue);
+      const returned = e.persisted || cameBack();
+      if (returned && id !== undefined && id !== null) id.value = newSendId();
+      if (!typed) return;
+      if (!returned || !wasLetGo(store, at, login, box.value)) {
+        save();
+        return;
+      }
+      // An edit is saved over what was there, so saving it again posts nothing twice.
+      if (id === undefined || id === null) return;
       box.value = box.defaultValue;
       for (const a of answers(box)) a.checked = a.defaultChecked;
       // What reads the box as it's typed in hears of it, and nothing's kept of an empty one.
@@ -134,6 +146,7 @@ export function keepBoxes(store: Storage, login: string): void {
     for (const a of box.form?.querySelectorAll("[data-keep-cancel]") ?? [])
       a.addEventListener("click", () => {
         Box.drop(store, at);
+        letGo(store, at, login, box.value);
       });
   };
   const held = new WeakSet<Field>();
