@@ -935,6 +935,7 @@ export function eventOf(
           number: d.pull,
           url: `/${places.here.full}/pull/${d.pull}`,
         },
+        ...(d.approvals === undefined ? {} : { approvals: d.approvals }),
       };
     case "moved_columns_in_project":
       // A numbered issue moved on the board: EventRow's "moved".
