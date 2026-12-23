@@ -51,7 +51,7 @@ function said(spend: UsageSpend): UsageSpend {
 }
 
 /** A turn's use by model, priced: the helpers' with the main conversation's. */
-function spendsOf(usage: readonly Session.TurnTokens[]): UsageSpend[] {
+function spendsOf(usage: readonly Session.TurnUse[]): UsageSpend[] {
   const sums = new Map<string, UsageSpend>();
   for (const m of usage) {
     const was = sums.get(m.model);
@@ -60,7 +60,7 @@ function spendsOf(usage: readonly Session.TurnTokens[]): UsageSpend[] {
       uncached: (was?.uncached ?? 0) + m.input + m.cacheCreation,
       cached: (was?.cached ?? 0) + m.cacheRead,
       output: (was?.output ?? 0) + m.output,
-      microUsd: (was?.microUsd ?? 0) + costMicros(m.model, m),
+      microUsd: (was?.microUsd ?? 0) + costMicros(m),
     });
   }
   return [...sums.values()].map(said);
