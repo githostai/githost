@@ -23,36 +23,58 @@ const LOGIN_NAME = Codespaces.LOGIN_NAME;
 /** How long a lease lasts without renewal: githostd renews it each minute while its session lives. */
 const LEASE_MS = 5 * 60_000;
 
-/** POST /codespaces/claude/runtime: for which agent, as auth named it. */
+/**
+ * Where the agent works (works-in.ts), for an organization's credential, which is for the repositories chosen for it:
+ *
+ * - `anywhere`: the account is a person's, whose credential is for the agents chosen and goes wherever they work; or
+ *   the call isn't one to Claude.
+ * - `unsaid`: not worked out yet. One that's for every repository is answered, and any other by name (`byRepo`), so
+ *   working it out costs nothing where it doesn't matter.
+ * - `repo`: the one it works in, `private` when it's a private or internal one of this account's; null: none.
+ */
+type RuntimeAt =
+  | "anywhere"
+  | "unsaid"
+  | {
+      readonly repo: { readonly id: number; readonly private: boolean } | null;
+    };
+
+/** POST /codespaces/claude/runtime: for which agent, as auth named it, and where it works. */
 interface RuntimeAsk {
   readonly agentId: number;
+  readonly at: RuntimeAt;
+}
+
+/** Why there's none for the agent: the nearest to being one is said. */
+interface RuntimeWhy {
+  /** One for some repositories only, and where the agent works wasn't said: ask again with that. */
+  readonly byRepo?: RuntimeName;
+  /** One that's for other repositories than the one it works in. */
+  readonly notHere?: RuntimeName;
+  /** One that's kept here, but that its person hasn't chosen this agent for. */
+  readonly notChosen?: RuntimeName;
+  /** One that's kept here for other hosts or calls than messages to Claude, with none to choose. */
+  readonly elsewhere?: RuntimeName;
 }
 
 /** Its answer: the credential's name, its box and where it may go, or none at this level for this agent. */
-interface Runtime {
+interface Runtime extends RuntimeWhy {
   readonly runtime: {
     readonly name: RuntimeName;
     readonly box: string;
     /** The engine holds each call to it. Null: any call to Claude. */
     readonly place: KeyPlace.Place | null;
   } | null;
-  /** With none: one that's kept here, but that its person hasn't chosen this agent for. */
-  readonly notChosen?: RuntimeName;
-  /** With none, nor one to choose: one that's kept here for other hosts or calls than messages to Claude. */
-  readonly elsewhere?: RuntimeName;
 }
 
 /**
  * POST /codespaces/claude/kept: whether `runtime` would answer that agent one, for auth to decide where its session
  * starts. Never the box.
  */
-interface RuntimeKept {
+interface RuntimeKept extends RuntimeWhy {
   readonly kept: boolean;
   /** Which one, where it's kept: a Claude plan's token or an API key that's billed, so a start can say who pays. */
   readonly name?: RuntimeName;
-  /** As Runtime's. */
-  readonly notChosen?: RuntimeName;
-  readonly elsewhere?: RuntimeName;
 }
 
 /** POST /codespaces/claude/login/ask: the pair for a container start that hasn't had it, and the lease. */
@@ -140,6 +162,8 @@ export type {
   LoginRelease,
   Runtime,
   RuntimeAsk,
+  RuntimeAt,
+  RuntimeWhy,
   RuntimeKept,
   RuntimeName,
 };

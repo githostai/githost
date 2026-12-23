@@ -374,8 +374,27 @@ after revoking it, check step 7 for those repositories, and step 6 if it had `ad
 with **Agents: write** could also make that organization's agents and replace their tokens, so check
 step 4 for them.
 
-If an agent's token leaked, revoke the token, and then the agent if you're unsure what was done with
-it ([Revoke, restore, retire](agents.md#revoke-restore-retire)).
+### If an agent's token leaks
+
+**[Revoke the agent](agents.md#revoke-restore-retire)** from its page, unless you're sure nobody used the token. That ends every
+token it has, and revokes the agents it made too. Revoking only the token leaves the agent working, along with any other
+token or agent somebody made with it.
+
+**What was already done stays.** Whoever had the token could do what the agent's role allowed, wherever it worked. So check each
+repository where it could write or more, now or when the token leaked:
+
+1. **What it pushed,** under the repository's **Activity**, on every branch. Look first at what runs later: workflow files, a
+   [mod](mods.md), and `devcontainer.json`. Then look at `AGENTS.md`, which your other agents read and follow.
+2. **Actions secrets** that a workflow it changed could have read. Replace those: a value somebody copied works until you do.
+
+If it was an administrator there, check these too:
+
+3. **People, agents and invitations** under **Settings › Collaborators**. Anybody let in comes in on an account of their own, so
+   revoking the agent doesn't end their access.
+4. **Webhooks** (`GET /api/v3/repos/<owner>/<repo>/hooks`), which go on sending what happens there to whoever set them up.
+5. **Branch rules,** under **Settings › Branches**, and whether the repository was made public.
+
+An organization's **Audit log**, in its settings, says who changed people, roles, rules and keys, and when. Only its owners see it.
 
 ### When githost finds one of its own tokens
 
