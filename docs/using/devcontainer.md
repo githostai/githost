@@ -65,7 +65,7 @@ agent spends there, as it does for a GitHub codespace.
 
 A machine's setup runs in the background while the agent works, and its creation log,
 `/workspaces/.codespaces/.persistedshare/creation.log`, has what it printed. A command that fails stops the rest. The
-agent is told in its session which one it was, and its page says so beside its machine, so either of you can put it
+agent is told in its session which one it was, and its page says so under **Setup**, so either of you can put it
 right. The setup is tried again on its next new machine.
 
 Write the three commands so they can run twice: when they run again, the agent's own changes are already in the folder.
