@@ -9,7 +9,9 @@
 //
 // With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits: its processes stop, and its
 // network goes; as it wakes, they run again first, and the network is back a few seconds later. Its person writes to
-// the agent meanwhile, and again as it wakes (githost#936).
+// the agent meanwhile, and again as it wakes (githost#936). Asleep for 25 minutes or more, a second agent rests there,
+// with nothing asked: its page says that it waits for the computer, and it reads what's written to it once that's back
+// (githost#926).
 //
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
@@ -30,7 +32,7 @@ import { makeCode } from "../runner/join.ts";
 /** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
 const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 6);
+export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 20);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -41,6 +43,9 @@ const ALLOWED = "touch allowed && echo it-ran";
 const REFUSED = "touch refused";
 const NO = "Leave the second file out.";
 const WHILE_ASLEEP = "Written while its computer slept.";
+/** From when a sleep is long enough to see what becomes of an agent that rests there. */
+const RESTS_FROM_S = 25 * 60;
+const TO_RESTING = "Written to the one that rests.";
 const AS_IT_WAKES = "Written as its computer woke.";
 
 const docker = (...args: string[]): string =>
@@ -84,6 +89,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
   const model = await startModel();
   let computer: string | undefined;
   let login: string | undefined;
+  let resting: string | undefined;
   try {
     step("makes an agent");
     const made = await api("POST", "/user/agents", { name });
@@ -179,6 +185,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
     });
     check("it's started", started.status === 202, started.status);
 
+    if (ASLEEP_S >= RESTS_FROM_S) {
+      step("starts one that rests there");
+      const hello = "Nothing to do yet: say hello, and rest.";
+      const also = await api("POST", "/user/agents", { name: `${name}-rests` });
+      check("a second agent is made", also.status === 201, also.status);
+      resting = `${me}/${name}-rests`;
+      const begun = await api(
+        "POST",
+        `/users/${encodeURIComponent(resting)}/sessions`,
+        { runner: computer, message: hello },
+      );
+      check("it's started too", begun.status === 202, begun.status);
+      await until("it has had its turn", 180, () =>
+        model.asked.some((a) => a.includes(hello)),
+      );
+    }
+
     /** Waits for githost's own notice of this agent, and opens what it links to, as a phone's tap does. */
     const told = async (command: string): Promise<void> => {
       let url = "";
@@ -232,6 +255,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
         );
       };
       let wrote = false;
+      /** What the resting one's page says of its computer. */
+      const rests = async (when: string, picture: string): Promise<void> => {
+        await page.goto(`${base}/agents/${resting ?? ""}`);
+        const lines = (await page.locator("main").innerText())
+          .split("\n")
+          .filter((l) => /offline|studio|isn't|asleep|wait|start/i.test(l));
+        console.log(`  ${when}, the resting one's page: ${lines.join(" | ")}`);
+        await shot(picture, true);
+      };
+      const slept = Date.now();
+      let [read, readAgain] = [false, false];
       docker("pause", BOX);
       docker("network", "disconnect", "bridge", BOX);
       const wakes = Date.now() + ASLEEP_S * 1000;
@@ -241,6 +275,21 @@ export default async function walk(w: LiveWalk): Promise<void> {
           // githost calls it asleep by now, so this asks for a wake.
           wrote = true;
           await write(WHILE_ASLEEP);
+        }
+        const gone = Date.now() - slept;
+        if (resting !== undefined && !read && gone >= 4.5 * 60_000) {
+          read = true;
+          await rests("minutes in", "rest-1-offline");
+          const sent = await api(
+            "POST",
+            `/users/${encodeURIComponent(resting)}/messages`,
+            { text: TO_RESTING },
+          );
+          check("a message to it is taken", sent.status === 201, sent.status);
+        }
+        if (resting !== undefined && !readAgain && gone >= 23 * 60_000) {
+          readAgain = true;
+          await rests("past twenty minutes", "rest-2-waits");
         }
       }
       docker("unpause", BOX);
@@ -253,10 +302,23 @@ export default async function walk(w: LiveWalk): Promise<void> {
         if (now === "") await sleep(4000);
         return now !== "";
       });
+      if (resting !== undefined) {
+        const back = Date.now();
+        await until("the resting one reads its message", 600, () =>
+          model.asked.some((a) => a.includes(TO_RESTING)),
+        );
+        check(
+          "the resting one read its message",
+          true,
+          `${String(Math.round((Date.now() - back) / 1000))} s after the question stood again`,
+        );
+        await rests("back", "rest-3-back");
+      }
       check("its question stands again", now !== "", `${before} → ${now}`);
       check("nothing ran meanwhile", files() === "", files());
       const copies = arr(JSON.parse(inside("claude agents --json"))).length;
-      check("one Claude Code is at work there", copies === 1, copies);
+      const each = resting === undefined ? 1 : 2;
+      check("one Claude Code an agent is there", copies === each, copies);
       await told(ALLOWED);
       await shot("1b-asks-again", true);
     }
@@ -315,10 +377,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const gone = await api("DELETE", `/user/runners/${computer}`);
       check("the computer is removed", gone.status === 204, gone.status);
     }
-    if (login !== undefined) {
+    for (const one of [login, resting]) {
+      if (one === undefined) continue;
       const gone = await api(
         "DELETE",
-        `/user/agents/${encodeURIComponent(login)}`,
+        `/user/agents/${encodeURIComponent(one)}`,
       );
       check("the agent is retired", gone.status === 204, gone.status);
     }
