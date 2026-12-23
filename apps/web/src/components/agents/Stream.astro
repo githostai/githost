@@ -39,10 +39,12 @@ interface Props {
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
   places?: Readonly<Record<string, Ending.Place | null>>;
+  /** The newest that was written to it is in the status card above, and not in this list again. */
+  above?: boolean;
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: (sentAt: number) => string;
 }
-const { stream, links, login, short, viewer, places = {}, notHeard = () => "Not read yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, above = false, notHeard = () => "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -144,6 +146,7 @@ for (const e of stream.entries) {
     <h2 id="stream-h">Messages and sessions</h2>
     {stream.unheard > 0 && <span class="sx-unheard"><span class="sx-dot" aria-hidden="true"></span>{stream.unheard === 1 ? "1 note" : `${stream.unheard} notes`} not read yet</span>}
   </div>
+  {above && <p class="sx-above">What was written to {short} since is <a href="#on-h">with its status, above</a>.</p>}
   <ol class="sx">
     {shownEntries.map(({ e, earlier }) => e.kind === "session" ? ((m) => (
       <li data-live-key={e.id} class:list={["sx-ev", `sx-${m.tone}`]} data-at={e.at}>
@@ -219,6 +222,7 @@ for (const e of stream.entries) {
   /* On the edge the page's other section heads keep (section-head.css insets a head over a sheet). */
   .sx-head { padding-inline: var(--head-inset); display: flex; align-items: baseline; gap: var(--space-parts); flex-wrap: wrap; }
   .sx-head h2 { margin: 0; font-size: var(--text-md); }
+  .sx-above { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   /* A fact: in ink, with the dot that marks it on each note. */
   .sx-unheard { display: inline-flex; align-items: center; gap: var(--space-pair); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-default); }
   .sx-dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
