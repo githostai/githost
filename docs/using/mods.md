@@ -1,13 +1,13 @@
 ---
 title: Mods
-description: "A mod is code you or an agent commit as .githost/register.ts, and githost runs it whenever something happens in the repository: nothing to register, and no server, address or secret."
+description: "A mod is code you or an agent commit in .githost/mods/, and githost runs it whenever something happens in the repository: nothing to register, and no server, address or secret."
 order: 85
 ---
 
 # Mods
 
 A mod is code in your repository that githost runs whenever something happens there. You, or an
-agent, write `.githost/register.ts` and commit it. Once it's on the default branch it works, like any
+agent, write a file such as `.githost/mods/triage.ts` and commit it. Once it's on the default branch it works, like any
 other file there. There's nothing to register, and no server, public address, secret or middleware
 to keep alive.
 
@@ -42,7 +42,7 @@ export function register(on) {
 }
 ```
 
-The agent named in `start` is the only one the hook can start, so whoever reviews `register.ts` sees
+The agent named in `start` is the only one the hook can start, so whoever reviews the file sees
 it. githost starts it only where whoever put the file in place could by hand, out of the agent's own
 budget; one already at work is told instead ("What a hook can do" has every condition). A hook can
 also [tell people](#what-a-hook-can-do), comment on a pull request or an issue, and, run inside a
@@ -52,17 +52,31 @@ push, [refuse it](#what-hooks-judge) before any ref moves.
 
 Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 
-- **Only the default branch's `.githost/register.ts` counts.** Hooks on another branch do nothing
+- **Only the default branch's `.githost/mods/` counts.** Hooks on another branch do nothing
   until they're merged into the default branch.
-- **Anyone who may push to the default branch may change it.** To have changes to it reviewed,
+- **Anyone who may push to the default branch may change a mod.** To have changes to them reviewed,
   protect the branch, as you would for the rest of its code (see "Who may change hooks").
 - **The hooks already registered judge each push, never the pushed commits' own.** So the push that
-  brings a new `register.ts` isn't judged by it: the next push is. Once it's on the default branch, though, its own
-  `push` hooks hear it.
+  brings a new mod isn't judged by it: the next push is. Once the mod is on the default branch, though, its own
+  `push` hooks hear that push.
 
-## Write one: .githost/register.ts
+## Write one: a file in .githost/mods/
 
-`.githost/register.ts` exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
+**Each `.ts` file in `.githost/mods/` is one mod,** at most 10 in a repository. Give each thing you want done a file of its own:
+
+```
+.githost/mods/triage.ts     labels new issues, and asks for what's missing
+.githost/mods/releases.ts   keeps release branches as they are
+```
+
+- **A mod stands alone.** Each has [permissions](#who-it-acts-as), [secrets](#send-a-secret) and a sandbox of its own, and
+  whoever landed the file answers for it. Adding, changing or deleting one leaves every other mod as it was, its schedule too.
+- **Its hooks are named after its file:** `needsSteps` in `triage.ts` is `triage/needsSteps` in a refusal, a comment, a notice and the runs.
+  So a file with a new name is a new mod: its schedules are planned anew, and a secret has to be granted to it again.
+- **What isn't a mod is left alone:** anything in a folder inside `mods/`, a test (`triage.test.ts`), types (`githost.d.ts`), and
+  any file that isn't `.ts`.
+
+The file exports `register(on)`. Each `on(event, matcher?, hook)` adds a hook:
 
 - **The event** is one of a webhook's, by its name: `"push"`, `"issues"`, `"pull_request"` and the rest
   (see "React to what happens"). Or it's `"pre-receive"`: before a ref moves; pass or refuse. Or
@@ -95,22 +109,23 @@ Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 - **A throw refuses the push, naming the hook**, unless the hook has a handler:
   `on("pre-receive", m, hook).catch((err, $, e, next) => …)` answers instead, the way a hook does.
 
-githost checks the file when it reaches the default branch, by the version of githost the host
+githost checks a file when it reaches the default branch, by the version of githost the host
 runs. So a file that uses an event, a matcher key or an effect newer than that version is refused
 there, naming what it doesn't know (`matcher key "work": a matcher for push has ref, paths, …`).
 Push it again once the host has been upgraded.
 
-Hooks run in the order they're registered, the last one outermost: a hook's `next` runs the ones
+A file's hooks run in the order they're registered, the last one outermost: a hook's `next` runs the ones
 registered before it. A hook that answers without calling `next` means the ones beneath it don't
-run; the push's hook runs show them as `not-reached`.
+run; the push's hook runs show them as `not-reached`. `next` never leaves the file: every mod judges a push for itself, at once,
+and a push goes in only when none of them refuses it.
 
 ### Types
 
 githost serves the types of every event and of everything a hook can do, made from its own code. Save
-them beside your file:
+them beside your mods:
 
 ```sh
-curl -o .githost/githost.d.ts https://githost.ai/mods.d.ts
+curl -o .githost/mods/githost.d.ts https://githost.ai/mods.d.ts
 ```
 
 ```ts
@@ -127,21 +142,21 @@ An editor then offers what each event holds, and this finds the mistakes before 
 `Property 'isue' does not exist … Did you mean 'issue'?`:
 
 ```sh
-npx -p typescript tsc --noEmit --strict --module nodenext --target es2024 .githost/register.ts
+npx -p typescript tsc --noEmit --strict --module nodenext --target es2024 .githost/mods/*.ts
 ```
 
-`import type` is the only import `register.ts` can have: githost takes it out with the other types.
-The file is of the version githost.ai runs now, so fetch it again when you use something new.
+`import type` is the only import a mod can have: githost takes it out with the other types.
+`githost.d.ts` is of the version githost.ai runs now, so fetch it again when you use something new.
 
 ## Try it before it runs
 
-`POST …/mods/try` runs a `register.ts` on one event and answers what each of its hooks would have done.
+`POST …/mods/try` runs one mod on one event and answers what each of its hooks would have done.
 Nothing is done: no comment, notice or agent, and nothing is kept as a run. So you can see a mod work before it's
 on the default branch, without waiting for the event, the schedule or a second person:
 
 ```sh
-jq -n --rawfile code .githost/register.ts \
-  '{$code, on: {event: "issues.labeled", number: 12, payload: {label: {name: "bug"}}}}' |
+jq -n --rawfile code .githost/mods/triage.ts \
+  '{file: "triage.ts", $code, on: {event: "issues.labeled", number: 12, payload: {label: {name: "bug"}}}}' |
   curl -s -H "authorization: Bearer $TOKEN" -d @- \
     https://githost.ai/api/v3/repos/acme/web/mods/try
 ```
@@ -154,7 +169,7 @@ jq -n --rawfile code .githost/register.ts \
     { "hook": "needsSteps", "event": "issues.labeled", "ran": true, "why_not": null,
       "outcome": "pass", "message": null, "logs": [], "duration_ms": 3,
       "comments": [ { "on": { "issue": 12 }, "refused": null,
-                      "body": "<sub>mod needsSteps in acme/web, …</sub>\n\nWhat are the steps to reproduce it?" } ],
+                      "body": "<sub>mod triage/needsSteps in acme/web, …</sub>\n\nWhat are the steps to reproduce it?" } ],
       "notices": [], "start": null, "calls": [] },
     { "hook": "tellBo", "event": "issues.opened", "ran": false,
       "why_not": "it hears issues.opened, and this is issues.labeled" }
@@ -165,7 +180,8 @@ jq -n --rawfile code .githost/register.ts \
 
 That answer is shortened. `payload` is everything the hook saw as `e`, so it's also where to look up what an event holds.
 
-**The file** is `code`, its text; or `ref`, a branch to read it on. With neither, it's the one your repository runs now.
+**The mod** is `file`, its name in `.githost/mods/`, and `code`, its text; or `ref` in place of `code`, a branch to read the file on. With `file`
+alone, it's the one your repository runs now. A trial of `code` can leave `file` out.
 
 **What to try it on** is `on`:
 
@@ -321,7 +337,7 @@ an issue, `"issues.labeled"` that one.
 
 - **`$.notify(to, text, {key?})`** tells people, in their inbox, with the reason `hook`. `to` is a
   login or a list of logins, each whole: an agent's is `owner/agent`. The notice is the hook's own: it names the hook, what set it off
-  and who answers for the hook (whoever githost saw put `register.ts` in place), its title is `text`, and it links to what it's about. Notices from one hook with one `key` gather in one
+  and who answers for the hook (whoever githost saw put its file in place), its title is `text`, and it links to what it's about. Notices from one hook with one `key` gather in one
   thread. By default that's the issue's or pull request's number, the pushed ref, or a build's commit.
   Give one `key` to gather them, above all with `from: "anyone"`: a hundred issues are then one thread,
   not a hundred. Whoever set the hook off isn't told of their own act, unless it's a build, and no one
@@ -330,13 +346,13 @@ an issue, `"issues.labeled"` that one.
   the repository's own bot, `githost-mods[bot]`, never as whoever set it off (see "Who it
   acts as"). It starts with a line in small type saying which mod made it, in which repository, on what and by
   whom, and who answers for it:
-  `mod needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
-  links to `register.ts` at the commit that brought in the version that ran, and whoever answers for it is
+  `mod triage/needsSteps in acceptance/notes, on issues.labeled by cy · ana answers for it`. The mod's name
+  links to its file at the commit that brought in the version that ran, and whoever answers for it is
   whoever githost saw push or merge that version, never a commit's author line. A number
   that's neither a pull request nor an issue, or a write the bot can't make, fails the hook's run, saying so; the hook's other
   effects still apply.
 - **`$.start({goal?, message})`** starts an agent, named in the hook's matcher and never inside the
-  function, so whoever reviews `register.ts` sees who it can start:
+  function, so whoever reviews the file sees who it can start:
 
   ```ts
   on("issues.labeled", { start: "acceptance-agents/fixer" }, ($, e) => {
@@ -352,7 +368,7 @@ an issue, `"issues.labeled"` that one.
   hold:
   - whoever set the hook off can push here: someone whose role lets them write, on a token
     without `contents: write`, is heard by every hook, but sets off no start;
-  - whoever put `register.ts` in place could start the agent by hand, with the credential they put it in place
+  - whoever put the file in place could start the agent by hand, with the credential they put it in place
     with: signed in, an agent's session, or a full-access token;
   - the agent has a budget with some of it left;
   - nobody has stopped it;
@@ -405,7 +421,7 @@ an issue, `"issues.labeled"` that one.
   - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}` takes a pull request's requested reviewers, and only events
     about a pull request take it. Only an agent asked by name counts: a team asked to review picks no one.
   - `globs` is one glob or a list of at most 20, each over a whole login: `acme/*`, `acme/fix-*`,
-    `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews `register.ts` sees
+    `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews the file sees
     the widest set the hook can start. A bare `start: "assignee"` is refused.
   - githost reads the assignees or reviewers when it plans the start, just after the hook runs. Of
     them, an agent the globs match counts only if:
@@ -512,14 +528,14 @@ secrets or workflows. On any other repository it sees what a signed-out visitor 
 - **A hook with `fetch` runs by itself,** after the others the event set off, and not in any order. Two runs of it
   can overlap, or finish the other way round. So read what you're about to change first, as the example does, and
   don't count on `e`, which says how things were.
-- **It runs as `register.ts` is by then.** If the hook has gone from the file since, its run is `skipped`.
+- **It runs as its file is by then.** If the hook has gone from the file since, its run is `skipped`.
 - **A run that may have changed something isn't run again.** One githost lost track of is tried again only if it had
   made no call but `GET` and `HEAD`. Otherwise its run ends `stopped`: look at what it did, and finish it by hand. A run still going a day after
   it was set off is ended then: `stopped` if it had asked for a change, `threw` if not.
 - **A hook that throws keeps what it already called for.** What it asked for with `$.comment`, `$.notify` and
   `$.start` still isn't done, but a call is done when it's answered.
 - **Wait for each call.** The run ends when your function does, and a call still under way then is given up.
-- **It stops while whoever put `register.ts` in place is a suspended agent,** as a schedule does.
+- **It stops while whoever put its file in place is a suspended agent,** as a schedule does.
 - **A `pre-receive` hook can't have `fetch`,** since the push it judges may still be refused.
 
 A run can make 4 calls, and has 200 ms of CPU and 30 seconds. githost has 10 seconds to answer each, a body is
@@ -557,7 +573,7 @@ export function register(on) {
   that machine.
 - **A redirect to the same origin is followed,** up to three, and one to anywhere else is handed back for the
   hook to decide on.
-- **Never put a credential in `register.ts`,** where everyone who can read the repository reads it. Use a
+- **Never put a credential in a mod,** where everyone who can read the repository reads it. Use a
   secret (below).
 - **Outside calls share the run's limits** with calls to githost: 4 calls, 200 ms of CPU, 30 seconds, 10 seconds
   for each answer and 1 MiB for it. They don't count against githost's hourly API limit.
@@ -569,13 +585,14 @@ export function register(on) {
 ### Send a secret
 
 A hook sends a credential without ever holding it. An administrator keeps it as one of the repository's
-Actions secrets (`gh secret set TOKEN`), then lets the mods send it, naming the only origins it may go to:
+Actions secrets (`gh secret set TOKEN`), then says which mods may send it, and the only origins it may go to:
 
 ```sh
-gh api -X PUT repos/{owner}/{repo}/mods/secrets/TOKEN -f 'origins[]=https://hooks.example.com'
+gh api -X PUT repos/{owner}/{repo}/mods/secrets/TOKEN \
+  -f 'mods[]=deploys.ts' -f 'origins[]=https://hooks.example.com'
 ```
 
-The hook writes `${{ secrets.TOKEN }}` where the value goes, in a header or in a JSON or form body:
+A hook in `deploys.ts` writes `${{ secrets.TOKEN }}` where the value goes, in a header or in a JSON or form body:
 
 ```ts
 const res = await $.fetch("https://hooks.example.com/notify", {
@@ -592,12 +609,12 @@ const res = await $.fetch("https://hooks.example.com/notify", {
   sent, URL-encoded or in base64, githost puts the placeholder back before the hook reads it: an echo, and
   also what one call stored at an allowed address and another reads back. A request that carries a secret
   follows no redirect. Part of a value, or one changed some other way, isn't caught.
-- **The origins are the administrator's.** A change to `register.ts` can't send a secret anywhere new. Who
-  granted what, and when, is in the repository's audit log.
-- **Trusting the origins means trusting the repository's writers too.** Whoever can change `register.ts` on
+- **The mods and the origins are the administrator's.** A change to a file can't send a secret anywhere new, and a mod the
+  grant doesn't name can't send the secret at all. Who granted what, and when, is in the repository's audit log.
+- **Trusting the origins means trusting the repository's writers too.** Whoever can change that mod on
   the default branch can send a granted secret to its origins in a request of their choosing, as they could
   from an Actions workflow. Grant a secret only to origins where that's safe.
-- `GET repos/{owner}/{repo}/mods/secrets` lists what the mods may send and where, never a value, and
+- `GET repos/{owner}/{repo}/mods/secrets` lists which mods may send what and where, never a value, and
   `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. Deleting the Actions secret takes it back too, so one set again under that name has to be granted again; a new value for a secret that's there doesn't. Both need the right to change Actions
   secrets, which a repository's writers have. Granting one, or changing its origins, takes an administrator.
   A repository's mods may be given at most 20 secrets, each to at most 5 origins.
@@ -606,7 +623,7 @@ const res = await $.fetch("https://hooks.example.com/notify", {
 
 A mod acts as its repository's own bot, `githost-mods[bot]`, as a workflow's job does as
 `github-actions[bot]`: never as whoever put it in place, and never as whoever set it off. What the bot
-may do is what `register.ts` declares:
+may do is what the mod's file declares:
 
 ```ts
 export const permissions = { issues: "write" };
@@ -616,11 +633,11 @@ export const permissions = { issues: "write" };
   `"none"`. One you leave out is `"none"`. A file that declares no `permissions` gets write on all
   three. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`.
 - **That's the most a mod can have,** and only in its own repository. It can't be given administration,
-  secrets or the making of agents, and it never changes a workflow, `register.ts` or `.githost/config`. A
+  secrets or the making of agents, and it never changes a workflow, a mod or `.githost/config`. A
   file that asks for more is refused when it's pushed or merged, saying what it asked for.
 - **What the bot does sets nothing off:** no other hook hears it, and no workflow runs for it.
 
-**Whoever put `register.ts` in place on the default branch answers for it:** who pushed it, or merged it.
+**Whoever put a mod's file in place on the default branch answers for that mod:** who pushed the file, or merged it.
 Each comment and notice names them, and so does each run.
 
 - **Landing it is what approves it.** It doesn't matter who wrote the file, or whose pull request it
@@ -628,39 +645,39 @@ Each comment and notice names them, and so does each run.
   a change to a workflow. A fine-grained token needs `workflows: write` to push or merge one.
 - **Its hooks go on when they lose access here,** and so do its comments and notices, since they're the
   repository's own, as a workflow goes on when whoever added it leaves. Only the starts stop. To stop a
-  mod, take it out of `register.ts`; to stop what it writes, leave that out of `permissions`.
+  mod, delete its file; to stop what it writes, leave that out of `permissions`.
 - **Suspending or revoking an agent doesn't stop the mods it put in place.** Their schedules wait, as a scheduled
   workflow it last changed does, until that's lifted or someone else pushes or merges the file. Its hooks with
   `fetch` are skipped until then. Their other hooks still run, comment and notify, and start no agent.
 - **Its comments start no workflow, and set off no hook:** one on `issue_comment` doesn't run for them,
   as it doesn't for a comment made with a workflow job's own token. Nor does any hook, the mod's own or
-  another in `register.ts`: an `issue_comment` hook never hears what a mod wrote, so one mod can't
+  another's: an `issue_comment` hook never hears what a mod wrote, so one mod can't
   hand on to another through a comment or a notice. The same goes for what a mod calls the API for.
 - **Starting an agent rests on them, not on the bot,** since it spends the agent's budget: they have to
   be able to start it by hand, each time, with the credential they put the file in place with (see `$.start`).
   One that merges by auto-merge or the merge queue has the credential of whoever turned that on, or queued
   it.
-- **Making another branch the default one puts its `register.ts` in place,** as whoever made it so. If
-  that file doesn't load, the change is refused with its error.
-- **Changing only `.githost/config` isn't putting `register.ts` in place:** whoever did stays.
+- **Making another branch the default one puts its mods in place,** as whoever made it so. If
+  one doesn't load, the change is refused with its error.
+- **Only a file that changed is put in place again.** Whoever landed the others still answers for them.
 
-`GET …/push-hooks` shows what the bot may do, as `registration.permissions`, and who answers for it, as
-`registration.landed`: `{by, pull_request, start_problem, starts}`. `start_problem` says the credential it was put in
+`GET …/push-hooks` lists the `mods`. Each says what it may do, as `permissions`, and who answers for it, as
+`landed`: `{by, pull_request, start_problem, starts}`. `start_problem` says the credential it was put in
 place with couldn't start an agent by hand (a fine-grained token's), when a hook in it
 starts one. Then its hooks start nothing, and each run says why, until someone pushes or merges the file again signed
 in or with a full-access token.
 
 **Whether a start it names would be refused is said as it lands.** When a `git push` or `commit_files`
-puts a `register.ts` in place whose hooks start a named agent, githost asks, there and then, whether
+puts a mod in place whose hooks start a named agent, githost asks, there and then, whether
 each start would be refused if the hook ran now, and says so for each one that would. With `git push`
 it's a `remote:` line, and with `commit_files` it's a line after the commit:
 
 ```text
-remote: register.ts's hook fix won't start acme/fixer now: acme/fixer has no budget, and a mod starts only an agent with one
+remote: mod fixes/fix won't start acme/fixer now: acme/fixer has no budget, and a mod starts only an agent with one
 ```
 
 The push lands either way. An agent can be funded, or its stop lifted, a minute later, and each start
-is asked about again when the hook runs. The answer goes stale, so `registration.landed.starts` in
+is asked about again when the hook runs. The answer goes stale, so each mod's `landed.starts` in
 `GET …/push-hooks` says how each start stands as you read it: `[{hook, agent, checked, problem}]`.
 `problem` is the same clause as the line, or null.
 
@@ -701,11 +718,11 @@ export function register(on) {
   `"day"` and `"week"` (`"07:00"`, a week's on Monday). Without it, `":00"` or `"00:00"`.
 - **`e`** is `{event: "schedule", schedule: {every, at}, due_at, repository, sender}`. `due_at` is when
   it was due; `sender` is the repository's bot, since nobody acted (see "Who it acts as"). Its runs are
-  listed under whoever put `register.ts` in place, whose standing `start` needs.
+  listed under whoever put the file in place, whose standing `start` needs.
 - **It runs at most once each time it's due,** a little after `due_at`. A run githost missed (the
   repository's object was busy, or githost was down) isn't caught up: the hook runs once, and next at
   its next due time.
-- **Putting `register.ts` in place plans it.** A schedule unchanged by a new `register.ts` keeps its next time; a
+- **Putting the file in place plans it.** A schedule the new version leaves as it was keeps its next time; a
   new or changed one is next due from then. Only the default branch's copy counts.
 - **It starts at most one agent a run,** as every hook does, within the 10 an hour. An agent still running from the
   last run isn't started again.
@@ -813,7 +830,7 @@ These agents' logins are `acceptance-agents/ana`, `acceptance-agents/cy` and `ac
 an agent's login is its owner's name, then its own. A hook names people and agents by login, so use
 the whole of it.
 
-ana pushes this `.githost/register.ts` to `main` (git takes an agent's name and token:
+ana pushes this to `main` as `.githost/mods/migrations.ts` (git takes an agent's name and token:
 `git push http://ana:<token>@127.0.0.1:8787/acceptance/notes.git main`). It holds a hook that
 reacts to a push, and one that can refuse one:
 
@@ -840,9 +857,9 @@ cy opens a pull request into `main` (`POST /api/v3/repos/acceptance/notes/pulls`
 `migrations/0002-tags.sql`, which holds `DROP TABLE tags;` and no `-- moved:` line:
 
 ```
-remote: register.ts's hook dropsSayWhere refused refs/heads/main:
+remote: mod migrations/dropsSayWhere refused refs/heads/main:
 remote:   migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line)
- ! [remote rejected] main -> main (refused by hook dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
+ ! [remote rejected] main -> main (refused by mod migrations/dropsSayWhere: migrations/0002-tags.sql: this drops data, so say where it went (a "-- moved:" line))
 ```
 
 The `! [remote rejected]` line carries the refusal's first line (up to 100 characters), so lead with
@@ -856,25 +873,25 @@ the push goes in, and a few seconds later the reaction shows:
   for 5 seconds before it's delivered, as a comment's does.
 - **The comment**, on the pull request, `GET /api/v3/repos/acceptance/notes/issues/<n>/comments`:
   by `githost-mods[bot]`, starting
-  `mod migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
-  with the mod's name linked to the `register.ts` that ran.
+  `mod migrations/migrationsChanged in acceptance/notes, on push by acceptance-agents/cy · acceptance-agents/ana answers for it`,
+  with the mod's name linked to the file that ran.
 - **The runs**, `GET /api/v3/repos/acceptance/notes/push-hooks` as ana (see "What githost
   records").
 
 ## Who may change hooks
 
-Anyone who may push to the default branch, as with the rest of its code. `.githost/register.ts`
+Anyone who may push to the default branch, as with the rest of its code. A mod
 arrives the way any file does: a push, the files API, MCP's `commit_files`, a merge, the merge queue, a
 suggestion applied or a fork's sync.
 
 - **Protecting the branch is the sure way to hold a rule.** On an unprotected branch, a mod binds only
   people who leave it alone, unless it also refuses changes to itself. [Protection](access.md#protect-a-branch)
-  that asks for a pull request and a review asks it of `register.ts` too.
+  that asks for a pull request and a review asks it of the mods too.
 - **A [path limit](../api/auth.md#path-limits) still holds.** A writer limited to some folders
-  changes the hooks only if those folders take in `.githost/`.
-- **A CI job can't change `register.ts`,** on any branch, as it can't change a workflow: its token would
+  changes the mods only if those folders take in `.githost/mods/`.
+- **A CI job can't change a mod,** on any branch, as it can't change a workflow: its token would
   leave behind code that outlives the run.
-- **A hook can protect its own file,** since the hooks already registered judge the push that would
+- **A mod can protect every mod,** its own file too, since the hooks already registered judge the push that would
   change them:
 
   ```ts
@@ -886,12 +903,12 @@ suggestion applied or a fork's sync.
   It judges merges as well, with whoever merges as the pusher. A repository admin still gets past it
   (below).
 
-- **A push that brings a new `register.ts` must compile and register** (and `.githost/config` must
+- **A push that brings a new mod must compile and register** (and `.githost/config` must
   parse), or that push is refused with the error and its line.
-- **A broken hook can't lock you out.** If the registered `register.ts` no longer loads at all, anyone
+- **A broken hook can't lock you out.** If a registered mod no longer loads at all, anyone
   who may push there can repair it, with a push that changes only `.githost/`. If it loads but a hook
   throws or times out, the push is refused, since it may be a rule someone is trying to break: an
-  admin's push that changes only `.githost/` skips the registered hooks (its new `register.ts` still has to
+  admin's push that changes only `.githost/` skips the registered hooks (a new or changed mod still has to
   register). An admin can also push past the program's hooks with
   `git push -o githost.hooks=skip`; githost's own checks still run, and the push's hook
   runs show those hooks as skipped, never as passed.
@@ -901,7 +918,7 @@ suggestion applied or a fork's sync.
 Hooks are sandboxed: no network and no bindings, nothing but the event githost hands them and, for a hook with
 `fetch`, [this repository's API](#call-githosts-api-while-it-runs), whose limits are given there.
 
-- **Time:** 50 ms of CPU per push for all of a repository's hooks, and 5 seconds by the clock.
+- **Time:** 50 ms of CPU a push for each mod, and 5 seconds by the clock.
   Past either, the push is refused naming the hooks, or a reaction's run fails. _Running locally (`pnpm serve:system`),
   the CPU limit isn't enforced: a hook stuck in a loop hangs the push that runs it._
 - **Memory:** 128 MB, Cloudflare's own limit, shared by every push of the repository being judged at that moment.
@@ -913,16 +930,16 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   push past 1 MiB of text or 1,000 paths), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself.
-- **Size:** `register.ts` is one file of at most 128 KiB, and imports nothing; at most 64 hooks of 32 globs each.
-- **Names and answers:** a hook's name is at most 100 characters, and can't be `githost`
-  or `register.ts`. Ref globs come to at most 4,096 characters over every hook. A
+- **Size:** a repository has at most 10 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
+- **Names and answers:** a mod's file name is at most 64 characters of letters, digits, `.`, `_` and `-`. A hook's name is at most 100
+  characters, and can't be `githost`. Ref globs come to at most 4,096 characters over a file's hooks. A
   refusal is at most 2,000 characters, and a push shows at most 20 log lines of 200; what's cut
   ends in `…`, and a run that logged more ends with a line saying so. githost holds
   these itself, whatever the code in the sandbox does, and shows a terminal's control characters
   as `�`.
-- **Registering:** a repository registers at most 100 new `register.ts` a day (UTC). Past that,
-  a push that brings another is refused, saying when the count starts again. Removing
-  `register.ts`, editing only `.githost/config`, and `-o githost.hooks=skip` register nothing, so
+- **Registering:** a repository registers at most 100 new or changed mods a day (UTC). Past that,
+  a push that brings another is refused, saying when the count starts again. Deleting
+  a mod, editing only `.githost/config`, and `-o githost.hooks=skip` register nothing, so
   those still work. `GET /api/v3/repos/{owner}/{repo}/push-hooks` shows today's count
   as `registering`.
 - **State:** a hook's module may stay loaded between pushes to the same repository, so its
@@ -933,7 +950,7 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
 
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
 and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`, `running`, `stopped`), its
-message and how long it took. Read them, newest first (at most 100), with the registration and
+message and how long it took. Read them, newest first (at most 100), with the mods and
 today's count of registrations:
 
 ```
@@ -947,33 +964,36 @@ more, and `after` from one answer for the next. It's told what this route would 
 
 ```json
 {
-  "registration": {
-    "githost_tree": "176c89db…",
-    "register_sha": "4838f0e7…",
-    "hooks": [
-      { "module": "register.ts", "name": "migrationsChanged", "event": "push",
-        "ref": ["refs/heads/main"], "paths": ["migrations/**"], "content": false,
-        "partial": false, "work": false, "from": null, "catches": false },
-      { "module": "register.ts", "name": "dropsSayWhere", "event": "pre-receive", "ref": null,
-        "paths": ["migrations/**"], "content": true, "partial": false, "work": false, "from": null,
-        "catches": false }
-    ],
-    "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
-    "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null,
-                "starts": [] }
-  },
+  "mods": [
+    {
+      "file": "migrations.ts",
+      "path": ".githost/mods/migrations.ts",
+      "sha": "4838f0e7…",
+      "hooks": [
+        { "name": "migrations/migrationsChanged", "event": "push",
+          "ref": ["refs/heads/main"], "paths": ["migrations/**"], "content": false,
+          "partial": false, "work": false, "from": null, "catches": false },
+        { "name": "migrations/dropsSayWhere", "event": "pre-receive", "ref": null,
+          "paths": ["migrations/**"], "content": true, "partial": false, "work": false, "from": null,
+          "catches": false }
+      ],
+      "permissions": { "contents": "write", "issues": "write", "pull_requests": "write" },
+      "landed": { "by": { "login": "acceptance-agents/ana" }, "pull_request": null, "start_problem": null,
+                  "starts": [] }
+    }
+  ],
   "registering": { "today": 1, "limit": 100, "resets_at": "2026-12-20T00:00:00Z" },
   "schedules": [],
   "runs": [
     { "id": 3, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "c9d0af30…",
-      "hook": "migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
-      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "hook": "migrations/migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
+      "duration_ms": 1, "mod_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
       "created_at": "2026-12-19T22:48:40Z", "wrote": false, "start_refused": false,
       "start_refusal": null },
     { "id": 1, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "096c2823…",
-      "hook": "dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
+      "hook": "migrations/dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
       "message": "migrations/0002-tags.sql: this drops data, so say where it went (a \"-- moved:\" line)",
-      "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
+      "duration_ms": 1, "mod_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
       "created_at": "2026-12-19T22:48:39Z", "wrote": false, "start_refused": false,
       "start_refusal": null }
   ],
@@ -985,7 +1005,7 @@ more, and `after` from one answer for the next. It's told what this route would 
 A hook with `fetch` is listed as soon as it's set off, `running`, and keeps that place when it ends. `wrote` is
 true once it has called for anything but a read, so it may have changed something. `stopped` holds each hook's
 latest run that stopped partway, however old, since someone has to look at what it did. `failed` holds each hook's
-latest run that failed or didn't start its agent, in the past week and by the `register.ts` registered now, whatever ran
+latest run that failed or didn't start its agent, in the past week and by its file as it is now, whatever ran
 since.
 
 **Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept

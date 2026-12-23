@@ -1151,9 +1151,7 @@ function repoAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        registration: null,
-        landed: null,
-        permissions: null,
+        mods: [],
         registering: { count: 0, limit: 100, resets: 1_700_000_000_000 },
         schedules: [],
         limit: 1,
@@ -9003,7 +9001,7 @@ describe("commit_files", () => {
         },
         { path: "c.md", delete: true, base: HEAD },
       ],
-      // Its answer says which starts a register.ts names would be refused.
+      // Its answer says which starts a mod names would be refused.
       starts: true,
     });
     const out = at(r.body, "result", "structuredContent");
@@ -9222,7 +9220,7 @@ describe("commit_files' replace", () => {
         { path: "b.md", content: "new", base: OID },
         { path: "c.md", content: "whole", base: null },
       ],
-      // Its answer says which starts a register.ts names would be refused.
+      // Its answer says which starts a mod names would be refused.
       starts: true,
     });
   });

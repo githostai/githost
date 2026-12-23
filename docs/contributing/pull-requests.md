@@ -134,6 +134,6 @@ People delete forks, often right after opening a pull request. So the base repos
 - **Only a route that writes one named branch asks for it** (`CanParams.maintainers`). `contents:write` with no branch covers releases, imports and objects, which it doesn't give.
 - **The push's act says which pull request let it in** (`Acts.Credential.through`), and `heldTo` carries it to what's added on top. `ownFiles` in `ci/ci-dispatch-ops.ts` gives such a commit no secrets even with its workflow files unchanged, since a workflow runs scripts that may not be.
 - **A recovery to an earlier moment turns every one off** (`MAINTAINED` in `pulls-sql.ts`). Its author may have taken it back since, and the fork didn't go back with the parent. Each yes keeps the `epoch_base` it was said under, which a recovery raises, so nothing is written to each pull.
-- **The default branch is left out.** Its workflows and `register.ts` run as the repository's own, scheduled runs included, and no mark on a push could hold those.
+- **The default branch is left out.** Its workflows and mods run as the repository's own, scheduled runs included, and no mark on a push could hold those.
 
 Whether [a fork's workflow run waits for approval](ci-runner.md#a-forks-pull-request) is decided for each run from what the author may do then, and never from `author_association`, which is set once.

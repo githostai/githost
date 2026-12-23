@@ -638,7 +638,7 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   and the rest) grant nothing here; no job token can reach secrets, webhooks or
   administration.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
-  GitHub, nor `.githost/register.ts`, the hooks that judge pushes, nor `.githost/config`, the
+  GitHub, nor anything in `.githost/mods/`, the mods that judge pushes and act on events, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow
   changes are already on the default branch is fine, and so is a new tag or branch at any commit
   that was already a branch's tip here.

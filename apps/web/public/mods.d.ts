@@ -1,5 +1,5 @@
-// What githost gives a repository's .githost/register.ts: every event, and what a hook can do.
-// Save it in your repository, as .githost/githost.d.ts, and write:
+// What githost gives a repository's mods, in .githost/mods/: every event, and what a hook can do.
+// Save it beside them, as .githost/mods/githost.d.ts, and write in each:
 //
 //   import type { Register } from "./githost.d.ts";
 //   export const register: Register = (on) => { … };
@@ -1662,7 +1662,7 @@ export interface ScheduleEvent {
 }
 /**
  * When a `schedule` hook runs, in UTC: `every` hour at `at` ":MM", or every day, or every Monday, at
- * `at` "HH:MM". Stored with `at` filled in (":00", "00:00") when register.ts left it out.
+ * `at` "HH:MM". Stored with `at` filled in (":00", "00:00") when the file left it out.
  */
 export interface Schedule {
   every: Every;
@@ -1752,7 +1752,7 @@ export interface On {
     hook: HookOf<N>,
   ): AddedOf<N>;
 }
-/** What `.githost/register.ts` exports: `export const register: Register = (on) => { … }`. */
+/** What a mod's file exports: `export const register: Register = (on) => { … }`. */
 export type Register = (on: On) => void | Promise<void>;
 export type PushedRepository = {
   archive_url: string;

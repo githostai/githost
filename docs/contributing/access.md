@@ -156,7 +156,7 @@ Some files are policy, or run with secrets. A person's role and a full credentia
 
 | Paths                                                                                      | A fine-grained token needs | A CI job's `GITHUB_TOKEN` |
 | ------------------------------------------------------------------------------------------ | -------------------------- | ------------------------- |
-| `.github/workflows/`, `.githost/workflows/`, `.githost/register.ts` (a repository's hooks) | `workflows: write`         | never                     |
+| `.github/workflows/`, `.githost/workflows/`, `.githost/mods/` (a repository's mods)        | `workflows: write`         | never                     |
 | `.githost/config` (switches the built-in push rules)                                       | `administration: write`    | never                     |
 
 The workflows row is GitHub's own rule; the hooks are githost's, since they run with secrets and judge pushes. `.githost/config` is a ruleset kept in a file, and GitHub's job token can't edit rulesets, so githost's can't write it either.
