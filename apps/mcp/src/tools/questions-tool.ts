@@ -120,7 +120,10 @@ const questions: Tool = {
       QuestionClient.listQuestions(at(ctx, token), { accountId: report.id }),
     );
     const id = str(a, "question");
-    const asks = id === undefined ? open[0] : open.find((q) => q.id === id);
+    const asks = id === undefined
+          ? // One whose yes waits already isn't asking.
+            open.find((q) => q.goodUntil === null)
+          : open.find((q) => q.id === id);
     const name = agentWords(ctx, report.login);
     const others = open.filter((q) => q !== asks).map(questionOut);
     const page = pageOf(ctx, report.login);

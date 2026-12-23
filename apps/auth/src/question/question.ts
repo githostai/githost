@@ -29,6 +29,8 @@ const HIDDEN = ["masked", "long", "off"] as const;
 type QuestionHidden = (typeof HIDDEN)[number];
 /** `reply`: what the person says to a question of the agent's own (githost/githost#948). It allows nothing. */
 type QuestionAnswer = "yes" | "no" | "reply";
+/** What a person may press: an answer, or `back`, a yes nobody has used taken back (githost/githost#918). */
+type QuestionPress = QuestionAnswer | "back";
 
 /** What they said to one of the questions asked together: the choices picked, by place, their own words, or both. */
 interface QuestionReply {
@@ -40,7 +42,9 @@ interface QuestionReply {
  * How a question ended. The plugin's word: `allowed` or `refused` by an answer from githost, `allowed_there` or
  * `refused_there` where the agent runs, `not_run` (allowed, and the step never started), or `only_there` (the plugin
  * couldn't go on holding it, so it's answered where the agent runs). githost's own: its session slept, ended or went on elsewhere (`left`), nobody
- * answered for OPEN_FOR_MS (`expired`), or an answer was taken and nothing was said of it since (`unknown`).
+ * answered for OPEN_FOR_MS (`expired`), or an answer was taken and nothing was said of it since (`unknown`). For one
+ * nothing holds (permission.ts), a yes nobody used in a day is `expired`, one that was taken back is `taken_back`, and
+ * `left` is what ended with the agent's suspension or retirement, or as somebody else took it over.
  */
 const SAID = [
   "allowed",
@@ -51,7 +55,12 @@ const SAID = [
   "only_there",
 ] as const;
 type QuestionSaid = (typeof SAID)[number];
-type QuestionEnded = QuestionSaid | "left" | "expired" | "unknown";
+type QuestionEnded =
+  | QuestionSaid
+  | "left"
+  | "expired"
+  | "unknown"
+  | "taken_back";
 
 /** What a person answered through: their browser, a token by its id and name, or an app they connected. */
 interface QuestionThrough {
@@ -81,12 +90,35 @@ interface QuestionOpenBody extends QuestionFrom {
   readonly helper: string | null;
   /** On a person's computer or codespace: that Claude Code says no data rule covers the conversation. */
   readonly noRule: boolean;
+  /** Whether Claude Code stands still for the answer. Where it doesn't, what in the settings had it asked. */
+  readonly held: boolean;
+  readonly rule: string | null;
 }
 
 /** `moved`: the agent isn't live there any more, and nothing was kept. */
 type QuestionOpened =
   | { readonly moved: true }
-  | { readonly moved: false; readonly id: string };
+  | {
+      readonly moved: false;
+      readonly id: string;
+      /** As it was asked: a release that keeps none that nothing holds doesn't say false. */
+      readonly held: boolean;
+      /** For one nothing holds, asked for before: whether its yes is waiting already. */
+      readonly allowed: boolean;
+    };
+
+/** POST /questions/use: the step Claude Code would ask about, whole. */
+interface QuestionUseBody {
+  readonly step: string;
+  readonly tool: string;
+  readonly input: string;
+  readonly folder: string | null;
+}
+
+/** The yes that waited for it, used now; null for none. */
+interface QuestionUsed {
+  readonly yes: { readonly id: string } | null;
+}
 
 /** POST /questions/:id/take: the answer, for the plugin that asked. Null: none to take. */
 interface QuestionTaken {
@@ -109,7 +141,7 @@ interface QuestionOverBody extends QuestionFrom {
 interface QuestionAnswerBody {
   /** The digest of what they were shown. */
   readonly digest: string;
-  readonly answer: QuestionAnswer;
+  readonly answer: QuestionPress;
   /** What to tell the agent, with a no. */
   readonly words: string | null;
   /** With a `reply`, and only then: one for each question, in the order they were asked. */
@@ -118,9 +150,16 @@ interface QuestionAnswerBody {
 
 /**
  * Where a question stands: nobody has answered (`open`), an answer is on its way (`sending`) or wasn't taken in
- * time (`missed`, and it can be answered again), the plugin has it (`taken`), or it's `over`.
+ * time (`missed`, and it can be answered again), the plugin has it (`taken`), or it's `over`. One nothing holds is
+ * `allowed` while its yes waits to be used.
  */
-type QuestionState = "open" | "sending" | "missed" | "taken" | "over";
+type QuestionState =
+  | "open"
+  | "sending"
+  | "missed"
+  | "allowed"
+  | "taken"
+  | "over";
 
 interface QuestionVal {
   readonly id: string;
@@ -163,9 +202,16 @@ interface QuestionView extends Omit<
 > {
   /** Null once it's over, but to whoever answered it; so is which token or app they answered through. */
   readonly digest: string | null;
+  /** False: the agent went on without an answer, and `rule` is what had it asked (githost/githost#918). */
+  readonly held: boolean;
+  readonly rule: string | null;
+  /** While a yes waits to be used: until when it's good. */
+  readonly goodUntil: number | null;
+  /** While one nothing holds is open: who last said no to the very same step, and when. */
+  readonly saidNo: { readonly by: number; readonly at: number } | null;
   readonly state: QuestionState;
   /** What may be answered to it here now (answersTo): the write refuses anything else, whoever sends it. */
-  readonly can: readonly QuestionAnswer[];
+  readonly can: readonly QuestionPress[];
 }
 
 /** GET /questions. */
@@ -242,11 +288,14 @@ export type {
   QuestionOpenBody as OpenBody,
   QuestionOpened as Opened,
   QuestionOverBody as OverBody,
+  QuestionPress as Press,
   QuestionReply as Reply,
   QuestionSaid as Said,
   QuestionState as State,
   QuestionTaken as Taken,
   QuestionThrough as Through,
+  QuestionUseBody as UseBody,
+  QuestionUsed as Used,
   QuestionVal as Val,
   QuestionView as View,
 };

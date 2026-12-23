@@ -1,7 +1,7 @@
 // What an agent's Claude Code asks before it goes on, over REST (docs/api/accounts.md, "What an agent asks to do"):
 //
 //   GET  /api/v3/users/:agent/questions              what it asks now, whole, and the newest that ended
-//   POST /api/v3/users/:agent/questions/:id/answer   {digest, answer: yes|no|reply, words?, replies?}
+//   POST /api/v3/users/:agent/questions/:id/answer   {digest, answer: yes|no|reply|back, words?, replies?}
 //
 // Thin routes over auth's question aspect at the agent's Account, on the caller's seal: the Account decides who may
 // read and answer, and what may be allowed here at all. Each is the agent by login (1), the Account's route (1), and
@@ -19,11 +19,14 @@ async function questionsOut(
   questions: readonly Question.View[],
 ): Promise<(q: Question.View) => object> {
   const ids = questions.flatMap((q) =>
-    q.answeredBy === null ? [] : [q.answeredBy],
+    [q.answeredBy, q.saidNo?.by ?? null].filter((by) => by !== null),
   );
   const named = await namedByIds(call.directory, [...new Set(ids)]);
+  const loginOf = (by: number): string | null =>
+    named.accounts.get(by)?.login ?? null;
   return (q) => ({
     id: q.id,
+    held: q.held,
     state: q.state,
     can: q.can,
     tool: q.tool,
@@ -31,16 +34,19 @@ async function questionsOut(
     digest: q.digest,
     hidden: q.hidden,
     reason: q.reason,
+    rule: q.rule,
     folder: q.folder,
     helper: q.helper,
     asked_at: iso(q.askedAt),
     answer: q.answer,
-    answered_by:
-      q.answeredBy === null
-        ? null
-        : (named.accounts.get(q.answeredBy)?.login ?? null),
+    answered_by: q.answeredBy === null ? null : loginOf(q.answeredBy),
     through: q.through,
     answered_at: iso(q.answeredAt),
+    good_until: iso(q.goodUntil),
+    said_no:
+      q.saidNo === null
+        ? null
+        : { by: loginOf(q.saidNo.by), at: iso(q.saidNo.at) },
     ended: q.ended,
     ended_at: iso(q.endedAt),
   });
@@ -77,8 +83,13 @@ function answerOf(body: unknown): Question.AnswerBody {
   const [digest, answer, words] = [of("digest"), of("answer"), of("words")];
   if (typeof digest !== "string")
     throw invalid("digest: the `digest` of the question you read");
-  if (answer !== "yes" && answer !== "no" && answer !== "reply")
-    throw invalid("answer: yes, no or reply");
+  if (
+    answer !== "yes" &&
+    answer !== "no" &&
+    answer !== "reply" &&
+    answer !== "back"
+  )
+    throw invalid("answer: yes, no, reply or back");
   if (words !== undefined && words !== null && typeof words !== "string")
     throw invalid("words: a string");
   const replies = of("replies") ?? null;
