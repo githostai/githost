@@ -52,12 +52,14 @@ async function ofOrg<T>(
  * Of `found`, one owner's agents that `typed` finds, those this reader may be told of: all, where the owner's Tenant
  * lets them read its list, whose rows for them are answered too; else only one whose whole login was typed.
  */
-export async function tellable(
+export async function tellable<
+  A extends Pick<Suggested, "id" | "login" | "ownerId">,
+>(
   s: PeopleReads,
   typed: string,
-  found: readonly Suggested[],
+  found: readonly A[],
 ): Promise<{
-  readonly agents: readonly Suggested[];
+  readonly agents: readonly A[];
   readonly rows: readonly Listing.Listed[];
 }> {
   const ownerId = found[0]?.ownerId;
@@ -69,6 +71,9 @@ export async function tellable(
             on,
             { tenantId: ownerId },
             found.map((a) => a.id),
+            false,
+            // One that has retired is answered with its last words, where it was found.
+            true,
           ),
         );
   return home === undefined
