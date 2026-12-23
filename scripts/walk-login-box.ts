@@ -278,6 +278,9 @@ export default async function walk(w: Walk): Promise<void> {
         await box.input.focus();
         // A note beside it ("in harbor") once squeezed a login to a letter a line in the narrowest boxes.
         await type(tab, "mar", "marlow");
+        await tab.evaluate(
+          "for (const n of document.querySelectorAll('.suggest:not([hidden]) .suggest-n')) n.textContent = 'in harbor-stand-in'",
+        );
         const lines = await tab.evaluate(
           "[...document.querySelectorAll('.suggest:not([hidden]) .suggest-l')].map((l) => { const r = document.createRange(); r.selectNodeContents(l); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; })",
         );
