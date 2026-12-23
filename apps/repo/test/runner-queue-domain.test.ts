@@ -3243,11 +3243,15 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     return {
       said: f.sent.slice(before),
       placement: await ok(RN1, "GET", "/placement", session("session")),
+      // Whose Account hears once the computer is back.
+      hears: await inside((_instance, state) =>
+        RunnerQueueSql.selectLost(state.storage.sql, 10).map((l) => l.agentId),
+      ),
     };
   }
 
   it("an agent asleep as its computer went offline is said to wait for it once something wakes it, 15 minutes on (githost#926)", async () => {
-    const { said, placement } = await wokenWhileGone(
+    const { said, placement, hears } = await wokenWhileGone(
       LinkActor.SAY_GONE_MS + 1_000,
       "network changed",
     );
@@ -3263,6 +3267,7 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
       online: false,
       gone: { name: "studio", at: expect.any(Number) as unknown },
     });
+    expect(hears).toEqual([A.agent]);
   });
 
   it("says nothing of a computer gone for less, or one its person stopped (githost#926)", async () => {

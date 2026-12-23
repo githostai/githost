@@ -240,6 +240,12 @@ function foldOf(
     : undefined;
 }
 
+/** When the computer left whose going an incident is (link-actor.ts asleepBy); undefined for any other, or none. */
+function lostAt(incident: string | null | undefined): number | undefined {
+  const at = /^runner-lost:.+:(\d{1,15})$/.exec(incident ?? "")?.[1];
+  return at === undefined ? undefined : Number(at);
+}
+
 /**
  * A computer gone past its grace, with agents running on it: the one line its agents' makers hear is the
  * computer's, naming it, since the computer is the cause (githost#229). Keyed by the incident
@@ -992,6 +998,7 @@ export {
   oweWakeRefused,
   tellWaiting,
   foldOf,
+  lostAt,
   lostFold,
   makerOwns,
   AGENTS_PAGE,

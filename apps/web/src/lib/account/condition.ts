@@ -97,6 +97,15 @@ export function conditionOf(
       since: a.incident.since,
       session,
     };
+  if (a.offline !== null)
+    return {
+      state: "stopped",
+      label: "Stopped",
+      why: causeWords("machine-lost", null, true),
+      chosen: false,
+      since: a.offline.since,
+      session,
+    };
   const shown = runShown(a);
   return {
     // An ended session is no live one.

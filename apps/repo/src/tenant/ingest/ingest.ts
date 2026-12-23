@@ -207,6 +207,14 @@ interface AccountRunEvent extends StreamEventBase {
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
+  /** The computer it sleeps on for being offline and nothing else; `stopped` is null then. */
+  readonly offline: AgentOffline | null;
+}
+
+/** A computer that's offline, by name, and since when: the agent asleep on it goes on when it's back. */
+interface AgentOffline {
+  readonly computer: string;
+  readonly since: number;
 }
 
 /** What stopped an agent that nobody chose: auth decides it (session/ending.ts's causes). */
@@ -652,6 +660,7 @@ export type {
   AccountGoalEvent,
   AccountRunEvent,
   AccountSpendEvent,
+  AgentOffline,
   AgentStopped,
   AccountChainEvent,
   AccountCreatedEvent,

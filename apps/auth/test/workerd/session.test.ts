@@ -467,13 +467,8 @@ async function makerHeard(
     );
 }
 
-/**
- * The agent's runs, told its home or still to be, oldest first, each once however often it's told:
- * the state, why it isn't working, and the session that ended when none is live.
- */
-async function toldRuns(): Promise<
-  { state: unknown; cause: unknown; last: unknown }[]
-> {
+/** The agent's account/run events, told its home or still to be, oldest first. */
+async function runEvents(): Promise<unknown[]> {
   const sent = (
     await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person))
   ).flatMap((s): readonly unknown[] => {
@@ -495,9 +490,18 @@ async function toldRuns(): Promise<
       )
       .map((e) => [Number(field(e, "seq")), e]),
   );
-  return [...bySeq]
-    .sort(([a], [b]) => a - b)
-    .map(([, e]) => ({
+  return [...bySeq].sort(([a], [b]) => a - b).map(([, e]) => e);
+}
+
+/**
+ * The agent's runs, told its home or still to be, oldest first, each once however often it's told:
+ * the state, why it isn't working, and the session that ended when none is live.
+ */
+async function toldRuns(): Promise<
+  { state: unknown; cause: unknown; last: unknown }[]
+> {
+  return (await runEvents())
+    .map((e) => ({
       state: field(e, "state"),
       cause: field(e, "cause"),
       last: field(e, "last"),
@@ -2121,7 +2125,8 @@ describe("starting", () => {
     });
     expect(await lostSaid()).toEqual({
       computer: "laptop",
-      since,
+      // Since the computer left, and moved so long after githost said it had.
+      since: 1_000,
       movesAt: since + 15 * 60_000,
     });
     // Its own queue asks again once, then, and not before.
@@ -2206,6 +2211,97 @@ describe("starting", () => {
     });
     expect(await newest()).toMatchObject({ runner: "r3" });
     expect(await said()).toBeNull();
+  });
+
+  it("its home is told it waits for its computer, not that it stopped, and that it rests once the computer is back (githost#944)", async () => {
+    await world();
+    const id = await started({ runner: "r1" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "machine-lost: laptop went offline",
+        cause: "machine-lost",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    const last = async (): Promise<unknown> => (await runEvents()).at(-1);
+    expect(await last()).toMatchObject({
+      state: "asleep",
+      cause: "machine-lost",
+      stopped: null,
+      offline: { computer: "laptop", since: 1_000 },
+    });
+    const back = async (runner: string, leftAt: number): Promise<void> => {
+      const { status } = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "POST",
+        "/session/back",
+        {
+          kind: "runner/back",
+          agentId: AGENT,
+          runner,
+          ownerId: ACCOUNTS.person,
+          name: "laptop",
+          leftAt,
+          at: 2_000,
+        },
+      );
+      expect(status).toBe(204);
+    };
+    // Another computer's return says nothing of it, nor does this one's from before it went again.
+    await back("r3", 1_000);
+    await back("r1", 999);
+    expect(await last()).toMatchObject({ offline: { computer: "laptop" } });
+    await back("r1", 1_000);
+    expect(await last()).toMatchObject({
+      state: "asleep",
+      cause: null,
+      stopped: null,
+      offline: null,
+    });
+    expect(await newest()).toMatchObject({ id, wakeRefused: null });
+  });
+
+  it("its maker hears its computer went offline only where that cut something off (githost#944)", async () => {
+    for (const [activity, waits, tells] of [
+      ["working", null, true],
+      ["idle", null, false],
+      // Between turns, with a build it started still running there.
+      ["idle", "started", true],
+    ] as const) {
+      await world();
+      const id = await started({ runner: "r1" });
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        const now = Date.now();
+        // On somebody else's computer, whose person's line isn't its maker's.
+        c.sql
+          .exec(
+            "UPDATE Session SET runnerOwnerId = ?, activity = ?, activityWaits = ?, activitySince = ?, activityAt = ? WHERE id = ? RETURNING id",
+            ACCOUNTS.org,
+            activity,
+            waits,
+            now,
+            now,
+            id,
+          )
+          .toArray();
+      });
+      await move(
+        moveOf(id, 2, "asleep", {
+          why: "machine-lost: laptop went offline",
+          incident: "runner-lost:r1:1000",
+        }),
+      );
+      const owed = await inAccount(
+        AGENT,
+        (c) => SessionSql.selectState(c.sql, AGENT)?.owed ?? "",
+      );
+      expect(owed.includes("stopped with it"), activity + String(waits)).toBe(
+        tells,
+      );
+    }
   });
 
   it("nothing is moved when its computer came back and went again, and nothing woke it since", async () => {

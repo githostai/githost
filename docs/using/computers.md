@@ -195,7 +195,8 @@ pushed then. With nowhere else to go, it waits for its computer, and a start say
 **You're told when a computer goes offline with agents on it,** without its `githost-runner` being stopped. Stopping it
 yourself tells nobody. Once it has been gone for five minutes, whoever made those agents gets one line in their
 notifications, naming the computer and how many agents stopped with it: "studio went offline: 2 of your agents stopped
-with it". When it connects again, the same line says it's back online and no longer counts as something gone wrong. A
+with it". An agent that had finished its turn, with nothing it started still running, had nothing cut off, so its maker
+isn't told of it. When it connects again, the same line says it's back online and no longer counts as something gone wrong. A
 computer that goes offline with nothing on it, such as a laptop closed for the evening, tells nobody. Neither does one
 that's back within five minutes, such as one that restarted or changed networks.
 

@@ -336,6 +336,7 @@ async function listedOf(
         : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
+      offline: told ? row.offline : null,
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),

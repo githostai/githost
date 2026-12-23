@@ -194,8 +194,19 @@ function sayGone(context: Ctx.Context, id: string, now: number): void {
   )
     return;
   const { why, cause, incident } = asleepBy(context, leftAt, "failed");
-  if (why !== undefined)
-    SessionsOps.saySleepsWhy(context, id, why, now, false, cause, incident);
+  if (why === undefined) return;
+  const said = SessionsOps.saySleepsWhy(
+    context,
+    id,
+    why,
+    now,
+    false,
+    cause,
+    incident,
+  );
+  // Once the computer is back its agent hears that too, and waits for it no more (receiveBack).
+  if (said !== undefined)
+    RunnerSql.insertLost(context.sql, leftAt, said.agentId);
 }
 
 function receiveLost(context: Ctx.Context, message: LostMessage): void {

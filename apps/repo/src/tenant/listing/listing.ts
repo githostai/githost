@@ -365,6 +365,14 @@ interface ListingRow {
   readonly stop: ListingStop | null;
   /** What stopped it that nobody chose, counted or not (a stop may stand on it as well). */
   readonly incident: ListingIncident | null;
+  /**
+   * The computer it's asleep on that's offline, by name, and since when, where nothing else holds it: it goes on when
+   * the computer is back, or somewhere else, so nothing stopped it (`incident` is null). Withheld as `incident` is.
+   */
+  readonly offline: {
+    readonly computer: string;
+    readonly since: number;
+  } | null;
   readonly spend: ListingSpend | null;
   readonly choice: ListingChoice;
   /** Its machine; null while it has none. */

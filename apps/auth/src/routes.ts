@@ -2421,9 +2421,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/session/back",
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 2,
-    rows: { read: 10, written: 0 },
+    rows: { read: 70, written: 22 },
     summary:
-      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): the line its maker got, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and one delivery (1), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
+      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): an agent asleep on it for that alone waits for it no more, and its home hears (githost#944). The line its maker got, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and one delivery (1), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
   },
   {
     aspect: "session",

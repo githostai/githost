@@ -2159,6 +2159,14 @@ async function tenantFeedAgents(
   ).json<Feed.AgentsAnswer>();
 }
 
+/** The rows as an object still on the version before answers them, for a few minutes after a deploy: no `offline`. */
+type OlderListed = Older<Listing.Listed, "offline">;
+
+const listedFrom = (
+  agents: readonly OlderListed[],
+): readonly Listing.Listed[] =>
+  agents.map((a) => ({ ...a, offline: a.offline ?? null }));
+
 /**
  * `GET /agents/listing`: a page of the owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), in tree order (or
  * the subtree below `below`, an id or a name), newest change first (or only those ready), by when
@@ -2182,9 +2190,12 @@ async function tenantListing(
     params.set("about", q.incident.about);
   }
   if (q.after !== null) params.set("after", q.after);
-  return (
+  const page = await (
     await callTenant(access, ref, "GET", "/agents/listing?" + params.toString())
-  ).json<Listing.Page>();
+  ).json<
+    Omit<Listing.Page, "agents"> & { readonly agents: readonly OlderListed[] }
+  >();
+  return { ...page, agents: listedFrom(page.agents) };
 }
 
 /** `GET /agents/incidents`: what stopped the owner's agents that nobody chose, most agents first. */
@@ -2278,14 +2289,24 @@ async function tenantAgentsSaid(
   ref: Tenant.Ref,
   q: { readonly creatorId: number | null; readonly limit: number },
 ): Promise<Listing.Said> {
-  return (
+  const said = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/said" + query({ creatorId: q.creatorId, limit: q.limit }),
     )
-  ).json<Listing.Said>();
+  ).json<
+    Omit<Listing.Said, "led"> & {
+      readonly led: Omit<Listing.Led, "agents"> & {
+        readonly agents: readonly OlderListed[];
+      };
+    }
+  >();
+  return {
+    ...said,
+    led: { ...said.led, agents: listedFrom(said.led.agents) },
+  };
 }
 
 /** `POST /agents/startable` (repo `startable`): whether a mod could start each of ≤64 agents now, for one reader. */
@@ -2308,7 +2329,7 @@ async function tenantListingRows(
   withMe = false,
   retired = false,
 ): Promise<Listing.Rows> {
-  return (
+  const rows = await (
     await callTenant(
       access,
       ref,
@@ -2318,7 +2339,8 @@ async function tenantListingRows(
         (withMe ? "&with_me=1" : "") +
         (retired ? "&retired=1" : ""),
     )
-  ).json<Listing.Rows>();
+  ).json<{ readonly agents: readonly OlderListed[] }>();
+  return { agents: listedFrom(rows.agents) };
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
