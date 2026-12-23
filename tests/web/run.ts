@@ -6595,12 +6595,13 @@ jobs:
 
       // Remove a file kept in Git LFS: one that isn't here any more is said to be gone, on the same page.
       const file = `${removals}/file?file=${"ab".repeat(32)}&path=film.mov&ref=main`;
-      const ask = await b.get(file);
+      const remove = await b.get(file);
       expect(
-        ask.status === 200 && ask.html.includes("change the secret first"),
-        `the page to remove a file: ${ask.status}`,
+        remove.status === 200 &&
+          remove.html.includes("change the secret first"),
+        `the page to remove a file: ${remove.status}`,
       );
-      await audit(file, ask.html);
+      await audit(file, remove.html);
       const refused = await b.post(file, {});
       expect(
         refused.status === 422 && refused.html.includes("on githost anymore."),
