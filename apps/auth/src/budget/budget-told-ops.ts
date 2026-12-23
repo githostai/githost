@@ -18,16 +18,21 @@ import * as LedgerSql from "./ledger-sql.ts";
 /** How soon what a budget above couldn't be told is sent again; after that, as often as spend is told. */
 const SOON_MS = 5_000;
 
-/** Queue the telling for `at`, unless one is due by then. In the caller's transaction. */
-function queue(context: Account.Context, at: number): void {
+/**
+ * Queue the telling for `by`, unless one is due by then: after a failure, that one is told how long it has been
+ * failing. In the caller's transaction.
+ */
+function queue(context: Account.Context, by: number, failing?: true): void {
   const { sql, entity } = context;
   const dueAt = LedgerSql.selectTold(sql, entity.accountId)?.dueAt ?? null;
-  if (dueAt !== null && dueAt <= at) return;
-  LedgerSql.setToldDue(sql, entity.accountId, at);
+  const due = dueAt !== null && dueAt <= by;
+  if (due && failing === undefined) return;
+  const at = due ? dueAt : by;
+  if (!due) LedgerSql.setToldDue(sql, entity.accountId, at);
   QueueSql.ensure<Budget.ToldMessage>(
     sql,
     { type: "budget/told" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 
@@ -106,7 +111,7 @@ async function tell(context: Account.Context): Promise<void> {
   } catch (error) {
     console.error("budget/told:", accountId, error);
     storage.transactionSync(() =>
-      queue(context, Date.now() + Ledger.SPEND_EVERY_MS),
+      queue(context, Date.now() + Ledger.SPEND_EVERY_MS, true),
     );
     return;
   }

@@ -508,6 +508,7 @@ function sayAgain(context: Account.Context, about: Session.About): void {
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + Session.listedRetryMs(about.attempt - 1),
+      failing: true,
     },
   );
 }
@@ -968,6 +969,7 @@ async function tellLine(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });

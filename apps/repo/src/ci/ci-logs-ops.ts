@@ -76,12 +76,16 @@ const notFound = (jobId: number, what = "job"): never => {
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 /** Queue ci/prune for `due` unless one is queued for no later. */
-function armPruneAt(sql: Repo.Context["sql"], due: number): void {
+function armPruneAt(
+  sql: Repo.Context["sql"],
+  due: number,
+  failing?: true,
+): void {
   if (CiLogsSql.armPrune(sql, due))
     QueueSql.enqueue(
       sql,
       { type: "ci/prune" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due, failing },
     );
 }
 

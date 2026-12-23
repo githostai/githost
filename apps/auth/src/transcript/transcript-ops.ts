@@ -974,7 +974,11 @@ async function readTranscript(
  * Have the retention pass run when it's next due (not before `notBefore`), for a change to when a
  * transcript goes or to the gone list. Call it in the transaction of the change.
  */
-function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
+function scheduleAfterChange(
+  context: Account.Context,
+  notBefore = 0,
+  failing?: true,
+): void {
   const { sql } = context;
   const accountId = context.entity.accountId;
   const due = [
@@ -982,7 +986,7 @@ function scheduleAfterChange(context: Account.Context, notBefore = 0): void {
     TranscriptSql.nextExpiry(sql, accountId),
   ].filter((t): t is number => t !== null);
   if (due.length > 0)
-    schedulePass(context, Math.max(Math.min(...due), notBefore));
+    schedulePass(context, Math.max(Math.min(...due), notBefore), failing);
 }
 
 /**
@@ -1015,7 +1019,11 @@ function scheduleGone(context: Account.Context): void {
  * Queue the retention pass for `dueAt`, unless it's already due as soon: a sooner time takes a new
  * generation, so the message queued for the later one finds itself stale.
  */
-function schedulePass(context: Account.Context, dueAt: number): void {
+function schedulePass(
+  context: Account.Context,
+  dueAt: number,
+  failing?: true,
+): void {
   const { sql } = context;
   const accountId = context.entity.accountId;
   const mark = TranscriptSql.selectRetention(sql, accountId);
@@ -1025,7 +1033,7 @@ function schedulePass(context: Account.Context, dueAt: number): void {
   QueueSql.enqueue(
     sql,
     { type: "transcript/retention", generation },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt, failing },
   );
 }
 
@@ -1082,7 +1090,7 @@ async function retain(
     console.error("transcript/retention: deleting from R2", error);
     context.storage.transactionSync(() => {
       TranscriptSql.deleteRetention(sql, accountId);
-      scheduleAfterChange(context, Date.now() + Transcript.GONE_GRACE_MS);
+      scheduleAfterChange(context, Date.now() + Transcript.GONE_GRACE_MS, true);
     });
     return;
   }
