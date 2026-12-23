@@ -5,7 +5,9 @@ import { test } from "node:test";
 import {
   askShown,
   askWords,
+  atWrote,
   onOf,
+  overOn,
   type AskedThere,
 } from "../src/lib/account/ask-words.ts";
 
@@ -19,16 +21,36 @@ void test("an agent's question is its own newest words that mention the reader t
       type: "Issue",
       number: 3,
       mentions: [
-        { by: BUILDER, passages: ["@adam see above"] },
-        { by: BUILDER, passages: ["@bo hi", "@Ada: which format, @ada?"] },
-        { by: BUILDER, passages: ["@ada an older one"] },
+        {
+          by: BUILDER,
+          passages: ["@adam see above"],
+          wrote: { what: "comment", id: 4 },
+        },
+        {
+          by: BUILDER,
+          passages: ["@bo hi", "@Ada: which format, @ada?"],
+          wrote: { what: "comment", id: 3 },
+        },
+        {
+          by: BUILDER,
+          passages: ["@ada an older one"],
+          wrote: { what: "comment", id: 2 },
+        },
       ],
+      over: null,
     },
     {
       repoId: 7,
       type: "PullRequest",
       number: 4,
-      mentions: [{ by: SCOUT, passages: ["Is the parser fine, @ada?"] }],
+      mentions: [
+        {
+          by: SCOUT,
+          passages: ["Is the parser fine, @ada?"],
+          wrote: { what: "review_comment", id: 9 },
+        },
+      ],
+      over: { at: 50, answered: true },
     },
   ];
   const on = (repoId: number | null, thing: string | null) => {
@@ -36,14 +58,26 @@ void test("an agent's question is its own newest words that mention the reader t
     assert.ok(o !== null);
     return o;
   };
+  const said = askWords(asked, BUILDER, on(7, "issue/3"), "ada");
+  assert.equal(said?.words, "Which format, @ada?");
+  // A link opens at that comment, wherever on the page it is (githost#388).
   assert.equal(
-    askWords(asked, BUILDER, on(7, "issue/3"), "ada"),
-    "Which format, @ada?",
+    atWrote("/ada/x/issues/3", said.wrote),
+    "/ada/x/issues/3#issuecomment-3",
   );
+  const review = askWords(asked, SCOUT, on(7, "pull/4"), "ada");
+  assert.equal(review?.words, "Is the parser fine, @ada?");
   assert.equal(
-    askWords(asked, SCOUT, on(7, "pull/4"), "ada"),
-    "Is the parser fine, @ada?",
+    atWrote("/ada/x/pull/4", review.wrote),
+    "/ada/x/pull/4#discussion_r9",
   );
+  // Answered since it was asked: the agent may not have read that yet. Asked again, it's open.
+  assert.deepEqual(overOn(asked, on(7, "pull/4"), 40), {
+    at: 50,
+    answered: true,
+  });
+  assert.equal(overOn(asked, on(7, "pull/4"), 60), null);
+  assert.equal(overOn(asked, on(7, "issue/3"), 40), null);
   // Another agent's, another repository's, and the issue of a pull request's number.
   assert.equal(askWords(asked, SCOUT, on(7, "issue/3"), "ada"), null);
   assert.equal(askWords(asked, BUILDER, on(8, "issue/3"), "ada"), null);

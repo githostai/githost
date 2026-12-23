@@ -139,8 +139,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByText("Couldn't save.").waitFor();
   const refused = await words();
   check(
-    "a login nobody has is refused by name",
-    refused.includes("nobody-here"),
+    "a login nobody has is refused by name, and kept in its box",
+    refused.includes("nobody-here") &&
+      (await page.inputValue("#skip-login")) === "nobody-here",
     refused.slice(0, 300),
   );
   await page.fill("#skip-login", "ines");

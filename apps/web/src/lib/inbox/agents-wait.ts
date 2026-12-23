@@ -8,6 +8,7 @@
 import type { Services } from "../services/request";
 import { accountPath, sessionsPath } from "../format";
 import { agentsSaid, readsOf } from "../home/agents";
+import { onOf, type On } from "../account/ask-words.ts";
 import { waitOf, type Wait } from "../home/led";
 import { people } from "../repo/collab";
 
@@ -17,8 +18,11 @@ const SHOWN = 20;
 /** An agent waiting on the reader: Notifications' line for it. */
 export interface AgentWait extends Wait {
   readonly login: string;
+  readonly agentId: number;
   readonly owner: string | undefined;
   readonly href: string;
+  /** The issue or pull request it asked on: the reader's Inbox says whether they've answered there. Null for anything else. */
+  readonly on: On | null;
   /** Its button's words. */
   readonly button: string;
 }
@@ -34,12 +38,15 @@ export interface AgentWaits {
 /** Its button, in the words a notice of the same thing uses (./subject.ts askOf), and where it goes. */
 function buttonOf(w: Wait, login: string): { button: string; href: string } {
   const page = accountPath(login, "agent");
+  if (w.at !== null) return { button: w.at.label, href: w.at.href };
   switch (w.act) {
     case "answer":
       return {
         button: "Answer",
         href: `${page}${w.kind === "done" ? "#goal" : "#write-text"}`,
       };
+    case "session":
+      return { button: "Answer", href: `${page}#question` };
     case "fund":
       return { button: "Fund", href: sessionsPath(login, { fund: "1" }) };
     case "start":
@@ -60,7 +67,18 @@ export async function agentsWaiting(
   const said = await agentsSaid(s, await readsOf(s), viewer, SHOWN);
   const waiting = said.led.agents.flatMap((a) => {
     const w = waitOf(a);
-    return w === null ? [] : [{ ...w, agentId: a.agentId }];
+    return w === null
+      ? []
+      : [
+          {
+            ...w,
+            agentId: a.agentId,
+            on:
+              w.kind === "question"
+                ? onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null)
+                : null,
+          },
+        ];
   });
   const who = await people(
     s,
@@ -73,6 +91,7 @@ export async function agentsWaiting(
         ? [
             {
               ...w,
+              agentId,
               login: u.login,
               owner: u.agent_owner?.login,
               ...buttonOf(w, u.login),

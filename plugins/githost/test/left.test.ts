@@ -70,6 +70,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
   // The agent's session was ended or replaced from githost, which no take can say (its Inbox knows of
   // later windows alone): only a turn's end does.
   let endedThere = false;
+  let questions: unknown;
   // Whether a report says so too, as githost's does since it could.
   let reportsEnd = false;
   // Who ended this window's own session there, which it doesn't undo by itself.
@@ -125,6 +126,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
           : { sentence: "Ship it", url: "", version: 1, state: "working" },
         waiting: [],
         ready: [],
+        questions,
         ...(endedThere ? { moved: true } : {}),
       };
     if (tool === "report_usage")
@@ -189,6 +191,7 @@ void test("a left window asks once a turn whether anything else holds the agent,
       waitUntil: () => undefined,
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: (_ms: number, f: () => unknown) => void loops.push(f),
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),
@@ -528,6 +531,18 @@ void test("a left window asks once a turn whether anything else holds the agent,
     read.filter((l) => l.includes("builder-7")),
     [],
   );
+
+  // Beside what its person types, and never beside another prompt, the questions it had open (githost#886).
+  questions = [{ to: "pia", on: "pia/tides#1", at: new Date().toISOString() }];
+  await fire("classic.Stop", {});
+  const beside = async (kind: string): Promise<string> =>
+    JSON.stringify(
+      await fire("prompt.submit", { text: "Meters.", origin: { kind } }),
+    );
+  assert.doesNotMatch(await beside("sdk"), /pia\/tides#1/);
+  assert.match(await beside("composer"), /to pia, on pia\/tides#1/);
+  await settle();
+  assert.doesNotMatch(await beside("composer"), /pia\/tides#1/);
   // A window that's closing reports what it used last, which mustn't begin the session again.
   await fire("turn.start");
   await settle();
