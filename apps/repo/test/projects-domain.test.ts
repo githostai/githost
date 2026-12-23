@@ -1294,6 +1294,39 @@ describe("a Project", () => {
     const remove = (query = "") =>
       org("DELETE", "/reach/members/" + String(LEAVER) + query);
 
+    /** An agent its home knows of: what its own seal is judged by. */
+    const homed = (
+      home: number,
+      id: number,
+      login: string,
+      given: object | null,
+    ) =>
+      fromAuth(home, "/replication/deliver", "replication", {
+        stream: { kind: "account", id },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: id,
+            login,
+            kind: "Bot",
+            ownerId: home,
+            name: "",
+          },
+          {
+            type: "account/standing",
+            seq: 2,
+            at: 0,
+            accountId: id,
+            version: 0,
+            state: "live",
+            stopped: null,
+            given,
+          },
+        ],
+      });
+
     beforeAll(async () => {
       await addAccount(env.directory, { id: LEAVER, login: "p4805" });
       await fromAuth(LEAVER, "/", "construct", {
@@ -1301,6 +1334,7 @@ describe("a Project", () => {
         kind: "User",
         firstOwner: null,
       });
+      await homed(LEAVER, AGENT, "helper", null);
     });
 
     it("counts none it was given before, the one from making a Project included, and none again when they join again", async () => {
@@ -1419,21 +1453,9 @@ describe("a Project", () => {
     it("counts none for an organization's own agent once one above it is taken out", async () => {
       const TOP = AGENT + 1;
       const BELOW = AGENT + 2;
-      await fromAuth(ORG, "/replication/deliver", "replication", {
-        stream: { kind: "account", id: TOP },
-        events: [
-          {
-            type: "account/created",
-            seq: 1,
-            at: 0,
-            accountId: TOP,
-            login: "top",
-            kind: "Bot",
-            ownerId: ORG,
-            name: "",
-          },
-        ],
-      });
+      const given = { role: "write", repos: "all" };
+      await homed(ORG, TOP, "top", given);
+      await homed(ORG, BELOW, "below", given);
       await org("PUT", "/reach/members/" + String(TOP), { role: "member" });
       const p = await makeProject(ORG, "projorg", OWNER, "Below");
       const P = projectOf(p.id);
@@ -3822,6 +3844,7 @@ describe("its items follow their issues", () => {
               teams: [],
               cap: null,
               membersOnly: null,
+              rolesEndedAt: 0,
             }),
           open: () => Promise.resolve({ number: issue.number }),
           join: () => Promise.resolve(joined(issue)),
@@ -10456,6 +10479,7 @@ describe("what the lists of Projects have", () => {
               teams: [],
               cap: null,
               membersOnly: null,
+              rolesEndedAt: 0,
             }),
           indexSet: async (next) => {
             const { promise, resolve } = Promise.withResolvers<void>();
