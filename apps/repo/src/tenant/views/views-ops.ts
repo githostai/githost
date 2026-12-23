@@ -1120,7 +1120,7 @@ function agentRepos(
   // Only what the viewer's token reaches, whoever it reads as (main's tokenHandles).
   const only = TenantAuth.reposWithin(TenantAuth.principalOf(access));
   const made = MadeOps.of(context, q.accountId);
-  const home: Views.AgentRepo[] = ReachSql.rankedRepos(
+  const ranked = ReachSql.rankedRepos(
     sql,
     q.accountId,
     reader.chain,
@@ -1129,11 +1129,39 @@ function agentRepos(
     after,
     through,
     q.limit + 1,
-  ).flatMap((r) => {
+  );
+  const ids = ranked.map((r) => r.repoId);
+  const here = ViewsSql.selectGivenHere(sql, q.accountId, ids);
+  const viewer = TenantAuth.principalOf(access);
+  const administers = new Set(
+    ReachSql.rankedRepos(
+      sql,
+      viewer.id,
+      viewer.chain,
+      null,
+      ids,
+      0,
+      null,
+      ids.length,
+    )
+      .filter((r) => r.rank >= ReachSql.rankOf("admin"))
+      .map((r) => r.repoId),
+  );
+  const home: Views.AgentRepo[] = ranked.flatMap((r) => {
     const role = ReachSql.roleAt(r.rank);
-    return role === null
+    const facts = here.get(r.repoId);
+    return role === null || facts === undefined
       ? []
-      : [{ repoId: r.repoId, tenantId, role, effective: true }];
+      : [
+          {
+            repoId: r.repoId,
+            tenantId,
+            role,
+            effective: true,
+            isPublic: facts.isPublic,
+            mayChange: facts.given && administers.has(r.repoId),
+          },
+        ];
   });
   const elsewhere: Views.AgentRepo[] = ViewsSql.selectGrants(
     sql,
@@ -1143,7 +1171,12 @@ function agentRepos(
     q.limit + 1,
     reader.elsewhere === "public",
     only,
-  ).map((g) => ({ ...g, effective: false }));
+  ).map(({ public: isPublic, ...g }) => ({
+    ...g,
+    effective: false,
+    isPublic: isPublic === 1,
+    mayChange: false,
+  }));
   const merged = [...home, ...elsewhere].sort((a, b) => a.repoId - b.repoId);
   const page = merged.slice(0, q.limit);
   const last = page.at(-1);
