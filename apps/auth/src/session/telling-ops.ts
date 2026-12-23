@@ -272,11 +272,58 @@ function lostFold(
   };
 }
 
-/** Whether the agent's maker owns the computer `runnerOwnerId`: then its person's line is theirs. */
-function makerOwns(context: Account.Context, runnerOwnerId: number): boolean {
-  return (
-    AgentsSql.selectTree(context.sql, context.entity.accountId)?.creatorId ===
-    runnerOwnerId
+/**
+ * Whose a computer is, where that's a person: undefined for an organization's, which only the organization's own
+ * agents run on. An agent on its owner's computer is on a person's where that owner is the person it answers to.
+ */
+function computersPerson(
+  context: Account.Context,
+  agent: Account.BotDef,
+  runnerOwnerId: number,
+): number | undefined {
+  return runnerOwnerId !== agent.ownerId ||
+    SessionOps.personOf(context, agent) === agent.ownerId
+    ? runnerOwnerId
+    : undefined;
+}
+
+/**
+ * The computer a session was on went offline and cut something off: whoever made the agent is told, and the person
+ * whose computer it is, who can turn it on again (githost#229), each in one line with every other agent of the
+ * incident. An organization's computer has its person told by its Account instead (runner-ops.ts tellComputersPerson).
+ */
+function oweLost(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: Pick<Session.Val, "id" | "runner" | "runnerOwnerId">,
+  lost: { readonly computer: string; readonly fold: Fold },
+  now: number,
+): void {
+  const title =
+    lost.computer + " went offline: " + agent.login + " stopped with it";
+  oweMaker(context, agent, session.id, title, "lost", now, lost.fold);
+  const person = computersPerson(context, agent, session.runnerOwnerId);
+  if (
+    person === undefined ||
+    person === AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId
+  )
+    return;
+  OwedOps.owe(
+    context,
+    {
+      to: person,
+      as: "above",
+      kind: "lost",
+      session: session.id,
+      title,
+      url: "/settings/runners/" + encodeURIComponent(session.runner),
+      fold: {
+        ...lost.fold,
+        many: lost.computer + " went offline: {n} agents stopped with it",
+        uncounted: lost.computer + " went offline: some agents stopped with it",
+      },
+    },
+    now,
   );
 }
 
@@ -1000,7 +1047,7 @@ export {
   foldOf,
   lostAt,
   lostFold,
-  makerOwns,
+  oweLost,
   AGENTS_PAGE,
   makerHasLine,
   oweMaker,

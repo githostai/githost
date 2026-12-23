@@ -735,15 +735,7 @@ function recompact(
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(
-    context,
-    next,
-    offline === null ? stopped : null,
-    offline,
-    resting,
-    open,
-    ask,
-  );
+  recordRun(context, next, stopped, offline, resting, open, ask);
   return true;
 }
 
@@ -8221,12 +8213,10 @@ async function runnerBack(
     throw invalid("agentId: this agent's");
   if (context.entity.type !== "Bot") return;
   waitsNoMore(context, body);
-  const to = AgentsSql.selectTree(
+  const maker = AgentsSql.selectTree(
     context.sql,
     context.entity.accountId,
   )?.creatorId;
-  // Its person's own computer: the line they got as its person settles from there.
-  if (to === undefined || isAgentId(to) || to === body.ownerId) return;
   // The computer's page: its owner's, or its organization's, which its members can read too.
   const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
     body.ownerId,
@@ -8239,38 +8229,46 @@ async function runnerBack(
           : "") +
         "/settings/runners/" +
         encodeURIComponent(body.runner);
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "deliver",
-    aud: ["repo"],
-    acting: { for: to },
-    rid: access.rid,
-  });
-  await InboxClient.deliver(
-    { InboxDomain: context.env.InboxDomain, token },
-    { accountId: to },
-    {
-      event: "runner-back:" + body.runner + ":" + String(body.at),
-      repo: null,
-      subject: {
-        type: "AccountNotice",
-        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
-        title: body.name + " is back online",
-        url: page,
+  // Whoever oweLost told: its maker, and a person whose own computer it is.
+  const told = new Set([
+    maker,
+    owner?.type === "User" ? body.ownerId : undefined,
+  ]);
+  for (const to of told) {
+    if (to === undefined || isAgentId(to)) continue;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: to },
+      rid: access.rid,
+    });
+    await InboxClient.deliver(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: to },
+      {
+        event: "runner-back:" + body.runner + ":" + String(body.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+          title: body.name + " is back online",
+          url: page,
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: true,
+        admin: false,
+        reach: null,
+        at: body.at,
       },
-      reason: "account",
-      involved: null,
-      actor: null,
-      retiredMentionId: null,
-      watch: null,
-      state: null,
-      look: false,
-      settled: true,
-      admin: false,
-      reach: null,
-      at: body.at,
-    },
-  );
+    );
+  }
 }
 
 /**
@@ -9124,26 +9122,13 @@ async function sessionMoved(
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
   if (body.why !== null && !backAsleep) {
     const lost = TellingOps.lostFold(body.why, body.incident);
-    // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
+    // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
     if (
       lost !== undefined &&
-      // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
       session.state !== "asleep" &&
-      !restsWithNothing(session) &&
-      !TellingOps.makerOwns(context, session.runnerOwnerId)
+      !restsWithNothing(session)
     )
-      TellingOps.oweMaker(
-        context,
-        context.entity,
-        ref.id,
-        lost.computer +
-          " went offline: " +
-          context.entity.login +
-          " stopped with it",
-        "lost",
-        now,
-        lost.fold,
-      );
+      TellingOps.oweLost(context, context.entity, session, lost, now);
     // While githost is going to try again by itself, nobody has anything to do (stillRefused, or the last
     // refusal, tells them). Refused again for the same reason, it's told already (OwedOps.owe).
     else if (lost === undefined && cause !== null && again === null)

@@ -543,7 +543,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             // Not said, it isn't known, so nothing is made of it.
             waits: v.waits !== false,
             goal: v.goal,
-            stopped,
+            stopped: offline === null ? stopped : null,
             offline,
           }
         : null;

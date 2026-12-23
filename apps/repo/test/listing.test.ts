@@ -3767,6 +3767,14 @@ describe("the owner's listing row", () => {
       incident: null,
       creatorLeft: true,
     });
+    const waiting = await held(
+      "head_id = NULL, run_state = 'asleep', run_offline = 'laptop', run_offline_since = 9",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      offline: { computer: "laptop", since: 9 },
+    });
+    expect({ ...waiting, headId: spent.headId }).toEqual(spent);
     // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever
     // that is, is on every row.
     expect(stopped).toEqual(spent);
