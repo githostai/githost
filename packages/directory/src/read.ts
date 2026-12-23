@@ -850,6 +850,91 @@ export async function agentsPage(
   };
 }
 
+/** The most logins one suggestion read answers. */
+export const MAX_SUGGESTED = 10;
+/** The rows a suggestion read looks at, whoever they are: organizations and retired agents are passed over. */
+const SUGGEST_WINDOW = 100;
+
+/** Someone a login box suggests. */
+export interface Suggested {
+  readonly id: number;
+  /** A person's login, or an agent's `owner/name`. */
+  readonly login: string;
+  readonly type: "User" | "Bot";
+}
+
+/** Past every login or name that starts with `prefix`: "~" sorts after every character one may hold. */
+const pastPrefix = (prefix: string): string => prefix + "~";
+
+/** People whose login starts with `prefix`, in any case, by login: a range on login_lc's index. */
+export function peopleStartingQuery(prefix: string): Query<Suggested[]> {
+  const from = prefix.toLowerCase();
+  return {
+    sql:
+      "SELECT id, login, type FROM (" +
+      "SELECT id, login, login_lc, type, retired_at, revoked, deleted_at FROM accounts " +
+      "WHERE login_lc >= ? AND login_lc < ? ORDER BY login_lc LIMIT ?) " +
+      "WHERE type = 'User' AND retired_at IS NULL AND revoked = 0 AND deleted_at IS NULL " +
+      "ORDER BY login_lc LIMIT ?",
+    params: [from, pastPrefix(from), SUGGEST_WINDOW, MAX_SUGGESTED],
+  };
+}
+
+/** `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. */
+export function agentsStartingQuery(
+  owner: string,
+  prefix: string,
+): Query<Suggested[]> {
+  const from = prefix.toLowerCase();
+  return {
+    sql:
+      "SELECT id, owner || '/' || name AS login, 'Bot' AS type FROM (" +
+      "SELECT g.id, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
+      "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
+      "WHERE a.login_lc = ? AND a.deleted_at IS NULL AND g.name_lc >= ? AND g.name_lc < ? " +
+      "ORDER BY g.name_lc LIMIT ?) " +
+      "WHERE retired_at IS NULL AND revoked = 0 AND placeholder = 0 ORDER BY name_lc LIMIT ?",
+    params: [
+      owner.toLowerCase(),
+      from,
+      pastPrefix(from),
+      SUGGEST_WINDOW,
+      MAX_SUGGESTED,
+    ],
+  };
+}
+
+/**
+ * Whom a login box suggests for what's typed: `owner/` and part of a name asks for that owner's
+ * agents, anything else for people. `first` (≤ MAX_LOOKUP ids, whom the caller read as already here)
+ * come first, by login, those still live whose login starts so; then everybody else. One batch.
+ */
+export async function suggested(
+  r: Reads,
+  typed: string,
+  first: readonly number[],
+): Promise<{ readonly first: Suggested[]; readonly others: Suggested[] }> {
+  const slash = typed.indexOf("/");
+  const [here, all] = await batch(r, [
+    assignableQuery(capped(first), typed, MAX_SUGGESTED),
+    slash === -1
+      ? peopleStartingQuery(typed)
+      : agentsStartingQuery(typed.slice(0, slash), typed.slice(slash + 1)),
+  ]);
+  const ahead = here.flatMap((x): Suggested[] =>
+    x.type === "Organization"
+      ? []
+      : [{ id: x.id, login: x.login, type: x.type }],
+  );
+  const taken = new Set(ahead.map((x) => x.id));
+  return {
+    first: ahead,
+    others: all
+      .filter((x) => !taken.has(x.id))
+      .slice(0, MAX_SUGGESTED - ahead.length),
+  };
+}
+
 /** One repository's tenant, by id (none when it has no row): for a front's batch. */
 /** Whether `ownerId` has an agent named `name`, retired or not (agents and teams share `@owner/x`). */
 export function agentNamedQuery(

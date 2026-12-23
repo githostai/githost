@@ -103,6 +103,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         begun: true,
         afresh: false,
         timer: null,
+        tasks: null,
         waitsToStart: null,
         ownersTold: false,
         waitsOn: null,
