@@ -9739,7 +9739,10 @@ void describe("server rendering", () => {
       [{ name: "two words" }, /letters, digits/],
       [{ lead: "-no" }, /single hyphens/],
       [{ amount: "none" }, /number of dollars above zero/],
-      [{ where: "githost" }, /until there(?:'|&#39;)s a Claude credential/],
+      [
+        { where: "githost" },
+        /your lead can(?:'|&#39;)t run on githost yet\. What it needs first is below/,
+      ],
       [{ kind: "have", have: "" }, /as owner\/name/],
     ] as const) {
       const r = await press(over);
