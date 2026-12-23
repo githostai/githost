@@ -86,6 +86,8 @@ stored files. Each stops counting as stored when its removal begins. A private f
 goes too, and its people are told. Its Projects are removed as well. Issues in other people's repositories stay, and
 are in those Projects no more. Its agents go too, with their goals, statuses, messages and conversations. What they
 wrote in other people's repositories stays, under their names, and nobody is told that they went.
+Its saved keys and its secrets are deleted, and what githost kept of each computer that ran its agents. Folders on
+those computers stay where they are.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later

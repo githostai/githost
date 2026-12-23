@@ -7,121 +7,32 @@ import { NOBODY } from "@githost/lib/audit";
 import * as ProjectsAudit from "../src/projects/projects-audit.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import * as ProjectsSql from "../src/projects/projects-sql.ts";
-import { addAccount, applyDirectory } from "./directory.ts";
-import { TEST_KEYS } from "./keys.ts";
+import {
+  AT,
+  auth,
+  deleted,
+  makeOrg,
+  post,
+  setUp,
+  signedIn,
+  tenantOf,
+} from "./org-removed-world.ts";
 import { ownRowsOf } from "./rows-of.ts";
-import { testSeal } from "./seal.ts";
-
-const OWNER = 6801;
-const AT = 1_000;
-let next = 6810;
 
 const projectOf = (id: number) => env.ProjectDomain.getByName("p" + String(id));
-const tenantOf = (id: number) => env.TenantDomain.getByName("t" + String(id));
-
-async function post(
-  stub: DurableObjectStub,
-  path: string,
-  token: string,
-  body: unknown,
-): Promise<{ readonly status: number; readonly body: unknown }> {
-  const res = await stub.fetch("https://do.local" + path, {
-    method: "POST",
-    headers: {
-      authorization: "Bearer " + token,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const text = await res.text();
-  const said: unknown = text === "" ? null : JSON.parse(text);
-  return { status: res.status, body: said };
-}
-
-const auth = (purpose: string): Promise<string> =>
-  testSeal({
-    iss: "auth",
-    key: TEST_KEYS.authPrivate,
-    sub: { kind: "service", purpose, anonymous: true },
-  });
-
-async function told(
-  tenantId: number,
-  events: readonly object[],
-): Promise<void> {
-  const { status } = await post(
-    tenantOf(tenantId),
-    "/replication/deliver",
-    await auth("replication"),
-    { stream: { kind: "account", id: tenantId }, events },
-  );
-  expect(status).toBeLessThan(300);
-}
 
 /** An organization of OWNER's, and a Project in it. */
 async function made(): Promise<{ readonly org: number; readonly id: number }> {
-  const org = next++;
-  const login = "gone" + String(org);
-  await addAccount(env.directory, { id: org, login });
-  await env.directory
-    .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
-    .bind(org)
-    .run();
-  await post(tenantOf(org), "/", await auth("construct"), {
-    tenantId: org,
-    kind: "Organization",
-    firstOwner: OWNER,
-  });
-  await told(org, [
-    {
-      type: "account/created",
-      seq: 1,
-      at: 0,
-      accountId: org,
-      login,
-      kind: "Organization",
-      ownerId: null,
-      name: login,
-    },
-  ]);
+  const { org, login } = await makeOrg();
   const { status, body } = await post(
     tenantOf(org),
     "/projects",
-    await testSeal({
-      iss: "auth",
-      key: TEST_KEYS.authPrivate,
-      sub: {
-        kind: "user",
-        id: OWNER,
-        login: "p" + String(OWNER),
-        owner: null,
-        chain: [],
-        token: null,
-        session: null,
-        credential: { kind: "signed-in" },
-        grantVersion: null,
-      },
-    }),
+    await signedIn(),
     { title: "Plans", ownerLogin: login },
   );
   expect(status).toBe(201);
   return { org, id: Number(Reflect.get(Object(body), "id")) };
 }
-
-let seq = 2;
-const deleted = (
-  org: number,
-  mark: { readonly at: number; readonly until: number } | null,
-): Promise<void> =>
-  told(org, [
-    {
-      type: "account/deletion",
-      seq: seq++,
-      at: 1,
-      accountId: org,
-      deletion: mark === null ? null : { ...mark, by: OWNER },
-    },
-  ]);
 
 /** What it answers, its status or its answer. */
 async function go(id: number, org: number, at = AT): Promise<unknown> {
@@ -157,15 +68,7 @@ async function left(
 const HERE = { tables: 1, listed: 1 };
 const GONE = { tables: 0, listed: 0 };
 
-beforeAll(async () => {
-  await applyDirectory(env.directory);
-  await addAccount(env.directory, { id: OWNER, login: "p" + String(OWNER) });
-  await post(tenantOf(OWNER), "/", await auth("construct"), {
-    tenantId: OWNER,
-    kind: "User",
-    firstOwner: null,
-  });
-});
+beforeAll(setUp);
 
 describe("a Project whose organization is removed for good (githost/githost#862)", () => {
   it("stays unless its own Tenant says that this deletion is over", async () => {

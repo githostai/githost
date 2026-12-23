@@ -239,7 +239,11 @@ const PERSONS_KEY =
 function causedBy(
   cause: Audit.Cause | null,
   now: number,
-  why: "repository-transferred" | "repository-purged" | "account-purged",
+  why:
+    | "repository-transferred"
+    | "repository-purged"
+    | "account-purged"
+    | "organization-over",
   homes: readonly number[],
 ): AuditSql.ActParams {
   return {
@@ -393,6 +397,12 @@ function purged(
   access: Keys.ContextAccess,
   body: Keys.PurgeBody,
   now: number,
+  why:
+    | "repository-purged"
+    | "account-purged"
+    | "organization-over" = "repoId" in access.context.ref
+    ? "repository-purged"
+    : "account-purged",
 ): boolean {
   const { context } = access;
   const { sql, storage } = context;
@@ -401,12 +411,9 @@ function purged(
       meet(context, { tenantId: body.tenantId, generation: 0 }, now);
     AuditSql.act(
       storage,
-      causedBy(
-        body.cause,
-        now,
-        "repoId" in context.ref ? "repository-purged" : "account-purged",
-        [KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId],
-      ),
+      causedBy(body.cause, now, why, [
+        KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId,
+      ]),
       () => {
         CodespacesSql.deleteAll(sql);
         KeysSql.deleteKeys(sql);

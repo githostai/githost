@@ -439,3 +439,142 @@ describe("its agents", () => {
     );
   });
 });
+
+describe("its keys and secrets", () => {
+  const KEYS = "keys";
+  const says = (name: string, answer: string, status = 200): Promise<void> =>
+    answers(env.KeysDomain, name, "POST /org-removed", { answer }, status);
+  const own = "a" + String(org);
+  const actions = "o" + String(org);
+
+  it("are over once both of its keys objects are gone", async () => {
+    await mark();
+    await inOrg((c) => {
+      DeletionEnd.end(c, DELETED, OVER);
+    });
+    await says(own, "copying");
+    await says(actions, "gone");
+    await step(OVER, KEYS);
+    for (const name of [own, actions])
+      expect((await sentTo(env.KeysDomain, name)).at(-1)?.body).toEqual({
+        org,
+        at: DELETED,
+      });
+    // Waiting for its log to be heard isn't a failure; not answering is.
+    expect(await queued(KEYS)).toMatchObject([{ failing: false }]);
+    await says(own, "gone");
+    await says(actions, "gone", 503);
+    await step(OVER + HOUR, KEYS);
+    expect(await queued(KEYS)).toMatchObject([{ failing: true }]);
+    expect(await progress(KEYS)).toMatchObject({ doneAt: null });
+    await says(actions, "gone");
+    await step(OVER + 2 * HOUR, KEYS);
+    expect(await progress(KEYS)).toMatchObject({ doneAt: OVER + 2 * HOUR });
+    expect(await queued(KEYS)).toEqual([]);
+  });
+});
+
+describe("its computers", () => {
+  const COMPUTERS = "computers";
+  /** A computer it had, or an agent's container, and what its queue answers. */
+  async function computer(
+    id: string,
+    answer: "gone" | "going" | "not-its" | 404 | 503,
+    agentId: number | null = null,
+  ): Promise<void> {
+    await inOrg((c) =>
+      c.sql.exec(
+        "INSERT INTO Runner (accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, revokedAt) VALUES (?1, ?2, ?2, ?3, 1, ?4, ?5, 1, 1, ?6)",
+        org,
+        id,
+        agentId === null ? "local" : "container",
+        agentId === null ? id : null,
+        agentId,
+        agentId === null ? 1 : null,
+      ),
+    );
+    await runnerSays(id, answer);
+  }
+  const runnerSays = (id: string, answer: string | number): Promise<void> =>
+    answers(
+      env.RunnerQueueDomain,
+      "r" + id,
+      "POST /org-removed",
+      typeof answer === "number" ? { type: "x", message: "x" } : { answer },
+      typeof answer === "number" ? answer : 200,
+    );
+  const left = (): Promise<string[]> =>
+    inOrg((c) =>
+      c.sql
+        .exec<{ id: string }>("SELECT id FROM Runner ORDER BY id")
+        .toArray()
+        .map((r) => r.id),
+    );
+
+  beforeEach(async () => {
+    await inOrg((c) => {
+      c.sql.exec("DELETE FROM Runner");
+      c.sql.exec("DELETE FROM OwnedAgent");
+    });
+    await mark();
+    await inOrg((c) => {
+      DeletionEnd.end(c, DELETED, OVER);
+    });
+  });
+
+  it("begin when its last agent is gone, and not before", async () => {
+    await inOrg((c) =>
+      c.sql.exec(
+        "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made) VALUES (?, 'x', 'x', 'x', 1, 0, 1)",
+        2 ** 40 + 200,
+      ),
+    );
+    await step(OVER, "agents");
+    await step(OVER, "agents");
+    expect(await progress(COMPUTERS)).toBeUndefined();
+    await step(OVER + HOUR, "agents");
+    expect(await progress("agents")).toMatchObject({ doneAt: OVER + HOUR });
+    expect(await progress(COMPUTERS)).toMatchObject({ startedAt: OVER + HOUR });
+    expect(await queued(COMPUTERS)).toHaveLength(1);
+  });
+
+  it("each leave its list once their queue is gone, a page at a time, and one that can't holds up no other", async () => {
+    await inOrg((c) => DeletionSql.beginPart(c.sql, COMPUTERS, OVER));
+    await computer("a-down", 503);
+    await computer("b-going", "going", 77);
+    await computer("c-never", 404);
+    for (let i = 0; i < DeletionEnd.PAGE; i++)
+      await computer("d" + String(i), "gone");
+    await step(OVER, COMPUTERS);
+    await step(OVER, COMPUTERS);
+    expect(await left()).toEqual(["a-down", "b-going"]);
+    await runnerSays("a-down", "not-its");
+    await step(OVER, COMPUTERS);
+    await step(OVER + HOUR, COMPUTERS);
+    expect(await left()).toEqual(["a-down", "b-going"]);
+    expect(await queued(COMPUTERS)).toMatchObject([{ failing: true }]);
+    await runnerSays("a-down", "gone");
+    await runnerSays("b-going", "gone");
+    await step(OVER + HOUR, COMPUTERS);
+    await step(OVER + HOUR, COMPUTERS);
+    expect(await left()).toEqual([]);
+    // Through that list, and then the look that finds none.
+    await step(OVER + HOUR, COMPUTERS);
+    await step(OVER + 2 * HOUR, COMPUTERS);
+    expect(await progress(COMPUTERS)).toMatchObject({
+      doneAt: OVER + 2 * HOUR,
+    });
+  });
+
+  it("take no more rows or calls than declared", async () => {
+    await inOrg((c) => DeletionSql.beginPart(c.sql, COMPUTERS, OVER));
+    for (let i = 0; i < DeletionEnd.PAGE; i++)
+      await computer("e" + String(i), "gone");
+    expectWithin(
+      "deletion/part",
+      await inOrg((c) =>
+        spentBy(c, (context) => DeletionEnd.step(context, COMPUTERS, OVER)),
+      ),
+    );
+  });
+});

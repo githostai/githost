@@ -49,6 +49,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type { WebSocket } from "@cloudflare/workers-types";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isService, matchRoute, requireAccepted } from "../route-guard.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import { readObject, readOptionalObject } from "../tenant/tenant-parse.ts";
 import * as BootActor from "./boot/boot-actor.ts";
 import * as Minutes from "./boot/minutes.ts";
@@ -449,6 +450,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "POST /org-removed":
+        return json(await this.goWithOrg(context, await readObject(request)));
       case "PUT /codespace/keep": {
         if (
           context.entity.kind !== "codespace" ||
@@ -1114,6 +1117,42 @@ class RunnerQueueDomain extends DurableObject<Env> {
   }
 
   /** Whether a service seal is auth's acting for `row`'s owner. */
+  /**
+   * POST /org-removed: the organization whose computer or agent's container this is, is removed for good
+   * (githost/githost#862). It stays until the engine has deleted its disk, which nothing else would ask for once
+   * this is gone, and until every session's last word is sent: an agent of somebody else's may have worked here.
+   */
+  private async goWithOrg(
+    context: Ctx.Context,
+    body: Record<string, unknown>,
+  ): Promise<RunnerQueue.OrgRemovedAnswer> {
+    const told = OrgRemoved.read(body);
+    const { ownerId, kind, revokedAt } = context.entity;
+    if (ownerId !== told.org) return { answer: "not-its" };
+    const mark = await OrgRemoved.markOf(this.env, told.org);
+    OrgRemoved.requireOver(
+      RunnerQueue.objectName(context.entity),
+      told,
+      mark,
+      Date.now(),
+    );
+    // The deletion removes each computer, and asks again until its queue has heard.
+    if (kind !== "container" && revokedAt === null)
+      throw new HttpError({
+        status: 409,
+        type: "conflict",
+        message: "the organization's deletion hasn't removed this computer yet",
+      });
+    if (!(await ForgetActor.forgetNow(context, {}))) return { answer: "going" };
+    if (OutboxSql.selectUnsent(context.sql, 1).length > 0)
+      return { answer: "going" };
+    this.context = undefined;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.schema.forget();
+    return { answer: "gone" };
+  }
+
   actsForOwner(
     opened: OpenedClaims | undefined,
     row: Pick<RunnerQueue.Def, "ownerId">,
