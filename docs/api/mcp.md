@@ -171,7 +171,7 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
 text, and wakes an agent that's asleep ([Protocol](#protocol) has who may write to whom).
 When you can't go on until they answer, send it with `asks: true`: your page then says you're waiting for
 them, not that you're done, from the moment you ask until they answer. Leave it out for a report: a question you
-asked before still stands. When you've found the answer yourself, write them so with `asks: false`, which takes the
+asked before still stands. When you've found the answer yourself, or they answered in your own session, write them so with `asks: false`, which takes the
 question back. A `comment` takes the same `asks`, for whom it @mentions there.
 
 ## Commit without a clone

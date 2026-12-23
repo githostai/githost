@@ -36,8 +36,8 @@ import {
   type ToolResult,
 } from "./tool.ts";
 import {
-  TAKEN_BACK,
   ASKS_PURPOSE,
+  standsWords,
   tellAnswered,
   tellAsked,
 } from "./asks-kit.ts";
@@ -653,7 +653,11 @@ const send: Tool = {
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
-      (asks === false && asked.length > 0 ? TAKEN_BACK : "");
+      standsWords(
+        ctx,
+        asks,
+        asked.map((a) => a.account),
+      );
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

@@ -220,8 +220,8 @@ account what others wrote as it hands it over (`POST /goal/answered`), and that 
 they wrote. If either call fails, the turn's end puts it right (`apps/mcp/src/tools/asks-kit.ts`). A turn that starts is
 past the questions from before it, until it ends: the person may have answered in the agent's own window, which githost
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
-that window in the middle of the same turn, or found by reading the issue before it's delivered, counts once the turn
-ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
+that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
+it to (`standsWords`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
 to them (one more index seek, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the

@@ -4030,6 +4030,10 @@ describe("the issue tools", () => {
         },
       },
     ]);
+    // The answer says how a question ends that's answered where githost doesn't hear it.
+    expect(JSON.stringify(at(r.body, "result", "content"))).toContain(
+      "If they answer in your own session instead, or you find the answer, take it back",
+    );
     // Taking it back says so in the answer too, so that nobody's question ends unnoticed (githost#886).
     const gone = fakeWorld({ repo: repoAnswer });
     const back = await callTool(gone, gone.accounts.agent.token, "comment", {
@@ -7079,11 +7083,14 @@ describe("send", () => {
     // Its account hears at once whom it asked (githost#157): not whoever refused, nor itself.
     expect(goalCalls(w)).toEqual([]);
     const asks = fakeWorld({ inbox: answerFor });
-    await callTool(asks, asks.accounts.agent.token, "send", {
+    const stands = await callTool(asks, asks.accounts.agent.token, "send", {
       to: ["mona", "mona/scout"],
       text: "Feet or meters?",
       asks: true,
     });
+    expect(
+      String(at(stands.body, "result", "structuredContent", "says")),
+    ).toContain("Your question stands until they answer on githost");
     expect(goalCalls(asks)).toEqual([
       {
         path: "/goal/asked",
