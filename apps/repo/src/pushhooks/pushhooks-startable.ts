@@ -12,7 +12,7 @@
 // once (POST /agents/startable), for at most MAX_HOMES owners. Agents of any more aren't checked, and
 // say so.
 import type * as Acts from "../acts/acts.ts";
-import type { Registration } from "@githost/hooks/types";
+import type { RegisteredHook, Registration } from "@githost/hooks/types";
 import type * as Listing from "../tenant/listing/listing.ts";
 import type * as Repo from "../repo/repo.ts";
 import { decidingClaims } from "../repo/can.ts";
@@ -65,7 +65,9 @@ function clauseOf(
  */
 async function startsOf(
   context: Repo.Context,
-  registration: Registration | null,
+  registration: {
+    readonly hooks: readonly Pick<RegisteredHook, "name" | "start">[];
+  } | null,
   landing: Acts.Def,
   reader: Reader,
 ): Promise<HookStart[]> {

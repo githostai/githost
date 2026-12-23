@@ -36,6 +36,11 @@ const RUNS_PER_PUSH = 21 * 64;
  * without end. An admin's ways out (removing register.ts, `-o githost.hooks=skip`) register nothing.
  */
 const REGISTERING_PER_DAY = 100;
+/**
+ * Different register.ts files a repository may try a UTC day (pushhooks-try.ts), counted apart from
+ * those it registers, so trying one never keeps a push out. Bounded for the same reason.
+ */
+const TRIED_PER_DAY = 100;
 
 /** Notices and comments one hook may make about one event, or about one commit's builds, at most. */
 const EFFECTS_PER_CAUSE = 50;
@@ -247,4 +252,5 @@ export {
   RUNS_MAX,
   RUNS_PER_PUSH,
   SKIP_OPTION,
+  TRIED_PER_DAY,
 };

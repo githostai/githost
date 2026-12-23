@@ -45,8 +45,17 @@ function charge(
 ): Rate.State {
   const { context, claims } = access;
   const { sql } = context;
+  const called = claims?.kind === "mod" ? claims : undefined;
+  // A trial uses none of its hook's hour, and changes nothing: counted as the hour's first would be.
+  if (mustGo(access, called).trial !== null)
+    return TokenRate.charge(
+      undefined,
+      asked,
+      HOOK_CALL_LIMITS,
+      Math.floor(now / 1000),
+    ).state;
   return context.storage.transactionSync(() => {
-    const run = mustGo(access, claims?.kind === "mod" ? claims : undefined);
+    const run = mustGo(access, called);
     const nowS = Math.floor(now / 1000);
     const { state, next } = TokenRate.charge(
       CallsSql.selectRate(sql, run.hook),
@@ -72,6 +81,17 @@ function signed(access: Repo.ContextAccess, body: string): string {
   return c?.kind === "mod"
     ? `<sub>${mustGo(access, c).line}</sub>\n\n${body}`
     : body;
+}
+
+/** Whether the caller is a trial's hook: what it asks for that isn't a read is stopped (pushhooks-stop.ts). */
+function isTrial(access: Pick<Repo.ContextAccess, "claims" | "context">): boolean {
+  const c = decidingClaims(access.claims);
+  const { entity, sql } = access.context;
+  return (
+    c?.kind === "mod" &&
+    c.repoId === entity.repoId &&
+    (CallsSql.select(sql, c.run, c.attempt)?.trial ?? null) !== null
+  );
 }
 
 /** Whether the caller is a mod's run. */
@@ -100,4 +120,4 @@ function mustOnly<T extends object>(
     });
 }
 
-export { HOOK_CALL_LIMITS, charge, isMod, mustOnly, signed };
+export { HOOK_CALL_LIMITS, charge, isMod, isTrial, mustOnly, signed };
