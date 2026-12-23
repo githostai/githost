@@ -22,6 +22,8 @@ export interface WillStart {
   readonly at: number;
   /** What may be spent; undefined where that wasn't read. */
   readonly spend: string | undefined;
+  /** Nothing limits it, so its reader is offered a budget to give it. */
+  readonly unlimited: boolean;
 }
 
 export interface Waiting {
@@ -43,11 +45,19 @@ export function onWords(
 const leftOf = (b: Budget.State | null): number | null =>
   b === null || b.budget === null ? null : b.budget - b.spent - b.allotted;
 
-/** What it may spend, in micro-dollars left; null: it has no budget. */
-export const spendWords = (left: number | null): string =>
-  left === null
-    ? "It has no budget of its own."
-    : `It can spend ${usdExact(Math.max(0, left) / 1e6)}.`;
+/** What it may spend: what's left of its own budget in micro-dollars, or, with none, whether a person made it. */
+export const spendWords = (
+  login: string,
+  left: number | null,
+  byPerson: boolean,
+): string =>
+  left !== null
+    ? `It can spend ${usdExact(Math.max(0, left) / 1e6)}.`
+    : byPerson
+      ? `Nothing limits what ${shortName(login)} can spend.`
+      : "It has no budget of its own, so it spends from the agents above it.";
+
+const shortName = (login: string): string => login.split("/")[1] ?? login;
 
 /** Those that wait at `ownerId`, the longest waiting first; null where the viewer may not read them. */
 export async function waitingAt(
@@ -98,7 +108,12 @@ export async function waitingAt(
         spend:
           a === undefined || a.spendWithheld
             ? undefined
-            : spendWords(leftOf(a.budget)),
+            : spendWords(w.login, leftOf(a.budget), a.depth === 0),
+        unlimited:
+          a !== undefined &&
+          !a.spendWithheld &&
+          a.depth === 0 &&
+          leftOf(a.budget) === null,
       };
     }),
   };

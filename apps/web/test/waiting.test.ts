@@ -18,8 +18,15 @@ void test("what a waiting agent starts on says who asked", () => {
   );
 });
 
-void test("what it may spend is said, and that it has no budget of its own", () => {
-  assert.equal(spendWords(20_000_000), "It can spend $20.00.");
-  assert.equal(spendWords(-5), "It can spend $0.00.");
-  assert.equal(spendWords(null), "It has no budget of its own.");
+void test("what it may spend is said, and what having no budget means", () => {
+  const said = (left: number | null, byPerson = true) =>
+    spendWords("mona/scout", left, byPerson);
+  assert.equal(said(20_000_000), "It can spend $20.00.");
+  assert.equal(said(-5), "It can spend $0.00.");
+  assert.equal(said(null), "Nothing limits what scout can spend.");
+  // One an agent made spends from whoever is above it.
+  assert.equal(
+    said(null, false),
+    "It has no budget of its own, so it spends from the agents above it.",
+  );
 });
