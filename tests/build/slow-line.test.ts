@@ -2,6 +2,7 @@
 import { strict as assert } from "node:assert";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { after, before, test } from "node:test";
+import { inspect } from "node:util";
 import { type SlowLine, slowLine } from "../../scripts/slow-line.ts";
 
 let echo: Server;
@@ -62,4 +63,16 @@ void test("it goes nowhere else", async () => {
   const [s, answer] = await ask("example.com:443");
   assert.match(answer, /^HTTP\/1\.1 403/);
   s.destroy();
+});
+
+void test("a proxy's address that can't be read isn't quoted", async () => {
+  process.env["HTTPS_PROXY"] = "http://me:made-up-password@:x";
+  try {
+    await assert.rejects(slowLine(to), (error: unknown) => {
+      assert.doesNotMatch(inspect(error), /made-up-password/);
+      return true;
+    });
+  } finally {
+    delete process.env["HTTPS_PROXY"];
+  }
 });

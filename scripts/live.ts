@@ -45,7 +45,13 @@ import {
 } from "playwright-core";
 import { env } from "./env.ts";
 import type { Opened } from "./live-end.ts";
-import { failure, hide, hideProxies, maskOutput } from "./live-secrets.ts";
+import {
+  failure,
+  hide,
+  hideProxies,
+  linesIn,
+  maskOutput,
+} from "./live-secrets.ts";
 import type { Walk } from "./look.ts";
 import { type SlowLine, slowLine } from "./slow-line.ts";
 
@@ -434,7 +440,7 @@ async function run(
   const page = await context.newPage();
   await given.guarded?.();
   page.setDefaultTimeout(30_000);
-  let step = "its start";
+  const steps: { what: string; line: number }[] = [];
   let status: number | undefined;
   let over = false;
   let clock: NodeJS.Timeout | undefined;
@@ -465,7 +471,7 @@ async function run(
           return await given.api(method, path, body);
         },
         step: (what) => {
-          step = what;
+          steps.push({ what, line: linesIn(new Error(), path).at(-1) ?? 0 });
         },
         shot: (name, full = false, of = page) => given.keep(name, full, of),
       }),
@@ -476,9 +482,15 @@ async function run(
       }),
     ]);
   } catch (error) {
+    // A walk's own `finally` may have gone on to a later step: the one that failed began above the failing line.
+    const line =
+      error instanceof Error ? linesIn(error, path).at(-1) : undefined;
+    const step =
+      steps.findLast((s) => line === undefined || s.line <= line) ??
+      steps.at(-1);
     const at = URL.canParse(page.url()) ? new URL(page.url()).pathname : "";
     says(
-      `the walk stopped at "${step}": ${words(error, path)}; the page was ${at}, ${status === undefined ? "with no answer yet" : String(status)}`,
+      `the walk stopped at "${step?.what ?? "its start"}": ${words(error, path)}; the page was ${at}, ${status === undefined ? "with no answer yet" : String(status)}`,
       false,
     );
     if (/ERR_BLOCKED_BY_CLIENT/.test(String(error)))

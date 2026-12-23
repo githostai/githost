@@ -40,6 +40,9 @@ export async function slowLine(to: string): Promise<SlowLine> {
   };
 
   const way = env("HTTPS_PROXY") ?? env("https_proxy");
+  // The address holds a password, and the error for one that can't be read would quote it.
+  if (way !== undefined && !URL.canParse(way))
+    throw new Error("HTTPS_PROXY isn't an address");
   const proxy = way === undefined ? undefined : new URL(way);
   const [host = "", port = "443"] = to.split(":");
   const sockets = new Set<Socket>();
