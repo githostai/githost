@@ -10925,8 +10925,7 @@ jobs:
       const wrong = await b.post(here, { action: "delete", verify: "scratch" });
       expect(
         wrong.status === 303 &&
-          wrong.location!.includes("confirm=delete") &&
-          wrong.location!.includes("failed="),
+          wrong.location!.includes("confirm=delete&typed=scratch#"),
         `wrong name: ${wrong.status} ${wrong.location}`,
       );
       expect(
@@ -11797,7 +11796,7 @@ jobs:
       });
       expect(
         wrong.status === 303 &&
-          wrong.location?.includes("Nothing+was+moved") === true,
+          wrong.location?.includes("to=guild&typed=moving#") === true,
         `a wrong name: ${wrong.status} ${wrong.location}`,
       );
       const moved = await b.post(S, {
