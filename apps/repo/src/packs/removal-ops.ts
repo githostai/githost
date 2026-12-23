@@ -821,6 +821,8 @@ function letGoOf(
     }
   if (freed > 0) StoredSql.addStoredBytes(sql, -freed);
   if (kept) {
+    // Here too, and not only once released: this removal may stop before that.
+    RefsActor.clearTitles(sql);
     ReclaimOps.noteExpired(sql, now);
     ReclaimOps.askReclaim(sql, now);
   }
