@@ -47,7 +47,6 @@ export default async function walk(w: Walk): Promise<void> {
       .locator("#new-comment .reach-row")
       .first()
       .scrollIntoViewIfNeeded();
-    await box.fill("");
   });
 
   for (const key of ["mainfix", "pool"])
@@ -80,6 +79,5 @@ export default async function walk(w: Walk): Promise<void> {
     const row = page.locator(".rf-actions ~ .reach .reach-row").first();
     await row.waitFor();
     await row.scrollIntoViewIfNeeded();
-    await box.fill("");
   });
 }
