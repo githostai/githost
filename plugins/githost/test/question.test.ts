@@ -16,6 +16,7 @@ import {
   Questions,
   Refused,
   register,
+  saidNo,
 } from "../hooks/register.ts";
 import { bareHost } from "./stub.ts";
 
@@ -150,7 +151,8 @@ void test("a no carries the person's words, and is said to be a refusal only onc
   g.answer("q1", { allow: false, words: "Use the test database." });
   assert.deepEqual(await held, {
     behavior: "deny",
-    message: "Use the test database.",
+    message:
+      "Your person said no to this on githost, so none of it was done. They wrote:\nUse the test database.",
   });
   await settled();
   assert.deepEqual(g.over, []);
@@ -211,7 +213,7 @@ void test("two helpers' questions each get their own answer", async () => {
   assert.deepEqual(await b, { behavior: "allow" });
   assert.equal(await waits(a), true);
   g.answer("q1", { allow: false, words: "no" });
-  assert.deepEqual(await a, { behavior: "deny", message: "no" });
+  assert.deepEqual(await a, { behavior: "deny", message: saidNo("no") });
 });
 
 void test("nothing is sent where nobody can be asked, nor where what's said may not leave the computer", async () => {
@@ -376,7 +378,7 @@ void test("word of an answer that comes before the question's id is kept", async
   const g = githost();
   const held = g.step("t1", { command: "x" });
   g.answer("q1", { allow: false, words: "no" });
-  assert.deepEqual(await held, { behavior: "deny", message: "no" });
+  assert.deepEqual(await held, { behavior: "deny", message: saidNo("no") });
 });
 
 void test("a hook that can't go on holding says that only the terminal can answer", async () => {

@@ -8681,6 +8681,51 @@ describe("keep_timers", () => {
 
 describe("carry_question", () => {
   const ID = "0123456789abcdef0123";
+
+  it("asks for a yes that waits for this very step, and hears once that nothing holds a question (githost#918)", async () => {
+    const step = {
+      step: "toolu_2",
+      tool: "Bash",
+      input: '{"command":"make deploy"}',
+      folder: "/srv/harbor",
+    };
+    const w = fakeWorld({
+      account: (s) => ({
+        status: 200,
+        body:
+          s.path === "/questions/use"
+            ? { yes: { id: ID } }
+            : { moved: false, id: ID, held: false, allowed: false },
+      }),
+    });
+    const send = async (args: Record<string, unknown>): Promise<unknown> =>
+      at(
+        (await callTool(w, w.accounts.agent.token, "carry_question", args))
+          .body,
+        "result",
+      );
+    expect(await send({ use: step })).toMatchObject({
+      structuredContent: { yes: { id: ID } },
+    });
+    expect(
+      await send({
+        open: {
+          ...step,
+          digest: "ab".repeat(32),
+          held: false,
+          rule: "Bash(make deploy:*)",
+        },
+      }),
+    ).toMatchObject({ structuredContent: { held: false, allowed: false } });
+    expect(w.repoCalls().map((s) => s.body)).toMatchObject([
+      step,
+      { ...step, held: false, rule: "Bash(make deploy:*)" },
+    ]);
+    expect(await send({ use: step, take: ID })).toMatchObject({
+      isError: true,
+    });
+  });
+
   const question = {
     step: "toolu_1",
     tool: "Bash",
@@ -8725,6 +8770,8 @@ describe("carry_question", () => {
           helper: null,
           live: 7,
           noRule: true,
+          held: true,
+          rule: null,
         },
       ],
       ["POST", "/questions/" + ID + "/take", { live: 7 }],
