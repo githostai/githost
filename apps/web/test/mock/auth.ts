@@ -117,6 +117,7 @@ function ownCodespaces(
       setup: { state: "done" },
       unpushed: null,
       crashes: [],
+      unsaved: null,
       held: null,
       ...rest,
     };
@@ -197,6 +198,12 @@ function ownCodespaces(
           signedIn: false,
           everSignedIn: false,
           setup: { state: "cloning" },
+          unsaved: {
+            since: now - HOUR / 10,
+            savedAt: now - HOUR,
+            stopping: false,
+            keptUp: false,
+          },
         }),
         one(2, "harbor", {
           state: "Available",

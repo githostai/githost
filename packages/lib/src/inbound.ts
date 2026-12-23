@@ -20,6 +20,7 @@ import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import { type DeletedWith, deletedWithOf } from "./codespace-deleted.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
+import { machineUnsavedOf, type MachineUnsaved } from "./machine-unsaved.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { machineUnpushedOf, type MachineUnpushed } from "./machine-unpushed.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
@@ -424,6 +425,16 @@ interface InboundRunnerCodespaceHeldMessage {
   readonly ownerId: number;
   readonly runner: string;
   readonly held: InboundCodespaceHeldBy;
+  readonly at: number;
+}
+
+/** Whether a codespace's disk can be saved changed (the engine's word, by RunnerQueue): the newest by `at` stands. */
+interface InboundRunnerCodespaceUnsavedMessage {
+  readonly kind: "runner/codespace-unsaved";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Null: it's saved again. */
+  readonly unsaved: MachineUnsaved | null;
   readonly at: number;
 }
 
@@ -1250,6 +1261,20 @@ function codespaceHeldByOf(v: unknown): InboundCodespaceHeldBy | undefined {
   return { count: v["count"], names };
 }
 
+/** Is `v` whether a codespace's disk can be saved, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerCodespaceUnsavedMessage(
+  v: unknown,
+): v is InboundRunnerCodespaceUnsavedMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/codespace-unsaved" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["unsaved"] === null || machineUnsavedOf(v["unsaved"]) !== undefined) &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` whom a codespace's Stop holds, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerCodespaceHeldMessage(
   v: unknown,
@@ -1486,6 +1511,7 @@ export type {
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerCodespaceMessage as RunnerCodespaceMessage,
   InboundRunnerCodespaceHeldMessage as RunnerCodespaceHeldMessage,
+  InboundRunnerCodespaceUnsavedMessage as RunnerCodespaceUnsavedMessage,
   InboundCodespaceHeldBy as CodespaceHeldBy,
   InboundRunnerLinkMessage as RunnerLinkMessage,
   RunnerLinkStopped,
@@ -1548,6 +1574,7 @@ export {
   isRunnerMachineMessage,
   isRunnerCodespaceMessage,
   isRunnerCodespaceHeldMessage,
+  isRunnerCodespaceUnsavedMessage,
   codespaceHeldByOf,
   isRunnerLinkMessage,
   isRunnerSaidMessage,

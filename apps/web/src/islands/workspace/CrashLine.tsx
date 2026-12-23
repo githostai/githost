@@ -3,17 +3,9 @@
 // and other browsers, until they put it away.
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import { useEffect, useState, type ReactNode } from "react";
+import { clockWords } from "../../lib/clock-words";
 import { machineUrl, type Whose } from "../../lib/machine-view";
 import { Ico } from "./Ico.tsx";
-
-/** A time as its reader says it: the hour, and the day too unless it's today. */
-function when(at: number, now: Date): string {
-  const d = new Date(at);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === now.toDateString()
-    ? time
-    : `${time} on ${d.toLocaleDateString([], { month: "long", day: "numeric" })}`;
-}
 
 export function CrashLine(props: {
   whose: Whose;
@@ -61,11 +53,11 @@ export function CrashLine(props: {
           {crashes.length > 1
             ? ` ${String(crashes.length)} times, last`
             : ""}{" "}
-          at {when(last.at, now)}.
+          at {clockWords(last.at, now)}.
         </b>{" "}
         {last.savedAt === null
           ? "It hadn't been saved yet, so it started afresh, and what was in it is gone."
-          : `Its files are as they were at ${when(last.savedAt, now)}. What was written to them after that is gone.`}
+          : `Its files are as they were at ${clockWords(last.savedAt, now)}. What was written to them after that is gone.`}
         {failed && " That wasn't put away. Try again."}
       </p>
       <button

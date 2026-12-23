@@ -7,6 +7,7 @@
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import type { ImageAsked } from "@githost/lib/devcontainer";
 import type { MachineCrash } from "@githost/lib/machine-crash";
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
   Fragment,
@@ -59,6 +60,7 @@ import { ENDING, useFollowing } from "./Following.tsx";
 import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { CrashLine } from "./workspace/CrashLine.tsx";
+import { UnsavedLine } from "./workspace/UnsavedLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
@@ -99,6 +101,8 @@ interface Props {
   limited?: LimitSeen | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
   crashes?: readonly MachineCrash[] | undefined;
+  /** Their own codespace's disk can't be saved now; null: it can. */
+  unsaved?: MachineUnsaved | null | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
@@ -1318,6 +1322,7 @@ function Open({
   imageMissing,
   limited: limitedFirst,
   crashes = [],
+  unsaved = null,
   agents = [],
   codespaceName,
   limitedAt: limitedAtFirst,
@@ -1553,6 +1558,9 @@ function Open({
             crashes={crashes}
             starts={starts}
           />
+          {up.kind === "up" && (
+            <UnsavedLine whose={whose} short={short} unsaved={unsaved} />
+          )}
         </div>
       )}
       {whose.codespace !== undefined && up.kind === "up" && (

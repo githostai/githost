@@ -357,6 +357,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/unsaved",
+    accepts: [runner],
+    subrequests: 1,
+    summary:
+      "A codespace's disk can't be saved, or is again (`unsaved`, as of `at`): its person's Account hears it (one send). 204; 400 for any other machine. The engine's alone.",
+    rows: { read: 10, written: 0 },
+  },
+  {
     aspect: "sessions",
     method: "POST",
     path: "/ended",

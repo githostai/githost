@@ -76,6 +76,8 @@ class World {
   reports: unknown[] = [];
   /** When each end said its container ran. */
   ran: { start: unknown; from: unknown; to: unknown }[] = [];
+  /** What was said of a disk that can't be saved, and that it's saved again. */
+  saidUnsaved: unknown[] = [];
   /** Each hour's charge while it runs. */
   charged: unknown[] = [];
   work = { open_jobs: 0, sessions: [] as { state: string }[] };
@@ -190,6 +192,16 @@ class World {
               const rest = Object.fromEntries(body);
               this.reports.push(rest);
             });
+          if (
+            pathname === "/api/runner/unsaved" &&
+            !this.away.has(pathname) &&
+            !this.closed
+          )
+            void request
+              .json()
+              .then((sent: unknown) =>
+                this.saidUnsaved.push(Reflect.get(Object(sent), "unsaved")),
+              );
           if (pathname === "/api/runner/ran")
             void request
               .json()
@@ -1121,6 +1133,55 @@ void describe("an agent's container", () => {
     await agents.life.boot(OF);
     for (let i = 0; i <= every; i++) await agents.tick();
     assert.deepEqual(agents.slept, []);
+  });
+
+  void it("says when a codespace's disk can't be saved, once as each changes, and when it is again", async () => {
+    const w = await ownUp();
+    w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
+    const every = Life.SAVE_EVERY_MS / Life.CHECK_MS;
+    for (let i = 1; i < every; i++) await w.tick();
+    const savedAt = w.now;
+    w.savedAt = savedAt - Life.SAVE_EVERY_MS;
+    w.unsaved = "Cloudflare is away";
+    await w.tick();
+    const since = w.now;
+    await settle();
+    // One failure is nothing to say; the next check's is.
+    assert.deepEqual(w.saidUnsaved, []);
+    w.away.add("/api/runner/unsaved");
+    await w.tick();
+    await settle();
+    assert.deepEqual(w.saidUnsaved, []);
+    // githost didn't take it, so it's said again, and then no more.
+    w.away.clear();
+    await w.tick();
+    await w.tick();
+    await settle();
+    const said = { since, saved_at: w.savedAt, stopping: false };
+    assert.deepEqual(w.saidUnsaved, [{ ...said, kept_up: false }]);
+    w.unsaved = null;
+    await w.tick();
+    await w.tick();
+    await settle();
+    assert.deepEqual(w.saidUnsaved.slice(1), [null]);
+  });
+
+  void it("says at the first failure that a codespace asked to stop hasn't, and after an hour that it's kept up", async () => {
+    const w = await ownUp();
+    w.unsaved = "Cloudflare is away";
+    await w.life.askStop("stopped");
+    await settle();
+    const stopping = { since: w.now, saved_at: null, stopping: true };
+    assert.deepEqual(w.saidUnsaved, [{ ...stopping, kept_up: false }]);
+    for (let i = 0; i < Life.KEPT_UP_MS / Life.CHECK_MS + 5; i++)
+      await w.tick();
+    await settle();
+    assert.deepEqual(w.saidUnsaved.slice(1), [{ ...stopping, kept_up: true }]);
+    w.unsaved = null;
+    await w.tick();
+    await settle();
+    assert.deepEqual(w.saidUnsaved.slice(2), [null]);
+    assert.deepEqual(w.signals, [15]);
   });
 
   void it("says when a codespace stopped by itself and when its files are from, and not when it was asked to", async () => {

@@ -5,6 +5,7 @@ import { isCodespaceShut } from "@githost/lib/codespace-shut";
 import * as Inbound from "@githost/lib/inbound";
 import { cannotStartOf } from "@githost/lib/cannot-start";
 import { machineSetupOf } from "@githost/lib/machine-setup";
+import { machineUnsavedOf } from "@githost/lib/machine-unsaved";
 import { agentFoldersOf } from "@githost/lib/agent-folders";
 import { machineUnpushedOf } from "@githost/lib/machine-unpushed";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
@@ -54,6 +55,7 @@ import {
   type JobSpec,
   type KeptWork,
   type EndedBody,
+  type UnsavedBody,
   type RenewedOld,
   type Ran,
   type Report,
@@ -815,6 +817,16 @@ function parseEnded(body: Json): EndedBody {
   return body.ran === undefined ? ended : { ...ended, ran: parseRan(body.ran) };
 }
 
+/** `POST /unsaved`. */
+function parseUnsaved(body: Json): UnsavedBody {
+  const at: unknown = Reflect.get(body, "at");
+  const said: unknown = Reflect.get(body, "unsaved");
+  const unsaved = said === null ? null : machineUnsavedOf(said);
+  return isCount(at) && unsaved !== undefined
+    ? { at, unsaved }
+    : contract("at is a time in ms, and unsaved says how, or null");
+}
+
 function crashOf(crash: unknown): EndedBody["crash"] {
   if (crash === undefined) return undefined;
   const savedAt: unknown = Reflect.get(Object(crash), "savedAt");
@@ -861,6 +873,7 @@ export {
   parseCodespace,
   parseDef,
   parseEnded,
+  parseUnsaved,
   parseEnqueue,
   parseKeep,
   parseReport,
