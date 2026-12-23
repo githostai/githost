@@ -3996,7 +3996,7 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     std::fs::create_dir_all(r.home.join("agents/cz")).unwrap();
     std::fs::write(
         r.home.join("agents/cz/.fake-claude.json"),
-        json!({ "idleMs": 800 }).to_string(),
+        json!({ "idleMs": 4_000 }).to_string(),
     )
     .unwrap();
     fake.push_job(
@@ -4006,7 +4006,8 @@ fn a_wake_after_a_copy_that_wrote_nothing_resumes_the_conversation_it_copied() {
     assert_eq!(a["ok"], true, "{a}");
     let first = a["native_id"].as_str().unwrap().to_string();
     let asleep = |n: usize| {
-        for _ in 0..300 {
+        // A copy that says nothing and is gone before it's ever listed counts as coming up for a minute.
+        for _ in 0..900 {
             let told = fake
                 .calls("/api/runner/sessions/s-cz-1/state")
                 .iter()
