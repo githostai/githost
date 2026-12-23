@@ -202,7 +202,7 @@ const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "de
 const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
-<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin}>
+<ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs} asks={toBegin} keepsUp={inHeader}>
   <AgentHeader slot="header" {...head} tokens={null} level={2} />
   {toBegin && <p class="sr-only" role="status" data-live-say={short}></p>}
   <div class="ss">

@@ -408,33 +408,6 @@ export const WAITS_FOR_PLACE =
   "As many of its owner's agents are running as may at once. It starts by itself when one finishes or is stopped";
 
 /**
- * An agent's header's state and word for its current session's state alone, as its conversation follows
- * it (islands/Transcript.tsx): agentState's words, without the reasons a later read has.
- */
-export function agentWord(
-  session: string,
-  resting: boolean,
-): {
-  readonly state: string;
-  readonly label?: string;
-} {
-  if (resting) return { state: "done" };
-  switch (session) {
-    case "running":
-    case "starting":
-    case "unheard":
-      return { state: "running", label: "Working" };
-    case "asleep":
-    case "stopping":
-      return { state: "done" };
-    case "ended":
-      return { state: "none", label: "Session ended" };
-    default:
-      return { state: session };
-  }
-}
-
-/**
  * Since when a session that's up has been between turns, as its plugin said at its last turn's end; null
  * while it's in one, or where nothing has said. What was said before it last came up is the turn before
  * that: whatever brought it up is on its way to it.

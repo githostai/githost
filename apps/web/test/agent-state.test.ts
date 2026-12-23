@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   agentState,
-  agentWord,
   offOf,
   offWords,
   restingSince,
@@ -521,11 +520,6 @@ void test("another session's turn says nothing of this one", () => {
     gone: null,
   });
   assert.equal(s.label, "Working");
-});
-
-void test("a conversation followed live turns from working to resting and back", () => {
-  assert.equal(agentWord("running", false).label, "Working");
-  assert.equal(agentWord("running", true).state, "done");
 });
 
 void test("a message it hasn't heard says it's on its way while it wakes", () => {

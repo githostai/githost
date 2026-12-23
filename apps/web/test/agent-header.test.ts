@@ -48,6 +48,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
     claudeLogin: null,
   },
   goal: null,
+  goalKnown: true,
   halt: null,
   unavailable: false,
   retired: null,
@@ -94,7 +95,10 @@ void test("says who stopped it and when to whoever is told", () => {
 });
 
 void test("a retired agent reads Retired, stopped or not", () => {
-  assert.equal(seen({ unavailable: true, retired: {} }).state.label, "Retired");
+  assert.equal(
+    seen({ unavailable: true, retired: { at: 3 } }).state.label,
+    "Retired",
+  );
 });
 
 /** Its last session, ended by ada at 1,000. */
@@ -347,6 +351,8 @@ void test("its box says when it reads what's written: working, resting, and noth
   const held = {
     words: { head: "Waiting", line: "" },
     yours: true,
+    who: "ada",
+    nobodys: false,
     didnt: false,
   };
   assert.equal(
@@ -824,11 +830,19 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
     yourLogin: false,
   };
   assert.equal(
-    seen({ goal: {}, neverRan: true, sessions }).state.label,
+    seen({
+      goal: { state: "working", stateAt: 1, setBy: "ada" },
+      neverRan: true,
+      sessions,
+    }).state.label,
     "Not started",
   );
   // Its sessions let go since, it did run.
-  assert.equal(seen({ goal: {}, sessions }).state.label, undefined);
+  assert.equal(
+    seen({ goal: { state: "working", stateAt: 1, setBy: "ada" }, sessions })
+      .state.label,
+    undefined,
+  );
 });
 
 void test("writing to an agent that has never been at work starts it, and the box says so before it's sent (githost#813)", () => {

@@ -24,6 +24,7 @@ import {
 import {
   agentState,
   atRest,
+  fundedRecently,
   needsAWay,
   offOf,
   restingSince,
@@ -34,7 +35,14 @@ import {
 } from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestClause, RestShown } from "./rest-words";
-import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
+import type {
+  AgentHalt,
+  AgentProfile,
+  AgentRetired,
+  ProfileSessions,
+} from "./profile";
+import type { Stands } from "@githost/lib/standing";
+import { standsHere } from "./stands.ts";
 import { wokenWhen } from "./woken-from.ts";
 
 /** What the header needs of the agent, from auth's page read and its keys. */
@@ -50,7 +58,12 @@ export interface HeaderFacts extends Pick<
   | "may"
   | "uses"
 > {
-  readonly goal: object | null;
+  readonly goal: Pick<
+    NonNullable<AgentProfile["goal"]>,
+    "state" | "stateAt" | "setBy"
+  > | null;
+  /** Whether the viewer is told of its goal: false, `goal` is null and says nothing. */
+  readonly goalKnown: boolean;
   /** It has never had a session here, one since let go included; false where that isn't the viewer's to know. */
   readonly neverRan: boolean;
   /**
@@ -65,7 +78,7 @@ export interface HeaderFacts extends Pick<
   readonly halt: Pick<AgentHalt, "at" | "by"> | null;
   /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
   readonly unavailable: boolean;
-  readonly retired: object | null;
+  readonly retired: Pick<AgentRetired, "at"> | null;
   /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
   readonly resting: RestShown | null;
   /** A start held on its person, from its sessions' list (auth's `held`, as its home's row says it); null for none. */
@@ -86,6 +99,8 @@ export interface HeaderFacts extends Pick<
 
 /** The header's props, and what its page weighs its own acts by. */
 export interface AgentHead {
+  /** How it is and what it needs, as everywhere else (lib's standing.ts): the word in its header. */
+  readonly stands: Stands<string>;
   /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   /**
@@ -327,7 +342,44 @@ export function headerOf(
         : a.unbegun && !gone
           ? { ...own, unbegun: true as const }
           : own);
+  const { goal } = a;
+  const wrote = at.sentAt ?? null;
+  const stands = standsHere(
+    {
+      retired: a.retired,
+      revoked: a.revoked,
+      unavailable,
+      halt,
+      personLeft,
+      goal:
+        goal === null
+          ? a.goalKnown
+            ? null
+            : undefined
+          : {
+              state: goal.state,
+              setBy: goal.setBy,
+              since: goal.stateAt,
+            },
+      resting: a.resting,
+      sessions: sessions === null ? null : { live, newest, budget },
+      neverRan: a.neverRan || a.unbegun,
+      lost: a.lost,
+      held,
+      wakingSince:
+        state?.at ?? (fundedRecently(at.fundedAt, at.now) ? at.fundedAt : null),
+      // What the page has of it: a message to it since its turn ended with its goal not done.
+      writtenSince:
+        wrote !== null && goal !== null && wrote >= goal.stateAt
+          ? true
+          : undefined,
+      person: a.chain.at(-1) ?? a.creator,
+      viewer: viewer.login,
+    },
+    at.now,
+  );
   const head = {
+    stands,
     login,
     short,
     name:
@@ -654,6 +706,10 @@ export interface HeldShown {
   readonly words: HeldWords;
   /** It waits on the viewer: their own computer is off. */
   readonly yours: boolean;
+  /** Whom it waits for, by login: null where that's nobody the viewer is told of. */
+  readonly who: string | null;
+  /** It waits for room, or for a setup to end, which is nobody's to give. */
+  readonly nobodys: boolean;
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
   /** The codespace its line names, linked where the next step is taken: its own page, on its terminal. */
@@ -693,6 +749,8 @@ export function heldOf(
           mine,
         }),
         yours: mine,
+        who: r.owner,
+        nobodys: false,
         didnt: false,
       };
     if (r.cannotStart !== null)
@@ -704,6 +762,8 @@ export function heldOf(
           mine,
         }),
         yours: mine,
+        who: r.owner,
+        nobodys: false,
         didnt: false,
       };
     if (r.sessions.length >= r.capacity)
@@ -717,6 +777,8 @@ export function heldOf(
           back: live.resumes !== null,
         }),
         yours: false,
+        who: null,
+        nobodys: true,
         didnt: false,
         ...(live.resumes === null ? {} : { elsewhere: "githost" }),
       };
@@ -744,6 +806,8 @@ export function heldOf(
       r !== undefined && r.owner === viewer,
     ),
     yours: false,
+    who: null,
+    nobodys: false,
     didnt: true,
   };
 }
@@ -771,12 +835,17 @@ export function askedOf(
     person,
     mine,
   });
-  if (machine === null) return { words, yours: false, didnt: false };
+  const nobodys = asksNobody(held.reason);
+  // An organization's computer waits for nobody in particular, so for nobody by name.
+  const who = !nobodys && (mine || machine === null) ? person : null;
+  if (machine === null)
+    return { words, yours: false, who, nobodys, didnt: false };
   const name = machine.displayName;
   return {
     words,
-    // Room is nobody's to give, and a setup ends by itself.
-    yours: mine && !asksNobody(held.reason),
+    yours: mine && !nobodys,
+    who,
+    nobodys,
     didnt: false,
     ...(held.reason === "limit" ? { limited: true } : {}),
     ...(mine && held.reason === "locked" ? { putBack: machine } : {}),
