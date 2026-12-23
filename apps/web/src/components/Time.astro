@@ -8,7 +8,7 @@
  *
  * @example <Time at={c.author.at} />
  */
-import { clock, dayAndTime, iso, lasting, longDate, moment, momentDay, relative, relativeWords, running, timeOfDay } from "../lib/format";
+import { clock, dayAndTime, dayHeading, iso, lasting, longDate, moment, momentDay, relative, relativeWords, running, timeOfDay } from "../lib/format";
 interface Props {
   /** Milliseconds since the epoch. */
   at: number;
@@ -19,10 +19,11 @@ interface Props {
   /** "moment": the moment written out ("Dec 15, 2026, 10:02 AM PST"), where it's the page's subject. */
   /** "clock": the time of day ("10:02 AM PST"), for a moment within the hour or so. */
   /** "time": the time of day alone ("10:02 AM"), under a heading that says its day; the zone is in its title. */
+  /** "day": the day as a heading says it ("Today", "Yesterday", "Dec 20"), over rows that say their "time". */
   /** "day-time": the day and the time of day ("Dec 31 at 4:00 PM"), for a moment days off that a sentence turns on. */
   /** "lasting": how long it has gone on ("for 14 hours"), for a state that still holds. */
   /** "running": how long it has run so far ("1 m 05 s"), counting each second, only where the page hears that it ended. */
-  format?: "relative" | "lasting" | "running" | "long" | "words" | "date" | "moment" | "clock" | "time" | "day-time";
+  format?: "relative" | "lasting" | "running" | "long" | "words" | "date" | "moment" | "clock" | "time" | "day" | "day-time";
 }
 const { at, verb, format = "relative" } = Astro.props;
 const text =
@@ -34,8 +35,10 @@ const text =
   : format === "running" ? running(at)
   : format === "words" ? relativeWords(at)
   : format === "date" ? momentDay(at)
+  : format === "day" ? dayHeading(at)
   : format === "day-time" ? dayAndTime(at)
   : relative(at);
-const title = verb === undefined ? moment(at) : `${verb} ${moment(at)}`;
+// A heading's moment is only its first row's: its day is what it says.
+const title = format === "day" ? longDate(at) : verb === undefined ? moment(at) : `${verb} ${moment(at)}`;
 ---
 <time datetime={iso(at)} title={title} data-f={format} data-v={verb}>{text}</time>

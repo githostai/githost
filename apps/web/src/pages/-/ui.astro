@@ -55,7 +55,7 @@ import PeopleSheet from "../../components/collab/PeopleSheet.astro";
 import ReviewForm from "../../components/collab/ReviewForm.astro";
 import Layout from "../../layouts/Layout.astro";
 import type { CheckRun, Commit, DiffFile, GitEvent, LogEntry, RepoDetail } from "../../lib/api";
-import { commitPath, repoPath } from "../../lib/format";
+import { commitPath, currentZone, repoPath } from "../../lib/format";
 import { builder, events, foldedPushes, merges, peopleGroups, pull, reactions, reader, rhea, sam, writer } from "../../lib/ui-samples";
 import { roadmapSample } from "../../lib/ui-samples-roadmap";
 import RoadmapLayout from "../../components/projects/RoadmapLayout.astro";
@@ -421,9 +421,9 @@ const iconNames = Object.keys(ICONS) as IconName[];
     <section id="feed" aria-labelledby="feed-h" class="stack">
       <h2 id="feed-h">Feed</h2>
       <p class="muted"><code>ActivityFeed</code> (an island with <code>live</code>; rendered once on the server without it):</p>
-      <ActivityFeed initial={[...feedEvents].reverse()} cursor="" />
+      <ActivityFeed initial={[...feedEvents].reverse()} cursor="" zone={currentZone()} />
       <p class="muted">On an identity's own page (<code>agent="builder-7"</code>):</p>
-      <ActivityFeed initial={[...feedEvents].reverse().slice(0, -2)} cursor="" agent="builder-7" />
+      <ActivityFeed initial={[...feedEvents].reverse().slice(0, -2)} cursor="" zone={currentZone()} agent="builder-7" />
     </section>
 
     <section id="feedback" aria-labelledby="feedback-h">
