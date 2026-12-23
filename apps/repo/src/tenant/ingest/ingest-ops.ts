@@ -63,6 +63,7 @@ import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
 import * as RecoveredOps from "./recovered-ops.ts";
 import * as RetiredSql from "../listing/retired-sql.ts";
 import * as SpendOps from "../listing/spend-ops.ts";
+import * as Spent from "../spent/spent.ts";
 import * as MachineTimeActor from "../machine-time/machine-time-actor.ts";
 import * as IngestSql from "./ingest-sql.ts";
 import * as Ingest from "./ingest.ts";
@@ -197,6 +198,20 @@ function queueOf(v: unknown): Reviews.Queue | null | undefined {
     isInt(v.enqueuedAt)
     ? { base: v.base, seq: v.seq, state: v.state, enqueuedAt: v.enqueuedAt }
     : undefined;
+}
+
+/** What a spend went to; undefined when it doesn't read. Told before githost said it, there's none. */
+function spentOnOf(v: unknown): Spent.On[] | undefined {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > Spent.MAX_TOLD) return undefined;
+  const out: Spent.On[] = [];
+  for (const o of v) {
+    if (!isObject(o) || !isStr(o.goal) || o.goal.length > Spent.MAX_GOAL)
+      return undefined;
+    if (!isInt(o.microUsd) || o.microUsd < 0) return undefined;
+    out.push({ goal: o.goal, microUsd: o.microUsd });
+  }
+  return out;
 }
 
 /** A cause's and an about id's longest. */
@@ -511,7 +526,8 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
-    case "account/spend":
+    case "account/spend": {
+      const on = spentOnOf(v.on);
       return isInt(v.accountId) &&
         isInt(v.spent) &&
         v.spent >= 0 &&
@@ -521,7 +537,8 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.exhaustedAt) &&
         isInt(v.own) &&
         v.own >= 0 &&
-        isIntOrNull(v.ownSince)
+        isIntOrNull(v.ownSince) &&
+        on !== undefined
         ? {
             ...base,
             type: v.type,
@@ -532,8 +549,10 @@ function parseEvent(v: unknown): StreamEvent | null {
             exhaustedAt: v.exhaustedAt,
             own: v.own,
             ownSince: v.ownSince,
+            on,
           }
         : null;
+    }
     case "account/machine": {
       const m: unknown = v.machine;
       if (!isInt(v.accountId)) return null;
@@ -1098,6 +1117,7 @@ function applyEvent(
             exhaustedAt: e.exhaustedAt,
             own: e.own,
             ownSince: e.ownSince,
+            on: e.on,
           },
           e.at,
         )

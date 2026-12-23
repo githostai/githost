@@ -1346,24 +1346,21 @@ void describe("server rendering", () => {
     assert.ok(page.indexOf('class="ah-name"') < page.indexOf('id="on-h"'));
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /<dt[^>]*>Session<\/dt><dd[^>]*>started by/);
-    // What it may use: a row under its goal, then under More each key with Change (its own page),
-    // and Remote Control with Turn off, which asks first.
+    // What it may use: a row under its goal, then under What it may do each key, with its own page and
+    // Take away…; and under More, Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas</,
+      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas\. <a href="\/agents\/ada\/builder-1#may-keys"/,
     );
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/2" aria-label="Change TILE_CDN_TOKEN in acceptance\/atlas"[^>]*>Change<\/a>/,
+      /href="\/acceptance\/atlas\/settings\/keys\/2\?confirm=take&(?:amp;|#38;)?agent=\d+#take"[^>]*aria-label="Take away… TILE_CDN_TOKEN, in acceptance\/atlas, from builder-1"/,
     );
-    assert.match(
-      page,
-      /given by you<span class="ah-key-when"[^>]*> · last used/,
-    );
+    assert.match(page, /Given by you ·\s+Last used/);
     // And a way to give it another, in the repository its goal is in: Save a key, for this agent.
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…<\/a><span class="ah-key-when"[^>]*> in acceptance\/atlas</,
+      /href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…/,
     );
     assert.match(
       page,
@@ -2202,6 +2199,53 @@ void describe("server rendering", () => {
     assert.notEqual(stop.status, 200);
   });
 
+  void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
+    const headers = { cookie: `githost_session=${SESSION}` };
+    // Home and the Agents page lead to it.
+    for (const from of ["/", "/agents"])
+      assert.match(
+        await (await fetch(`${base}${from}`, { headers })).text(),
+        /href="\/agents\/spend"/,
+        from,
+      );
+    const page = async (q: string) => {
+      const res = await fetch(`${base}/agents/spend${q}`, { headers });
+      assert.equal(res.status, 200, q);
+      return res.text();
+    };
+    const week = await page("?mine=1");
+    assert.match(week, /\$20\.00 <span[^>]*>in the last 7 days, /);
+    // Seven bars, today's last; the agent by name, how much of it all, and the issue it was on.
+    assert.equal(week.match(/class="sd-day/g)?.length, 7);
+    assert.match(week, /href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a>/);
+    assert.match(week, /\$12\.00 <span[^>]*>60%<\/span>/);
+    assert.match(
+      week,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
+    );
+    // One removed since still counts, a goal's words are words, and the rest says it's the rest.
+    assert.match(
+      week,
+      /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
+    );
+    assert.match(week, /Tidy the &lt;docs/);
+    assert.match(
+      week,
+      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+    );
+    assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
+    assert.match(week, /No goal set/);
+    assert.match(week, /Goal not recorded: /);
+    // Today has no bars; an organization that isn't hers to answer for has no page.
+    const today = await page("?mine=1&days=1");
+    assert.match(today, /today so far/);
+    assert.doesNotMatch(today, /class="sd-day/);
+    assert.equal(
+      (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
+      404,
+    );
+  });
+
   void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     // The Agents page leads to it.
@@ -2325,7 +2369,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/signin?next=%2Frepos");
     // Your agents' pages under /agents/, beside the agents' public profiles, ask you to sign in too.
-    for (const path of ["/agents/stopped", "/agents/tree"]) {
+    for (const path of ["/agents/spend", "/agents/stopped", "/agents/tree"]) {
       const mine = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(mine.status, 303, path);
       assert.equal(
@@ -9456,7 +9500,7 @@ void describe("server rendering", () => {
     // scout's direct grant, limited to feature branches; builder-1's and hopper's invitations;
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
-    assert.match(page, /limited to <span[^>]*>branches under feature\/</);
+    assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
@@ -9563,6 +9607,11 @@ void describe("server rendering", () => {
       /class="sheet-group-h"[^>]*>Write<[\s\S]*grace<\/a>[\s\S]*?Through the <a[^>]*>core<\/a> team/,
     );
     assert.doesNotMatch(page, /aria-label="Remove grace's access"/);
+    // The heading says what they can do; a row says only what's narrower than that.
+    const teamsFrom = page.indexOf('id="teams-h"');
+    assert.ok(teamsFrom > 0);
+    assert.doesNotMatch(page.slice(0, teamsFrom), /pushes to any branch/);
+    assert.match(page.slice(0, teamsFrom), />\s*Limited to </);
     // One of them, by name, and nobody else.
     const found = await get(
       "/acceptance/atlas/settings/access?find=acceptance%2Fscout",
