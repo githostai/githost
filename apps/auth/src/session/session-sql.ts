@@ -4,6 +4,7 @@
 // statement reads by a key or an index; the list is a page, and a start moves PRUNE_SESSIONS at most
 // to the past (SessionPast).
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type {
@@ -53,6 +54,7 @@ import activityStarted0002 from "../../migrations/session-activity-waits/0002-st
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import past0001 from "../../migrations/session-past/0001-past.sql";
+import failedTurn0001 from "../../migrations/session-failed-turn/0001-failed-turn.sql";
 import setup0001 from "../../migrations/session-setup/0001-setup.sql";
 import wakeAgain0001 from "../../migrations/session-wake-again/0001-wake-again.sql";
 import pruned0001 from "../../migrations/session-pruned/0001-gone.sql";
@@ -186,6 +188,13 @@ const fromMigrations: readonly Migration[] = [
   },
   // How its machine's setup went (githost#569, githost#314): columns of Session, after session-wake-again.
   { aspect: "session-setup", version: 1, name: "setup", sql: setup0001 },
+  // How its last turn failed while it's still up (githost#915): a column of Session, after session-wake-again.
+  {
+    aspect: "session-failed-turn",
+    version: 1,
+    name: "failed-turn",
+    sql: failedTurn0001,
+  },
   // What went with its codespace when that was deleted (githost#860): a column of Session, after session-wake-again.
   {
     aspect: "session-deleted-with",
@@ -235,7 +244,7 @@ const COLUMNS =
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
   "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, activityStarted, metered, " +
-  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, offlineAt";
+  "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy, asking, retiredWork, leftAt, wakeAgainAt, deletedWith, setup, questionSince, failedTurn, offlineAt";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
 const SELECT =
@@ -838,7 +847,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1048,6 +1057,8 @@ function moveSession(
           ? "stoppingAt = coalesce(stoppingAt, ?), stopsBy = coalesce(stopsBy, ?), "
           : "") +
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
+        // How its last turn failed is of the session while it's up: asleep, wakeRefused says it.
+        (to === before.state ? "" : "failedTurn = NULL, ") +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
@@ -1858,6 +1869,24 @@ function setRemoteControlLink(
   );
 }
 
+/** Note how a running session's last turn failed, or that it's past that: whether that's new to it. */
+function setFailedTurn(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  failed: SessionFailedTurn | null,
+): boolean {
+  const said = failed === null ? null : JSON.stringify(failed);
+  return (
+    sql.exec(
+      "UPDATE Session SET failedTurn = ? WHERE accountId = ? AND id = ? AND failedTurn IS NOT ?",
+      said,
+      ref.accountId,
+      ref.id,
+      said,
+    ).rowsWritten > 0
+  );
+}
+
 /** Note how its machine's setup went, or that there's nothing to say. */
 function setSetup(
   sql: SqlStorage,
@@ -2558,6 +2587,7 @@ export {
   everRan,
   setAsking,
   setSetup,
+  setFailedTurn,
   setSetupTold,
   setQuestionSince,
   machineAskIn,

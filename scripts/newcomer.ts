@@ -9,11 +9,7 @@
 // It makes two folders in <folder>. `desk` is all the newcomer needs, and all they're told of: `node b.ts <what>`, after
 // which `screen.png` is the window. `trail` is yours: a picture of every step, and steps.txt with when each was taken.
 // LOOK_PHONE=1 gives a phone's window, worked by `tap`. `node b.ts bye` in the desk ends it, and so do 90 minutes.
-//
-//   look · click X Y · double X Y · right X Y · hover X Y · drag X Y X2 Y2 · scroll X Y AMOUNT · type <words> ·
-//   key <Enter, ControlOrMeta+s, …> · wait SECONDS · back · close (this tab)
-//
-// On a phone: look · tap X Y · scroll X Y AMOUNT · type <words> · key Enter · wait SECONDS · back · close (this tab).
+// `node b.ts help` lists what they can do, which is `STEPS` below. A phone has `tap` in place of a pointer's own.
 // No keyboard comes up over the page, as a real phone's would.
 //
 // "Somebody new to it" in docs/contributing/checking-pages.md says how to ask one, and what to make of what they say.
@@ -32,6 +28,14 @@ import type { Walk } from "./look.ts";
 
 export const minutes = 90;
 
+const EITHER =
+  "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, close (this tab)";
+/** What a newcomer can do in the window, with a pointer and on a phone. */
+const STEPS = {
+  pointer: `look, click X Y, double X Y, right X Y, hover X Y, drag X Y X2 Y2, ${EITHER}. Keys go together as ControlOrMeta+s.`,
+  phone: `look, tap X Y, ${EITHER}`,
+};
+
 // tests/ui has its own config, with the DOM lib: imported by a name tsc doesn't follow, as scripts/look.ts does.
 interface Capture {
   capture: (page: Page) => Promise<Buffer>;
@@ -46,7 +50,7 @@ const firstLine = (e: unknown): string =>
     .split("\n", 1)
     .join("")
     .replace(/(https?:\/\/[^\s?#"]+)[?#][^\s"]*/g, "$1")
-    .slice(0, 200);
+    .slice(0, 400);
 
 export default async function newcomer({
   page: first,
@@ -108,8 +112,10 @@ export default async function newcomer({
         await page.mouse.move(x2 ?? 0, y2 ?? 0, { steps: 8 });
         return await page.mouse.up();
       case "scroll":
+        if (x2 === undefined || Number.isNaN(x2))
+          throw new Error("scroll how far? Give X, Y and an amount");
         await page.mouse.move(...at());
-        return await page.mouse.wheel(0, x2 ?? 0);
+        return await page.mouse.wheel(0, x2);
       case "type":
         return await page.keyboard.type(a.join(" "), { delay: 35 });
       case "key":
@@ -135,7 +141,9 @@ export default async function newcomer({
         return await page.bringToFront();
       }
       default:
-        throw new Error(`there's no "${what}"`);
+        throw new Error(
+          `${what === "help" ? "" : `there's no "${what}". `}The steps are: ${STEPS[phone ? "phone" : "pointer"]}`,
+        );
     }
   };
 

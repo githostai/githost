@@ -173,6 +173,57 @@ pub fn pack(objects: &[Obj]) -> Result<(Vec<u8>, Vec<u8>), String> {
     Ok((out, index))
 }
 
+/// One object as a pack holds it, whole: its header, then its bytes compressed.
+pub fn pack_entry(kind: gix_object::Kind, data: &[u8]) -> Result<Vec<u8>, String> {
+    use gix_pack::data::{entry::Header, output};
+    let count = output::Count::from_data(HASH.null(), None);
+    let e = output::Entry::from_data(&count, &gix_object::Data::new(data, kind, HASH), gix_zlib::Compression::BEST_SPEED).map_err(err)?;
+    let header = match kind {
+        gix_object::Kind::Commit => Header::Commit,
+        gix_object::Kind::Tree => Header::Tree,
+        gix_object::Kind::Blob => Header::Blob,
+        gix_object::Kind::Tag => Header::Tag,
+    };
+    let mut out = Vec::with_capacity(e.compressed_data.len() + 16);
+    header.write_to(data.len() as u64, &mut out).map_err(err)?;
+    out.extend_from_slice(&e.compressed_data);
+    Ok(out)
+}
+
+/// A pack written as its entries come ([`pack_entry`]), `n` of them: for one that isn't held in memory whole.
+pub struct PackWriter<W> {
+    out: W,
+    sha: gix_hash::Hasher,
+    left: u32,
+}
+
+impl<W: std::io::Write> PackWriter<W> {
+    pub fn new(mut out: W, n: u32) -> Result<Self, String> {
+        let mut head = b"PACK\0\0\0\x02".to_vec();
+        head.extend_from_slice(&n.to_be_bytes());
+        out.write_all(&head).map_err(err)?;
+        let mut sha = gix_hash::hasher(HASH);
+        sha.update(&head);
+        Ok(PackWriter { out, sha, left: n })
+    }
+
+    /// The next entries, `n` of them.
+    pub fn add(&mut self, entries: &[u8], n: u32) -> Result<(), String> {
+        self.left = self.left.checked_sub(n).ok_or("more pack entries than it says")?;
+        self.sha.update(entries);
+        self.out.write_all(entries).map_err(err)
+    }
+
+    pub fn finish(mut self) -> Result<W, String> {
+        if self.left != 0 {
+            return Err(format!("a pack {} entries short", self.left));
+        }
+        let id = self.sha.try_finalize().map_err(err)?;
+        self.out.write_all(id.as_slice()).map_err(err)?;
+        Ok(self.out)
+    }
+}
+
 /// A version 2 pack index of `entries` `(id, crc32, offset)` (git's gitformat-pack): the fan-out of
 /// first bytes, the sorted ids, their CRC32s, their offsets (past 2^31 through the table of 64-bit
 /// ones), then the pack's checksum and the index's own: the bytes `git index-pack` writes (the
@@ -280,6 +331,21 @@ mod abi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same pack, whether it's made whole or written as its entries come.
+    #[test]
+    fn a_pack_written_in_steps_is_the_same_pack() {
+        let objects: Vec<Obj> = [(gix_object::Kind::Blob, vec![7u8; 70_000]), (gix_object::Kind::Tree, Vec::new()), (gix_object::Kind::Blob, b"x".to_vec())]
+            .into_iter()
+            .map(|(kind, data)| Obj { id: gix_object::compute_hash(HASH, kind, &data).unwrap(), kind, data })
+            .collect();
+        let mut w = PackWriter::new(Vec::new(), 3).unwrap();
+        for o in &objects {
+            w.add(&pack_entry(o.kind, &o.data).unwrap(), 1).unwrap();
+        }
+        assert_eq!(w.finish().unwrap(), pack(&objects).unwrap().0);
+        assert!(PackWriter::new(Vec::new(), 1).unwrap().finish().is_err());
+    }
 
     /// Splicing a tree's bytes gives exactly what encoding its full entry list gives, for inserts at
     /// the front, middle and end, a replacement, and a tree/blob name pair that sorts by git's rule.

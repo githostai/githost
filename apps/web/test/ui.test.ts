@@ -9240,14 +9240,15 @@ void describe("server rendering", () => {
       where(await post("/ada/notes/settings", { action: "visibility" })),
       /done=ada\/notes is now public\./,
     );
+    // Another name comes back to the same question, holding what was typed, with why beside it.
+    const slip = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/note",
+    });
+    assert.match(where(slip), /confirm=delete&typed=ada\/note#/);
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/note",
-        }),
-      ),
-      /confirm=delete&failed=Type ada\/notes exactly/,
+      await landed(slip),
+      /value="ada\/note" aria-invalid="true"[\s\S]*That isn.t its name\.[\s\S]*Nothing was deleted\./,
     );
     const gone = await post("/ada/notes/settings", {
       action: "delete",
@@ -9476,7 +9477,7 @@ void describe("server rendering", () => {
       await get(
         "/settings/repositories?confirm=purge&id=11&typed=ada%2Fold-note",
       ),
-      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-wrong"[\s\S]*id="purge-wrong"[^>]*>That isn.t its name\./,
+      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-verify-wrong"[\s\S]*id="purge-verify-wrong"[^>]*>That isn.t its name\./,
     );
     const gone = await purge("ada/old-notes");
     assert.equal(where(gone), "/settings/repositories?purged=ada/old-notes");
@@ -11495,7 +11496,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,
@@ -11506,11 +11507,11 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
-      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\. Deleting loses it for good\./,
     );
     // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
     const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
@@ -12441,10 +12442,12 @@ void describe("in a browser", () => {
             e.textContent = "Waiting for you";
           });
       await page.goto(`${base}/`);
-      await old(".hl-back");
-      await page
-        .locator(".hl-back", { hasText: "You wrote back" })
-        .waitFor({ timeout: 20_000 });
+      // builder-1's question: whoever asked her is in the one list of what waits, not among those at work.
+      const asked = page.locator(".wt-quote", { hasText: "I kept one format" });
+      await asked.evaluate((e) => {
+        e.textContent = "As it was";
+      });
+      await asked.waitFor({ timeout: 20_000 });
       await page.goto(`${base}/agents`);
       await page.locator("[data-write-open]").first().click();
       const box = page.locator("[data-row-box]");

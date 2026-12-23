@@ -2560,6 +2560,30 @@ void describe("metering", () => {
     assert.equal(m.waiting.length, 0);
   });
 
+  void test("a first turn Claude refused, over before its session is known, is told once it is (githost#915)", async () => {
+    const sent: (readonly [string, Turn[]])[] = [];
+    let session: string | undefined;
+    const m = new Meter(
+      async (to, turns) => {
+        sent.push([to, turns]);
+        return undefined;
+      },
+      () => session,
+    );
+    await m.started();
+    await m.completed();
+    assert.equal(sent.length, 0);
+    session = "s1";
+    await m.known();
+    assert.deepEqual(
+      sent.map(([to, turns]) => [to, turns.map((t) => [t.state, t.usage])]),
+      [["s1", [["idle", []]]]],
+    );
+    // Nothing waits any more, so nothing is said again.
+    await m.known();
+    assert.equal(sent.length, 1);
+  });
+
   void test("what it started is counted by kind, never named (githost#470)", () => {
     const shell = {
       id: "b1",
