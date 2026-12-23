@@ -178,6 +178,7 @@ function fakes(
           }),
         teamIds: async () => [],
         owns: async () => false,
+        hasMember: async () => false,
         issueTypes: async () => [],
         approvers: async () => [],
         startable: async (_home, b) => ({

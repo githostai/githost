@@ -104,7 +104,7 @@ void test("an agent nobody has is said by where it was looked for", () => {
   );
   assert.equal(
     noAgent({ in: "harbor/host", readers: true }, "z", true),
-    "No agent that has access to harbor/host has a name starting “z”.",
+    "No agent that has access to harbor/host has “z” in its name.",
   );
   assert.equal(
     noAgent({ of: "harbor" }, "zed", false),

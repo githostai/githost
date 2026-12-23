@@ -152,7 +152,7 @@ const no = (why: "off" | "not-chosen", owner = false) => ({
   owner,
 });
 
-// The private repositories themselves, which say whether they're forks. The Tenant's rows never say it:
+// The repositories themselves, which say whether they're forks. The Tenant's rows never say it:
 // a new fork's hears of its parent only after it's there to use.
 beforeAll(async () => {
   await applyDirectory(env.directory);
@@ -202,6 +202,7 @@ beforeAll(async () => {
     (
       [
         [SHUT, ORG, "private", null],
+        [OPEN, ORG, "public", null],
         [WITHIN, ORG, "internal", null],
         [FORK, MEMBER, "private", SHUT],
         [AGAIN, OWNER, "private", FORK],
@@ -370,9 +371,54 @@ describe("who may use codespaces on a repository", () => {
       `INSERT INTO access (repo_id, account_id, role, given_at) VALUES
         (${String(FORK)}, ${String(OWNER)}, 'read', 1)`,
     );
-    expect(await mine()).toEqual(YES);
+    // They may, and its setup is a colleague's own fork's, so it waits to be asked for.
+    expect(await mine()).toEqual(THEIRS);
     expect(await set("disabled")).toBe(204);
     expect(await mine()).toEqual(no("off", true));
+  });
+});
+
+describe("whose files a public fork holds", () => {
+  it("answers by whoever it was forked from, the same as an agent's start", async () => {
+    await runInDurableObject(
+      repo(FORK),
+      (_: RepoDomain, state: DurableObjectState) => {
+        expect(
+          state.storage.sql
+            .exec("SELECT network_id FROM fork_network")
+            .toArray(),
+        ).toEqual([{ network_id: SHUT }]);
+      },
+    );
+    await put(
+      MEMBER,
+      `UPDATE repos SET visibility = 'public' WHERE repo_id = ${String(FORK)}`,
+    );
+    const owned = (by: number | null) =>
+      by === null
+        ? env.directory
+            .prepare("DELETE FROM repo_tenants WHERE id = ?")
+            .bind(SHUT)
+            .run()
+        : env.directory
+            .prepare(
+              "INSERT OR REPLACE INTO repo_tenants (id, tenant) VALUES (?, ?)",
+            )
+            .bind(SHUT, by)
+            .run();
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
+    // Anybody else's public repository, a fork or not.
+    expect(await use(STRANGER, FORK, MEMBER)).toEqual(THEIRS);
+    try {
+      await owned(OWNER);
+      expect(await use(MEMBER, FORK, MEMBER)).toEqual(THEIRS);
+      await owned(null);
+      expect(await use(MEMBER, FORK, MEMBER)).toEqual(THEIRS);
+    } finally {
+      await owned(ORG);
+    }
+    await put(ORG, `DELETE FROM members WHERE account_id = ${String(MEMBER)}`);
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(THEIRS);
   });
 });
 

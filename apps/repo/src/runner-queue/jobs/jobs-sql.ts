@@ -519,6 +519,15 @@ function sayCut(sql: SqlStorage, id: string, how: string): void {
   );
 }
 
+/** Somebody pressed for a wake still in line that githost had asked for. */
+function sayPressed(sql: SqlStorage, id: string): void {
+  sql.exec(
+    "UPDATE jobs SET spec = json_set(spec, '$.pressed', json('true')) WHERE job_id = ? AND state = 'queued' " +
+      "AND kind = 'wake' AND json_extract(spec, '$.pressed') IS NULL",
+    id,
+  );
+}
+
 function lease(sql: SqlStorage, seq: number, until: number): JobRow {
   return sql
     .exec<JobRow>(
@@ -825,6 +834,7 @@ export {
   anyQueuedEnd,
   anyQueuedRun,
   sayCut,
+  sayPressed,
   selectAgent,
   holdJob,
   holdOpen,
