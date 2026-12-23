@@ -44,6 +44,7 @@ void describe("an Account on the version before", () => {
         sessions: 1,
         ledger: 1,
         tokens: false,
+        spentSince: null,
       },
     );
     assert.deepEqual(page.goal, {
@@ -62,6 +63,7 @@ void describe("an Account on the version before", () => {
         sessions: 1,
         ledger: 1,
         tokens: false,
+        spentSince: null,
       }),
       refused,
     );

@@ -67,10 +67,12 @@ interface Props {
   live?: AgentSession | undefined;
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
+  /** Its header says what it waits for, so the card leaves that out. */
+  waitSaid?: boolean | undefined;
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false, waitSaid = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -141,7 +143,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || (!(unfunded || shown.limited === true || shown.trying === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && !(waitSaid && shown.waitsFor !== undefined) && (showState || (!(unfunded || shown.limited === true || shown.trying === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}</p>}
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
   {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">{keyOf === null ? <a href={codespaceSecretsPath(null)}>Save a new key or sign-in</a> : keyMine ? <a href={codespaceSecretsPath(keyOf)}>Save a new key or sign-in for {keyOf}</a> : <>An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves it in {keyOf}'s settings, under Codespaces secrets.</>}</p>}
   {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets."}</p>}

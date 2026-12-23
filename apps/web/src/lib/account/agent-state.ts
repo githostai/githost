@@ -24,6 +24,8 @@ export interface AgentState {
   readonly by: string | null;
   /** Why it isn't working, in a person's words (a sentence); null when it's working or was stopped. */
   readonly why: string | null;
+  /** What it started and waits for, counted: "for 2 helpers it started". Its header says it beside its state. */
+  readonly waitsFor?: string | undefined;
   /** The time that ends `why`'s sentence: when the one thing it waits for began, or when it looks again. */
   readonly whyAt?: number | undefined;
   /** When githost starts it again by itself (its Claude usage is back); absent when it won't. */
@@ -160,7 +162,7 @@ const KEPT_FAILING: ReadonlySet<string> = new Set([
 function waitsWords(
   started: Started.Started | null,
   wakeAt: number | null,
-): Pick<AgentState, "why" | "whyAt" | "until"> {
+): Pick<AgentState, "why" | "whyAt" | "until" | "waitsFor"> {
   if (started === null)
     return wakeAt === null
       ? { why: "It's waiting for something it started" }
@@ -177,8 +179,10 @@ function waitsWords(
       : kind === "helper"
         ? ["a helper", "helpers"]
         : ["something", "things"];
+  const waitsFor = `for ${count === 1 ? one : `${String(count)} ${many}`} it started`;
   return {
-    why: `It's waiting for ${count === 1 ? one : `${String(count)} ${many}`} it started`,
+    why: `It's waiting ${waitsFor}`,
+    waitsFor,
     ...(since === undefined ? {} : { whyAt: since }),
     until: wakeAt,
   };

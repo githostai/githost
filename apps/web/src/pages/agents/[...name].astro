@@ -454,7 +454,7 @@ if (Astro.request.method === "POST") {
     const it = name.slice(name.indexOf("/") + 1);
     try {
       await agentAct(s, name, { kind: "restart" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Restarting ${it}. ${it} reads what was sent to it meanwhile once it's back.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Restarting ${it}. ${it} reads what was sent to it meanwhile once it's back.`, then: "going" })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `${it} wasn't restarted: ${e.message}.` })}`, 303);
@@ -833,13 +833,16 @@ const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live =
 // One that stopped is asked for in the message box: its machine's page would wake the machine and not the agent.
 const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?${new URLSearchParams({ draft: appSaid.ask }).toString()}#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
 const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
+const NOTES_WITHOUT_STATUS = 3;
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
 // that status in gray under them; the stream after it leaves out what the card shows.
 const on = a === null || a.stream === null ? null : (() => {
   const stream = a.stream;
   const before = stream.latest === null ? null : (stream.entries.find((e): e is StreamStatus => e.kind === "status") ?? null);
-  const since = before?.at ?? stream.latest?.at ?? Infinity;
-  const notes = stream.entries.filter((e): e is Extract<StreamEntry, { kind: "note" }> => e.kind === "note" && e.at > since);
+  const since = before?.at ?? stream.latest?.at ?? -Infinity;
+  const newer = stream.entries.filter((e): e is Extract<StreamEntry, { kind: "note" }> => e.kind === "note" && e.at > since);
+  // One that has never said a status has the newest few, so whoever just wrote to it finds their words by the box.
+  const notes = stream.latest === null ? newer.slice(0, NOTES_WITHOUT_STATUS) : newer;
   const shown = new Set([...notes.map((n) => n.id), ...(notes.length > 0 && before !== null ? [before.id] : [])]);
   return { latest: stream.latest, notes, before: notes.length > 0 ? before : null, rest: { ...stream, unheard: 0, entries: stream.entries.filter((e) => !shown.has(e.id)) } };
 })();
@@ -1081,7 +1084,7 @@ const haltRunner = live === undefined ? null : (() => {
     </Flash>
   )}
   </div>
-  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
@@ -1105,7 +1108,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
-        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh} waitSaid={head?.resting?.kind === "waiting" && head.resting.clauses.some((c) => c.kind === "background")}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} quiet={idleNew || headAnswers} inCard saidHere />}

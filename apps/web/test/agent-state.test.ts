@@ -460,6 +460,17 @@ void test("what it waits for is said by kind and count, and since when for one (
     "It's waiting for a helper it started",
     undefined,
   ]);
+  assert.equal(
+    stateOf(
+      up("idle", 160, "running", {
+        waits: "started",
+        started: { count: 2, kind: "helper" },
+        wakeAt: null,
+      }),
+      "running",
+    ).waitsFor,
+    "for 2 helpers it started",
+  );
   assert.deepEqual(said({ count: 1, kind: "watch" }), [
     "It's watching for something to change",
     undefined,

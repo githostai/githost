@@ -2179,6 +2179,13 @@ void describe("server rendering", () => {
         /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
       );
     }
+    // It has never said a status, and what she wrote is in its card, above the box, all the same.
+    const page = await (
+      await fetch(`${base}/agents/ada/tern`, { headers })
+    ).text();
+    const card = page.slice(page.indexOf('id="on-h"'));
+    const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
+    assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
