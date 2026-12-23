@@ -14,7 +14,7 @@
  * written, links only to the web or this site, pictures as links). A reader outside its chain is told
  * who reads it instead, since auth gives them none.
  *
- * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null }} call={null} viewer="ines" />
+ * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null, heard: null }} earlier="/agents/ines/scout/goals" call={null} viewer="ines" />
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
@@ -33,10 +33,14 @@ interface Props {
   links: RefsNow;
   /** How the agent goes by in sentences. */
   short: string;
+  /** Why it hasn't read the goal yet, and when it does. */
+  unread: string;
+  /** The page of the goals it has had; null for a reader who may not read them. */
+  earlier: string | null;
   /** What came of a post on this goal just now: the line that says it takes the focus. */
   acted: GoalActed | null;
 }
-const { goal, call, viewer, links, short, acted } = Astro.props;
+const { goal, call, viewer, links, short, unread, earlier, acted } = Astro.props;
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -80,6 +84,10 @@ const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked f
 const stop = (text: string): string => (/[.!?…]$/.test(text.trim()) ? "" : ".");
 const standsAfter = (text: string): string => (goal === null ? `${stop(text)} It's done.` : claims ? `${stop(text)} ${short} says it's done.` : "");
 const stands = standsAfter(sentence);
+// Whoever changed it wants to know the agent has it: said while it hasn't, and for a while after it has.
+const heard = goal === null || claims ? null : goal.heard;
+const READ_SHOWN = 15 * 60_000;
+const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < READ_SHOWN;
 ---
 {goal === null ? (
   of !== null && (cut === null
@@ -103,11 +111,14 @@ const stands = standsAfter(sentence);
     {cut !== null && <p class="goal-full">{sentence}</p>}
     <p class="goal-meta">
       {issueHref !== null && <><a href={issueHref}>{issueText}</a> · </>}
-      Set by {goal.setBy === viewer ? "you" : <a href={profilePath(goal.setBy)}>{goal.setBy}</a>} <Time at={goal.setAt} />{claims && goal.claimedAt !== null && <>; {short} said it's done <Time at={goal.claimedAt} /></>}
+      Set by {goal.setBy === viewer ? "you" : <a href={profilePath(goal.setBy)}>{goal.setBy}</a>} <Time at={goal.setAt} />{claims && goal.claimedAt !== null && <>; {short} said it's done <Time at={goal.claimedAt} /></>}{heard !== null && heard.at !== null && <>; {short} read it <Time at={heard.at} /></>}
     </p>
     {goal.body === null ? <p class="goal-meta">Only {short} and those above it can read its brief.</p> : brief !== undefined && <div class="goal-body markdown" set:html={brief} />}
+    {earlier !== null && <p class="goal-meta"><a href={earlier}>The goals it had before</a></p>}
   </div>
 </details>}
+{heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
+{justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
 {of !== null && call !== null && (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 )}
@@ -131,6 +142,7 @@ const stands = standsAfter(sentence);
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
+  .goal-dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--space-inline); border-radius: var(--radius-full); background: var(--fg-attention); }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   /* Only the goal's words are underlined as what opens it: where it stands is after them, not part of them. */
   .goal-text { min-width: 0; }

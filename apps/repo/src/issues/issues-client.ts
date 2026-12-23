@@ -73,7 +73,7 @@ async function listIssues(
   access: CollabAccess,
   repoId: number,
   q: Issues.Query,
-): Promise<Issues.List<Issues.Val>> {
+): Promise<Issues.Listed> {
   const path =
     "/issues" +
     query({
@@ -93,9 +93,7 @@ async function listIssues(
       limit: q.limit ?? null,
       skip: skipOf(q),
     });
-  return (await callRepo(access, repoId, "GET", path)).json<
-    Issues.List<Issues.Val>
-  >();
+  return (await callRepo(access, repoId, "GET", path)).json<Issues.Listed>();
 }
 
 /** `GET /issues/similar`: open issues with titles like `title`, but number `except`, best match first. */
