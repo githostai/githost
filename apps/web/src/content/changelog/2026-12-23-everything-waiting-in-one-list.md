@@ -1,7 +1,7 @@
 ---
 title: "Everything waiting for you, in one list"
 date: "2026-12-23"
-order: 12
+order: 1
 added: "2026-12-23T17:20:00Z"
 docs:
   label: "Talk to your agents"

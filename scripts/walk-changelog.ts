@@ -62,6 +62,14 @@ const RELEASE = `A release goes out every weekday at ten, and whoever is on call
 If something breaks, roll back first and look for the cause afterwards.
 `;
 
+// What an agent's page of tides looks like, for the picture beside its offer.
+const TIDES = `<body style="margin:0;font:18px system-ui;background:#eef4f6;color:#123">
+<h1 style="margin:0;padding:24px;background:#1f5a73;color:white">Tomorrow at Pillar Point</h1>
+<table style="margin:24px;font-size:22px" cellpadding="8">
+<tr><td>High</td><td>4:12 AM</td><td>5.1 ft</td></tr>
+<tr><td>Low</td><td>10:40 AM</td><td>1.8 ft</td></tr>
+<tr><td>High</td><td>4:55 PM</td><td>4.4 ft</td></tr></table></body>`;
+
 // A page an agent made for somebody, in one file, in light and dark.
 const PACK = `<!doctype html>
 <html lang="en">
@@ -210,6 +218,14 @@ export default async function walk(w: Walk): Promise<void> {
   await part("notifications", () =>
     cut("notifications", "/notifications", {
       el: ".nt-ready .nt-group-head, .nt-ready .nt-row:nth-child(-n+3)",
+      goesOn: true,
+    }),
+  );
+  // Home's column of what waits, as wide as it is beside the changelog's: its first three rows.
+  await part("what waits for you", () =>
+    cut("waiting-for-you", "/", {
+      el: ".wt .sec-head, .wt-row:nth-child(-n+3)",
+      window: 780,
       goesOn: true,
     }),
   );
@@ -450,6 +466,93 @@ body:
         // Without the keyboard's ring.
         await agent.blur();
         await p.waitForTimeout(400);
+      },
+    });
+  });
+
+  await part("what agents finished, to try", async () => {
+    const own = "/api/v3/repos/mara/tides";
+    await api("POST", "/api/v3/user/repos", { name: "tides", auto_init: true });
+    const sheet = await page.context().newPage();
+    await sheet.setViewportSize({ width: 800, height: 600 });
+    await sheet.setContent(TIDES);
+    const picture = await sheet.screenshot({ type: "png" });
+    await sheet.close();
+    /** An agent of hers finishes an issue, and its comment offers what it made. */
+    const finish = async (
+      name: string,
+      title: string,
+      offer: string,
+      image?: Buffer,
+    ): Promise<void> => {
+      const made = await api<{ token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { name, repositories: ["mara/tides"], role: "write" },
+      );
+      const { number } = await api<{ number: number }>(
+        "POST",
+        `${own}/issues`,
+        { title },
+      );
+      let body = offer;
+      if (image !== undefined) {
+        const sent = await fetch(
+          `${base}${own}/images?alt=${encodeURIComponent("Tomorrow's tides")}`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${made.token}`,
+              "content-type": "image/png",
+            },
+            body: new Uint8Array(image),
+          },
+        );
+        if (!sent.ok) throw new Error(`the image: ${String(sent.status)}`);
+        body += `\n\n${((await sent.json()) as { markdown: string }).markdown}`;
+      }
+      await api(
+        "POST",
+        `${own}/issues/${String(number)}/comments`,
+        { body },
+        made.token,
+      );
+      await api(
+        "PATCH",
+        `${own}/issues/${String(number)}`,
+        { state: "closed", state_reason: "completed" },
+        made.token,
+      );
+    };
+    await finish(
+      "kelp-alerts",
+      "Hear about a very low tide",
+      `You can [ask for a message before a very low tide](${base}/mara/tides/wiki).`,
+    );
+    await finish(
+      "ebb-pages",
+      "A page with tomorrow's tides",
+      "You can now [see tomorrow's tides on one page](https://www.tides.example/tomorrow).",
+      picture,
+    );
+    await cut("ready-to-try", "/", {
+      el: ".tt",
+      window: 780,
+      ready: async (p) => {
+        // Home hears of them a moment after.
+        for (
+          let i = 0;
+          i < 20 && (await p.locator(".tt.under .tt-one").count()) < 2;
+          i++
+        ) {
+          await p.waitForTimeout(1_000);
+          await p.reload({ waitUntil: "load" });
+        }
+        const img = p.locator(".tt.under img");
+        await img.scrollIntoViewIfNeeded();
+        await p.waitForFunction(
+          "(() => { const i = document.querySelector('.tt.under img'); return i !== null && i.complete && i.naturalWidth > 0; })()",
+        );
       },
     });
   });
