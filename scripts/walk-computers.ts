@@ -84,7 +84,11 @@ export default async function walk(w: Walk): Promise<void> {
   await revoke("reviewer");
   await says(
     "both revoked, it says nobody there can do anything",
-    /None of the 2 agents used on it can do anything anymore/,
+    /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that stays/,
+  );
+  await says(
+    "and doesn't ask about transcripts nobody can send",
+    /^(?!.*Keep transcripts from).*No transcripts from DESKTOP-7F2KQ1L come to githost/,
   );
   await four("both-revoked");
 

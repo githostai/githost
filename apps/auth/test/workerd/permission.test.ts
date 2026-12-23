@@ -248,7 +248,8 @@ describe("a question nothing holds", () => {
     await lookIn(33_000);
     expect(await notices()).toMatchObject([
       {
-        title: "It asks to run a command, and went on with other work",
+        title:
+          "It asks to run a command, and has done what it could without it",
         over: false,
       },
     ]);

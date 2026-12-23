@@ -97,13 +97,15 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { askedThere } from "./asked-there";
+import { askedWords, NOTHING_ASKED } from "./asked-there";
 import {
   restAsLeft,
   restIds,
+  restMessages,
   restPlaces,
   restRepos,
   restShown,
+  withMessages,
   type RestShown,
 } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
@@ -131,7 +133,7 @@ const accountAccess = async (
 });
 
 /** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
-const onAccount = <T>(
+export const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,
@@ -602,7 +604,7 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
-  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: Session.Offline | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
@@ -1320,6 +1322,17 @@ async function profileOf(
         : [m.held.lastCall.by]),
     ]),
   ];
+  // The message it asked the reader in, where it waits on one: their Inbox knows whether they've answered that.
+  // With the message each of its questions to the reader was asked in, where they can be answered apart (githost#955).
+  const rest = withMessages(
+    goalView?.rest ?? null,
+    (streamRead?.events ?? []).flatMap((e) =>
+      e.kind === "message" && e.question !== null && e.toId === s.viewerId
+        ? [{ id: e.question, at: e.at }]
+        : [],
+    ),
+    s.viewerId,
+  );
   const askedIt = streamEvents.flatMap((e): Asked[] =>
     e.kind === "message" && e.direction === "received"
       ? [
@@ -1332,7 +1345,7 @@ async function profileOf(
         ]
       : [],
   );
-  const [{ who, personRevoked }, repo, answers, there] = await Promise.all([
+  const [{ who, personRevoked }, repo, answers, inInbox] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
@@ -1344,11 +1357,13 @@ async function profileOf(
       ...pullEntries.map((e) => e.repoId),
     ]),
     readAnswers(s, agent.id, toAsk(askedIt)),
-    // Whether the reader has answered what it asked them (1, only where it asked in a comment). Without it, the
+    // Whether the reader has answered what it asked them (1, only where it asked them something). Without it, the
     // page says so once the agent has read the answer.
-    askedThere(s, restPlaces(goalView?.rest ?? null, s.viewerId)).catch(
-      () => [],
-    ),
+    askedWords(
+      s,
+      restPlaces(rest, s.viewerId),
+      restMessages(rest, s.viewerId),
+    ).catch(() => NOTHING_ASKED),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   const rows = eventRows(kept, who, repo);
@@ -1566,7 +1581,7 @@ async function profileOf(
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
-      restAsLeft(goalView?.rest ?? null, there, s.viewerId),
+      restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
       loginOf,
       (id) => {
         const name = repo(id);

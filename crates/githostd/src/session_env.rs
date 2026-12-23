@@ -84,6 +84,8 @@ pub struct Paths<'a> {
     pub files: &'a Path,
     /// The agent's folder.
     pub workdir: &'a Path,
+    /// githost-runner, as a shell reads it.
+    pub runner: &'a str,
 }
 
 /// `s` as a value in a git config file: quoted, with its backslashes (all of a Windows path's) and
@@ -126,14 +128,21 @@ pub fn vars(
     let ignore = p.files.join("gitignore");
     std::fs::write(&ignore, b"/.xdg/\n")?;
     // Paths past Windows' 260 characters too (`core.longpaths`, which other systems' git ignores).
+    // Files kept in Git LFS, which this git would otherwise take for changed and commit whole (lfs.rs).
     let gitconfig = p.files.join("gitconfig");
+    let lfs = crate::lfs::settings(
+        person("PATH").is_some_and(|path| crate::lfs::installed(&path)),
+        p.runner,
+    );
     std::fs::write(
         &gitconfig,
         format!(
-            "[push]\n\tdefault = current\n[core]\n\tlongpaths = true\n\texcludesFile = {}\n",
-            git_quoted(&ignore.display().to_string())
+            "[push]\n\tdefault = current\n[core]\n\tlongpaths = true\n\texcludesFile = {}\n{}",
+            git_quoted(&ignore.display().to_string()),
+            crate::lfs::section(&lfs, git_quoted)
         ),
     )?;
+    set(crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into());
     set("GIT_CONFIG_GLOBAL", gitconfig.display().to_string());
     set("GIT_CONFIG_NOSYSTEM", "1".into());
     // The session never updates Claude Code: it's the person's, for them and their own sessions to
@@ -234,6 +243,7 @@ mod tests {
                 tmp: &tmp,
                 files: &files,
                 workdir: &work,
+                runner: "githost-runner",
             },
             &person,
             &["SECRET_URL".to_string()],

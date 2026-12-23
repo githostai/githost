@@ -21,6 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as ReadsClient from "@githost/repo/reads";
 import * as Tenant from "@githost/repo/tenant";
 import { orgSettingsPath, repoSettingsPath, settingsPath } from "../format";
+import { KEEPING_SHOWN } from "../keys-held";
 import type {
   AccountKey,
   AccountKeyRow,
@@ -28,6 +29,7 @@ import type {
   KeyHolder,
   KeyLastUse,
   KeyRepository,
+  KeysElsewhere,
   OtherKey,
   UsedIn,
 } from "../keys-held";
@@ -234,21 +236,45 @@ const lastOf = (n: Names, last: Keys.LastUse | null): KeyLastUse | null =>
     ? null
     : { at: last.at, by: n.login(last.agentId), in: inOf(n, last.repoId) };
 
-/** Every key kept here, by name, with the first few that have each. */
+/** One the reader can't open, or that the names ran out for, is counted among the rest. */
+function elsewhereOf(
+  n: Names,
+  { repositories, more }: Awaited<ReturnType<Client["list"]>>["keeping"],
+): KeysElsewhere {
+  const known = repositories.flatMap(({ repoId, keys }) => {
+    const name = n.repo(repoId);
+    return name === undefined ? [] : [{ name, keys }];
+  });
+  return {
+    repositories: known,
+    more: more === null ? null : more + repositories.length - known.length,
+  };
+}
+
+/** Every key kept here, by name, with the first few that have each, and which repositories keep keys of their own. */
 export async function accountKeys(
   s: Services,
   p: KeysPlace,
 ): Promise<{
   readonly canSave: boolean;
   readonly keys: readonly AccountKeyRow[];
+  readonly elsewhere: KeysElsewhere;
 }> {
   const a = await onTenant(s, p, "tenant account keys", (on, ref) =>
     Tenant.accountKeys.list(on, ref),
   );
-  const n = await named(s, a.keys.flatMap(idsOf), a.keys.flatMap(repoIdsOf));
+  // The first with keys of their own go before the keys' own repositories, and the rest after them: one answer names
+  // only so many, and a list that names none would read as if there were none.
+  const keeping = a.keeping.repositories.map((r) => r.repoId);
+  const n = await named(s, a.keys.flatMap(idsOf), [
+    ...keeping.slice(0, KEEPING_SHOWN),
+    ...a.keys.flatMap(repoIdsOf),
+    ...keeping.slice(KEEPING_SHOWN),
+  ]);
   const now = Date.now();
   return {
     canSave: a.canSave,
+    elsewhere: elsewhereOf(n, a.keeping),
     keys: a.keys.map((k) => {
       const live = k.users.filter((u) => u.until === null || u.until > now);
       const open = k.repositories.filter((r) => r.ours && r.agents !== 0);

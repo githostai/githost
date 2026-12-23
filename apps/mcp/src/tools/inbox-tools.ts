@@ -597,7 +597,13 @@ const send: Tool = {
         );
         // A retired agent's question is with who stands in for it, and it answers none.
         if (asks !== undefined && answer.to === undefined)
-          asked.push({ on: "message", account: id, repoId: null, thing: null });
+          asked.push({
+            on: "message",
+            account: id,
+            repoId: null,
+            // Taking back takes back all it had asked them.
+            thing: asks ? "message/" + answer.messageId : null,
+          });
         const words =
           answer.waits === undefined
             ? undefined

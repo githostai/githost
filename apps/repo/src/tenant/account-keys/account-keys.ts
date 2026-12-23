@@ -1,6 +1,7 @@
 // The keys a person or an organization keeps for their agents (githost/githost#757), as their own Tenant answers
 // them: the keys object's own answer (keys/keys.ts), and beside each agent and repository what only a Tenant knows.
 import type * as Keys from "../../keys/keys.ts";
+import type { RepoKeys } from "../reach/reach.ts";
 
 /** Another key of the same name, by its id's two parts: `r12` or `a5`, and its number there. */
 interface OtherKey {
@@ -43,9 +44,18 @@ interface AskAnswer extends Omit<Keys.AskAnswer, "key"> {
   readonly key: View | null;
 }
 
+/** The repositories here that keep keys of their own, which aren't in this list. */
+interface Keeping {
+  /** The first MAX_KEEPING by name, and how many keys each has, as it last said. */
+  readonly repositories: readonly RepoKeys[];
+  /** How many more there are; null past what one answer counts. */
+  readonly more: number | null;
+}
+
 interface Answer {
   readonly canSave: boolean;
   readonly keys: readonly Row[];
+  readonly keeping: Keeping;
 }
 
 /** POST /reach/key-names, to an agent's home: agents and a key's name, and what each has of that name. */
@@ -67,10 +77,15 @@ const MAX_NAMES = 300;
 const MAX_HOMES = 5;
 /** Most repositories one answer counts the agents of. */
 const MAX_COUNTED = 100;
+/** Most repositories with keys of their own one answer names: the first by name, of the MAX_KEEPING_READ it reads. */
+const MAX_KEEPING = 50;
+/** Most of those it reads. Past them it can't say how many more there are, nor that it named the first of all. */
+const MAX_KEEPING_READ = 500;
 
 export type {
   Answer,
   AskAnswer,
+  Keeping,
   NamesAnswer,
   NamesAsk,
   OtherKey,
@@ -79,4 +94,11 @@ export type {
   User,
   View,
 };
-export { LISTED, MAX_COUNTED, MAX_HOMES, MAX_NAMES };
+export {
+  LISTED,
+  MAX_COUNTED,
+  MAX_HOMES,
+  MAX_KEEPING,
+  MAX_KEEPING_READ,
+  MAX_NAMES,
+};

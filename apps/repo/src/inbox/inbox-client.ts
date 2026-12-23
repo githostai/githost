@@ -316,7 +316,10 @@ type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
     })[];
   })[];
 };
-type OlderAsked = Omit<Older<Inbox.AskedAnswer, "messages">, "asked"> & {
+type OlderAsked = {
+  readonly messages?:
+    | readonly Older<Inbox.AskedMessage, "answeredAt">[]
+    | undefined;
   readonly asked: readonly (Omit<
     Older<Inbox.AskedThere, "over">,
     "mentions"
@@ -353,7 +356,10 @@ async function askedInbox(
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
   ).json<OlderAsked>();
   return {
-    messages: answer.messages ?? [],
+    messages: (answer.messages ?? []).map((m) => ({
+      ...m,
+      answeredAt: m.answeredAt ?? null,
+    })),
     asked: answer.asked.map((a) => ({
       ...a,
       over: a.over ?? null,

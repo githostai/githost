@@ -102,6 +102,12 @@ interface Subject {
         readonly uncounted?: string | undefined;
       }
     | undefined;
+  /**
+   * A Message subject's: which of the agent's questions it answers (githost#955). `answers`: the one it was written
+   * under, by its id. `covers`: all it had asked its writer by then. Neither: all by the time it was sent.
+   */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
   /** A folded notice's actors so far, as the thread keeps them (never on a delivery). */
   readonly folded?: readonly number[] | undefined;
 }
@@ -1157,6 +1163,8 @@ interface AskedThere extends AskedOn {
 interface AskedMessage {
   readonly id: string;
   readonly text: string;
+  /** When they answered it: they've written to its sender since, and had seen it by then. Whether the sender has read that isn't known here. */
+  readonly answeredAt: number | null;
 }
 
 /** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */

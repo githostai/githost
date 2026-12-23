@@ -293,11 +293,19 @@ describe("RepoService POST /git/refs", () => {
     expect(await told()).toEqual([oid(3), oid(2), oid(1)]);
     await move(5, 1000);
     const have = (await told()).map((o) => parseInt(o, 16));
-    // The last 16, then 32 back, 64 back, and so on to the first; none of the other branch's.
+    // The last 16, then 32 back, 64 back, and so on, and the first 16, which may have brought a large history in; none
+    // of the other branch's.
     expect(have.slice(0, 16)).toEqual(
       Array.from({ length: 16 }, (_, i) => 999 - i),
     );
-    expect(have.slice(16)).toEqual([968, 936, 872, 744, 488, 1]);
+    expect(have.slice(16)).toEqual([
+      968,
+      936,
+      872,
+      744,
+      488,
+      ...Array.from({ length: 16 }, (_, i) => 16 - i),
+    ]);
     const { read } = await runInDurableObject(
       stub,
       (_: RepoDomain, state: DurableObjectState) => {
@@ -315,7 +323,7 @@ describe("RepoService POST /git/refs", () => {
         return { read: rows };
       },
     );
-    expect(read).toBeLessThanOrEqual(25);
+    expect(read).toBeLessThanOrEqual(40);
 
     // Forced: what it held before may be reclaimed, and git would leave out what isn't here.
     await runInDurableObject(
