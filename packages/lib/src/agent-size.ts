@@ -19,6 +19,9 @@ type AgentSize = (typeof AGENT_SIZES)[number];
 /** What an agent's container is when nobody asked for a size. */
 const DEFAULT_AGENT_SIZE: AgentSize = "standard-1";
 
+/** What a workflow job's machine is when its `runs-on` names no size (crates/workflow runs_on.rs DEFAULT_SIZE). */
+const DEFAULT_JOB_SIZE: AgentSize = "standard-2";
+
 /** Each size in words, for whoever chooses one. */
 const AGENT_SIZE_WORDS: Readonly<Record<AgentSize, string>> = {
   "standard-1": "½ vCPU, 4 GiB memory, 8 GB disk",
@@ -78,6 +81,7 @@ export {
   AGENT_SIZE_VCPU,
   AGENT_SIZE_WORDS,
   DEFAULT_AGENT_SIZE,
+  DEFAULT_JOB_SIZE,
   agentSizesSaid,
   isAgentSize,
 };

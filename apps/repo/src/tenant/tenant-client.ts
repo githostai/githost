@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Older } from "@githost/lib/older";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -348,6 +349,22 @@ async function tenantStanding(
   return (
     await callTenant(access, ref, "GET", "/reach/standings/" + seg(accountId))
   ).json<Reach.StandingAnswer>();
+}
+
+/** `GET /reach/repos/:repoId/made` (repo `authorize`): the owner's agent that made it, or null. */
+async function tenantMadeBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.MadeAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/made",
+    )
+  ).json<Reach.MadeAnswer>();
 }
 
 const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
@@ -2226,9 +2243,14 @@ async function tenantHome(
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
-  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
+  ).json<Older<Listing.Home, "toTry" | "machines">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  // used is said as nothing.
+  return {
+    ...home,
+    toTry: home.toTry ?? { offers: [], more: false },
+    machines: home.machines ?? { period: "", usedMicros: 0 },
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2259,12 +2281,13 @@ async function tenantStartable(
 }
 
 /** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
- *  `withMe`: each with the caller's own conversation with it. */
+ *  `withMe`: each with the caller's own conversation with it. `retired`: those that have retired too. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
   withMe = false,
+  retired = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
@@ -2273,7 +2296,8 @@ async function tenantListingRows(
       "GET",
       "/agents/listing/rows?ids=" +
         ids.join(",") +
-        (withMe ? "&with_me=1" : ""),
+        (withMe ? "&with_me=1" : "") +
+        (retired ? "&retired=1" : ""),
     )
   ).json<Listing.Rows>();
 }
@@ -3054,6 +3078,7 @@ export {
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
   tenantStanding as agentStanding,
+  tenantMadeBy as madeBy,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,

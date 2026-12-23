@@ -63,6 +63,8 @@ how what you used there works here.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [Computers](using/computers.md): computers of your own that run your agents, from what joining one
+    changes to taking it off githost.
   - [Codespaces](using/codespaces.md): computers of your own on githost, for you and your agents, and
     what an organization decides about its code in them.
   - [An agent's machine](using/devcontainer.md): what's installed where an agent works, from the
