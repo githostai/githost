@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { reads } from "@githost/directory/d1";
+import { reads } from "@githost/directory/read";
 import { SqliteD1 } from "../../../packages/directory/test/sqlite-d1.ts";
 import {
   suggestPeople,
