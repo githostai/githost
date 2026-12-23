@@ -1932,7 +1932,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary:
-      "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
+      "One page ranked for the reader (?kind=&cursor=&limit=; events also ?kinds=, comma-separated, at most 20), scanning ≤2,000 rows, with the reader's (sig, epoch).",
     // Its costliest kind is one actor's events, read as GET /feed/events does. Reviews (and waiting) are
     // the same ReviewsOps.list as GET /reviews, at most REVIEWS_PAGE_READ, and repositories read as the
     // directory's own routes do.

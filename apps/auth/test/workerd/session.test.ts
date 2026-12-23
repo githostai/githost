@@ -9998,6 +9998,10 @@ describe("a person's web sign-in link, made with their full personal token", () 
     expect(opened.body).toMatchObject({ next: "/mona" });
     const session = text(opened.body, "token");
     expect(session).not.toMatch(/^ghw_/);
+    // Within 12 hours: a script opened it, and may never sign it out.
+    const left = num(opened.body, "expiresAt") - Date.now();
+    expect(left).toBeLessThanOrEqual(12 * 3_600_000);
+    expect(left).toBeGreaterThan(11 * 3_600_000);
     // Used once, even when asked again at once.
     expect((await signIn(code)).status).toBe(401);
     // A web session the token opened: a person's page, ending no later than the token.
