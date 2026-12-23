@@ -32,6 +32,8 @@ ever being given to somebody else, and give what an agent wrote in other people'
   deleted, and the numbers of the accounts that made and deleted it.
 - **Each of its agents:** its number and name, when it was made and retired, and the number of the account that made it.
 
+Names it or an agent had before a rename aren't kept. A long name is cut short, so that the number fits after it.
+
 What belongs to other people stays as well: forks of its public repositories, with the files they still share, and
 notifications people already had about it, until those expire.
 
