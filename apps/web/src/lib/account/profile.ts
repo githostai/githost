@@ -603,7 +603,7 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
-  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  /** The computer it's on is offline, from the same list; null where it isn't, or githost couldn't ask. */
   readonly offline: Session.Offline | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;

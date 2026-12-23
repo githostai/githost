@@ -150,7 +150,7 @@ export function needsYou(
 ): boolean {
   if (a.retired) return false;
   const t = a.trouble;
-  if (t !== null)
+  if (t !== null && t.kind !== "away")
     return t.kind === "unheard" || (t.kind === "fault" && t.until === null);
   return (
     asksYou(a, selfId) ||
@@ -336,6 +336,7 @@ export function whenRead(a: Spoke, viewer: string | null): string {
     return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
+  if (t?.kind === "away") return `It reads this when ${t.computer} is back.`;
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
@@ -408,6 +409,12 @@ export type Trouble =
     }
   /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
   | { readonly kind: "unavailable" }
+  /** It waits for its computer, which is offline, and goes on by itself once that's back (githost#944). */
+  | {
+      readonly kind: "away";
+      readonly computer: string;
+      readonly since: number | null;
+    }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 

@@ -20,8 +20,8 @@ const githubImportPolicies: Queue.Policies<GithubImportMessage> = {
     kind: "must-not-be-lost",
     ifStuck: "unfinished",
     why: "A page of a copy from GitHub, and the only thing that queues the next: lost, the copy would say it's running for good. GitHub's refusals and trouble are recorded on the import's row; a throw is the owner's Tenant not answering, or a bug, and is tried again from the same place.",
-    // Whether whoever began it still may (1), and GitHub (1).
-    cost: 2,
+    // Whether whoever began it still may (1), and GitHub (1, and 1 more at the end of the releases).
+    cost: 3,
     rows: {
       read: 60,
       written: 40,

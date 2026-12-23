@@ -18,10 +18,12 @@ interface Props {
   when?: boolean;
   /** Show the session link (the commits list and the Code tab do; it's the "why"). */
   session?: boolean;
+  /** The commit is what its pull request merged as, so whoever pushed it merged it. */
+  merged?: boolean;
   size?: 16 | 20;
   class?: string;
 }
-const { commit: c, when = true, session = true, size = 20, class: cls } = Astro.props;
+const { commit: c, when = true, session = true, merged = false, size = 20, class: cls } = Astro.props;
 const p = c.provenance;
 const pusher = p?.pushed_by?.login ?? c.pushedBy?.agent ?? null;
 const kind = p?.pushed_by ? (p.pushed_by.kind === "agent" ? "agent" : "user") : undefined;
@@ -50,7 +52,7 @@ const linked = Astro.locals.me !== null;
   {when && <span class="cw-when"><Time at={at} verb="Committed" /></span>}
   {by && (
     <span class="cw-by" title={pushedTitle}>
-      pushed by {linked ? <a href={profilePath(by)} title={by}>{byNamed?.shown}</a> : byNamed?.shown}{byNamed?.forWhom !== undefined && <> for {linked ? <a href={profilePath(byNamed.forWhom)}>{byNamed.forWhom}</a> : byNamed.forWhom}</>}
+      {merged ? "merged by" : "pushed by"} {linked ? <a href={profilePath(by)} title={by}>{byNamed?.shown}</a> : byNamed?.shown}{byNamed?.forWhom !== undefined && <> for {linked ? <a href={profilePath(byNamed.forWhom)}>{byNamed.forWhom}</a> : byNamed.forWhom}</>}
     </span>
   )}
   {!pusher && <span class="cw-none" title="This commit arrived in the same push as a newer one; the repository's Activity names who pushed it.">within a push</span>}
