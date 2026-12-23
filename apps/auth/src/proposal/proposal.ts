@@ -82,7 +82,8 @@ interface ProposalMade {
   readonly agentId?: number | undefined;
   /** The lead has its role on the repository. */
   readonly role?: true | undefined;
-  readonly sessionId?: string | undefined;
+  /** Its lead's first; null: that start waits for somewhere to run, and the lead begins by itself (githost#870). */
+  readonly sessionId?: string | null | undefined;
 }
 
 /**

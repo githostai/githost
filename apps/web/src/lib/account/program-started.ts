@@ -248,7 +248,8 @@ export async function startedPage(
     repoId === undefined ||
     issue === undefined ||
     agentId === undefined ||
-    sessionId === undefined
+    sessionId === undefined ||
+    sessionId === null
   ) {
     const waits =
       made.commit === undefined &&

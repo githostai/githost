@@ -3623,13 +3623,20 @@ async function startAsked(
   const asked = WaitingStartSql.selectAsked(sql);
   if (asked === undefined) return left("it was called off");
   if (waitedElsewhere(context, m)) return left("it has another owner now");
-  const { by: person, body } = asked;
+  const { by: person, body, program } = asked;
   const [by] = await StopOps.standingsOf(access, [person]);
   if (by === null || by === undefined)
     return left("whoever pressed Start can't start it");
   const key = await startKey(by, body);
   const began = (session: string): Session.ModStart => {
     WaitingStartSql.endHere(sql, null);
+    if (program !== undefined)
+      SessionSql.insertModStart(
+        sql,
+        entity.accountId,
+        { key: programKey(program), session, why: null },
+        Date.now(),
+      );
     return { key: m.key, session, why: null };
   };
   // Begun, and the invocation died before that was kept.
@@ -3825,17 +3832,18 @@ async function startByMessage(
  * POST /session/program: a program's lead started for `person`, who pressed Start (proposal-steps.ts), as a start
  * by hand would be judged: they could start it themselves, it isn't suspended, and it has budget left. What it
  * answered is kept by the start's id, so a try whose answer was lost is answered the same session, live or
- * over, and never begins a second.
+ * over, and never begins a second. With nowhere for the lead to run it waits, as any person's start does, and
+ * answers no session yet (githost#870).
  */
 async function startByProgram(
   access: Account.ContextAccess,
   person: number,
   m: Session.ProgramStart,
   now: number,
-): Promise<{ readonly session: string }> {
+): Promise<Session.ProgramStarted> {
   const { context } = access;
   const { sql, entity } = context;
-  const key = "program:" + m.id;
+  const key = programKey(m.id);
   const had = SessionSql.selectModStart(sql, entity.accountId, key);
   if (had !== undefined && had.session !== null)
     return { session: had.session };
@@ -3868,20 +3876,30 @@ async function startByProgram(
   );
   const { id } =
     again ??
-    (await startAs(
-      access,
-      by,
-      body,
-      {
-        budget: await BudgetSpendOps.standing(context, access.rid),
-        limit: undefined,
-        asked: true,
-      },
-      null,
+    (await orWaits(
+      startAs(
+        access,
+        by,
+        body,
+        {
+          budget: await BudgetSpendOps.standing(context, access.rid),
+          limit: undefined,
+          asked: true,
+          waits: {
+            by: { id: person, kind: "user", login: m.login },
+            at: now,
+            body,
+            program: m.id,
+          },
+        },
+        null,
+        now,
+        start,
+        { owner: null },
+      ),
       now,
-      start,
-      { owner: null },
     ));
+  if (id === null) return { session: null };
   SessionSql.insertModStart(
     sql,
     entity.accountId,
@@ -3890,6 +3908,9 @@ async function startByProgram(
   );
   return { session: id };
 }
+
+/** A program's start by its id, among what this agent's starts were answered. */
+const programKey = (id: string): string => "program:" + id;
 
 const issueName = (m: Inbound.AssignStartMessage): string =>
   m.repo.name + "#" + String(m.issue);

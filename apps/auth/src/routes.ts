@@ -2265,7 +2265,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 12,
     rows: { read: 180, written: 50 },
     summary:
-      "A program's start (proposal/step), for the person who pressed it: its lead's first session, {id, login, goal, message, role, cause}, as they could start it by hand. Kept by the start's id, so asked again it answers the same session: {session}. Its role's guide is read from the session's own queue.",
+      "A program's start (proposal/step), for the person who pressed it: its lead's first session, {id, login, goal, message, role, cause}, as they could start it by hand. Kept by the start's id, so asked again it answers the same session: {session}, null while it waits for somewhere to run (githost#870). Its role's guide is read from the session's own queue.",
   },
   {
     aspect: "session",
