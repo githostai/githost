@@ -1495,6 +1495,11 @@ fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spen
     within(30, "nothing noted", &|| {
         folder.join("uncounted.json").exists()
     });
+    // Work it hadn't pushed is saved before the wait, so not at the first try.
+    let clone = work.join("app");
+    let token = fake.state.0.lock().unwrap().tokens["erin"].clone();
+    clone_at(&fake.repo("app"), "erin", &token, &clone);
+    std::fs::write(clone.join("unpushed.txt"), "not pushed").unwrap();
     fake.state.0.lock().unwrap().cant_take = true;
     fake.push_job(job("w2", "stop"));
     within(60, "it never waited", &|| {
@@ -1508,6 +1513,10 @@ fn a_stop_waits_for_githost_to_take_the_end_of_the_conversation_and_what_it_spen
     assert_eq!(a["ok"], true, "{a}");
     assert_eq!(a["uncounted"]["reports"], 1, "{a}");
     assert!(a["unsent"].is_null(), "{a}");
+    let kept: Vec<_> = a["kept"].as_array().unwrap().iter().collect();
+    assert_eq!(kept.len(), 1, "{a}");
+    assert_eq!(kept[0]["result"], "kept", "{a}");
+    assert_eq!(a["work"], "saved", "{a}");
     assert_eq!(fake.calls("/api/v3/user/sessions/s-erin-1/usage").len(), 1);
     let g = fake.state.0.lock().unwrap();
     assert_eq!(g.finals, ["s-erin-1"]);
