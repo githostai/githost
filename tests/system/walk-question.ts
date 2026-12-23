@@ -310,6 +310,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
           .split("\n")
           .filter((l) => /offline|studio|isn't|asleep|wait|start/i.test(l));
         console.log(`  ${when}, the resting one's page: ${lines.join(" | ")}`);
+        const beside = await page.locator(".write-when").allInnerTexts();
+        const now = await api(
+          "GET",
+          `/users/${encodeURIComponent(resting ?? "")}/sessions`,
+        );
+        const { state, since } = obj(now.body);
+        console.log(
+          `  ${new Date().toISOString()}: beside Send: ${JSON.stringify(beside)}; its session: ${JSON.stringify({ state, since })}`,
+        );
         await shot(picture, true);
       };
       const slept = Date.now();
