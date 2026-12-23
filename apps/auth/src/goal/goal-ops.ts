@@ -206,10 +206,10 @@ function parseAskedBody(body: unknown): Goal.AskedBody {
 
 /** POST /goal/answered's body. */
 function parseAnsweredBody(body: unknown): Goal.AnsweredBody {
-  const wrote = isRecord(body) ? body.wrote : undefined;
+  const { wrote, goalAt } = isRecord(body) ? body : {};
   if (!Inbound.isWakeWrote(wrote))
     throw invalid("wrote: at most 20 of {by, at, on}");
-  return { wrote };
+  return { wrote, goalAt: parseTime(goalAt, "goalAt: when, in ms") };
 }
 
 function parseWhat(what: unknown): Session.RestOn[] {
@@ -324,12 +324,39 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
             body: null,
             issue: null,
             claim: null,
+            heard: null,
           },
     lastCall: null,
     met: null,
     mayCall: false,
     rest: null,
   };
+}
+
+/**
+ * Whether its live session began with its goal as it is now, and has been heard from: the goal was in what it began
+ * on, so there's no line to take. When it was heard, or undefined.
+ */
+function beganOn(
+  live: Session.Val | undefined,
+  goal: Goal.Val,
+): number | undefined {
+  return live !== undefined &&
+    live.doing !== null &&
+    live.startedAt >= goal.setAt
+    ? live.doing.activitySince
+    : undefined;
+}
+
+/** Whether it has read its goal as it is now: kept as a delivery hands it over or a turn ends, else from its live session. */
+function heardOf(
+  context: Account.Context,
+  goal: Goal.Val,
+): { readonly at: number | null } | null {
+  if (goal.heardAt === null) return null;
+  if (goal.heardAt > 0) return { at: goal.heardAt };
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  return { at: beganOn(live, goal) ?? null };
 }
 
 /** Whether the agent has ever had a session here: its newest always stay rows of Session. */
@@ -436,6 +463,7 @@ function viewFor(access: Account.ContextAccess): Goal.View {
             version: goal.version,
             claim,
             started: everRan(context),
+            heard: heardOf(context, goal),
           },
     // Cleared, the last call is said only when it judged that goal, not one set before it.
     lastCall:
@@ -756,6 +784,10 @@ function turn(
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
       return { goal: null, moved: false, remoteControlLive };
+    if (goal.heardAt === 0) {
+      const began = beganOn(live, goal);
+      if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
+    }
     const { sentence, issue, version } = goal;
     const takenUp =
       goal.state === "idle" &&
@@ -870,13 +902,22 @@ function asked(
   });
 }
 
-/** POST /goal/answered: a delivery handed it what others wrote: whom it had asked, it waits for no more. */
+/**
+ * POST /goal/answered: a delivery handed it what others wrote: whom it had asked, it waits for no more. One that tells
+ * it of its goal says of when, so one set again since still waits to be read.
+ */
 function answered(
   access: Account.ContextAccess,
   body: Goal.AnsweredBody,
 ): void {
   requireSelf(access);
-  SessionOps.takeAnswers(access.context, body.wrote);
+  const { context } = access;
+  const { accountId } = context.entity;
+  SessionOps.takeAnswers(context, body.wrote);
+  if (body.goalAt === null) return;
+  const goal = GoalSql.select(context.sql, accountId);
+  if (goal?.heardAt === 0 && body.goalAt >= goal.setAt)
+    GoalSql.noteHeard(context.sql, accountId, Date.now());
 }
 
 /**
