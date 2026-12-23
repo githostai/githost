@@ -55,6 +55,10 @@ const ASKED: Question.View = {
   answeredAt: null,
   takenAt: null,
   missedAt: null,
+  held: true,
+  rule: null,
+  goodUntil: null,
+  saidNo: null,
   ended: null,
   endedAt: null,
 };

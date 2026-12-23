@@ -935,6 +935,34 @@ describe("the Inbox's edge", () => {
     expect(late.sentBefore).toEqual({ same: true });
   });
 
+  it("takes what its person pressed as their message, once, and only from auth (githost#918)", async () => {
+    const name = await fresh("agent");
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const body = {
+      id: "5c8d15a04e8d25ff3c7aa",
+      by: { id: A.person, login: LOGINS.person },
+      text: "Allowed, once, until tomorrow: `make deploy`.",
+    };
+    const say = () =>
+      ok(name, "POST", "/person-said", auth("person-said"), body);
+    await say();
+    await say();
+    await settle(name);
+    const said = (await threadsOf(name, "agent")).threads;
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ reason: "message", text: body.text });
+    for (const other of [as("person"), as("agent"), auth("deliver")])
+      expect(
+        (await call(name, "POST", "/person-said", other, body)).status,
+      ).toBeGreaterThanOrEqual(400);
+  });
+
   it("takes a message from anyone, its own account and a stranger included, as a Message thread", async () => {
     const name = inboxName("person");
     // The directory names person a person: a message reaches them, from their own agents or anyone.
@@ -11853,6 +11881,15 @@ describe("what each of the Inbox's uses costs", () => {
           sessionId: "s-1",
           live: 7,
           until: now() + 30_000,
+        }),
+    },
+    {
+      key: "POST /person-said",
+      run: (n) =>
+        ok(n, "POST", "/person-said", auth("person-said"), {
+          id: "5c8d15a04e8d25ff3c7aa",
+          by: { id: A.person, login: LOGINS.person },
+          text: "Allowed, once, until tomorrow: `make deploy`.",
         }),
     },
     {
