@@ -82,6 +82,10 @@ const lines = news === undefined ? undefined : linesWords(news);
       }).observe(line);
     watch();
     list.addEventListener("more:loaded", watch);
+    // The link focuses the line. Its ring is for the keyboard, and Safari draws it after a press too.
+    document.querySelector(".left-off-says a[href='#left-off']")?.addEventListener("click", (e) => {
+      line?.toggleAttribute("data-pressed", e instanceof MouseEvent && e.detail > 0);
+    });
     // Nothing said yet: seeing the page is seeing all of it.
     if (end === undefined) far = at;
     const send = (): void => {
