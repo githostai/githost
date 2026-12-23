@@ -7097,6 +7097,80 @@ describe("a person's own codespace", () => {
       expect(asked).toMatchObject({ runnerId: "cs-1", deleted: true });
   });
 
+  it("deleted while an agent is at work there, says what a look found just then (githost#860)", async () => {
+    const looks = {
+      found: () =>
+        Response.json({
+          at: 9,
+          clones: [
+            {
+              path: "/work/agents/ann/busy/site",
+              repository: "ann/site",
+              own: true,
+              branch: "main",
+              commits: 1,
+              behind: 0,
+              files: 1,
+              stashes: 0,
+              unsure: false,
+            },
+          ],
+          more: 0,
+          unread: 0,
+          cut: false,
+        }),
+      refused: () => new Response("no", { status: 503 }),
+      failed: () => {
+        throw new Error("gone");
+      },
+    };
+    for (const [how, look] of Object.entries(looks)) {
+      const f = await fresh(CS);
+      await putOk({ start: true });
+      await later(0);
+      await takeOne();
+      await report({ machine: { state: "Available", since: 1 } });
+      await runInDurableObject(
+        env.RunnerQueueDomain.get(env.RunnerQueueDomain.idFromName(CS)),
+        (_instance, state) => {
+          SessionsSql.insertSession(state.storage.sql, {
+            id: "busy-1",
+            agentId: 930,
+            agentLogin: "ann/busy",
+            state: "running",
+            since: Date.now(),
+            why: null,
+          });
+        },
+      );
+      const asked: string[] = [];
+      f.ports.machine = async (_runner, op, request) => {
+        asked.push(op + new URL(request.url).search);
+        return look();
+      };
+      f.sent.length = 0;
+      await ok(CS, "POST", "/revoke", person);
+      // Asked again, it's gone: there's nothing to look at.
+      await ok(CS, "POST", "/revoke", person);
+      await later(0);
+      expect(asked).toEqual(["unpushed?auto=1"]);
+      const said = f.sent.find((m) => m.session === "busy-1");
+      expect(said?.cause).toBe("codespace-deleted");
+      expect(said?.deleted?.found, how).toEqual(
+        how === "found"
+          ? {
+              lookedAt: 9,
+              commits: 1,
+              files: 1,
+              stashes: 0,
+              loose: null,
+              whole: false,
+            }
+          : null,
+      );
+    }
+  });
+
   it("deleted, tells each agent there what of its own went with it, in numbers (githost#860)", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });

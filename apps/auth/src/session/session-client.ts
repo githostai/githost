@@ -641,6 +641,26 @@ async function getUsageDays(
   return response.json<Session.Days>();
 }
 
+/**
+ * `GET /answers`: what the agent answered to messages people sent it, at most MAX_ANSWERS, for whoever may read
+ * the sessions it answered in. Asked with the reader's own seal.
+ */
+async function getAnswers(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  asks: readonly Session.AnswerAsk[],
+): Promise<Session.Answers> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/answers" +
+      query({ of: asks.map((a) => a.session + "." + a.delivery).join(",") }),
+    null,
+  );
+  return response.json<Session.Answers>();
+}
+
 /** `GET /transcripts/:session`: a page of a session's transcript, from a byte, up to one, or the latest. */
 async function getTranscript(
   access: Client.AccountAccess,
@@ -1098,6 +1118,7 @@ export {
   claudeUsed,
   getUsageGoals,
   getUsageDays,
+  getAnswers,
   getTranscript,
   checkTranscript,
   deleteTranscript,

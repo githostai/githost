@@ -1088,6 +1088,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.usageDays,
     call: (sent) => CALLS["GET /usage/days"](SessionF.usageDays, sent),
   },
+  answers: {
+    f: SessionF.answers,
+    call: (sent) => CALLS["GET /answers"](SessionF.answers, sent),
+  },
   transcriptCheck: {
     f: SessionF.transcriptCheck,
     call: (sent) =>

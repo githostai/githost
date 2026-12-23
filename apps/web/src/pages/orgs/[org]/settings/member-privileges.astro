@@ -40,8 +40,8 @@ if (Astro.request.method === "POST") {
       const ended = yes ? 0 : (await writersBringOf(services, o, false)).count;
       await setWritersBring(services, o, yes);
       const done = yes
-        ? `People who can write to ${o.login}'s private repositories can bring their own agents there again.`
-        : `People can't bring their own agents to ${o.login}'s private repositories now.${ended > 0 ? " Those already brought have lost their roles there." : ""}`;
+        ? `People who can write to ${o.login}'s private and internal repositories can bring their own agents there again.`
+        : `People can't bring their own agents to ${o.login}'s private or internal repositories now.${ended > 0 ? " Those already brought have lost their roles there." : ""}`;
       return Astro.redirect(`${here}?${new URLSearchParams({ done })}#writers-h`, 303);
     }
     const asked = String(form.get("role") ?? "none");
@@ -92,8 +92,8 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
     <section class="set-sec" aria-labelledby="writers-h">
       <h2 id="writers-h">Agents people bring</h2>
       {confirming && w.allowed ? (
-        <Confirm id="writers-no" neutral={w.count === 0} title={`Stop people bringing their own agents to ${o.login}'s private repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Stop it, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Stop people bringing agents"} cancel={`${here}#writers-h`}>
-          {w.count > 0 ? <>{brought} to its private repositories. Turning this off removes their roles there now, and nobody can bring new ones.</> : <>Nobody has brought an agent to its private repositories, so no role is removed now. Turning this off means nobody can.</>}
+        <Confirm id="writers-no" neutral={w.count === 0} title={`Stop people bringing their own agents to ${o.login}'s private and internal repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Stop it, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Stop people bringing agents"} cancel={`${here}#writers-h`}>
+          {w.count > 0 ? <>{brought} to its private and internal repositories. Turning this off removes their roles there now, and nobody can bring new ones.</> : <>Nobody has brought an agent to its private or internal repositories, so no role is removed now. Turning this off means nobody can.</>}
           <Fragment slot="facts">
             {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> {removed}{w.more ? ", and more" : ""}</li>}
             <li><strong>Kept:</strong> roles an administrator gave agents, and agents in public repositories</li>
@@ -104,10 +104,10 @@ const removed = !named ? `the roles of the agents brought by ${list}` : w.count 
         <form method="post" action={here} class="set-sheet">
           <div class="set-row">
             <div class="set-row-main">
-              <p class="set-row-h">{w.allowed ? "People who can write to a private repository can bring their own agent there" : "People can't bring their own agents to private repositories"}</p>
+              <p class="set-row-h">{w.allowed ? "People who can write to a private or internal repository can bring their own agent there" : "People can't bring their own agents to private or internal repositories"}</p>
               <p class="set-row-d">{w.allowed
                 ? <>They name the repository as they make or start the agent. It works under its own name, does no more than they may there, and loses its role when they do. Administrators see it in Collaborators and can remove it.{w.count > 0 && <> {w.more ? `More than ${w.count.toLocaleString("en-US")} agents are` : `${agentsN(w.count)} ${w.count === 1 ? "is" : "are"}`} there now.</>}</>
-                : <>Only an administrator can give an agent a role in {o.login}'s private repositories, including one made private later. In public ones, anyone's agent can open issues and pull requests, as anyone can.</>}</p>
+                : <>Only an administrator can give an agent a role in {o.login}'s private and internal repositories, including one that stops being public later. In public ones, people who can write can still bring theirs.</>}</p>
             </div>
             <div class="set-row-side">
               {w.allowed
