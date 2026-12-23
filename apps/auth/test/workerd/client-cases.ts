@@ -903,6 +903,11 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.waitingStarts,
     call: (sent) => CALLS["GET /waiting-starts"](RunnerF.waitingStarts, sent),
   },
+  waitingStartsTold: {
+    f: RunnerF.waitingStartsTold,
+    call: (sent) =>
+      CALLS["GET /waiting-starts/told"](RunnerF.waitingStartsTold, sent),
+  },
   waitingStartOver: {
     f: RunnerF.waitingStartOver,
     call: (sent) =>
@@ -1082,6 +1087,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   usageDays: {
     f: SessionF.usageDays,
     call: (sent) => CALLS["GET /usage/days"](SessionF.usageDays, sent),
+  },
+  answers: {
+    f: SessionF.answers,
+    call: (sent) => CALLS["GET /answers"](SessionF.answers, sent),
   },
   transcriptCheck: {
     f: SessionF.transcriptCheck,

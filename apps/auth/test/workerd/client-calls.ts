@@ -885,6 +885,8 @@ const CALLS = {
   ) => PlaceClient.set(account(f, sent), refOf(f), Number(arg(f, 0)), f.body),
   "GET /waiting-starts": (f: AnyFixture, sent: Sent[]) =>
     WaitingStartClient.list(account(f, sent), refOf(f)),
+  "GET /waiting-starts/told": (f: AnyFixture, sent: Sent[]) =>
+    WaitingStartClient.told(account(f, sent), refOf(f)),
   "DELETE /waiting-starts/:agentId": (f: AnyFixture, sent: Sent[]) =>
     WaitingStartClient.end(
       account(f, sent),
@@ -1353,6 +1355,13 @@ const CALLS = {
     return SessionClient.getUsageDays(access, ref, {
       days: num(paramsOf(f), "days"),
     });
+  },
+  "GET /answers": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const [session = "", delivery = ""] = (paramsOf(f).get("of") ?? "").split(
+      ".",
+    );
+    return SessionClient.getAnswers(access, refOf(f), [{ session, delivery }]);
   },
   "GET /transcripts/:session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);

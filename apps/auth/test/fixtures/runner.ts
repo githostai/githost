@@ -483,6 +483,19 @@ const waitingStarts = {
   match: ["total", "starts"],
 } satisfies Fixture<null, WaitingStart.List>;
 
+const waitingStartsTold = {
+  name: "an agent with nothing waiting asks whether its owners have heard that it waits",
+  method: "GET",
+  route: "/waiting-starts/told",
+  path: "/waiting-starts/told",
+  account: "person",
+  caller: { kind: "service", iss: "auth", purpose: "session", for: "agent" },
+  body: null,
+  status: 200,
+  answer: { told: false },
+  match: ["told"],
+} satisfies Fixture<null, WaitingStart.Told>;
+
 const waitingStartOver = {
   name: "an agent tells its owner that what waited to start it is over",
   method: "DELETE",
@@ -499,6 +512,7 @@ const waitingStartOver = {
 const RUNNER_FIXTURES = {
   waitingStarts,
   waitingStartOver,
+  waitingStartsTold,
   join,
   joinOrg,
   joinElsewhere,

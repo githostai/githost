@@ -95,6 +95,10 @@ const ringsIn = (text: string): string[] => [
   ),
 ];
 
+/**
+ * What a line means here. githost's own words from a hook, as when it asks the agent to go on, begin a turn as a
+ * prompt does: Claude Code's goes on after them, but what the agent said before them is what it answered.
+ */
 function stepsOf(
   line: Readonly<Record<string, unknown>>,
   start: number,
@@ -116,6 +120,8 @@ function stepsOf(
   const { attachment } = line;
   const inTurn = type === "attachment" && isObj(attachment);
   if (type !== "user" && !inTurn) return [];
+  // Its context was summarized, and the turn goes on.
+  if (line["isCompactSummary"] === true) return [];
   const parts = partsOf(line["message"]);
   // A tool's answer goes on with the turn, and may quote anything.
   if (parts.some((p) => p["type"] === "tool_result")) return [];

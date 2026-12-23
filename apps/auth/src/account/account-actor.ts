@@ -199,6 +199,8 @@ async function receiveAccountMessage(
       return await UsageActor.receive(access, message);
     case "waiting-start/look":
     case "waiting-start/end":
+    case "waiting-start/say":
+    case "waiting-start/tell":
       return await WaitingStartActor.receive(access, message);
     case "transcript/retention":
     case "transcript/merge":

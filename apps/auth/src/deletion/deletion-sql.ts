@@ -4,6 +4,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deletion/0001-tables.sql";
 import migration0002 from "../../migrations/deletion/0002-removal.sql";
+import migration0003 from "../../migrations/deletion/0003-removal-queued.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deletion from "./deletion.ts";
 
@@ -11,6 +12,12 @@ import type * as Deletion from "./deletion.ts";
 const deletionMigrations: readonly Migration[] = [
   { aspect: "deletion", version: 1, name: "tables", sql: migration0001 },
   { aspect: "deletion", version: 2, name: "removal", sql: migration0002 },
+  {
+    aspect: "deletion",
+    version: 3,
+    name: "removal-queued",
+    sql: migration0003,
+  },
 ];
 
 /** The mark, or undefined while the organization stands. */
@@ -30,6 +37,27 @@ function selectMark(
     )
     .toArray()[0];
 }
+
+/** How many of the removal's parts are done, of `parts`. */
+function countDone(
+  sql: SqlStorage,
+  parts: readonly Deletion.RemovalPart[],
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM OrgRemovalPart WHERE doneAt IS NOT NULL AND part IN (SELECT value FROM json_each(?))",
+      JSON.stringify(parts),
+    )
+    .one().n;
+}
+
+/** When the removal's first part began; undefined: none has. */
+const selectBegan = (sql: SqlStorage): number | undefined =>
+  sql
+    .exec<{ at: number | null }>(
+      "SELECT min(startedAt) AS at FROM OrgRemovalPart",
+    )
+    .one().at ?? undefined;
 
 /** Set the mark; a repeat keeps the first. Whether it was set now. */
 function insertMark(
@@ -250,6 +278,8 @@ function finishPart(
 }
 
 export {
+  selectBegan,
+  countDone,
   beginPart,
   selectPart,
   movePart,

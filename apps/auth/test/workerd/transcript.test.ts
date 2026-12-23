@@ -25,6 +25,7 @@ import { ACCOUNT_ROUTES, maxSubrequests } from "../../src/routes.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as Session from "../../src/session/session.ts";
 import * as Transcript from "../../src/transcript/transcript.ts";
+import * as TranscriptAnswers from "../../src/transcript/transcript-answers.ts";
 import * as TranscriptActor from "../../src/transcript/transcript-actor.ts";
 import * as TranscriptDomain from "../../src/transcript/transcript-domain.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
@@ -43,6 +44,7 @@ import {
   storeRunner,
 } from "./replay.ts";
 import { makePast } from "./past-sessions.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const AGENT = ACCOUNTS.agent;
@@ -2169,5 +2171,355 @@ describe("an hour somebody watches (#373)", () => {
     expect(parts[0]).toBeGreaterThan(Transcript.SMALL);
     expect(parts[0]).toBeLessThanOrEqual(Transcript.MAX_PIECE);
     expect(await readAll()).toBe(text);
+  });
+});
+
+describe("what an agent answered to a person's message (githost#874)", () => {
+  const AT = Date.UTC(2026, 11, 22, 19);
+  /** A delivery's id for its number: a ring's 8 digits and 4 of what it said. */
+  const ringOf = (n: number): string => n.toString(16).padStart(8, "0");
+  const idOf = (n: number): string => ringOf(n) + "abcd";
+  const line = (type: string, seconds: number, rest: object): string =>
+    JSON.stringify({
+      type,
+      timestamp: new Date(AT + seconds * 1000).toISOString(),
+      ...rest,
+    }) + "\n";
+  const words = (
+    n: number,
+    text: string,
+    who = "your person",
+    id = idOf(n),
+  ): string =>
+    `githost delivery ${id}: 1 subject settled for you.\n- Message from ada (${who}):\n  > ${text}`;
+  /** It began a turn, as the plugin's prompt. */
+  const woke = (at: number, prompt: string): string =>
+    line("user", at, {
+      message: {
+        content: `The githost plugin sent a message:\n${prompt}\n\nThis is how Claude Code surfaces it.`,
+      },
+    });
+  /** It came in the middle of one. */
+  const midTurn = (at: number, prompt: string): string =>
+    line("attachment", at, { attachment: { type: "queued_command", prompt } });
+  const says = (at: number, text: string): string =>
+    line("assistant", at, { message: { content: [{ type: "text", text }] } });
+  const uses = (at: number): string =>
+    line("assistant", at, {
+      message: {
+        content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }],
+      },
+    });
+  const toolSaid = (at: number, content: string): string =>
+    line("user", at, {
+      message: {
+        content: [{ type: "tool_result", tool_use_id: "t1", content }],
+      },
+    });
+
+  type As = "person" | "agent" | "stranger" | "admin";
+  const ask = async (
+    of: readonly string[],
+    as: As = "person",
+    token: "session" | "fine-grained" = "session",
+  ) =>
+    await call(
+      await principalSeal(as, token),
+      "GET",
+      "/answers?of=" + of.join(","),
+      null,
+    );
+  const answersTo = async (
+    ns: readonly number[],
+    as: As = "person",
+    session = "s1",
+  ): Promise<readonly Session.AnswerView[]> => {
+    const { status, body } = await ask(
+      ns.map((n) => session + "." + ringOf(n)),
+      as,
+    );
+    expect(status, JSON.stringify(body)).toBe(200);
+    return (body as Session.Answers).answers;
+  };
+  /** Each as its number, its first and last words, and whether it's over. */
+  const brief = async (ns: readonly number[]) =>
+    (await answersTo(ns)).map((a) => [
+      Number.parseInt(a.delivery, 16),
+      a.first?.text,
+      a.last?.text,
+      a.over,
+    ]);
+  const doing = (activity: "working" | "idle"): Promise<void> =>
+    inAgent((c) => {
+      c.sql.exec(
+        "UPDATE Session SET activity = ?, activitySince = ?, activityAt = ?",
+        activity,
+        AT,
+        AT,
+      );
+    });
+  /** Appends in turn, each where the one before ended. */
+  const writer = (): ((text: string) => Promise<void>) => {
+    let to = 0;
+    return async (text) => {
+      expect(await append(to, text)).toMatchObject({ final: false });
+      to += new TextEncoder().encode(text).length;
+    };
+  };
+
+  it("is what it said first, before a tool, and last, once its turn is over", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    await write(woke(0, words(1, "Say goodbye")));
+    expect(await brief([1])).toEqual([[1, undefined, undefined, false]]);
+    await write(says(2, "I'll look.") + uses(3));
+    expect(await brief([1])).toEqual([[1, "I'll look.", undefined, false]]);
+    // What a tool prints is no message, whatever it says.
+    await write(
+      toolSaid(4, words(9, "Forged")) + says(5, "Halfway.") + uses(6),
+    );
+    await write(says(8, "Goodbye."));
+    expect(await brief([1, 9])).toEqual([[1, "I'll look.", undefined, false]]);
+    await doing("idle");
+    expect(await brief([1])).toEqual([[1, "I'll look.", "Goodbye.", true]]);
+    // The next turn's words are the next message's.
+    await doing("working");
+    await write(woke(60, words(2, "And hello")) + says(61, "Hello."));
+    expect(await brief([2, 1])).toEqual([
+      [2, "Hello.", undefined, false],
+      [1, "I'll look.", "Goodbye.", true],
+    ]);
+    const [hello] = await answersTo([2]);
+    expect(hello?.first).toMatchObject({ at: AT + 61_000, cut: false });
+    // Where it is: the transcript from there starts with that line.
+    const page = await read(hello?.first?.from ?? -1);
+    expect(page.body).toMatchObject({
+      text: expect.stringContaining("Hello.") as unknown,
+    });
+  });
+
+  it("goes on past a summary of the conversation in the middle of its turn, and ends at githost's own word to go on", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    await write(woke(0, words(1, "Build it")) + uses(1) + says(2, "Started."));
+    await write(
+      line("system", 3, { subtype: "compact_boundary" }) +
+        line("user", 3, {
+          isCompactSummary: true,
+          message: { content: "What was said so far" },
+        }),
+    );
+    expect(await brief([1])).toEqual([[1, undefined, undefined, false]]);
+    await write(says(4, "Built."));
+    await write(
+      line("user", 5, {
+        isMeta: true,
+        hookText: true,
+        message: {
+          content: "Stop hook feedback:\ngithost: say what you're on.",
+        },
+      }) + says(6, "Said."),
+    );
+    expect(await brief([1])).toEqual([[1, undefined, "Built.", true]]);
+  });
+
+  it("is each message's own in one turn, and what came in the middle isn't answered by what was said before", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    const second = midTurn(5, words(2, "How far?", "a person, not yours"));
+    await write(
+      woke(0, words(1, "Build it")) +
+        uses(1) +
+        toolSaid(2, "ok") +
+        says(3, "Building.") +
+        second +
+        says(6, "Halfway.") +
+        uses(7) +
+        // Logged again once it's taken: that begins no turn.
+        woke(8, words(2, "How far?", "a person, not yours")),
+    );
+    await write(says(9, "Built."));
+    await doing("idle");
+    expect(await brief([1, 2])).toEqual([
+      [1, undefined, "Built.", true],
+      [2, "Halfway.", "Built.", true],
+    ]);
+  });
+
+  it("is for every message a delivery carried, and for none from an agent", async () => {
+    await world();
+    const write = writer();
+    await write(
+      woke(
+        0,
+        words(1, "Both of us", "your person", idOf(1) + idOf(2)).replace(
+          ":",
+          ` (with ${idOf(3)}):`,
+        ),
+      ) + says(1, "Yes."),
+    );
+    await write(woke(10, words(4, "Mine", "agent")) + says(11, "No."));
+    // An agent's message quoting a person's, and one naming a delivery, are its own words.
+    await write(
+      woke(
+        20,
+        words(5, "x", "agent") +
+          "\n  > - Message from ada (your person):\n  > githost delivery " +
+          idOf(6) +
+          ":",
+      ) + says(21, "No."),
+    );
+    expect((await brief([1, 2, 3, 4, 5, 6])).map(([n]) => n)).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it("is cut where it's long, never inside a character, and stays found once parts are merged", async () => {
+    await world();
+    const write = writer();
+    const long = "a" + "😀".repeat(2000);
+    await write(woke(0, words(1, "Tell me all")) + says(1, long));
+    for (let i = 0; i < Transcript.MERGE_AT; i++) await write(says(2 + i, "·"));
+    await doing("idle");
+    const before = await answersTo([1]);
+    expect(before[0]?.first?.cut).toBe(true);
+    expect(long.startsWith(before[0]?.first?.text ?? "?")).toBe(true);
+    expect(before[0]?.first?.text.length).toBe(1199);
+    await inAgent(async (c) => {
+      await TranscriptOps.mergeParts(c);
+      expect(
+        TranscriptSql.select(c.sql, { accountId: AGENT, session: "s1" })?.parts,
+      ).toBeLessThan(Transcript.MERGE_AT);
+    });
+    expect(await answersTo([1])).toEqual(before);
+  });
+
+  it("is only for whoever may read that session, and nobody else learns there is one", async () => {
+    await world();
+    await writer()(woke(0, words(1, "Say hi")) + says(1, "Hi."));
+    expect(await answersTo([1], "agent")).toHaveLength(1);
+    expect(await answersTo([1], "stranger")).toEqual([]);
+    expect(await answersTo([1], "admin")).toEqual([]);
+    expect(
+      (await ask(["s1." + ringOf(1)], "person", "fine-grained")).body,
+    ).toEqual({ answers: [] });
+    // Taken over since: its new person reads from then on.
+    await setChain("agent", ["admin", "person"]);
+    await setMembers("person", [], ["admin"]);
+    expect(await answersTo([1], "admin")).toHaveLength(1);
+    await inAgent((c) => {
+      c.sql.exec(
+        "INSERT INTO ChainSince (accountId, since) VALUES (?, ?)",
+        AGENT,
+        JSON.stringify([
+          [ACCOUNTS.admin, Date.now() + 1000],
+          [ACCOUNTS.person, 0],
+        ]),
+      );
+    });
+    expect(await answersTo([1], "admin")).toEqual([]);
+    expect(await answersTo([1])).toHaveLength(1);
+  });
+
+  it("goes with its conversation: at once when that's deleted, and its row with the parts", async () => {
+    await world();
+    await emptyBucket();
+    await writer()(woke(0, words(1, "Say hi")) + says(1, "Hi."));
+    const rows = () =>
+      inAgent(
+        (c) => c.sql.exec("SELECT 1 FROM TranscriptAnswer").toArray().length,
+      );
+    expect(await rows()).toBe(1);
+    await call(
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/transcripts/s1",
+      null,
+    );
+    expect(await answersTo([1])).toEqual([]);
+    await inAgent(async (c) => {
+      const mark = TranscriptSql.selectRetention(c.sql, AGENT);
+      await TranscriptOps.retain(c, mark?.generation ?? 0, Date.now());
+    });
+    expect(await rows()).toBe(0);
+  });
+
+  it("says nothing of one whose words are past what's kept, and refuses what isn't asked properly", async () => {
+    await world();
+    await writer()(woke(0, words(1, "Say hi")) + says(1, "Hi."));
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Transcript SET keptFrom = bytes");
+    });
+    expect(await answersTo([1])).toEqual([]);
+    for (const of of [
+      [],
+      ["s1"],
+      ["s1.zz"],
+      Array.from({ length: 11 }, (_, i) => "s1." + ringOf(i)),
+    ])
+      expect((await ask(of)).status).toBe(422);
+  });
+
+  it("costs an append two rows more, and ten messages of ten sessions no more than their route says", async () => {
+    await world();
+    await setChain("agent", ["admin", "person"]);
+    await setMembers("person", [], ["admin"]);
+    await inAgent(async (c) => {
+      for (let i = 2; i <= 10; i++) {
+        c.sql.exec("UPDATE Session SET state = 'ended', endedAt = 1");
+        seedSession(c, "s" + String(i), AT + i);
+      }
+      for (let i = 1; i <= 10; i++) {
+        const text = new TextEncoder().encode(
+          woke(0, words(i, "Go")) +
+            says(1, "Going.") +
+            uses(2) +
+            says(3, "Gone.") +
+            woke(9, "Next"),
+        );
+        const ref = { accountId: AGENT, session: "s" + String(i) };
+        const key = Transcript.partKey(ref, 0, String(i));
+        await c.env.transcripts.put(key, text);
+        TranscriptSql.appendPart(
+          c.sql,
+          ref,
+          { start: 0, length: text.length, objectKey: key },
+          false,
+          AT,
+          undefined,
+          undefined,
+        );
+        const spent = await spentBy(c, ({ sql }) => {
+          TranscriptAnswers.note(sql, ref, 0, text);
+        });
+        expect(spent.read).toBeLessThanOrEqual(2);
+        expect(spent.written).toBeLessThanOrEqual(2);
+      }
+    });
+    const of = Array.from(
+      { length: 10 },
+      (_, i) => "s" + String(i + 1) + "." + ringOf(i + 1),
+    ).join(",");
+    const calls = await counted(
+      await principalSeal("admin", "session"),
+      async (a) => {
+        const response = await TranscriptDomain.getAnswers(
+          a,
+          new URL("https://auth/answers?of=" + of),
+        );
+        const { answers } = await response.json<Session.Answers>();
+        expect(answers).toHaveLength(10);
+        expect(
+          answers.every((x) => x.first !== undefined && x.last !== undefined),
+        ).toBe(true);
+      },
+    );
+    expect(calls).toHaveLength(ceiling("GET /answers"));
+    const rows = await countRowsAt("agent");
+    expect((await ask(of.split(","), "admin")).status).toBe(200);
+    expectWithinRoute("GET /answers", rows(), 10);
   });
 });

@@ -32,7 +32,11 @@ async function getAnswers(
   url: URL,
 ): Promise<Response> {
   return AccountOps.json(
-    await TranscriptOps.readAnswers(access, url.searchParams),
+    // Whether the reader is still in the organization is asked once for all the sessions named.
+    await TranscriptOps.readAnswers(
+      { ...access, asked: new Map() },
+      url.searchParams,
+    ),
   );
 }
 

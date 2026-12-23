@@ -3840,6 +3840,18 @@ describe("rows at two sizes", () => {
         },
       ),
     );
+    await at("KEYS DELETE /asks/:id(\\d+)/agent", async () =>
+      call(
+        keysOf(repoId),
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "keys", for: asker.id },
+        }),
+        "DELETE",
+        "/asks/" + String(open) + "/agent",
+      ),
+    );
     await at(
       "KEYS PUT /keys/:number(\\d+)/users/:agentId(\\d+)/there",
       async () =>
@@ -3942,7 +3954,7 @@ describe("rows at two sizes", () => {
     async () => {
       for (const size of [3, Keys.MAX_KEYS]) {
         const used = await measured(size);
-        expect(used.size).toBe(40);
+        expect(used.size).toBe(41);
         for (const [route, { repo, keys, status }] of used) {
           expect(status, route).toBeLessThan(300);
           if (route.startsWith("KEYS ")) {

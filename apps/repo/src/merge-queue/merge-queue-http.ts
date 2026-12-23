@@ -107,7 +107,28 @@ async function routeMergeQueue(
       const id = answer.subject.accountId;
       if (id === null) return notFound("an account leaves the queue");
       const entry = MergeQueueOps.entryVal(access, number);
-      if (entry === null) return noContent();
+      if (entry === null) {
+        // Not in it yet: auto-merge, if it's on, would enter it (as the page's own button turns off).
+        const pull = PullsSql.selectRow(sql, number);
+        if (pull === undefined || !MergeQueueOps.hasQueue(sql, pull.baseRef))
+          return noContent();
+        const acting = actingOf(access, answer);
+        const mayMerge = !MergeQueueOps.autoMergeIsTheirs(
+          access,
+          acting,
+          number,
+        );
+        if (mayMerge) await can(access, "pulls:merge", { ref });
+        MergeQueueOps.autoMergeOff(
+          access,
+          Path.domainPath,
+          acting,
+          number,
+          now,
+          mayMerge,
+        );
+        return noContent();
+      }
       const author = IssuesSql.selectRow(sql, number)?.authorId;
       // Its enqueuer or author takes it out; anyone else must be able to merge into the base.
       if (entry.enqueuer.accountId !== id && author !== id)
