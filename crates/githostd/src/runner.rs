@@ -11934,7 +11934,7 @@ fn what_for(job: &Job) -> String {
         (Some(n), Some(w), _) => format!(", for {}: {w}", plain(&n, 60)),
         (Some(n), None, _) => format!(", for {}", plain(&n, 60)),
         (None, Some(w), _) => format!(", for: {w}"),
-        (None, None, Some(t)) => format!(", with no goal, told \u{201c}{t}\u{201d}"),
+        (None, None, Some(t)) => format!(", told \u{201c}{t}\u{201d}"),
         (None, None, None) => String::new(),
     }
 }
@@ -16329,7 +16329,7 @@ mod tests {
                 &ok
             )
             .unwrap(),
-            "harbor/scout started by lead, with no goal, told \u{201c}Look at [2Kthis\u{201d}"
+            "harbor/scout started by lead, told \u{201c}Look at [2Kthis\u{201d}"
         );
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),

@@ -228,6 +228,11 @@ interface BudgetAboveBody {
 /** GET /budget?before=&limit=. */
 interface BudgetView {
   readonly state: BudgetState;
+  /**
+   * What of `state.spent` was other agents': those below it that spend from its budget, or did, and what one that
+   * had its own had spent when it gave the rest back. 0 with no budget of its own.
+   */
+  readonly spentBelow: number;
   readonly pace: BudgetPace;
   /**
    * What it spent in each five minutes of the last day that it spent in, the pace's own figures, newest

@@ -223,34 +223,50 @@ function readingFolders(
   );
 }
 
-/**
- * Each test file that names paths in the repository, with those files and all that they import. Only tests that
- * name a file run for it this way, so a test that names a shared entry runs for everything under that entry.
- */
-function readersOf(
-  root: string,
-  tests: readonly string[],
-  by: Map<string, Set<string>>,
-): Map<string, Set<string>> {
+/** What each file imports, from who imports it. */
+function importsOf(by: Map<string, Set<string>>): Map<string, Set<string>> {
   const imports = new Map<string, Set<string>>();
   for (const [to, froms] of by)
     for (const from of froms)
       imports.set(from, (imports.get(from) ?? new Set()).add(to));
+  return imports;
+}
+
+/** The paths in the repository that `file` names, itself left out. */
+const namedIn = (root: string, file: string): string[] =>
+  [...readFileSync(join(root, file), "utf8").matchAll(NAMED_PATH)]
+    .map((m) => m[1] ?? "")
+    .filter((f) => f !== file && existsSync(join(root, f)));
+
+/**
+ * Each test file that names paths in the repository, with those files and all that they import. Only tests that
+ * name a file run for it this way, so a test that names a shared entry runs for everything under that entry.
+ *
+ * A script that a test names reads the files it names, in turn: scripts/mod-types.ts makes a file from
+ * apps/hooks/src/mods.ts and every type in it, so a type-only import counts there.
+ */
+function readersOf(
+  root: string,
+  tests: readonly string[],
+  by: Importers,
+): Map<string, Set<string>> {
+  const running = importsOf(by.run);
+  const typed = importsOf(by.all);
   const out = new Map<string, Set<string>>();
   for (const test of tests) {
-    const named = [
-      ...readFileSync(join(root, test), "utf8").matchAll(NAMED_PATH),
-    ]
-      .map((m) => m[1] ?? "")
-      .filter((f) => f !== test && existsSync(join(root, f)));
+    const named = namedIn(root, test);
     if (named.length === 0) continue;
     const reach = new Set<string>();
-    const visit = (f: string): void => {
+    const visit = (f: string, imports: Map<string, Set<string>>): void => {
       if (reach.has(f)) return;
       reach.add(f);
-      for (const next of imports.get(f) ?? []) visit(next);
+      for (const next of imports.get(f) ?? []) visit(next, imports);
     };
-    for (const f of named) visit(f);
+    // What a script names first: a file it reaches by its types has more under it than one reached by running.
+    for (const f of named)
+      if (/^scripts\/[^/]+\.ts$/.test(f))
+        for (const read of namedIn(root, f)) visit(read, typed);
+    for (const f of named) visit(f, running);
     out.set(test, reach);
   }
   return out;
@@ -261,7 +277,8 @@ export function bearing(
   root: string,
   files: readonly string[],
 ): { run: string[]; shared: { file: string; reached: number }[] } {
-  const by = importers(root).run;
+  const graph = importers(root);
+  const by = graph.run;
   const tests = TOPS.flatMap((t) => walk(join(root, t)))
     .map((f) => relative(root, f))
     .filter((f) => TEST.test(f));
@@ -274,7 +291,7 @@ export function bearing(
     if (/\.(?:tsx?|sql)$/.test(file))
       for (const t of named(file, tests)) run.add(t);
   }
-  for (const [test, reach] of readersOf(root, tests, by))
+  for (const [test, reach] of readersOf(root, tests, graph))
     if (files.some((f) => reach.has(f))) run.add(test);
   for (const test of readingFolders(root, tests, files)) run.add(test);
   return { run: [...run].sort(), shared };
