@@ -11,6 +11,7 @@
 // step time is past the stall), and a tick's mark is cleared as it runs, so the next change arms
 // another.
 import * as Queue from "@githost/lib/queue";
+import { MAX_NAMED } from "../lfs/lfs.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as MergeQueueOps from "./merge-queue-ops.ts";
 import * as Path from "./merge-queue-path.ts";
@@ -103,7 +104,12 @@ const mergeQueuePolicies: Queue.Policies<MergeQueueMessage> = {
     cost: 8,
     // One group, judged against its base's queue of at most MAX_ENTRIES: 306 read and 50 written with
     // a full queue, 116 with 5 entries, measured.
-    rows: { read: 360, written: 60 },
+    // `each`: a file in Git LFS that a fork's commits, carried here, name.
+    rows: {
+      read: 360,
+      written: 60,
+      each: { read: 6, written: 4, most: MAX_NAMED },
+    },
   },
   "merge-queue/land": {
     kind: "may-be-dropped",

@@ -5,6 +5,7 @@
 // whose port it is asks it, and that port's interface is the typed call, which a test gives an answer of its own.
 import * as WebhooksPort from "../webhooks/webhooks-port.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import type * as Lfs from "../lfs/lfs.ts";
 import type * as Forks from "../forks/forks.ts";
 import type * as ForksPort from "../forks/forks-port.ts";
 import type * as TemplatesPort from "../templates/templates-port.ts";
@@ -938,6 +939,25 @@ function forksPort(env: Env): ForksPort.Port {
       }
       if (!res.ok) throw await fromHttpErrorResponse(res);
       return await res.json<Forks.Lent>();
+    },
+    async files(lenderId, loan) {
+      const res = await env.RepoDomain.getByName(storageKey(lenderId)).fetch(
+        "https://repo/lfs/lent",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + (await seal("fork")),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(loan),
+        },
+      );
+      if (res.status === 404 || res.status === 403) {
+        await res.body?.cancel();
+        return "gone";
+      }
+      if (!res.ok) throw await fromHttpErrorResponse(res);
+      return (await res.json<{ files: readonly Lfs.Lent[] }>()).files;
     },
     async readers(headRepoId, readers, branch) {
       const res = await env.RepoDomain.getByName(storageKey(headRepoId)).fetch(

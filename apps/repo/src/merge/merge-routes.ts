@@ -3,6 +3,7 @@
 // issues-routes.ts: can() once (1), then the gate over the Domain's own rows and one transaction.
 //
 // PUT /pulls/:number/merge is MergePath (merge-path.ts): the engine's merge and the ref update.
+import { MAX_NAMED } from "../lfs/lfs.ts";
 import {
   anonymous,
   FRONTS,
@@ -59,7 +60,8 @@ const MERGE_ROUTES: readonly Route[] = [
     rows: {
       read: 1060,
       written: 149,
-      each: { read: 4, written: 4, most: REBASE_COMMITS },
+      // Or a file in Git LFS that a fork's commits, carried here, name (6 / 4).
+      each: { read: 6, written: 4, most: REBASE_COMMITS + MAX_NAMED },
     },
   },
   {

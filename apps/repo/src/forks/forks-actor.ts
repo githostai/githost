@@ -5,6 +5,7 @@
 // `forks/head-gone`, this repository's deletion told to them; `forks/tell-forks`, told to its forks, which
 // go with it when they're private; and `forks/with-parent`, in a fork, what that asks of it.
 import * as Queue from "@githost/lib/queue";
+import { MAX_NAMED } from "../lfs/lfs.ts";
 import { MAX_TRACKING } from "../pulls/pulls.ts";
 import { MAX_LENT_PACKS, MAX_REFS_PAGE } from "./forks.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -80,7 +81,12 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     // One pull a step. It grows with what this repository lists, which storing a head reads about
     // seven times (3,736 read with 500 packs listed, 269 with 5); the next pull is one row of
     // pulls_gone_head, however many the fork had here. Writes stay at a stored head's: 16, measured.
-    rows: { read: 7800, written: 24 },
+    // `each`: a file in Git LFS its commits name, which isn't here.
+    rows: {
+      read: 7800,
+      written: 28,
+      each: { read: 6, written: 4, most: MAX_NAMED },
+    },
   },
   "forks/copy-head": {
     kind: "must-not-be-lost",
@@ -89,7 +95,12 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
     cost: 3,
     // One head. It grows with what this repository lists, which storing it reads about seven times:
     // 3,532 read with 500 packs listed, 65 with 5; 17 written, measured.
-    rows: { read: 7500, written: 24 },
+    // `each`: a file in Git LFS its commits name, which isn't here.
+    rows: {
+      read: 7500,
+      written: 28,
+      each: { read: 6, written: 4, most: MAX_NAMED },
+    },
   },
   "forks/follow": {
     kind: "must-not-be-lost",

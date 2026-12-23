@@ -1436,7 +1436,7 @@ function applyReceive(
     const took = applied.length + proposed.heads.length > 0;
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
-      LfsSql.noteMissing(sql, o.lfs.named);
+      LfsSql.noteMissing(sql, o.lfs.named, undefined);
     }
     const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];

@@ -3,10 +3,12 @@
 // who git's own requests are (git-service.ts): the claims, the refusals and what a missing repository
 // answers are the same, so git-lfs can learn nothing here that git couldn't.
 import { service, type Route } from "@githost/lib/route-table";
-import { MAX_BATCH } from "./lfs.ts";
+import { MAX_BATCH, MAX_LENT } from "./lfs.ts";
 
 const FETCH = service(["git"], "fetch");
 const PUSH = service(["git"], "push");
+/** repo's own call from another repository in a fork network. */
+const FORK = service(["repo"], "fork");
 
 const REFUSED = " A refusal is an answer, as git's are (Refused).";
 
@@ -61,6 +63,20 @@ const LFS_ROUTES: readonly Route[] = [
       "{oid, ref?} → {key, bytes} of a file that's expected, for RepoService to write where R2 can't be written directly. Needs what a push does; 404 for one that isn't expected." +
       REFUSED,
     rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "lfs",
+    method: "POST",
+    path: "/lfs/lent",
+    accepts: [FORK],
+    subrequests: 0,
+    summary:
+      "For another repository in its fork network ({networkId, borrower: {repoId, visibility}, ask: {named} | {since: {at, oid}}} → {files}): which of the files it names are here (≤ 1,000), or the next 1,000 that came after `since`, each with its key, for it to borrow. A deleted repository answers the first while it can be restored: a pull request from it keeps its files. 403 outside the network, or for a repository more widely read than this one.",
+    rows: {
+      read: 20,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_LENT },
+    },
   },
 ];
 

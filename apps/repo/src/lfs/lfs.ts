@@ -6,6 +6,7 @@
 // A signed address isn't a stored file: a row is `expected` until R2 is seen to hold the file, and only
 // one that's `here` is ever read, or taken as sent already.
 import type { Refused } from "../packs/packs.ts";
+import type * as Forks from "../forks/forks.ts";
 import type * as Repo from "../repo/repo.ts";
 
 type LfsState = "expected" | "here";
@@ -17,6 +18,8 @@ interface LfsVal {
   readonly key: string;
   readonly uploader: Repo.Actor;
   readonly at: number;
+  /** It counts in this repository's storage (0002-forks.sql). */
+  readonly counted: boolean;
 }
 
 /** One file git-lfs names in a batch. */
@@ -52,6 +55,27 @@ type LfsAnswer = LfsAsked &
     /** Here with another size, `held`: the pointer that names this one is wrong. */
     | { readonly is: "other-size"; readonly held: number }
   );
+
+/** A place in the order a repository's files came in: after the file `oid`, which came at `at`. */
+interface LfsSince {
+  readonly at: Repo.Millis;
+  readonly oid: string;
+}
+
+/**
+ * POST /lfs/lent, asked of one repository in a fork network by another, `borrower`: either the files it
+ * names, or everything that came after `since`.
+ */
+interface LfsLoan {
+  readonly networkId: number;
+  readonly borrower: Forks.Borrower;
+  readonly ask:
+    | { readonly named: readonly string[] }
+    | { readonly since: LfsSince };
+}
+
+/** A file that's here, for another repository in the network to borrow. */
+type LfsLent = Pick<LfsVal, "oid" | "bytes" | "key" | "uploader" | "at">;
 
 type LfsBatched =
   | { readonly files: readonly LfsAnswer[]; readonly most: number }
@@ -106,6 +130,9 @@ type LfsBatchTold =
 /** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
 const MAX_BATCH = 500;
 
+/** The most files one repository lends another in a call: the ledger's most in one borrow. */
+const MAX_LENT = 1000;
+
 /** The most missing files one push names (crates/engine lfs.rs MAX_NAMED). */
 const MAX_NAMED = 10_000;
 
@@ -142,8 +169,11 @@ export type {
   LfsBatch as Batch,
   LfsBatchTold as BatchTold,
   LfsBatched as Batched,
+  LfsLent as Lent,
+  LfsLoan as Loan,
   LfsMissing as Missing,
   LfsPlace as Place,
+  LfsSince as Since,
   LfsState as State,
   LfsThrough as Through,
   LfsTold as Told,
@@ -156,6 +186,7 @@ export {
   EXPECTED_MS,
   MAX_BATCH,
   MAX_BYTES,
+  MAX_LENT,
   MAX_NAMED,
   MAX_THROUGH_BYTES,
   UPLOAD_SECONDS,

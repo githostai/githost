@@ -3,8 +3,14 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Parse from "../issues/issues-parse.ts";
 import type { RepoName } from "../packs/packs.ts";
+import type * as Repo from "../repo/repo.ts";
 import type * as Lfs from "./lfs.ts";
-import { MAX_BATCH } from "./lfs.ts";
+import { MAX_BATCH, MAX_LENT } from "./lfs.ts";
+
+const isId = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+const isVisibility = (v: unknown): v is Repo.Visibility =>
+  v === "public" || v === "private" || v === "internal";
 
 function oidOf(v: unknown): string {
   return typeof v === "string" && /^[0-9a-f]{64}$/.test(v)
@@ -61,10 +67,35 @@ function repoOf(owner: unknown, name: unknown): RepoName {
     : Parse.contract("a repository is an owner and a name");
 }
 
+function sinceOf(v: unknown): Lfs.Since {
+  const { at, oid } = Parse.record(v);
+  return typeof at === "number" && Number.isSafeInteger(at)
+    ? { at, oid: oid === "" ? "" : oidOf(oid) }
+    : Parse.contract("since takes {at, oid}");
+}
+
+function parseLoan(body: unknown): Lfs.Loan {
+  const b = Parse.record(body);
+  const { networkId } = b;
+  const { repoId, visibility } = Parse.record(b["borrower"]);
+  const ask = Parse.record(b["ask"]);
+  const { named } = ask;
+  if (!isId(networkId) || !isId(repoId) || !isVisibility(visibility))
+    return Parse.contract(
+      "lent takes {networkId, borrower: {repoId, visibility}, ask}",
+    );
+  const borrower = { repoId, visibility };
+  if (named === undefined)
+    return { networkId, borrower, ask: { since: sinceOf(ask["since"]) } };
+  return Array.isArray(named) && named.length <= MAX_LENT
+    ? { networkId, borrower, ask: { named: named.map(oidOf) } }
+    : Parse.contract("named must be at most " + String(MAX_LENT) + " files");
+}
+
 /** The repository a service body names. */
 function parseRepo(body: unknown): RepoName {
   const repo = Parse.record(Parse.record(body)["repo"]);
   return repoOf(repo["owner"], repo["name"]);
 }
 
-export { parseBatch, parseRepo, parseThrough, parseVerify, repoOf };
+export { parseBatch, parseLoan, parseRepo, parseThrough, parseVerify, repoOf };
