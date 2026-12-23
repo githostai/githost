@@ -235,10 +235,15 @@ interface ServiceInstanceVersion {
   readonly stuck: StuckTold | null;
 }
 
+/** A step that's stuck, as administrators see it: whose it is, unless that would say somebody has a codespace. */
+interface ServiceStuckStep extends Omit<StuckRow, "number"> {
+  readonly number: number | null;
+}
+
 /** GET /stuck: the steps that must not be lost and have failed for half an hour or more (githost#854). */
 interface ServiceStuck {
   /** The longest first, at most STUCK_MAX. */
-  readonly steps: readonly StuckRow[];
+  readonly steps: readonly ServiceStuckStep[];
   /** The kinds of step that can't say yet when they're stuck. */
   readonly unseen: readonly Unseen[];
 }

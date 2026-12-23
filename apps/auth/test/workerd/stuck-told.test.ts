@@ -7,7 +7,7 @@ import { tellStuck as say } from "@githost/directory/stuck";
 import type { IfStuck } from "@githost/lib/queue";
 import { beforeEach, describe, expect, inject, it } from "vitest";
 import { STUCK_TOLD_PAGE } from "../../src/routes.ts";
-import { tellStuck, worst } from "../../src/stuck/stuck-ops.ts";
+import { stuckNow, tellStuck, worst } from "../../src/stuck/stuck-ops.ts";
 import { sentTo } from "./replay.ts";
 
 const T0 = Date.UTC(2027, 0, 1);
@@ -108,5 +108,39 @@ describe("what's stuck, told to administrators", () => {
     expect(await run(over + 2)).toBe(0);
     expect(await heard(0)).toEqual([UNTOLD, LEAK, OVER]);
     expect(await heard(ADMINS - 1)).toEqual([UNTOLD, LEAK, OVER]);
+  });
+
+  it("says whose each step is, but never that somebody has a codespace", async () => {
+    const step = (type: string) => ({
+      type,
+      means: "access",
+      since: T0,
+      until: T0 + HOUR,
+    });
+    await say(
+      env.directory,
+      { object: "seven", kind: "account", number: 7 },
+      [step("codespace/look"), step("stop/step")],
+      T0,
+    );
+    await say(
+      env.directory,
+      { object: "eight", kind: "account", number: 8 },
+      [step("queue/codespace-look")],
+      T0,
+    );
+    await say(
+      env.directory,
+      { object: "nine", kind: "computers", number: 9 },
+      [step("boot/ask")],
+      T0,
+    );
+    const { steps } = await stuckNow(reads(env.directory), T0);
+    expect(steps.map(({ step: of, number }) => [of, number]).sort()).toEqual([
+      ["boot/ask", null],
+      ["codespace/look", null],
+      ["queue/codespace-look", null],
+      ["stop/step", 7],
+    ]);
   });
 });

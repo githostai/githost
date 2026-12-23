@@ -8,7 +8,11 @@
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { query, type Reads } from "@githost/directory/d1";
 import { siteAdminsBetween } from "@githost/directory/read";
-import { stuckMeansQuery, stuckQuery } from "@githost/directory/stuck";
+import {
+  stuckMeansQuery,
+  stuckQuery,
+  type StuckRow,
+} from "@githost/directory/stuck";
 import {
   STUCK_SAYS,
   STUCK_TOLD,
@@ -53,11 +57,29 @@ async function worst(directory: Reads, now: number): Promise<StuckTold | null> {
   return worstStuck(rows.map((row) => row.means));
 }
 
+/**
+ * Whether whose step it is would say that somebody has a codespace, which an administrator isn't told
+ * (docs/api/codespaces.md): a codespace's own steps, and any of a computer's queue, which may be one.
+ */
+const showsCodespace = ({ kind, step }: StuckRow): boolean =>
+  kind === "computers" || step.includes("codespace");
+
+/** What's stuck at `now`, and what couldn't be seen to be. One subrequest. */
+async function stuckNow(directory: Reads, now: number): Promise<Service.Stuck> {
+  const rows = await query(directory, stuckQuery(now));
+  return {
+    steps: rows.map((row) => ({
+      ...row,
+      number: showsCodespace(row) ? null : row.number,
+    })),
+    unseen: UNSEEN,
+  };
+}
+
 /** GET /service/stuck: administrators (1), then the directory's list (1). */
 async function getStuck(access: SignInAccess): Promise<Response> {
   await requireSiteAdmin(access);
-  const steps = await query(access.directory, stuckQuery(Date.now()));
-  return AccountOps.json({ steps, unseen: UNSEEN } satisfies Service.Stuck);
+  return AccountOps.json(await stuckNow(access.directory, Date.now()));
 }
 
 /** What was last told, from its stored row; undefined before the first, or where it can't be read. */
@@ -159,4 +181,4 @@ async function tellStuck(env: Bindings, now: number): Promise<number> {
   return admins.length;
 }
 
-export { getStuck, tellStuck, worst };
+export { getStuck, stuckNow, tellStuck, worst };

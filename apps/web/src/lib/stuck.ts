@@ -45,7 +45,9 @@ export async function readStuck(s: Services): Promise<Service.Stuck> {
 export function accountsIn(steps: readonly Step[]): readonly number[] {
   return [
     ...new Set(
-      steps.flatMap((s) => (s.kind === "repository" ? [] : [s.number])),
+      steps.flatMap((s) =>
+        s.kind === "repository" || s.number === null ? [] : [s.number],
+      ),
     ),
   ];
 }
@@ -59,6 +61,11 @@ const PART: Readonly<Record<Exclude<Step["kind"], "repository">, string>> = {
 
 /** Where a step is stuck, in words. */
 export function placeOf(step: Step, who: People): string {
+  // auth leaves out whose it is where that would say more than what's stuck.
+  if (step.number === null)
+    return step.kind === "computers"
+      ? "somebody's computers"
+      : "somebody's account";
   if (step.kind === "repository") return `repository ${String(step.number)}`;
   const { login, nobody } = who(step.number);
   if (nobody !== true) return `${login}'s ${PART[step.kind]}`;
