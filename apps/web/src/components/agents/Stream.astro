@@ -39,12 +39,12 @@ interface Props {
   viewer: string;
   /** Where each of its sessions ran, by id, where the page knows; "its machine" otherwise. */
   places?: Readonly<Record<string, Ending.Place | null>>;
-  /** The newest that was written to it is in the status card above, and not in this list again. */
-  above?: boolean;
+  /** The newest messages to it, which are in the status card above and not in this list again: how many, and whether the reader wrote them all. */
+  above?: { readonly count: number; readonly yours: boolean };
   /** A note it hasn't read yet, in the "On" card's words (agent-state.ts notHeard). */
   notHeard?: (sentAt: number) => string;
 }
-const { stream, links, login, short, viewer, places = {}, above = false, notHeard = () => "Not read yet" } = Astro.props;
+const { stream, links, login, short, viewer, places = {}, above = { count: 0, yours: false }, notHeard = () => "Not read yet" } = Astro.props;
 type Session = Extract<StreamEntry, { kind: "session" }>;
 type Status = Extract<StreamEntry, { kind: "status" }>;
 type Visit = Extract<StreamEntry, { kind: "visit" }>;
@@ -146,7 +146,7 @@ for (const e of stream.entries) {
     <h2 id="stream-h">Messages and sessions</h2>
     {stream.unheard > 0 && <span class="sx-unheard"><span class="sx-dot" aria-hidden="true"></span>{stream.unheard === 1 ? "1 note" : `${stream.unheard} notes`} not read yet</span>}
   </div>
-  {above && <p class="sx-above">What was written to {short} since is <a href="#on-h">with its status, above</a>.</p>}
+  {above.count > 0 && <p class="sx-above">{above.yours ? "Your" : "The"} newest {above.count === 1 ? "message is" : `${above.count} messages are`} <a href="#on-h">above, with {short}'s status</a>.</p>}
   <ol class="sx">
     {shownEntries.map(({ e, earlier }) => e.kind === "session" ? ((m) => (
       <li data-live-key={e.id} class:list={["sx-ev", `sx-${m.tone}`]} data-at={e.at}>
