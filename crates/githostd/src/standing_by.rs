@@ -10,7 +10,7 @@
 //!
 //! The two talk over a Unix socket in the runner's home that only this user can open, a line at a time:
 //! `up` (with the terminal it's in) or `down` one way, and what to show the person the other. `up` answers `sign-in` while nobody is
-//! signed in to Claude, and nothing has changed then.
+//! signed in to Claude, and nothing has changed then. `signed-in` answers whether somebody is by now.
 
 use crate::runner::Runner;
 use crate::say;
@@ -45,12 +45,25 @@ pub fn say_held(home: &Path) {
 }
 
 const NEEDS_SIGN_IN: &str = "sign-in";
+const SIGNED_IN: &str = "signed in";
 const STOPPED: &str = "stopped";
 const STOPPED_UNTOLD: &str = "stopped, untold";
 
 /// The last line of an answer to `setup`, by how it went.
 const SET_UP: &str = "set up";
 const NOT_SET_UP: &str = "not set up";
+
+/// Whether the githost-runner running here has heard that somebody is signed in to Claude.
+fn signed_in(home: &Path) -> bool {
+    let Ok(mut s) = UnixStream::connect(socket(home)) else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(1)));
+    let mut line = String::new();
+    writeln!(s, "signed-in").is_ok()
+        && BufReader::new(s).read_line(&mut line).is_ok()
+        && line.trim() == SIGNED_IN
+}
 
 /// Whether a codespace's githost-runner is running here.
 pub fn here(home: &Path) -> bool {
@@ -161,6 +174,15 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                 let told = r.stand_by(false).is_ok();
                 writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
             }
+            "signed-in" => writeln!(
+                w,
+                "{}",
+                if r.signed_in() {
+                    SIGNED_IN
+                } else {
+                    NEEDS_SIGN_IN
+                }
+            )?,
             "held" => writeln!(w, "{}", r.held_line().unwrap_or_default())?,
             // `setup` from the person's own terminal; `setup <session>` from an agent's, by its key.
             "setup" => {
@@ -226,10 +248,10 @@ pub fn answers(home: &Path) -> bool {
 
 pub fn front(home: &Path, claude: &str) -> Option<Result<(), String>> {
     let s = UnixStream::connect(socket(home)).ok()?;
-    Some(stay(s, claude))
+    Some(stay(s, home, claude))
 }
 
-fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
+fn stay(mut s: UnixStream, home: &Path, claude: &str) -> Result<(), String> {
     let gone =
         |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
     // Only Ctrl-C. A hangup or a SIGTERM ends this at once, saying nothing, which changes nothing.
@@ -247,7 +269,7 @@ fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
     let mut first = next()?;
     if first.as_deref() == Some(NEEDS_SIGN_IN) {
         // Whether anybody is signed in after it is the codespace's runner's to say, below.
-        let _ = crate::sign_in::open(claude, || false);
+        let _ = crate::sign_in::open(claude, crate::sign_in::elsewhere(|| signed_in(home)));
         STOP.store(false, Ordering::SeqCst);
         writeln!(s, "{up}").map_err(gone)?;
         first = next()?;

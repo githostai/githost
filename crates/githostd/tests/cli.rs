@@ -171,6 +171,51 @@ fn what_is_typed_in_a_codespace_finds_its_githost_runner() {
     assert!(said(&["--help"]).contains("retry-setup"));
 }
 
+/// Claude's sign-in, left open in a codespace's first terminal, ends once somebody has signed in in another one, and
+/// it stands by (githost/githost#870).
+#[cfg(unix)]
+#[test]
+fn a_codespaces_open_sign_in_ends_once_somebody_signs_in_elsewhere() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::fs::PermissionsExt;
+    let p = Person::new("2nd");
+    let home = p.0.join(".githost-runner");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(p.0.join("bin")).unwrap();
+    let claude = p.0.join("bin/claude");
+    std::fs::write(&claude, "#!/bin/sh\necho THE SIGN-IN\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let l = std::os::unix::net::UnixListener::bind(home.join("standing-by.sock")).unwrap();
+    let from = std::time::Instant::now();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            std::thread::spawn(move || {
+                for asked in BufReader::new(&s).lines().map_while(Result::ok) {
+                    let signed_in = from.elapsed() > std::time::Duration::from_secs(2);
+                    let _ = match (asked.split(' ').next(), signed_in) {
+                        (Some("up"), true) => writeln!(&s, "Standing by.\nstopped, from its page"),
+                        (Some("signed-in"), true) => writeln!(&s, "signed in"),
+                        _ => writeln!(&s, "sign-in"),
+                    };
+                }
+            });
+        }
+    });
+    let path = std::env::var("PATH").unwrap_or_default();
+    let o = p
+        .command(&[])
+        .env("PATH", format!("{}:{path}", p.0.join("bin").display()))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{o:?}");
+    assert!(
+        said.contains("THE SIGN-IN") && said.contains("Standing by."),
+        "{said}"
+    );
+    assert!(from.elapsed() < std::time::Duration::from_secs(30));
+}
+
 #[test]
 fn before_joining_it_says_how_to() {
     let p = Person::new("before");

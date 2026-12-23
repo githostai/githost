@@ -5527,6 +5527,11 @@ impl Runner {
         self.sign_in.lock().unwrap().signed_in
     }
 
+    /// Whether somebody is signed in to Claude here, as last heard. It follows Claude Code's own files (`tick`).
+    pub fn signed_in(&self) -> bool {
+        self.sign_in.lock().unwrap().signed_in == Some(true)
+    }
+
     /// Take work again: what githost was about to stop is wanted after all.
     pub fn rise(&self) {
         self.resting.store(false, Ordering::SeqCst);
