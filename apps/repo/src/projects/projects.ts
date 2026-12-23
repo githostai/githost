@@ -1309,6 +1309,7 @@ interface DeletedProjectVal {
   readonly title: string;
   readonly deletedAt: number;
   readonly deletedBy: ProjectPerson;
+  readonly creator: ProjectPerson;
   /** Until when it can be restored; then it's gone for good. */
   readonly restorableUntil: number;
 }

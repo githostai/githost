@@ -1345,12 +1345,12 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Made by/);
     assert.ok(page.indexOf('class="ah-name"') < page.indexOf('id="on-h"'));
     // How its newest session started, in the words every page shares (lib/started.ts).
-    assert.match(page, /class="ah-line"[\s\S]*?started by/);
-    // What it may use: a line in the header, then under More each key with Change (its own page),
+    assert.match(page, /<dt[^>]*>Session<\/dt><dd[^>]*>started by/);
+    // What it may use: a row under its goal, then under More each key with Change (its own page),
     // and Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas\.</,
+      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas</,
     );
     assert.match(
       page,
@@ -2066,20 +2066,19 @@ void describe("server rendering", () => {
     assert.match(html, /name="until"[^>]*value="2031-01-02"/);
   });
 
-  void test("under what an agent spent, its page says how long machines were up and how much CI it set going (githost#456)", async () => {
+  void test("an agent's page says how long machines were up and how much CI it set going (githost#456)", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/builder-1`, { headers });
     assert.equal(res.status, 200);
     assert.match(
       await res.text(),
-      /<p class="ah-time"[^>]*>Since <time[^>]*>Dec 22<\/time>, with the agents below it: <a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes<\/p>/,
+      /<dt[^>]*>Time used<\/dt><dd[^>]*><a href="\/agents\/tree\?under=ada%2Fbuilder-1"[^>]*>31 machine hours<\/a>, 42 CI minutes, with the agents below it, since <time[^>]*>Dec 22<\/time><\/dd>/,
     );
     // With no model calls and no limit, the CI is said alone, with no "$0.00 spent" over it.
     const none = await fetch(`${base}/agents/ada/old-bot`, { headers });
-    assert.match(
-      await none.text(),
-      /<div class="ah-spend"[^>]*>\s*<p class="ah-time"[^>]*>12 CI minutes<\/p>\s*<\/div>/,
-    );
+    const alone = await none.text();
+    assert.match(alone, /<dt[^>]*>Time used<\/dt><dd[^>]*>12 CI minutes<\/dd>/);
+    assert.doesNotMatch(alone, /class="ah-spend"/);
   });
 
   void test("an agent's page says it has an app, and the way to see it (program#474)", async () => {
@@ -2105,7 +2104,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       html,
-      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until the codespace harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+      /What an earlier session hadn(?:&#39;|')t pushed is saved nowhere but in the codespace harbor\. githost saves it when harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
     );
   });
 
@@ -8159,7 +8158,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       waiting,
-      /id="a-builder-1"[\s\S]*?class="sr-asks"[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
+      /id="a-builder-1"[\s\S]*?class="sr-on"[^>]*>working<[\s\S]*?Asked you on <a href="\/acceptance\/atlas\/pull\/4"[^>]*>Stream large files<\/a>\.[\s\S]*?>Answer there</,
     );
     // What it asked leads its row, with Answer, where her own words would be; never "hasn't said anything".
     const asking = rowOf(mine, "/agents/ada/new-hand");
@@ -8201,11 +8200,12 @@ void describe("server rendering", () => {
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
-    // for you with those asking, the longest waiting first (githost#681).
+    // for you with those asking (githost#681). It's working, so it comes after those that have stopped
+    // until they're answered (githost#157).
     assert.ok(
       mine.indexOf('id="day-asking"') < mine.indexOf('id="a-builder-1"'),
     );
-    const order = ["builder-1", "new-hand", "ledger-bot", "quiet"].map((n) =>
+    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(

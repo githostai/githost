@@ -1099,6 +1099,22 @@ const isClosing = (type: Events.Type): boolean =>
   type === "pulls.merged";
 
 /**
+ * Whether `event` is an agent's comment that takes back what it had asked `accountId` there (`asks` false,
+ * githost#886), with no other agent's question to them left on it: their Inbox holds the newest alone, so while
+ * another waits, theirs stays.
+ */
+const tookBack = (
+  sql: Repo.Context["sql"],
+  event: Events.Val,
+  number: number,
+  accountId: number,
+): boolean =>
+  event.payload.asks === false &&
+  event.actor !== null &&
+  mentionsOf(event).includes(accountId) &&
+  !IssuesSql.asksStill(sql, number, accountId, event.actor.accountId);
+
+/**
  * Whom a closing pull request's held runs had asked for approval, each with what that takes back: a
  * run nobody needs stops waiting for them. Empty for any other event. Reopened, its new runs ask again.
  */
@@ -1264,7 +1280,9 @@ function deliver(
         ? NotifyState.facet("review", "1", "0")
         : accountId === named
           ? NotifyState.namedChange(event.type)
-          : (over.get(accountId) ?? NotifyState.UNCHANGED);
+          : tookBack(sql, event, number, accountId)
+            ? NotifyState.TAKEN_BACK
+            : (over.get(accountId) ?? NotifyState.UNCHANGED);
     return NotifyState.stateFor(
       event,
       base.event,

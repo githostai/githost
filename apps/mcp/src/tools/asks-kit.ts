@@ -4,6 +4,7 @@
 // that fails here is logged and costs a page some time, never the agent its words or its delivery.
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
+import { isAgentId } from "@githost/directory/read";
 import * as Inbound from "@githost/lib/inbound";
 import { errorText } from "@githost/lib/http-error";
 import type { Taken } from "@githost/repo/inbox";
@@ -12,10 +13,29 @@ import type { ToolContext } from "./tool.ts";
 /** auth's goal routes take the session front. */
 export const ASKS_PURPOSE = "session";
 
-/** Whom the agent just asked, `at` when what it wrote was: 1 call, for an agent that asked somebody. */
+/**
+ * What the answer to a comment or message says of its `asks`, to an agent that wrote to `ids` (githost#886). A question to
+ * a person stands until they answer on githost, which doesn't hear what they type in the agent's own window. And an
+ * `asks: false` passed by habit would end a question unnoticed.
+ */
+export function standsWords(
+  ctx: ToolContext,
+  asks: boolean | undefined,
+  ids: readonly number[],
+): string {
+  if (asks === undefined || ids.length === 0) return "";
+  if (!asks)
+    return ". Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true";
+  return ctx.principal.kind === "agent" && !ids.every(isAgentId)
+    ? ". Your question stands until they answer on githost. If they answer in your own session instead, or you find the answer, take it back: write to them here with asks: false"
+    : "";
+}
+
+/** Whom the agent just asked, or (`asks` false) whose answer it needs no more, `at` when it wrote that: 1 call, for an agent. */
 export async function tellAsked(
   ctx: ToolContext,
   what: readonly Goal.Ask[],
+  asks: boolean,
   at: number,
 ): Promise<void> {
   const others = what.filter((w) => w.account !== ctx.principal.id);
@@ -27,7 +47,7 @@ export async function tellAsked(
         GoalClient.askedOnGoal(
           { AccountDomain: ctx.bindings.AccountDomain, token },
           { accountId: ctx.principal.id },
-          { what: others.slice(0, MAX_ASKED), at },
+          { what: others.slice(0, MAX_ASKED), asks, at },
         ),
       ASKS_PURPOSE,
     ),
