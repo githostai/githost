@@ -2,7 +2,7 @@
 // length is declared or only seen as it streams, and one within it parses.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { jsonWithin } from "../src/body-within.ts";
+import { jsonWithin, textWithin } from "../src/body-within.ts";
 
 const streamed = (chunks: string[]): Response =>
   new Response(
@@ -37,5 +37,28 @@ void describe("jsonWithin", () => {
     // Exactly at the cap is within it.
     const at = '"' + "y".repeat(62) + '"';
     assert.equal(await jsonWithin(streamed([at]), 64), "y".repeat(62));
+  });
+});
+
+void describe("textWithin", () => {
+  const over = { status: 413, type: "too-large", message: "too large" };
+
+  void it("reads a character that two chunks share", async () => {
+    const bytes = new TextEncoder().encode("né");
+    const res = new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes.slice(0, 2));
+          c.enqueue(bytes.slice(2));
+          c.close();
+        },
+      }),
+    );
+    assert.equal(await textWithin(res, 3, over), "né");
+  });
+
+  void it("refuses one past the cap, and says there's none where there's no body", async () => {
+    await assert.rejects(textWithin(streamed(["abc", "d"]), 3, over), over);
+    assert.equal(await textWithin(new Response(null), 3, over), null);
   });
 });

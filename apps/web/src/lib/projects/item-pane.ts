@@ -18,6 +18,7 @@
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
 // an issue meanwhile).
 
+import { bodyBy, type Body } from "@githost/rest/bodies";
 import { HttpError } from "@githost/lib/http-error";
 import {
   accountsByLogins,
@@ -114,16 +115,11 @@ async function rendered(
     readonly owner: string;
     readonly repo: string;
   },
-  texts: readonly (string | undefined)[],
+  texts: readonly Body[],
 ): Promise<readonly (string | undefined)[]> {
-  if (texts.every((t) => t === undefined || t.trim() === "")) return [];
   try {
     const full = `${at.owner}/${at.repo}`;
-    return await bodies(
-      s,
-      { repoId: at.repoId, full },
-      texts.map((t) => (t === undefined || t.trim() === "" ? undefined : t)),
-    );
+    return await bodies(s, { repoId: at.repoId, full }, texts);
   } catch {
     return [];
   }
@@ -150,7 +146,8 @@ export async function readPane(
       };
     // Its text from the Project, and its last comments from its repository, together; a comment
     // the viewer can't read leaves the panel without them, not without the rest.
-    const [texts, last] = await Promise.all([
+    // The issue says who wrote it, which says whose names its text means, and how many comments in all.
+    const [texts, last, issue] = await Promise.all([
       onProject(s, "project item text", (a) =>
         ProjectsClient.texts(a, projectId, [got.item]),
       ),
@@ -165,6 +162,9 @@ export async function readPane(
         if (e instanceof HttpError && e.status < 500) return undefined;
         throw e;
       }),
+      onRepo(s, "repo issue", (a) =>
+        IssuesClient.get(a, facts.repoId, facts.number),
+      ).catch(() => undefined),
     ]);
     const text = texts.get(itemId);
     const listed = last?.items ?? [];
@@ -175,17 +175,11 @@ export async function readPane(
             s,
             listed.flatMap((c) => authorIds(c.author)),
           );
-    // A full page has more before it, maybe: the issue says how many in all (1, only then).
-    const [html, all] = await Promise.all([
-      rendered(s, facts, [text, ...listed.map((c) => c.body)]),
-      listed.length < PANE_COMMENTS
-        ? Promise.resolve(listed.length)
-        : onRepo(s, "repo issue", (a) =>
-            IssuesClient.get(a, facts.repoId, facts.number),
-          ).then(
-            (i) => Math.max(i.comments, listed.length),
-            () => listed.length,
-          ),
+    const html = await rendered(s, facts, [
+      text === undefined || issue === undefined
+        ? text
+        : bodyBy(issue.author, text),
+      ...listed.map((c) => bodyBy(c.author, c.body)),
     ]);
     const authors =
       who === undefined ? [] : listed.map((c) => authorOf(c.author, who));
@@ -193,7 +187,7 @@ export async function readPane(
       ...got,
       text,
       html: html[0],
-      commentCount: all,
+      commentCount: Math.max(issue?.comments ?? 0, listed.length),
       comments:
         last === undefined
           ? undefined

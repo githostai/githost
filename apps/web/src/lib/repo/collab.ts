@@ -18,7 +18,7 @@ import {
   isAgentId,
   reposByIds,
 } from "@githost/directory/read";
-import { bodiesHtml, candidates } from "@githost/rest/bodies";
+import { bodiesHtml, candidates, type Body } from "@githost/rest/bodies";
 import type { TeamNames } from "./asked-teams";
 import { NOBODY } from "@githost/repo/issues";
 import type * as Issues from "@githost/repo/issues";
@@ -527,14 +527,11 @@ export async function accountIds(
 export async function bodies(
   s: Services,
   repo: { readonly repoId: number; readonly full: string },
-  texts: readonly (string | null | undefined)[],
+  texts: readonly Body[],
 ): Promise<(string | undefined)[]> {
   const [code, directory] = await Promise.all([s.code(), s.directory()]);
   const named = texts.some(
-    (t) =>
-      t !== null &&
-      t !== undefined &&
-      candidates(t, repo.full).logins.length > 0,
+    (t) => typeof t === "string" && candidates(t, repo.full).logins.length > 0,
   );
   if (named) s.budget.spend("directory account kinds");
   return bodiesHtml(

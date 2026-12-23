@@ -35,6 +35,7 @@ import { accountLogin } from "./search-query.ts";
 import { iso } from "@githost/github-shapes/time";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
+import { bodyBy } from "./bodies.ts";
 import type { Deps } from "./deps.ts";
 import {
   count,
@@ -281,7 +282,13 @@ export async function getIssue(
   if (repo === undefined) throw notFound();
   const issue = await IssuesClient.get(collab(deps), repo.id, number);
   const shaped = issueShape(await shaping(deps, repo, issueIds(issue)), issue);
-  return await withOneBody(deps, repo, shaped, issue.body, media);
+  return await withOneBody(
+    deps,
+    repo,
+    shaped,
+    bodyBy(issue.author, issue.body),
+    media,
+  );
 }
 
 const STATES = ["open", "closed"] as const;
@@ -387,7 +394,7 @@ export async function listComments(
       deps,
       repo,
       page.items.map((c) => commentFor(deps, s, c)),
-      page.items.map((c) => c.body),
+      page.items.map((c) => bodyBy(c.author, c.body)),
       media,
     ),
     next: page.next === null ? null : cursorOf("pulls", page.next),
@@ -634,7 +641,7 @@ export async function getComment(
     await shaping(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
     c,
   );
-  return await withOneBody(deps, repo, shaped, c.body, media);
+  return await withOneBody(deps, repo, shaped, bodyBy(c.author, c.body), media);
 }
 
 /** `PATCH /repos/:owner/:repo/issues/comments/:id {body}`: its author or triage. 3 calls. */

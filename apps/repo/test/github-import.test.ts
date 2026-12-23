@@ -5,16 +5,19 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { reads } from "@githost/directory/d1";
+import { applyAspectMigrations } from "@githost/lib/migrate";
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
 import type * as GithubRead from "../src/github-import/github-read.ts";
+import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
-import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
+import { acting } from "./fixtures/collab-world.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { itemsOf, rowsIn } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
@@ -311,8 +314,10 @@ describe("copying a GitHub repository's issues", () => {
         labels: [{ name: "bug", color: "d73a4a" }],
         milestone: { number: 4, title: "v1" },
       });
-      // Nobody GitHub can name: nobody here either.
-      expect(get(context, 3)?.author).toEqual({ accountId: 0, ownerId: null });
+      // Whoever's account is gone from GitHub is its ghost.
+      expect(get(context, 3)?.author).toEqual(
+        outsider({ id: 10137, login: "ghost" }),
+      );
       // A pull request doesn't come yet, and its number stays its own.
       expect(get(context, 2)).toBeUndefined();
       expect(
@@ -340,7 +345,7 @@ describe("copying a GitHub repository's issues", () => {
         },
         {
           number: 1,
-          author_outside: null,
+          author_outside: "github:10137:ghost",
           created_at: ms(10),
           updated_at: null,
         },
@@ -619,6 +624,41 @@ describe("copying a GitHub repository's issues", () => {
     });
   });
 
+  it("tells nobody when somebody here edits copied words", async () => {
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      await finish(context, github);
+      const access = { context, claims: undefined, iss: undefined };
+      // The front found an account here by a name in the words. It's somebody else on GitHub.
+      const mentions = [33];
+      IssuesOps.editIssue(
+        access,
+        acting(OWNER, "admin"),
+        { number: 3, patch: { body: "cc @member and #1, tidied" }, mentions },
+        Date.now(),
+      );
+      const [{ id } = { id: 0 }] = context.sql
+        .exec<{ id: number }>(
+          "SELECT comment_id AS id FROM issue_comments WHERE author_outside IS NOT NULL",
+        )
+        .toArray();
+      IssuesOps.editComment(
+        access,
+        acting(OWNER, "admin"),
+        { commentId: id, body: "@member, tidied", mentions },
+        Date.now(),
+      );
+      expect(get(context, 3)?.body).toContain("tidied");
+      expect(count(context, "issue_mentions")).toBe(0);
+      expect(
+        EventsSql.selectAfter(context.sql, 0, 1000).flatMap(
+          (e) => e.mentions ?? [],
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it("costs a full page no more rows than its message declares", async () => {
     const labels = Array.from({ length: 5 }, (_, i) => ({
       name: "label " + String(i),
@@ -668,6 +708,55 @@ describe("copying a GitHub repository's issues", () => {
         });
       }
       console.log("rows a full page", JSON.stringify(used));
+    });
+  });
+});
+
+describe("a repository from before copies could be made", () => {
+  it("reads its issues and comments as it did", async () => {
+    const stub = env.RepoDomain.getByName(
+      "before-copies",
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(stub, (_instance: RepoDomain, state) => {
+      const { storage } = state;
+      const { sql } = storage;
+      const isNew = (m: (typeof MIGRATIONS)[number]) =>
+        m.aspect === "github-import" ||
+        (m.aspect === "issues" && m.version >= 36);
+      applyAspectMigrations(
+        storage,
+        MIGRATIONS.filter((m) => !isNew(m)),
+      );
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 5)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, body, author_id, author_relation, state, created_at, updated_at, closed_at, closed_by_id, comments) " +
+          "VALUES (1, 0, 'Old', 'Words', 11, 'owner', 'closed', 5, 6, 6, 22, 1)",
+      );
+      sql.exec(
+        "INSERT INTO issue_comments (number, author_id, author_relation, body, created_at) VALUES (1, 22, 'none', 'Old words', 6)",
+      );
+      const rows = () =>
+        ["issues", "issue_comments", "issue_numbers"].map((t) =>
+          sql.exec(`SELECT * FROM ${t}`).toArray(),
+        );
+      const before = rows();
+      applyAspectMigrations(storage, MIGRATIONS);
+      expect(rows()).toMatchObject(before);
+      expect(IssuesSql.select(sql, 1, 1)).toMatchObject({
+        title: "Old",
+        author: { accountId: 11, ownerId: null },
+        closedBy: { accountId: 22, ownerId: null },
+        comments: 1,
+      });
+      const [{ id } = { id: 0 }] = sql
+        .exec<{ id: number }>("SELECT comment_id AS id FROM issue_comments")
+        .toArray();
+      expect(IssuesSql.selectComment(sql, 1, id)).toMatchObject({
+        body: "Old words",
+        author: { accountId: 22, ownerId: null },
+      });
     });
   });
 });

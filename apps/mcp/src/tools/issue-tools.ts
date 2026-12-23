@@ -15,10 +15,11 @@ import {
   imagesOf,
   withImages,
 } from "./image-kit.ts";
+import { authorIds } from "@githost/github-shapes/people";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
-import { MAX_DEPENDENCIES, NOBODY, TIMELINE_SLICE } from "@githost/repo/issues";
+import { MAX_DEPENDENCIES, TIMELINE_SLICE } from "@githost/repo/issues";
 import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
@@ -63,6 +64,7 @@ import {
   reads,
   loginOf,
   mentionLogins,
+  nameOf,
   retiredIn,
   waitsIn,
   waitsOf,
@@ -91,23 +93,10 @@ import {
 /** The ids an issue names, for one directory batch. */
 function issueIds(issue: Issues.Val): number[] {
   return [
-    issue.author.accountId,
+    ...authorIds(issue.author),
     ...issue.assignees,
-    ...(issue.closedBy === null ? [] : [issue.closedBy.accountId]),
+    ...authorIds(issue.closedBy),
   ];
-}
-
-/** GitHub's login for an account that's gone, or never was one here. */
-const GHOST_LOGIN = "ghost";
-
-/** Whom a value names: their login, or "ghost" where it's credited to nobody (an import's), as GitHub's API says. */
-function authorOf(
-  named: Named,
-  v: { readonly author: { readonly accountId: number } },
-): string | null {
-  return v.author.accountId === NOBODY
-    ? GHOST_LOGIN
-    : loginOf(named, v.author.accountId);
 }
 
 function issueView(
@@ -121,7 +110,7 @@ function issueView(
     state: issue.state,
     state_reason: issue.stateReason,
     pull_request: issue.isPull,
-    author: authorOf(named, issue),
+    author: nameOf(named, issue.author),
     ...viaField(issue.author),
     ...sessionField(issue),
     assignees: issue.assignees.map((id) => loginOf(named, id)),
@@ -134,7 +123,7 @@ function issueView(
     created_at: iso(issue.createdAt),
     updated_at: iso(issue.updatedAt),
     closed_at: iso(issue.closedAt),
-    closed_by: loginOf(named, issue.closedBy?.accountId ?? null),
+    closed_by: issue.closedBy === null ? null : nameOf(named, issue.closedBy),
     url: page,
     // GitHub's sub-issues and dependencies, which a pull request hasn't.
     ...(issue.isPull
@@ -238,7 +227,7 @@ function commentView(
 ): Record<string, unknown> {
   return {
     id: c.commentId,
-    author: authorOf(named, c),
+    author: nameOf(named, c.author),
     ...viaField(c.author),
     ...sessionField(c),
     body: c.body,
@@ -267,7 +256,8 @@ function mentionedView(
 ): Readonly<Record<string, unknown>> {
   if (c.mentioned === undefined || viewer === undefined) return {};
   const all =
-    viewer.id === c.author.accountId || viewer.id === c.author.ownerId;
+    c.author.outside === undefined &&
+    (viewer.id === c.author.accountId || viewer.id === c.author.ownerId);
   const mine = viewer.login.toLowerCase() + "/";
   const shown = c.mentioned.flatMap((m) => {
     const login = loginOf(named, m.accountId);
@@ -323,7 +313,7 @@ function itemView(
   return {
     kind: "event",
     event: data.event,
-    actor: loginOf(named, item.event.actor?.accountId ?? null),
+    actor: item.event.actor === null ? null : nameOf(named, item.event.actor),
     ...viaField(item.event.actor),
     at: iso(item.event.at),
     // The other issue of a sub-issue or dependency event, and its repository when it's another: only
@@ -433,12 +423,10 @@ function linkRepos(
 function itemIds(item: Issues.TimelineItem): number[] {
   return item.kind === "comment"
     ? [
-        item.comment.author.accountId,
+        ...authorIds(item.comment.author),
         ...(item.comment.mentioned ?? []).map((m) => m.accountId),
       ]
-    : item.event.actor === null
-      ? []
-      : [item.event.actor.accountId];
+    : authorIds(item.event.actor);
 }
 
 /** The window's mentions from other repositories, each once: the newest MAX_NAMED. */

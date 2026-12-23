@@ -54,6 +54,7 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
 import { bodies, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { bodyBy } from "@githost/rest/bodies";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
@@ -178,7 +179,7 @@ const data = await load(Astro, async () => {
         ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
-      bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
+      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
       readableNames(s, linkRepoIds(page.timeline, found.repoId)),
       sourcesNow(s, page.timeline, found.repoId),
       headOwners(s, page.pull),

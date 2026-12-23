@@ -18,6 +18,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import { bodyBy } from "@githost/rest/bodies";
 import type { IssueUpdate, IssueWrites } from "../collab-forms";
 import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
@@ -367,7 +368,7 @@ export async function startedPage(
       : await bodies(
           s,
           { repoId, full },
-          kept.map((c) => c.body),
+          kept.map((c) => bodyBy(c.author, c.body)),
         );
   const session = detail === null ? null : sessionFrom(detail, login, () => "");
   const money = budget === null ? null : budgetFrom(budget.state);

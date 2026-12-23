@@ -43,6 +43,8 @@ interface GithubImportStepMessage {
 const TOKEN_USE = "githost github import token v1";
 /** GitHub's own trouble, this many pages in a row, stops it: the waits come to about four hours. */
 const MAX_FAILED = 9;
+/** As large as a copy may bring a repository's own database, which holds 10 GB at most: past it, it stops. */
+const MAX_BYTES = 1 << 30;
 const FIRST: GithubRead.List = "labels";
 /** A token's most characters. GitHub's longest are under 300. */
 const MAX_TOKEN = 1000;
@@ -252,6 +254,12 @@ function stop(context: Repo.Context): GithubImport.View {
   });
 }
 
+/** The labels a page's issues carry, a row each. */
+const labelsIn = (items: readonly object[]): number =>
+  countOf(items, (item) =>
+    "labels" in item && Array.isArray(item.labels) ? item.labels.length : 0,
+  );
+
 type Tally = {
   readonly came: number;
   readonly missed: GithubImport.Counts<GithubImport.Missed>;
@@ -376,7 +384,7 @@ async function page<L extends GithubRead.List>(
       at.next !== row.next
     )
       return;
-    countItems(got.items.length);
+    countItems(got.items.length + labelsIn(got.items));
     const { came, missed } = WRITE[list](context, got.items, now);
     const after = LISTS[LISTS.indexOf(list) + 1];
     GithubImportSql.advance(sql, row.run, row, {
@@ -420,6 +428,7 @@ async function step(
     context.storage.transactionSync(() => {
       end(context, row.run, why);
     });
+  if (context.sql.databaseSize > MAX_BYTES) return stopFor("full");
   if (!(await mayGoOn(access, row))) return stopFor("access");
   const token =
     row.token === null

@@ -7,16 +7,22 @@
 // - No error here holds the token or GitHub's words, since what stopped an import is shown to people.
 // - What GitHub leaves out or changes is read as absent where a person could still use the rest. An
 //   item with no number, id or time can't be placed, so it's counted as unread and never guessed at.
-import { bytesWithin, type JsonBody } from "@githost/lib/body-within";
+import { textWithin, type JsonBody } from "@githost/lib/body-within";
 import { HttpError } from "@githost/lib/http-error";
 
 const API = "https://api.github.com";
 /** GitHub's most items a page. */
 const PER_PAGE = 100;
-/** A page's most bytes: 100 bodies of GitHub's longest, each character escaped, come to less. */
-const MAX_PAGE_BYTES = 40 << 20;
+/**
+ * A page's most bytes. Its text and what's parsed from it are in memory together, in a Worker with 128 MB
+ * that other repositories may share. A full page of ky's comments is 0.2 MB, and 100 bodies of GitHub's
+ * longest (65,536 characters) are 6.5.
+ */
+const MAX_PAGE_BYTES = 12 << 20;
 /** Longest one page is waited for. */
 const WAIT_MS = 30_000;
+/** The longest wait taken from GitHub, whose limits start over each hour: then it's asked again. */
+const MAX_WAIT_MS = 2 * 60 * 60_000;
 /** When GitHub says to wait and not how long. */
 const PAUSE_MS = 60_000;
 
@@ -382,7 +388,12 @@ async function readPage<L extends GithubList>(
     await res.body?.cancel();
     if (res.status === 403 || res.status === 429) {
       const until = limitedUntil(res, now);
-      if (until !== null) return { kind: "wait", at: until, limited: true };
+      if (until !== null)
+        return {
+          kind: "wait",
+          at: Math.min(until, now + MAX_WAIT_MS),
+          limited: true,
+        };
     }
     return res.status >= 500
       ? { kind: "wait", at: now + PAUSE_MS, limited: false }
@@ -391,12 +402,12 @@ async function readPage<L extends GithubList>(
   const next = nextOf(res.headers.get("link"), list);
   let page: unknown;
   try {
-    const bytes = await bytesWithin(res, MAX_PAGE_BYTES, {
+    const text = await textWithin(res, MAX_PAGE_BYTES, {
       status: 413,
       type: "too-large",
       message: "GitHub's page is too large",
     });
-    page = bytes === null ? null : JSON.parse(new TextDecoder().decode(bytes));
+    page = text === null ? null : JSON.parse(text);
   } catch (e) {
     // Too large, or not JSON, is the same next time; a connection that broke isn't.
     return e instanceof HttpError || e instanceof SyntaxError

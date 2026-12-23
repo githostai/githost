@@ -10,6 +10,9 @@ import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import { storedOutside } from "./outside.ts";
 
+/** Whom GitHub credits the words of an account that's gone to. They're still words from there (tellable). */
+const GHOST: GithubRead.Person = { id: 10_137, login: "ghost" };
+
 const outside = (p: GithubRead.Person | null): string | null =>
   p === null
     ? null
@@ -83,7 +86,7 @@ function putMilestone(sql: SqlStorage, m: GithubRead.Milestone): boolean {
         m.state,
         m.dueOn,
         Issues.NOBODY,
-        outside(m.creator),
+        outside(m.creator ?? GHOST),
         m.createdAt,
         m.updatedAt,
         m.closedAt,
@@ -158,7 +161,7 @@ function putIssue(
     issue.title,
     issue.body,
     Issues.NOBODY,
-    outside(issue.author),
+    outside(issue.author ?? GHOST),
     issue.state,
     reason,
     issue.locked ? 1 : 0,
@@ -221,7 +224,7 @@ function putComments(
           "VALUES (?, ?, ?, 'none', ?, ?, ?, ?) ON CONFLICT (github_id) WHERE github_id IS NOT NULL DO NOTHING RETURNING comment_id",
         c.number,
         Issues.NOBODY,
-        outside(c.author),
+        outside(c.author ?? GHOST),
         c.body,
         c.createdAt,
         c.updatedAt === c.createdAt ? null : c.updatedAt,

@@ -8,6 +8,8 @@ import {
   type DirectoryAgent,
   type WriteNames,
 } from "@githost/directory/read";
+import { outsideName, type AuthorFacts } from "@githost/github-shapes/people";
+import { NOBODY } from "@githost/repo/issues";
 import type { CollabAccess } from "@githost/repo/issues-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import type { Answered } from "@githost/repo/sends";
@@ -348,6 +350,18 @@ function loginOf(named: Named, id: number | null): string | null {
   );
 }
 
+/** GitHub's login for an account that's gone, or never was one here. */
+const GHOST_LOGIN = "ghost";
+
+/**
+ * Whom a value names: their login; "octocat on GitHub" for somebody whose words were copied from there, who has
+ * no account here for it; or "ghost" where nobody can be named, as GitHub's API says.
+ */
+function nameOf(named: Named, by: AuthorFacts): string | null {
+  if (by.outside !== undefined) return outsideName(by.outside);
+  return by.accountId === NOBODY ? GHOST_LOGIN : loginOf(named, by.accountId);
+}
+
 /** A time as ISO 8601; null when unknown. 0 is unknown too, never 1970. */
 const iso = (ms: number | null): string | null =>
   ms === null || ms === 0 ? null : new Date(ms).toISOString();
@@ -456,10 +470,10 @@ function collab(ctx: ToolContext, token: string): CollabAccess {
  * The program a person did it through, beside their login: `via`, their personal token's name then
  * ("mona via agent-programs", githost#112). Nothing for what they did themselves, or an agent's.
  */
-function viaField(a: { readonly via?: string | undefined } | null): {
-  readonly via?: string;
-} {
-  return a?.via === undefined ? {} : { via: a.via };
+function viaField(a: AuthorFacts | null): { readonly via?: string } {
+  return a === null || a.outside !== undefined || a.via === undefined
+    ? {}
+    : { via: a.via };
 }
 
 export type { Resolved };
@@ -486,6 +500,7 @@ export {
   isResult,
   iso,
   loginOf,
+  nameOf,
   mentionLogins,
   noRepository,
   reads,

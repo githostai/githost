@@ -10,6 +10,8 @@ const LISTS: readonly List[] = ["labels", "milestones", "issues", "comments"];
 /** Why it stopped. It goes on from where it was once someone asks. */
 type GithubImportStopped =
   | Refusal
+  /** The repository here holds as much as a copy may bring it to. */
+  | "full"
   /** GitHub answered with trouble of its own, again and again. */
   | "trouble"
   /** Whoever began it doesn't administer this repository now, or it's another owner's. */
