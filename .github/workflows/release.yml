@@ -11,7 +11,7 @@
 # What's in a release:
 # - an archive for each kind of computer, with the program and its license: a .tar.gz for a Mac and
 #   Linux, a .zip for Windows;
-# - install.ps1, which installs the newest release on Windows (scripts/release/install.ps1);
+# - install.sh and install.ps1, which install the newest release without Homebrew, and on Windows (scripts/release);
 # - SHA256SUMS, and the Homebrew formula, which names each archive's sum;
 # - GitHub's signed record that this workflow built each archive from that commit, which anyone can check:
 #     gh attestation verify <archive> -R githostai/githost
@@ -347,6 +347,13 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$RUNNER_TEMP/brew-install.sh"
           NONINTERACTIVE=1 /bin/bash "$RUNNER_TEMP/brew-install.sh"
           "$LINUXBREW" --version
+      - name: Install it without Homebrew, with install.sh, in a home of its own
+        run: |
+          (cd dist && shasum -a 256 *.tar.gz > SHA256SUMS)
+          mkdir "$RUNNER_TEMP/bare"
+          HOME="$RUNNER_TEMP/bare" GITHOST_RUNNER_FROM=dist GITHOST_RUNNER_VERSION="$VERSION" sh < scripts/release/install.sh
+          [ "$("$RUNNER_TEMP/bare/.local/bin/$PROGRAM" --version)" = "$PROGRAM $VERSION" ]
+          [ "$(cd "$RUNNER_TEMP/bare" && find . -type f)" = "./.local/bin/$PROGRAM" ]
       - name: Install it with Homebrew, from a tap on this machine
         run: |
           mkdir -p "$RUNNER_TEMP/trials" && tar -C "$RUNNER_TEMP/trials" -xzf "$RUNNER_TEMP/in/trials.tar.gz"
@@ -504,7 +511,7 @@ jobs:
       - name: Sums and formula
         run: |
           (cd dist && sha256sum *.tar.gz *.zip | tee SHA256SUMS)
-          cp scripts/release/install.ps1 dist/
+          cp scripts/release/install.ps1 scripts/release/install.sh dist/
           node scripts/release/formula.ts "$PROGRAM" "$VERSION" dist | tee "dist/$PROGRAM.rb"
       - name: The record of what built them
         if: inputs.draft

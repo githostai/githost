@@ -211,11 +211,12 @@ const failing = !conflict && checksFailing(pull);
 const looking = checkingMerge(pull) && blockers.every((b) => b.rule === "unknown");
 // A draft leads: it can't merge until its author marks it ready, whatever else holds it (the Next
 // line above says the same).
-// Mergeable, but not all well: a check that didn't succeed, or changes asked for, where no rule here
-// requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
+// Mergeable, but not all well: a check that didn't succeed or is still to say, or changes asked for, where no rule
+// here requires otherwise. GitHub says which, rather than "Ready to merge" in green over a red row.
 // A fork's run waiting for approval hasn't run: it isn't a check that failed.
 const notSuccessful = checks.some((c) => c.conclusion === "failure" || c.conclusion === "timed_out" || c.conclusion === "cancelled") || statuses.some((x) => x.state === "failure" || x.state === "error");
-const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : null;
+const unfinished = checks.some((c) => c.conclusion === null) || statuses.some((x) => x.state === "pending");
+const caveat = !(met || free) || pull.draft || conflict ? null : notSuccessful ? { headline: "Some checks were not successful", sub: "None of them is required here, so it can still merge." } : changes.length ? { headline: "Changes requested", sub: "No rule here requires an approving review, so it can still merge." } : held ? { headline: "A run is waiting for approval", sub: "Its checks haven't run. None of them is required here, so it can still merge." } : unfinished ? { headline: "Some checks haven't finished", sub: "None of them is required here, so it can still merge." } : null;
 const headline = caveat !== null ? caveat.headline : met ? "Ready to merge" : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? "Changes requested" : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
 const tone = caveat !== null ? "wait" : met || free ? "ok" : pull.draft ? "wait" : conflict || failing || changesHold ? "bad" : "wait";
 const sub = caveat !== null ? caveat.sub : met ? "All requirements are met." : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? "Merging waits for the next push." : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
@@ -512,7 +513,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         )}
         <div class="mb-go">{skips.length > 0
           ? <button type="submit" class="btn btn-danger"><Icon name="git-merge" />Bypass the rule and merge</button>
-          : <button type="submit" class="btn btn-merge"><Icon name="git-merge" />Merge into {pull.base.ref}</button>}</div>
+          : <button type="submit" class:list={["btn", { "btn-merge": caveat === null }]}><Icon name="git-merge" />Merge into {pull.base.ref}</button>}</div>
         <p class="hint">The update to <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> is attributed to you.</p>
       </form>
     )}
