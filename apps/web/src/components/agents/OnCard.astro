@@ -18,7 +18,7 @@
 import { onMachine } from "@githost/auth/machine";
 import { agentPath, codespaceSecretsPath, issuePath, orgPeoplePath, sessionAtPath, sessionPath, sessionsPath } from "../../lib/format";
 import type { StreamEntry, StreamStatus } from "../../lib/account/profile";
-import { REACH, TRYING_READS, atRest, notHeard, type AgentState } from "../../lib/account/agent-state";
+import { REACH, TRYING_READS, atRest, notHeard, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { Under } from "../../lib/account/answers";
 import type { SaidTo } from "../../lib/said-to";
 import { closedThere, linkDown, type AgentSession } from "../../lib/sessions";
@@ -65,10 +65,14 @@ interface Props {
   comments?: readonly SaidTo[] | undefined;
   /** Its live session, for Remote Control: Talk live where its runner has said the link. */
   live?: AgentSession | undefined;
+  /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
+  afresh?: boolean | undefined;
+  /** Its header says what it waits for, so the card leaves that out. */
+  waitSaid?: boolean | undefined;
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, keyMine = false, yourLogin = false, notes = [], under, comments = [], before = null, live, afresh = false, waitSaid = false } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -139,7 +143,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   ) : (
     <p class="on-none">{short} {gone ? "never said what it was on" : "hasn't said what it's on yet"}.</p>
   )}
-  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && (showState || (!(unfunded || shown.limited === true || shown.trying === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}{canAct && shown.refused !== undefined && (shown.refused === "model" ? " Start it again on another model." : shown.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}</p>}
+  {whyOwn !== "" ? <p class="on-why" set:html={whyOwn} /> : shown.why !== null && !(waitSaid && shown.waitsFor !== undefined) && (showState || (!(unfunded || shown.limited === true || shown.trying === true) && shown.lost === undefined)) && <p class="on-why">{shown.why}{shown.whyAt !== undefined && <> <Time at={shown.whyAt} /></>}.{shown.trying === true ? <> githost tries again {shown.until != null && shown.until > now ? <Time at={shown.until} /> : "now"}.</> : shown.until != null && <> It goes on by itself where it left off, <Time at={shown.until} />.</>}{canAct && shown.refused !== undefined && (shown.refused === "model" ? " Start it again on another model." : shown.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}</p>}
   {/* Who may save an organization's isn't known here, so it's said and not linked: its settings are its owners' alone. */}
   {shown.keyRefused === true && keyOf !== undefined && <p class="on-why ink-links">{keyOf === null ? <a href={codespaceSecretsPath(null)}>Save a new key or sign-in</a> : keyMine ? <a href={codespaceSecretsPath(keyOf)}>Save a new key or sign-in for {keyOf}</a> : <>An <a href={orgPeoplePath(keyOf)}>owner of {keyOf}</a> saves it in {keyOf}'s settings, under Codespaces secrets.</>}</p>}
   {shown.signInRefused === true && canAct && <p class="on-why ink-links">{yourLogin ? <a href={codespaceSecretsPath(null)}>Save a new sign-in</a> : "Whoever turned on this agent's Remote Control can save a new sign-in, in their own settings under Codespaces secrets."}</p>}
@@ -165,6 +169,8 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {reaching && <div class="on-failed" data-failed hidden={!late}>
     {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it's taking messages again.</p>
     : <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>}
+    {/* The header says this beside its own Restart. */}
+    {canAct && awake && !onMachine(live.runner) && shown.unheard === undefined && <p class="on-why">{restartWords(short, afresh)}</p>}
     {canAct && awake && !onMachine(live.runner) && <form method="post" action={agentPath(login)} data-live-key="restart"><Button size="sm" type="submit" name="action" value="restart">Restart</Button></form>}
     {canAct && !awake && live !== undefined && (
       <form method="post" action={sessionsPath(login)} data-live-key="wake">
@@ -180,7 +186,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       {remote !== undefined && (remote !== null ? <a class="btn btn-sm" href={remote} target="_blank" rel="noopener noreferrer">Talk live</a> : <span class="on-remote">Remote Control is on, in its person's Claude app.</span>)}
     </p>
   )}
-  {down !== null && canAct && <p class="on-remote">{down.why}, since <Time at={down.since} />. {down.signIn ? <>Write to {short} here until it is.</> : <>Write to {short} here, or <a href={renew}>restart it</a>.</>}</p>}
+  {down !== null && canAct && <p class="on-remote">{down.why}, since <Time at={down.since} />. {down.signIn ? <>Write to {short} here until it is.</> : <>Write to {short} here, or <a href={renew}>start it on a fresh conversation</a>.</>}</p>}
   {rcDown && <p class="on-remote">Write to {short} here: its Claude app link comes back when it does.</p>}
   {box !== "" && <div class="on-box" data-live-keep="write" set:html={box} />}
 </section>}

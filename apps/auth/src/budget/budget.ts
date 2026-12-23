@@ -225,7 +225,7 @@ interface BudgetAboveBody {
   readonly at: number;
 }
 
-/** GET /budget?before=&limit=. */
+/** GET /budget?before=&limit=&spent_since=. */
 interface BudgetView {
   readonly state: BudgetState;
   /**
@@ -233,6 +233,14 @@ interface BudgetView {
    * had its own had spent when it gave the rest back. 0 with no budget of its own.
    */
   readonly spentBelow: number;
+  /**
+   * With `spent_since`, a quarter hour's start: what every agent below it spent since then, whichever budget it came
+   * from, as the page that lists them counts it; `since` is when counting began. Absent: not asked, or its owner's home
+   * couldn't say.
+   */
+  readonly below?:
+    | { readonly microUsd: number; readonly since: number | null }
+    | undefined;
   readonly pace: BudgetPace;
   /**
    * What it spent in each five minutes of the last day that it spent in, the pace's own figures, newest

@@ -457,7 +457,7 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
         let text = format!(
             "#!/bin/sh\ncd '{}'\ncase \"$1 $2\" in\n\
              'auth login') echo THE SIGN-IN; {login} ;;\n\
-             'auth status') [ -e signed-in ] || {{ echo '{{\"loggedIn\": false}}'; exit 1; }} ;;\n\
+             'auth status') [ -e signed-in ] && echo '{{\"loggedIn\": true}}' || {{ echo '{{\"loggedIn\": false}}'; exit 1; }} ;;\n\
              *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
             c.0.display()
         );
@@ -490,6 +490,21 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
         .collect();
     assert_eq!(heard.first(), Some(&json!("signing-in")), "{heard:?}");
     assert_eq!(heard.last(), Some(&json!(null)), "{heard:?}");
+
+    // Finished in another terminal: the one left open here ends by itself (#870).
+    let c = Computer::new("signs-in-elsewhere");
+    claude(
+        &c,
+        "(sleep 3; touch signed-in; echo '{}' > claude/.claude.json) > /dev/null 2>&1 < /dev/null & exec sleep 55",
+    );
+    let from = Instant::now();
+    let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
+    assert!(
+        ok && said.contains("Signed in to Claude from another terminal."),
+        "{said}"
+    );
+    assert!(!unwrapped(&said).contains("Couldn't find"), "{said}");
+    assert!(from.elapsed() < Duration::from_secs(45), "{said}");
 }
 
 /// No Claude Code yet: said before the question, once more as it goes on running, and it stands by for agents only

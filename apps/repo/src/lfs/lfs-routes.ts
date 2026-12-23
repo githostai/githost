@@ -3,7 +3,12 @@
 // calls to show a file. A caller is
 // who git's own requests are (git-service.ts): the claims, the refusals and what a missing repository
 // answers are the same, so git-lfs can learn nothing here that git couldn't.
-import { FRONTS, service, type Route } from "@githost/lib/route-table";
+import {
+  FRONTS,
+  principal,
+  service,
+  type Route,
+} from "@githost/lib/route-table";
 
 /** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
 const MAX_BATCH = 500;
@@ -21,9 +26,35 @@ const CODE = service(FRONTS, "code");
 /** repo's own call from another repository in a fork network. */
 const FORK = service(["repo"], "fork");
 
+/** A front calling for the caller on its seal. */
+const COLLAB = service(FRONTS, "collab");
+
 const REFUSED = " A refusal is an answer, as git's are (Refused).";
 
+/** A file's path within the object, by its SHA-256. */
+const FILE_PATH = "/lfs/files/:oid";
+
 const LFS_ROUTES: readonly Route[] = [
+  {
+    aspect: "lfs",
+    method: "GET",
+    path: FILE_PATH,
+    accepts: [principal, COLLAB],
+    subrequests: 2,
+    summary:
+      "How a file stands, for somebody who may write (contents:write, 1): {here: true, use: {branch, files, paths}}, where the default branch uses it (the engine's tree 1), `files` absent when githost couldn't tell; or {here: false, removed?: {at, by}}, who removed it.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "lfs",
+    method: "DELETE",
+    path: FILE_PATH,
+    accepts: [principal, COLLAB],
+    subrequests: 2,
+    summary:
+      "An administrator removes a file for good (members:admin, 1), recorded with who. 409 lfs-in-use, naming where, when the default branch uses it or githost couldn't tell (the engine's tree 1), unless ?in_use=true. Then 204, and nothing here answers with it from now. Its bytes are uncounted at once, and deleted from R2 once no address signed for it works, within a day, except while a fork still has it. 404 for one that isn't here.",
+    rows: { read: 20, written: 15 },
+  },
   {
     aspect: "lfs",
     method: "POST",
@@ -132,4 +163,11 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { LFS_ROUTES, LFS_SERVICE_ROUTES, MAX_BATCH, MAX_NAMED, MAX_LENT };
+export {
+  FILE_PATH,
+  LFS_ROUTES,
+  LFS_SERVICE_ROUTES,
+  MAX_BATCH,
+  MAX_NAMED,
+  MAX_LENT,
+};

@@ -31,6 +31,9 @@ struct State {
     cancel_jobs: bool,
     /// How long git's fetches take before they answer.
     slow_git: Duration,
+    /// How long githost takes to take a whole log, and when it had each.
+    slow_log: Duration,
+    whole_at: BTreeMap<u64, u128>,
     bad_auth: u32,
     /// The job is over: its reports and log are refused, and how often one was.
     refuse: bool,
@@ -289,7 +292,16 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
             req.respond(tiny_http::Response::empty(204)).ok();
         }
         ["api", "runner", "ci", "jobs", _, id, "log"] => {
-            st.lock().unwrap().whole.insert(id.parse().unwrap(), body);
+            let slow = st.lock().unwrap().slow_log;
+            std::thread::sleep(slow);
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis();
+            let mut s = st.lock().unwrap();
+            s.whole_at.insert(id.parse().unwrap(), at);
+            s.whole.insert(id.parse().unwrap(), body);
+            drop(s);
             json_resp(req, json!({"ok": true}));
         }
         ["api", "runner", "ci", "jobs", _, id, "summary"] => {
@@ -1190,6 +1202,38 @@ fn a_long_checkout_is_heard() {
         "heard {said} times of a job with 1.2 s"
     );
     drop(s);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A job ended when its last step did, however long githost took to take its log.
+#[test]
+fn a_job_ends_when_it_ended_not_when_its_log_was_taken() {
+    let root = tmp("ended");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    fake.state.lock().unwrap().slow_log = Duration::from_secs(3);
+    let sha = commit(
+        &repos,
+        "acme/ended",
+        &[(
+            ".github/workflows/e.yml",
+            "on: push\njobs: {j: {runs-on: ubuntu-latest, steps: [{run: 'true'}]}}\n",
+        )],
+    );
+    push(
+        &fake,
+        &shared(&fake, &root.join("data")),
+        "acme/ended",
+        &sha,
+        json!({}),
+    );
+    let ended = fake.final_status("j").completed_at.unwrap();
+    let ended: u128 = ended.parse().unwrap();
+    let taken = *fake.state.lock().unwrap().whole_at.values().next().unwrap();
+    assert!(
+        ended + 2_000 < taken,
+        "ended at {ended}, and its log was taken at {taken}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

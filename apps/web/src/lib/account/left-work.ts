@@ -25,6 +25,8 @@ export interface LeftWork {
   readonly lost: boolean;
   /** Something was saved, on a branch. */
   readonly saved: boolean;
+  /** How many files weren't saved with the rest, and are only in its folder. */
+  readonly leftOut: number;
   /** Some of that is its repository's wiki's, whose readers never see a branch: nobody finds it unless it's said. */
   readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
@@ -74,6 +76,7 @@ export function leftWorkOf(d: {
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: saved.length > 0,
+    leftOut: Inbound.leftOutOf(kept),
     wiki: saved.some(
       (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
     ),
@@ -142,7 +145,7 @@ export function leftElsewhere(
         d.deletedWith === null &&
         (d.retiredWork === "later" ||
           d.retiredWork === "left" ||
-          (d === last && leftWorkOf(d).saved)) &&
+          (d === last && (leftWorkOf(d).saved || leftWorkOf(d).leftOut > 0))) &&
         !sessions
           .slice(0, i)
           .some(
@@ -339,5 +342,8 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
-  return left.saved ? SAVED(whose, left.wiki) : null;
+  if (left.leftOut === 0) return left.saved ? SAVED(whose, left.wiki) : null;
+  const rest = `${counted(left.leftOut, "file")} couldn't be saved, and ${left.leftOut === 1 ? "is" : "are"} only in its folder ${where === "where it ran" ? where : `on ${where}`}.`;
+  const saved = left.saved ? `${SAVED(whose, left.wiki).line} ` : "";
+  return { line: saved + rest, more: "See which", warn: true };
 }

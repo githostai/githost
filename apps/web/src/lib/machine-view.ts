@@ -284,6 +284,21 @@ export interface StoppedCommand {
   readonly agent: string;
 }
 
+/** A codespace's memory while little of it is left, in MB. */
+export interface MachineMemory {
+  readonly total: number;
+  /** What programs can still take, with what only keeps files at hand counted as left. */
+  readonly left: number;
+  /** What uses the most: all of one agent's work, or what the person has running in a terminal. */
+  readonly most: {
+    /** `owner/name`; null for the person's own. */
+    readonly agent: string | null;
+    /** The largest program of it. */
+    readonly program: string;
+    readonly used: number;
+  } | null;
+}
+
 /** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
 export interface MachinePorts {
   readonly ports: readonly MachinePort[];
@@ -293,6 +308,8 @@ export interface MachinePorts {
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;
+  /** Null while there's room, and from a githost-runner that doesn't say. */
+  readonly memory: MachineMemory | null;
 }
 
 /**

@@ -21,6 +21,7 @@ import { duration } from "../../lib/format";
 import { refusedMs } from "../../lib/live-page";
 import {
   machineUrl,
+  type MachineMemory,
   type MachinePort,
   type MachinePorts,
   type StoppedApp,
@@ -32,6 +33,27 @@ import { heardVersion } from "../../lib/renew";
 import { newSendId } from "../../lib/sent.ts";
 import { reason } from "./machine-calls.ts";
 import { usePaced, type Looked } from "./usePaced.ts";
+
+/** The memory the door told of, or null where it told of none. */
+function memoryOf(v: unknown): MachineMemory | null {
+  const field = (o: unknown, k: string): unknown =>
+    typeof o === "object" && o !== null ? Reflect.get(o, k) : undefined;
+  const total = field(v, "total");
+  const left = field(v, "left");
+  if (typeof total !== "number" || typeof left !== "number") return null;
+  const most = field(v, "most");
+  const agent = field(most, "agent");
+  const program = field(most, "program");
+  const used = field(most, "used");
+  return {
+    total,
+    left,
+    most:
+      typeof program === "string" && typeof used === "number"
+        ? { agent: typeof agent === "string" ? agent : null, program, used }
+        : null,
+  };
+}
 
 /** The door's answer, read once at this boundary: anything not shaped as `MachinePorts` is nothing listening. */
 function portsOf(v: unknown): MachinePorts {
@@ -100,6 +122,7 @@ function portsOf(v: unknown): MachinePorts {
     commands,
     codespace: typeof codespace === "string" ? codespace : "",
     computer: typeof computer === "string" ? computer : null,
+    memory: memoryOf(field(v, "memory")),
   };
 }
 
@@ -285,6 +308,7 @@ export function Running({
   hides,
   onShow,
   onStarted,
+  onMemory,
 }: {
   whose: Whose;
   /** The agent whose place this is, by login. */
@@ -304,6 +328,8 @@ export function Running({
   onShow: ((app: AppHere, stays?: boolean) => void) | undefined;
   /** When the program behind the app shown started: another time, and it was started again. */
   onStarted: (since: number) => void;
+  /** Its memory as of each look, null while there's room. Keep it the same function between renders. */
+  onMemory: (memory: MachineMemory | null) => void;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -311,6 +337,7 @@ export function Running({
     commands: [],
     codespace: "",
     computer: null,
+    memory: null,
   });
   /** The port whose way to forward is open, or the command that was stopped, by `keyOfCommand`. */
   const [open, setOpen] = useState<number | string>();
@@ -326,7 +353,10 @@ export function Running({
       return { refusedMs: refusedMs(res.headers.get("retry-after")) };
     if (res?.ok !== true) return false;
     heardVersion(res.headers.get(VERSION_HEADER));
-    const next = portsOf(await res.json());
+    const { memory, ...rest } = portsOf(await res.json());
+    onMemory(memory);
+    // Memory moves all the time, so it isn't a change that has the page ask more often.
+    const next: MachinePorts = { ...rest, memory: null };
     const said = JSON.stringify(next);
     if (said === last.current) return false;
     last.current = said;
@@ -335,7 +365,7 @@ export function Running({
     const still = new Set(next.stopped.map(keyOf));
     setAsked((had) => new Map([...had].filter(([k]) => still.has(k))));
     return true;
-  }, [whose]);
+  }, [whose, onMemory]);
   usePaced(look, true);
   const started =
     seen.ports.find((p) => p.port === showing)?.since ?? undefined;

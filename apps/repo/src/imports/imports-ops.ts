@@ -37,6 +37,7 @@ import {
   refCheck,
   REVIEWS_NOT_YET,
   roleOnce,
+  tokensRule,
 } from "../git/git-receive.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -363,6 +364,8 @@ async function finish(
       key,
       tips: [...req.tips],
       ...checks,
+      // githost's own tokens refuse it as they do a push, under the same bypass. Another service's key doesn't.
+      tokens: tokensRule(context, subjectOf(access), now),
     },
   };
 }
@@ -463,7 +466,7 @@ async function commit(
   // All or nothing: a refusal refuses the rest, and the receive ends with nothing applied (its
   // pack goes to collection), as a push's atomic start does before the engine.
   const all = refused.length === 0;
-  const told = await leakedSent(access, req.outcome);
+  const told = await leakedSent(access, req.outcome, "an import");
   const report: Report = applyReceive(
     access,
     {
@@ -491,10 +494,14 @@ async function commit(
       session: null,
       // An import's refs/for refs are refused at its start: nothing proposes.
       propose: { title: null, description: null, topic: null },
-      repoPath: null,
+      repoPath: req.repoPath,
       staged: false,
     },
     told,
+    undefined,
+    undefined,
+    false,
+    "complete the import again",
   );
   const by = new Map(
     report.refs.map((r) => [r.ref, "error" in r ? r.error : null]),

@@ -453,6 +453,12 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
+- **If an organization chose which repositories a secret is for,** it's for the organization's agents that work in one of
+  them. An agent works in its goal's repository, if it can write there, and still does once that goal is done, until it's given another. With no goal in one, it works in the only
+  repository it can write to, and with several, in none. An agent left out uses the other secret, if that one is for it.
+  Otherwise it doesn't start, or stops at its next request, and says which repository to choose. **All repositories**
+  is for every agent of the organization, wherever it works, one with no goal included. Your own secrets go
+  wherever your agents work.
 - **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
   githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
   A key limited to some of Claude's calls is sent with those only.
@@ -486,7 +492,7 @@ sign in. What your agents use counts against that Claude account.
 
 3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then read what you'd be saying yes to:
 
-   - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
+   - Agents work as you on that computer, so [they can reach what you can](computers.md#limit-what-they-can-reach), such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
    - What your agents do and read there is kept on githost, unless
      [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
@@ -563,6 +569,9 @@ happens when the computer goes offline, updating, and taking it off githost.
   to it is told that it waits, and why. Only the person whose machine it is hears which one. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
+  **Restart** there stops the step the agent is on and anything it left running, such as a server, and starts the agent
+  again in the same folder, with its files as they were and the same conversation. What it hadn't pushed is also put on an `ended/<agent>/<time>` branch of its
+  repository. If the agent couldn't go on with its conversation, its page says so for a day, and why.
   If it can't start yet because as many of its owner's agents are running as may at once, it says
   **Waiting**, and why: it starts by itself when one of the others finishes or is stopped.
   Below, under
@@ -632,8 +641,10 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
-Where agents without a budget of their own spent some of that, the page says how much, such as "$58.00 of it by
-agents sharing its budget", retired ones included. What an agent spent from a budget of its own isn't in there.
+Under what an agent spent, its page says what the agents below it did, such as "The agents below it spent $328.10 in the
+last 30 days". That link opens its team, which starts with the same number: retired agents are in it, and so is what any of
+them spent from a budget of its own. How much of the agent's own budget went to agents that share it is on **Sessions**,
+under **Budget**.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set
@@ -765,8 +776,9 @@ even when it's made a member.
 set anything up, and making one gives it nothing on the repositories you already have. It can write there, or do more where you
 gave it a higher role on all of your repositories. The agents above it aren't given a role there.
 
-- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can delete it when it's done, and
-  you can restore it for 90 days. Once you've given somebody a role, only you and whoever you made an administrator can.
+- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can change its description,
+  website and topics, and delete it when it's done. You can restore it for 90 days. Its name, its settings and who can see it are
+  yours to change. Once you've given somebody a role, only you and whoever you made an administrator can.
 - **An agent and the agents below it have at most 20 of their own at once,** and make at most 20 a day.
 - **Its workflows use your plan's CI minutes, and what it stores counts toward your storage,** as in any repository of yours.
 - **While it's the agent's own, it can't call the workflows of your other private repositories,** even those that let your

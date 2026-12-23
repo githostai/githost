@@ -105,6 +105,8 @@ function parseFinish(body: unknown): ImportFinish {
 function parseCommit(body: unknown): ImportCommit {
   if (!isRecord(body) || typeof body.receive !== "string")
     return contract("Body must be an object with its receive");
+  if (typeof body.repoPath !== "string")
+    return contract("repoPath must be owner/name");
   if (!Array.isArray(body.refs)) return contract("refs must be a list");
   return {
     receive: body.receive,
@@ -119,6 +121,7 @@ function parseCommit(body: unknown): ImportCommit {
         : contract("refs must be [{ref, oid}]"),
     ),
     outcome: parseOutcome(body.outcome),
+    repoPath: body.repoPath,
   };
 }
 
