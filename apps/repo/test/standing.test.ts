@@ -1,0 +1,124 @@
+// src/tenant/listing/standing.ts: how an agent stands, as its owner's listing says it to whoever may be told what.
+
+import { describe, expect, it } from "vitest";
+
+import { LATE_MS, standingWords } from "@githost/lib/standing";
+
+import * as Listing from "../src/tenant/listing/listing.ts";
+import * as Standing from "../src/tenant/listing/standing.ts";
+
+const ADA = 7;
+const NOW = 1_000_000;
+
+/** Between turns since 50 with nothing it waits on, its goal of ada's still being worked on. */
+const row = (over: Partial<Standing.Row> = {}): Standing.Row => ({
+  revokedAt: null,
+  retiredAt: null,
+  run: run({}),
+  asks: null,
+  held: { state: "working", setBy: ADA, idleSince: null, claim: null },
+  stop: null,
+  incident: null,
+  ...over,
+});
+const run = (over: Partial<Standing.Row["run"]>): Standing.Row["run"] => ({
+  state: "running",
+  since: 20,
+  resting: 50,
+  rests: { on: [], until: null, started: null },
+  last: null,
+  ...over,
+});
+const IDLE = { state: "idle", setBy: ADA, idleSince: 50, claim: null } as const;
+const says = (over: Partial<Standing.Row>, now = NOW) => {
+  const s = Standing.ofRow(row(over), now);
+  return [standingWords(s, ADA).label, s.need, s.since];
+};
+
+describe("how an agent stands, from its row", () => {
+  it("is at work in a turn, whatever its goal still reads (githost#981)", () => {
+    expect(says({ held: IDLE })).toEqual(["Goal not done", "idle", 50]);
+    const at = run({ resting: null, rests: undefined });
+    expect(says({ held: IDLE, run: at }).slice(0, 2)).toEqual([
+      "Working",
+      null,
+    ]);
+    // Written to since: it's their word it needed.
+    expect(says({ held: { ...IDLE, idleSince: null } })).toEqual([
+      "Resting",
+      null,
+      50,
+    ]);
+  });
+
+  it("has what its account last told of a hold, and none once that says none", () => {
+    const incident = { cause: "credential", since: 60, until: null } as const;
+    expect(says({ incident })).toEqual(["Can't go on", "stuck", 60]);
+    expect(says({ incident: null, run: run({ resting: null }) })[0]).toBe(
+      "Working",
+    );
+    // One this release has no row for is somebody's to look at.
+    expect(says({ incident: { ...incident, cause: "new-one" } })[1]).toBe(
+      "stuck",
+    );
+    // Past when it was to go on by itself, it's somebody's too.
+    const limit = { cause: "limit", since: 60, until: NOW };
+    expect(says({ incident: limit })[1]).toBe("waits");
+    expect(says({ incident: limit }, NOW + LATE_MS)[1]).toBe("stuck");
+  });
+
+  it("says what it waits for between turns only where that was told", () => {
+    const rests = { on: [], until: null, started: null };
+    const command = { count: 1, kind: "command", since: 45 } as const;
+    expect(
+      says({ run: run({ rests: { ...rests, started: command } }) }),
+    ).toEqual(["Running a command", null, 45]);
+    expect(says({})[0]).toBe("Resting");
+    // Not told: a goal still worked on says that it waits, and not what for.
+    expect(says({ run: run({ rests: undefined }) })[0]).toBe("Waiting");
+  });
+
+  it("holds what it asked against its turn only where it was asked in its session", () => {
+    const asks = { account: ADA, at: 55, on: "message", thing: null };
+    const at = run({ resting: null, rests: undefined });
+    expect(says({ asks })).toEqual(["Waiting for you", "asks", 55]);
+    expect(says({ asks, run: at }).slice(0, 2)).toEqual(["Working", "asks"]);
+    expect(says({ asks: { ...asks, on: "session" }, run: at })[0]).toBe(
+      "Waiting for you",
+    );
+    const full = { ...asks, on: "computer", thing: "full" };
+    expect(says({ asks: full, run: run({ state: "asleep" }) })[1]).toBe(
+      "waits",
+    );
+  });
+
+  it("tells a session that ended from one that never was", () => {
+    const none = { state: "none", resting: null, rests: undefined } as const;
+    expect(says({ held: null, run: run({ ...none, last: "s1" }) })[0]).toBe(
+      "Session ended",
+    );
+    expect(says({ held: null, run: run(none) })[0]).toBe("Not started");
+    expect(says({ run: run({ state: "unheard", resting: null }) })).toEqual([
+      "Not getting messages",
+      "unheard",
+      20,
+    ]);
+  });
+
+  it("never says to somebody who isn't told why what isn't so", () => {
+    // A stranger, of one that can't run: its run is withheld, which isn't a session that ended.
+    const stranger = {
+      run: Listing.RUN_WITHHELD,
+      held: null,
+      spendWithheld: true,
+    };
+    expect(says({ ...stranger, unavailable: true })).toEqual([
+      "Not available",
+      null,
+      null,
+    ]);
+    // And of one whose goal isn't done: that it's between turns, never that it has no goal or has finished it.
+    const label = says({ held: null, spendWithheld: true })[0];
+    expect(["Resting", "Waiting"]).toContain(label);
+  });
+});

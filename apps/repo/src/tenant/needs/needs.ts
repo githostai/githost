@@ -3,7 +3,7 @@
 // (listing/standing.ts), works out whose move it is when it tells a person (needs-ops.ts), and that person's own Tenant
 // keeps the last word of each. So "none of your agents is stuck" rests on how things stand, never on a
 // notice somebody can clear.
-import { CAUSES, causeRow, isCause } from "@githost/lib/causes";
+import { CAUSES } from "@githost/lib/causes";
 
 /**
  * What an agent needs:
@@ -18,6 +18,9 @@ const NEEDS = ["stuck", "asks", "idle", "waits", "unheard"] as const;
 type Need = (typeof NEEDS)[number];
 
 const isNeed = (v: unknown): v is Need => NEEDS.some((n) => n === v);
+
+/** What an agent asks its goal's setter for, as `on` says it: whether the goal is met. */
+const GOAL = "goal";
 
 /** Whether an agent is in a turn: one between turns, asleep or never started isn't. */
 const inTurn = (f: {
@@ -303,7 +306,6 @@ const isNone = (s: NeedsStanding): boolean => s.groups.length === 0;
 
 export type {
   Need,
-  Needed,
   NeedsAgent as Agent,
   NeedsGroup as Group,
   NeedsStanding as Standing,

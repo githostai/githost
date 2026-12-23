@@ -29,6 +29,10 @@ interface RowFacts {
   } | null;
   readonly stop: { readonly at: number } | null;
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
+  /** As a listed row says it: absent on the home's own, whose reader is told everything. */
+  readonly unavailable?: boolean | undefined;
+  /** The reader isn't told its goal, so `held` null says nothing. Absent on the home's own. */
+  readonly spendWithheld?: boolean | undefined;
 }
 
 /** Asked in its session, as a question open there: its turn goes on, and does nothing until that's answered. */
@@ -53,13 +57,14 @@ const SESSION: Readonly<
   none: "none",
 };
 
-function factsOf(r: RowFacts): StandingFacts {
+function factsOf(r: RowFacts): StandingFacts<number> {
   const { run, asks, held, incident } = r;
   const { resting, rests } = run;
   return {
-    retiredAt: r.retiredAt,
-    revokedAt: r.revokedAt,
-    stoppedAt: r.stop?.at ?? null,
+    retired: r.retiredAt === null ? null : { at: r.retiredAt },
+    revoked: r.revokedAt === null ? null : { at: r.revokedAt },
+    unavailable: r.unavailable === true,
+    stopped: r.stop === null ? null : { at: r.stop.at },
     hold:
       incident === null
         ? null
@@ -81,7 +86,9 @@ function factsOf(r: RowFacts): StandingFacts {
           },
     goal:
       held === null
-        ? null
+        ? r.spendWithheld === true
+          ? undefined
+          : null
         : {
             state: held.state,
             setBy: held.setBy,
@@ -121,8 +128,9 @@ function factsOf(r: RowFacts): StandingFacts {
   };
 }
 
-/** How a row's agent is and what it needs, as far as the row says. */
-const ofRow = (r: RowFacts): Stands => standsOf(factsOf(r));
+/** How a row's agent is at `now` and what it needs, as far as the row says. */
+const ofRow = (r: RowFacts, now: number): Stands<number> =>
+  standsOf(factsOf(r), now);
 
 export type { RowFacts as Row, Stands };
 export { factsOf, ofRow };

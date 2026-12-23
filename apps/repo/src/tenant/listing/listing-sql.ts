@@ -531,36 +531,50 @@ type FilledRow = Pick<
   | "goalSetBy"
 >;
 
+/**
+ * `needs` is kept, and nothing rewrites a row as time passes: so it never says that something is late. Whoever reads
+ * it works that out from until when (needs.ts).
+ */
+const UNTIMED = 0;
+
 /** What the fill's columns say of it: nothing of its turns, nor since when anything stands. */
-const filledStands = (r: FilledRow): Standing.Stands =>
-  Standing.ofRow({
-    revokedAt: r.revokedAt,
-    retiredAt: null,
-    run: {
-      state: runStateOf(r.runState),
-      since: null,
-      resting: null,
-      last: null,
+const filledStands = (r: FilledRow): Standing.Stands<number> =>
+  Standing.ofRow(
+    {
+      revokedAt: r.revokedAt,
+      retiredAt: null,
+      run: {
+        state: runStateOf(r.runState),
+        since: null,
+        resting: null,
+        last: null,
+      },
+      asks:
+        r.runAsks === null
+          ? null
+          : {
+              account: r.runAsks,
+              at: 0,
+              on: r.runAsksOn,
+              thing: r.runAsksThing,
+            },
+      held:
+        r.goalState === null || r.goalSetBy === null
+          ? null
+          : {
+              state: r.goalState,
+              setBy: r.goalSetBy,
+              idleSince: null,
+              claim: null,
+            },
+      stop: r.stoppedAt === null ? null : { at: r.stoppedAt },
+      incident:
+        r.incidentCause === null
+          ? null
+          : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
     },
-    asks:
-      r.runAsks === null
-        ? null
-        : { account: r.runAsks, at: 0, on: r.runAsksOn, thing: r.runAsksThing },
-    held:
-      r.goalState === null || r.goalSetBy === null
-        ? null
-        : {
-            state: r.goalState,
-            setBy: r.goalSetBy,
-            idleSince: null,
-            claim: null,
-          },
-    stop: r.stoppedAt === null ? null : { at: r.stoppedAt },
-    incident:
-      r.incidentCause === null
-        ? null
-        : { cause: r.incidentCause, since: 0, until: r.incidentUntil },
-  });
+    UNTIMED,
+  );
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
 function fillNeeds(sql: SqlStorage, now: number): void {
@@ -678,12 +692,12 @@ const runStateOf = (state: string): Listing.RunState =>
   RUN_STATES.find((s) => s === state) ?? "none";
 
 /** What the agent needs, as its row says how it stands: what `needs` and `needs_who` keep, for the lists to search by. */
-function neededBy(r: Row): Pick<Standing.Stands, "need" | "who"> {
+function neededBy(r: Row): Pick<Standing.Stands<number>, "need" | "who"> {
   const row = fromRow(r);
   // The row's own word for since when its goal is idle: `held` has it only once this has said it's what it needs.
   const held =
     row.held === null ? null : { ...row.held, idleSince: r.goalIdleSince };
-  return Standing.ofRow({ ...row, held });
+  return Standing.ofRow({ ...row, held }, UNTIMED);
 }
 
 function fromRow(r: Row): Listing.Row {
