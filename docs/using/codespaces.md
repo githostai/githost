@@ -159,7 +159,7 @@ Beside each name is how the agent is. **Waiting for you** means it asked you som
 answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
 that instead.
 
-**How many work at once** goes by the codespace's size: two on ½ vCPU, three on 1, four on 2 and six on 4. The next one waits, and its page says so. It starts by itself when another there
+**How many work at once** goes by the codespace's size: four on ½ vCPU, six on 1, eight on 2 and twelve on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
 
 **When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
