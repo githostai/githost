@@ -3582,6 +3582,8 @@ export class RepoDomain {
           tailFrom: 0,
           tail: [],
         },
+        fresh: null,
+        freshLines: 0,
         reviews: [commented],
         // ada's standing review is her earlier approval, outside the window.
         verdicts: {
@@ -3789,6 +3791,7 @@ export class RepoDomain {
           tailFrom: items.length,
           tail: [],
         },
+        fresh: null,
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
