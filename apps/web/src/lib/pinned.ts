@@ -28,6 +28,20 @@ const short = (body: string): boolean =>
   body.length <= FIRST &&
   !/\n\s*\n|^\s*(?:```|\||[-*+]\s|\d+[.)]\s)/m.test(body);
 
+/**
+ * A longer one's opening words, with its lists run on after them: "Here's what we'll do." says nothing until its list
+ * does, and gist stops at a list that isn't led into by a colon.
+ */
+const opening = (body: string): string =>
+  gist(
+    body.replace(
+      /(\S)([*_`]*)\s*\n\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/g,
+      (_, end: string, marks: string) =>
+        end + marks + (/[.!?:;,]/.test(end) ? " " : "; "),
+    ),
+    FIRST,
+  );
+
 /** Whether `body` links to the conversation's comment `id`. */
 const linksTo = (body: string, id: number): boolean =>
   new RegExp(`#issuecomment-${String(id)}(?!\\d)`).test(body);
@@ -65,7 +79,7 @@ export function pinnedRows<P, C extends Told>(
     return {
       c,
       at: c.created_at === null ? null : ms(c.created_at),
-      first: short(c.body) ? undefined : gist(c.body, FIRST),
+      first: short(c.body) ? undefined : opening(c.body),
       href:
         (held.has(c.id) ? "" : placed(before)) +
         `#issuecomment-${String(c.id)}`,

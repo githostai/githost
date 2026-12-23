@@ -27,6 +27,18 @@ void test("a line or two shows whole, and anything longer by its first words", (
   assert.match(list?.first ?? "", /^Two things: the index; the count$/);
 });
 
+void test("a list goes on after the words before it: what was decided is often in it", () => {
+  const [plan, bare] = rows([
+    "I've read all of this, and here's what we'll do.\n\n- **Storage** doesn't count.\n- Dates wrap\n- Rows stay\n\nThanks, all.",
+    "- One\n- Two",
+  ]);
+  assert.match(
+    plan?.first ?? "",
+    /^I've read all of this, and here's what we'll do\. Storage doesn't count\. Dates wrap; Rows stay/,
+  );
+  assert.match(bare?.first ?? "", /One; Two$/);
+});
+
 void test("each links to its place: here when the page draws it, or on the page that opens there", () => {
   const [here, folded] = rows(["a", "b"], [1]);
   assert.equal(here?.href, "#issuecomment-1");
