@@ -983,6 +983,7 @@ const MOMENT_WORDS: ReadonlyMap<string | null, (agent: string) => string> =
     ["status", (agent: string) => `About here ${agent} said its status`],
     ["message", (agent: string) => `About here ${agent} read the message`],
     ["answer", (agent: string) => `About here ${agent} answered`],
+    ["helper", (agent: string) => `About here ${agent} started the helper`],
     ["left", () => "You left off here"],
   ]);
 

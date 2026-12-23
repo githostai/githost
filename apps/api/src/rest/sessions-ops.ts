@@ -123,6 +123,8 @@ async function resolve(
   call: RestCall,
   login: string,
   write: boolean,
+  /** Who may be named: a write names a live agent, but for one whose own refusal says more than "Not Found". */
+  which: "live" | "retired-too" = write ? "live" : "retired-too",
 ): Promise<Resolved> {
   const caller = await callerOf(call, write ? WRITE_METER : READ_METER);
   if (caller.seal === undefined || caller.principal === undefined)
@@ -134,13 +136,7 @@ async function resolve(
   // A retired agent is read as it was left (its budget and ledger, its sessions and what they said),
   // so whoever comes back can see what it spent and why; nothing is written to it.
   const found = [
-    ...(
-      await agentsByLogins(
-        call.directory,
-        [login],
-        write ? "live" : "retired-too",
-      )
-    ).values(),
+    ...(await agentsByLogins(call.directory, [login], which)).values(),
   ][0];
   if (found === undefined) throw notFound();
   return {
@@ -841,7 +837,8 @@ async function suspendedRoute(
   const b = await bodyOf(call.request);
   const why = reasonOf(b);
   const below = everyoneBelow(b["everyone_below"]);
-  const r = await resolve(call, login, true);
+  // auth refuses a retired one in words that say what to do instead.
+  const r = await resolve(call, login, true, below ? "live" : "retired-too");
   if (below)
     return await suspension(
       call,

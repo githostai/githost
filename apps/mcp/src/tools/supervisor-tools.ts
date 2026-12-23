@@ -1863,7 +1863,8 @@ const suspendAgent: Tool = {
       );
       return await belowResult(ctx, top, view);
     }
-    const report = await reportOf(ctx, a);
+    // auth refuses a retired one in words that say what to do instead.
+    const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     const { stopped, session } = await ctx.call("auth", (token) =>
       SessionClient.stopAgent(

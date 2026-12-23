@@ -18,7 +18,7 @@ import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
 import { atRest, NOT_STARTED, UNAVAILABLE, questionWords, type AgentState, goesAlong } from "../../lib/account/agent-state";
-import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-header";
+import type { AgentHead, HeldShown, TasksShown, TimerShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import type { TimeUsed } from "../../lib/account/time-used";
@@ -96,6 +96,8 @@ interface Props {
   asksNow?: AgentHead["asksNow"] | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
+  /** What its subagents are on now (agent-header.ts tasksOf). */
+  tasks?: TasksShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
   wroteBack?: { readonly login: string; readonly at: number } | null | undefined;
   /** Its last words to the viewer, with nothing back from them since, on the page that has them whole (`#said-<id>`). */
@@ -123,7 +125,7 @@ interface Props {
   /** An app it has running, or that stopped as it slept (app-line.ts), and the link to where that's seen or started. */
   app?: { readonly line: string; readonly act: { readonly text: string; readonly href: string } | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, tasks = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -289,6 +291,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {app !== null && <p class="ah-need ink-links">{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</p>}
       {waits !== null && <Resting rest={waits} viewer={viewer} stateAt={state.at} />}
+      {tasks !== null && (
+        <div class="ah-need ink-links">
+          <p id="ah-tasks">{tasks.count} {tasks.count === 1 ? "helper" : "helpers"} at work</p>
+          <ul class="ah-tasks" role="list" aria-labelledby="ah-tasks">
+            {tasks.longest.map((t) => <li><a href={t.href}>{t.words}</a> <span><Time at={t.at} format="lasting" verb="Started" /></span></li>)}
+            {tasks.more > 0 && <li><span>and {tasks.more} more</span></li>}
+          </ul>
+        </div>
+      )}
       {timer !== null && <p class="ah-need">{timer.wakes ? "Wakes" : "Has a timer set for"}{timer.wakes && (timerToday ? " at" : " on")} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}
       <p class="ah-line facts-line">
         {sameHand ? <span>started and ended by <a href={whoHref(state.by!)}>{who(state.by!)}</a></span> : newest !== undefined ? <span><StartedBy s={newest} viewer={viewer} short lower /></span> : creator !== null && <span>made by <a href={whoHref(creator)}>{who(creator)}</a></span>}
@@ -421,6 +432,9 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }
   .ah-put-back { margin: 0; }
+  .ah-need p { margin: 0; }
+  .ah-tasks { margin: 0; padding: 0 0 0 var(--space-inline); list-style: none; }
+  .ah-tasks span { color: var(--fg-muted); white-space: nowrap; }
   .ah-need { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-takes { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-unheard { color: var(--fg-attention); }
