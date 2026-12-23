@@ -136,11 +136,11 @@ describe("what's stuck, told to administrators", () => {
       T0,
     );
     const { steps } = await stuckNow(reads(env.directory), T0);
-    expect(steps.map(({ step: of, number }) => [of, number]).sort()).toEqual([
-      ["boot/ask", null],
-      ["codespace/look", null],
-      ["queue/codespace-look", null],
-      ["stop/step", 7],
-    ]);
+    expect(Object.fromEntries(steps.map((s) => [s.step, s.number]))).toEqual({
+      "boot/ask": null,
+      "codespace/look": null,
+      "queue/codespace-look": null,
+      "stop/step": 7,
+    });
   });
 });
