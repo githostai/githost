@@ -5,6 +5,7 @@
 // decides access or changes state on its own: every Domain decides on the seal.
 import {
   authorIds,
+  outsideId,
   outsideName,
   outsideNodeId,
   outsideUrl,
@@ -2588,7 +2589,7 @@ class PullRequestNode extends Conversation {
       ? null
       : new CommitNode(this.ctx, this.scope, oid, undefined);
   }
-  async mergedBy(): Promise<ActorNode | null> {
+  async mergedBy(): Promise<ActorNode | OutsiderNode | null> {
     const p = await this.pull();
     return actorOf(this.ctx, p.names, p.value.merged?.by ?? null);
   }
@@ -3061,8 +3062,15 @@ class PullRequestNode extends Conversation {
       );
     const v = await this.view();
     const latest = new Map<number, Pulls.ReviewVal>();
+    // Somebody on GitHub is told apart by their id there, below zero, where no account here has one.
     for (const r of v.value.reviews.items)
-      if (r.state !== "COMMENTED") latest.set(r.author.accountId, r);
+      if (r.state !== "COMMENTED")
+        latest.set(
+          r.author.outside === undefined
+            ? r.author.accountId
+            : outsideId(r.author.outside),
+          r,
+        );
     return sliceConnection(
       [...latest.values()].map(
         (x) => new ReviewNode(this.ctx, this.scope, x, v.names),

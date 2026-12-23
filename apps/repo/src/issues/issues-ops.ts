@@ -975,7 +975,7 @@ function promoteItem(
 
 /**
  * Reopening a pull request, by any route (PATCH /issues/:n or /pulls/:n): never a merged one, nor
- * one whose commits a removal let go of (packs/removal-ops.ts: it keeps none of them, so open it
+ * one whose commits aren't here (a removal let go of them, or it was copied without them: open, it
  * would show what isn't there), nor one whose base branch or own branch here is gone (a fork's is asked
  * about before this: ForksOps.reopening), and not past MAX_TRACKING open
  * pulls on its head branch (a push moves each, all in that push).
@@ -986,9 +986,12 @@ function mayReopen(access: Repo.ContextAccess, row: IssuesSql.IssueRow): void {
   if (pull === undefined) return;
   if (pull.mergedAt !== null)
     invalid("a merged pull request cannot be reopened");
-  if (PullsSql.isLetGo(sql, row.number))
+  const gone = PullsSql.letGoWhy(sql, row.number);
+  if (gone !== undefined)
     invalid(
-      "this pull request's commits were removed for good: it cannot be reopened",
+      gone === "copied"
+        ? "this pull request was copied from GitHub without its commits: it cannot be reopened. Push its branch here and open a new one"
+        : "this pull request's commits were removed for good: it cannot be reopened",
     );
   if (RefsSql.select(sql, "refs/heads/" + pull.baseRef) === undefined)
     invalid(

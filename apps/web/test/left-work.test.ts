@@ -9,6 +9,7 @@ import {
   leftWorkOf,
   leftWorkWords,
   retiringRevokedWords,
+  savedOn,
   wentWords,
 } from "../src/lib/account/left-work.ts";
 
@@ -62,6 +63,24 @@ void test("work a retire or a stop couldn't save is never said to be saved, and 
     said(null, [kept("failed"), kept("failed", "/")])?.line,
     "What it hadn't pushed couldn't be saved, and may be lost.",
   );
+});
+
+void test("what was saved is named by its repository, not the folder it was in", () => {
+  const ref = "ended/ada/scribe/atlas";
+  assert.deepEqual(
+    savedOn([
+      kept(null),
+      kept(null, "atlas.wiki"),
+      kept("nothing", "docs"),
+      kept("failed", "tide"),
+      { ...kept(null, "old"), repository: undefined },
+    ]),
+    [
+      { repo: "ada/atlas", ref },
+      { repo: "ada/atlas.wiki", ref },
+    ],
+  );
+  assert.deepEqual(savedOn(null), []);
 });
 
 void test("a retired agent's work in a codespace: waiting for its next start, tried again, staying there, or gone", () => {
