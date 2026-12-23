@@ -45,7 +45,7 @@ const at = (w: { readonly at: number | null }): string =>
 ) : under.kind === "yet" ? (
   <p class="an-none" data-answer>{short} hasn't said anything here yet. <a href={sessionPath(login, under.session)}>See its session</a></p>
 ) : (
-  <p class="an-none" data-answer>{short} finished its turn and said nothing here. <a href={sessionPath(login, under.session)}>See what it did</a></p>
+  <p class="an-none" data-answer>{short} said nothing here before its turn ended. <a href={sessionPath(login, under.session)}>See what it did</a></p>
 )}
 <style>
   .an { display: flex; flex-direction: column; gap: var(--space-inline); }
