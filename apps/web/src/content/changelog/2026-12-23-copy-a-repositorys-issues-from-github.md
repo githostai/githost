@@ -13,4 +13,4 @@ shot:
 
 Bring a GitHub repository's issues here, with their comments, labels and milestones, from **Settings**, then **Copy from
 GitHub**. Numbers, dates and who wrote what stay as they were, and nobody is notified. The repository here must have no
-issues of its own yet. Pull requests, their reviews and releases don't come yet.
+issues, pull requests or milestones of its own yet. GitHub's pull requests, their reviews and releases don't come yet.
