@@ -1167,7 +1167,8 @@ function tellForks(
   const org =
     told.org ??
     (told.stands === "purged" && last.orgBy !== null
-      ? { id: entity.ownerId, by: last.orgBy }
+      ? // Its payer: an agent's repository is the agent's, and the organization pays for it.
+        { id: entity.tenantId, by: last.orgBy }
       : undefined);
   QueueSql.enqueue<ForksTellForksMessage>(
     sql,

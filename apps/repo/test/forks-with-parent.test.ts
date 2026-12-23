@@ -16,6 +16,7 @@ import { FORKS_ROUTES } from "../src/forks/forks-routes.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import * as RepoOps from "../src/repo/repo-ops.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -616,6 +617,7 @@ async function orgStands(
   w: World,
   parent: number,
   stands: Forks.OwnerStands,
+  status = 204,
 ): Promise<void> {
   await within(w, parent, () => undefined);
   const res = await domain(parent).fetch("https://repo/forks/owner-stands", {
@@ -632,7 +634,7 @@ async function orgStands(
     },
     body: JSON.stringify(stands),
   });
-  expect(res.status).toBe(204);
+  expect(res.status).toBe(status);
 }
 
 describe("a deleted organization's private repositories' forks (githost/githost#862)", () => {
@@ -722,6 +724,46 @@ describe("a deleted organization's private repositories' forks (githost/githost#
     expect(heardBy(w, ines).at(-1)).toBe(
       `${ines.login}/harbor is gone for good, with ${host.login}/host, the private repository it was forked from. Nobody restored ${host.login} in time.`,
     );
+  });
+
+  it("hear its organization's name when an agent's repository goes for good, not the agent's", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await orgStands(w, parent, deleted(host, host));
+    await settle(w, parent, fork);
+    await send(w, parent, "DELETE", "/", host);
+    await settle(w, parent, fork);
+    await within(w, parent, (instance, state) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no repository");
+      const now = Date.now();
+      AuditActs.byNobody(context, { now }, () => {
+        state.storage.sql.exec("UPDATE repo SET owner_id = ?", 2 ** 30 + 863);
+        const current = RepoSql.select(state.storage.sql);
+        if (current === undefined) throw new Error("no repository");
+        context.entity = current;
+        return RepoOps.beginPurge(context, null, now);
+      });
+      instance.context = undefined;
+    });
+    await settle(w, parent, fork);
+    expect(heardBy(w, ines).at(-1)).toContain(
+      `Nobody restored ${host.login} in time.`,
+    );
+  });
+
+  it("don't hear of it from one deleted by itself just before, which keeps no word of it", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    // Its Tenant hasn't heard of its own deletion yet, so the walk still finds it.
+    await send(w, parent, "DELETE", "/", host);
+    await orgStands(w, parent, deleted(host, host), 404);
+    await settle(w, parent, fork);
+    await send(w, parent, "POST", "/purge", host);
+    await settle(w, parent, fork);
+    expect(heardBy(w, ines)).toHaveLength(2);
+    expect(heardBy(w, ines).join(" ")).not.toContain("organization");
+    expect(heardBy(w, ines).join(" ")).not.toContain("Nobody restored");
   });
 
   it("stay when they're public, when the repository is, when they live in it too, and when it's restored though they never heard it was deleted", async () => {
