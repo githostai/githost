@@ -25,11 +25,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Browser } from "playwright-core";
 import { startSystem } from "../../../tests/api/system.ts";
 import { arr, obj, str } from "../../../tests/api/types.ts";
 import { listenFree, servePort } from "../../../tests/port.ts";
 import { joinComputer } from "../../../tests/runner/join.ts";
 import { chrome } from "../../../tests/ui/chrome.ts";
+import { frame } from "../../../tests/ui/frame.ts";
 import { startModel } from "./made-up-model.ts";
 import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
 
@@ -60,7 +62,10 @@ const system = await startSystem({
   env: { GITHOST_NOTIFY_SETTLE: "0.01" },
 });
 const model = await startModel();
-const browser = ways.includes("phone") ? await chrome() : undefined;
+const browser =
+  ways.includes("phone") || ways.includes("asleep")
+    ? await chrome()
+    : undefined;
 let claude: ReturnType<typeof spawn> | undefined;
 
 /** Between Claude Code and githost, so its connection can be cut as a computer's is when it sleeps. */
@@ -206,32 +211,61 @@ try {
       model.asked.some((a) => a.includes(`"${way}-did-it"`)),
     );
 
+  const phonePage = async (on: Browser) => {
+    const phone = await on.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await phone.addCookies([
+      { name: "githost_session", value: pia.session, url: system.base },
+    ]);
+    return await phone.newPage();
+  };
+  /** The agent's page at its question, as its person has it on a phone. */
+  const page = browser === undefined ? undefined : await phonePage(browser);
+  const card = page?.locator("#question");
+  const look = async (): Promise<void> => {
+    await page?.goto(`${system.base}/agents/${agent.login}?question=next`);
+  };
+  const shot = async (name: string): Promise<void> => {
+    if (page !== undefined)
+      writeFileSync(join(out, `${name}.png`), await frame(page, 390));
+  };
+
   if (ways.includes("token") || ways.includes("asleep")) {
     const at = `/api/v3/users/${encodeURIComponent(agent.login)}/questions`;
     const first = async (of: "open" | "ended") => {
       const q = arr((await api(pia.token, at))[of])[0];
       return q === undefined ? undefined : obj(q);
     };
-    /** Answers the question about this command, once it's asked, as whoever read it would. */
-    const answers = async (command: string, answer: object): Promise<void> => {
+    /** Gives an answer to the question about this command, once it's asked. Whether anybody was there to hear it. */
+    const give = async (command: string, answer: object): Promise<unknown> => {
       let q: Record<string, unknown> | undefined;
       await until(`githost has: ${command}`, async () => {
         q = await first("open");
         return String(q?.["input"]).includes(command);
       });
-      // As the page does: a new session's plugin listens about half a second after it asks, and an answer
-      // before that is given back, not kept.
-      await until(
-        "githost says the agent is there to hear",
-        async () => (await api(pia.token, at))["there"] === true,
-      );
       assert.equal(obj(JSON.parse(String(q?.["input"])))["command"], command);
       assert.equal(q?.["folder"], work);
       const given = await api(pia.token, `${at}/${String(q["id"])}/answer`, {
         digest: q["digest"],
         ...answer,
       });
-      assert.equal(given["there"], true, "the answer has somebody to hear it");
+      return given["there"];
+    };
+    /** Answers it as whoever read it on the page would. */
+    const answers = async (command: string, answer: object): Promise<void> => {
+      await until(`githost has: ${command}`, async () =>
+        String((await first("open"))?.["input"]).includes(command),
+      );
+      // As the page does: a new session's plugin listens about half a second after it asks, and an answer
+      // before that is given back, not kept.
+      await until(
+        "githost says the agent is there to hear",
+        async () => (await api(pia.token, at))["there"] === true,
+      );
+      assert.equal(await give(command, answer), true, "somebody hears it");
     };
     const ended = (how: string) =>
       until(
@@ -259,10 +293,15 @@ try {
         console.log(
           `  ${when}: there ${String(there)}, ${q === undefined ? "no question" : `it's ${String(obj(q)["state"])}, and may be answered ${JSON.stringify(obj(q)["can"])}`}`,
         );
+        await look();
+        const words =
+          (await card?.count()) === 1 ? await card?.innerText() : "";
+        console.log(`    the page: ${String(words).replace(/\s+/g, " ")}`);
+        await shot(`away-${when.replaceAll(" ", "-")}`);
       };
       const press = async (when: string) => {
-        const said = await answers(allowedBy("asleep"), { answer: "yes" }).then(
-          () => "taken by githost",
+        const said = await give(allowedBy("asleep"), { answer: "yes" }).then(
+          (there) => `githost says somebody hears it: ${String(there)}`,
           (error: unknown) => String(error),
         );
         console.log(`  a yes ${when}: ${said}`);
@@ -305,25 +344,14 @@ try {
     }
   }
 
-  if (browser !== undefined) {
-    // Its person, on a phone.
-    const phone = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-      isMobile: true,
-      hasTouch: true,
-    });
-    await phone.addCookies([
-      { name: "githost_session", value: pia.session, url: system.base },
-    ]);
-    const page = await phone.newPage();
-    const shot = (name: string) =>
-      page.screenshot({ path: join(out, `${name}.png`) });
-    const card = page.locator("#question");
+  if (ways.includes("phone") && page !== undefined && card !== undefined) {
     /** The page, opened until it asks this. */
     const asks = async (command: string): Promise<void> => {
       for (const end = Date.now() + 60_000; ; await sleep(1000)) {
-        await page.goto(`${system.base}/agents/${agent.login}?question=next`);
-        if (await card.getByText(command, { exact: true }).isVisible()) return;
+        await look();
+        const asked = card.getByText(command, { exact: true });
+        const allow = card.getByRole("button", { name: "Allow once" });
+        if ((await asked.isVisible()) && (await allow.isVisible())) return;
         if (Date.now() > end)
           throw new Error(`the page never asks: ${command}`);
       }
