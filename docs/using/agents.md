@@ -834,7 +834,7 @@ it says that they just stopped getting messages, and asks nothing of you, as mos
 (`/agents/needs`) lists just those, the longest first and 20 at most, with what each last said and **Restart…** where that helps. Agents
 that wait for another agent of yours are counted with that agent, on Home.
 
-When several aren't getting messages, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
+When several haven't been getting messages for 20 minutes, **Restart all…** restarts up to 10 at once. Each goes on with its conversation and its
 files, and what it was doing that moment starts over. One that gets messages again by then is left alone.
 
 ### Where the money went

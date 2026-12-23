@@ -98,15 +98,22 @@ export default async function walk(w: Walk): Promise<void> {
     }
   }
 
-  // One press for all that hear nothing. A message waits a minute untaken before its agent counts, so wait for a second one.
-  for (
-    let left = 40;
-    left > 0 && counted(await read(), "unheard", null) < 2;
-    left--
-  )
+  // One press for all that need a restart, which takes twenty minutes of hearing nothing (lib's unheard.ts), longer than the
+  // team is up. To see it, walk a scratch commit with that at 75 seconds: some are late by now then, and some aren't.
+  const late = async (): Promise<number> =>
+    counted(await read(), "unheard", "late");
+  for (let left = 30; left > 0 && (await late()) === 1; left--)
     await page.waitForTimeout(3000);
-  const deaf = "/agents/needs?need=unheard";
-  await page.goto(base + deaf);
+  if ((await late()) < 2) {
+    await four("none", "/agents/needs?need=stuck&why=disk-full");
+    return;
+  }
+  const deaf = "/agents/needs?need=unheard&why=late";
+  await page.goto(`${base}/agents/needs?need=unheard`);
+  check(
+    "a link without the cause leads to those late",
+    (await page.locator("h1").innerText()).includes("getting messages"),
+  );
   const all = page.getByRole("link", {
     name: /^Restart (all \d+|\d+ of them)…$/,
   });

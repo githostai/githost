@@ -33,23 +33,38 @@ export interface AgentsNeeding extends Pick<
   "agents" | "unread" | "links"
 > {
   readonly said: NeedSaid;
+  /** The cause it's for, where the address left it out: a link made before there were two for `unheard`. */
+  readonly why: string | null;
 }
 
 /** The agents with this `need` and `why`, longest first; undefined where none has it now, or for an agent, who has no Home. */
 export async function agentsNeeding(
   s: Services,
-  of: { readonly need: string; readonly why: string | null },
+  asked: { readonly need: string; readonly why: string | null },
   me: string,
 ): Promise<AgentsNeeding | undefined> {
   if (s.viewerId === null || isAgentId(s.viewerId)) return undefined;
   const needs = await s.withSeal(async (on) => {
     s.budget.spend("tenant needs");
     s.budget.spend("directory names of what needs them");
-    return HomeRest.homeNeeds(await s.rest(on), of);
+    return HomeRest.homeNeeds(await s.rest(on), asked);
   });
+  // Those that need a restart, where nobody said which; those that may come back by themselves when there are none.
+  const why =
+    asked.why === null && asked.need === "unheard"
+      ? needs.agents.some((a) => a.why === "late")
+        ? "late"
+        : "recent"
+      : asked.why;
+  const of = { need: asked.need, why };
   const said = needSaid(needs, of, me, soonAt);
   if (said === undefined) return undefined;
-  const ids = needs.agents.filter(isOwnNeed).map((a) => a.agent.id);
+  const ids = needs.agents
+    .filter(
+      (a) =>
+        isOwnNeed(a) && (asked.why !== null || why === null || a.why === why),
+    )
+    .map((a) => a.agent.id);
   s.budget.spend("directory agents by id");
   const [{ agents: named }, mine] = await Promise.all([
     s.directory().then((d) => namedByIds(d, ids)),
@@ -74,14 +89,14 @@ export async function agentsNeeding(
   const owners = [...Map.groupBy(listed, (a) => a.ownerId).values()];
   const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
   // One whose owner wasn't asked, or didn't answer, is still there, by name.
-  return { said, ...(await agentsShown(s, listed, answer, mine)) };
+  return { said, why, ...(await agentsShown(s, listed, answer, mine)) };
 }
 
 /** How many one press restarts: each is a call of its own to that agent's object, so the number is fixed. */
 export const RESTART_MOST = 10;
 
 /**
- * Restart those of `logins` that still don't get what's sent to them, each as its own page's Restart does: it goes on
+ * Restart those of `logins` that still need it (lib's unheard.ts `late`), each as its own page's Restart does: it goes on
  * with its conversation and files, and the turn it's in starts over. One that hears again by now isn't cut off for
  * nothing. auth decides who may restart each.
  * Bounds, in subrequests: 2 for what needs the reader now, which has their ids, then 1 for each, at most RESTART_MOST.
@@ -94,7 +109,10 @@ export async function restartUnheard(
   const needs = await s.withSeal(async (on) => {
     s.budget.spend("tenant needs");
     s.budget.spend("directory names of what needs them");
-    return HomeRest.homeNeeds(await s.rest(on), { need: "unheard", why: null });
+    return HomeRest.homeNeeds(await s.rest(on), {
+      need: "unheard",
+      why: "late",
+    });
   });
   const now = new Map(
     needs.agents

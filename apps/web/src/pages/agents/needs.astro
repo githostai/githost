@@ -28,7 +28,7 @@ const here = needsPath(need, asked.get("why"));
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const logins = form.getAll("agent").filter((x): x is string => typeof x === "string" && /^[^/\s]+\/[^/\s]+$/.test(x));
-  if (need !== "unheard" || form.get("action") !== "restart" || logins.length === 0) return Astro.redirect(here, 303);
+  if (need !== "unheard" || asked.get("why") !== "late" || form.get("action") !== "restart" || logins.length === 0) return Astro.redirect(here, 303);
   const did = await restartUnheard(services, logins);
   return Astro.redirect(`${here}&${new URLSearchParams({ [did.refused.length === 0 ? "done" : "failed"]: restartedWords(did) })}`, 303);
 }
@@ -40,16 +40,20 @@ const at = found?.said.at ?? null;
 const first = at === null ? null
   : at.kind === "computer" ? { text: "See the computer", href: runnersPath(at.org, at.id) }
   : { text: at.kind === "key" ? "Save a new key or sign-in" : "Save a new sign-in", href: codespaceSecretsPath(at.kind === "key" ? at.org : null) };
-/** Those one press restarts: running, and hearing nothing, where that's the reader's to do. */
-const deaf = need !== "unheard" || found === undefined ? [] : found.agents.filter((f) => f.mayAct && f.agent.trouble?.kind === "unheard").slice(0, RESTART_MOST);
+/** Its own address, with the cause an older link left out. */
+const page = found === undefined ? here : needsPath(need, found.why);
+/** Those one press restarts: running, and hearing nothing for too long to come back by themselves, where that's the reader's to do. */
+const deaf = need !== "unheard" || found === undefined || found.why !== "late" ? [] : found.agents.filter((f) => f.mayAct && f.agent.trouble?.kind === "unheard").slice(0, RESTART_MOST);
 const asks = asked.get("confirm") === "restart" && deaf.length > 1;
 const note = flash(Astro.url);
 const agents = (n: number) => plural(n, "agent");
-const title = found?.said.title ?? "No agents here now";
+/** Each row is read from its owner's list, which knows first that they were restarted or hear again. */
+const over = need === "unheard" && found !== undefined && found.agents.length > 0 && found.agents.length === found.said.count && found.agents.every((f) => f.agent.trouble?.kind !== "unheard");
+const title = over ? "No agents here now" : found?.said.title ?? "No agents here now";
 ---
 <Layout title={`${title} · Agents`} barTitle="Agents" section="agents">
   <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: title }]} />
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not all of them."} focus>{note.text}</Flash>}
+  {note && <div class="nd-did"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not all of them."} focus>{note.text}</Flash></div>}
   {found === undefined ? (
     <>
       <PageHeader title="Agents" />
@@ -59,7 +63,7 @@ const title = found?.said.title ?? "No agents here now";
     </>
   ) : (
     <>
-      <PageHeader title={title} description={found.said.detail ?? undefined} />
+      <PageHeader title={title} description={over ? "They were restarted, or they get their messages again." : (found.said.detail ?? undefined)} />
       <div class="nd">
         {first !== null && (
           <div class="nd-first">
@@ -68,13 +72,13 @@ const title = found?.said.title ?? "No agents here now";
           </div>
         )}
         {asks ? (
-          <Confirm id="restart" level={2} neutral focus title={`Restart ${agents(deaf.length)}?`} action={here} value="restart" confirm={`Restart ${agents(deaf.length)}`} cancel={here}>
+          <Confirm id="restart" level={2} neutral focus title={`Restart ${agents(deaf.length)}?`} action={page} value="restart" confirm={`Restart ${agents(deaf.length)}`} cancel={page}>
             <Fragment slot="fields">{deaf.map((f) => <input type="hidden" name="agent" value={f.agent.login} />)}</Fragment>
             <p>{new Intl.ListFormat("en-US").format(deaf.map((f) => f.agent.login.slice(f.agent.login.indexOf("/") + 1)))}: each goes on with its conversation and its files. What it's doing this moment starts over, with any helpers and commands it has running.</p>
             <p>One that gets messages again by then is left alone.</p>
           </Confirm>
         ) : deaf.length > 1 && (
-          <div class="nd-first"><Button href={`${here}&confirm=restart#restart`}>{deaf.length === found.said.count ? `Restart all ${String(deaf.length)}…` : `Restart ${String(deaf.length)} of them…`}</Button></div>
+          <div class="nd-first"><Button href={`${page}&confirm=restart#restart`}>{deaf.length === found.said.count ? `Restart all ${String(deaf.length)}…` : `Restart ${String(deaf.length)} of them…`}</Button></div>
         )}
         <ol class="said-list" aria-label="Agents">
           {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} />)}
@@ -91,6 +95,7 @@ const title = found?.said.title ?? "No agents here now";
 </Layout>
 <style>
   .nd { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .nd-did { margin-block-end: var(--gap-rows); }
   .nd-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .nd-first p { margin: 0; font-size: var(--text-sm); }
   .nd-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }

@@ -23,6 +23,7 @@ import StateLabel from "../StateLabel.astro";
 import type { Sent, Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo, statusWords } from "../../lib/status-html";
 import { agentPath, accountPath, agentShown, codespaceSecretsPath, sessionsPath, whoDid } from "../../lib/format";
+import { unheardWhy } from "@githost/lib/unheard";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
@@ -89,6 +90,8 @@ const named = said === null ? 0 : statusLinks(said, links).length;
 /** How many of those show while it's folded. */
 const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
 // Running and not getting what's sent: starting it again is the way out until a session can recover by itself (#470).
+/** It stopped hearing only minutes ago. */
+const soon = trouble?.kind === "unheard" && trouble.since !== null && unheardWhy(trouble.since, Date.now()) === "recent";
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : trouble?.kind === "unheard" ? "renew" : "wait";
 // Starting it again on the key Claude refused would be refused again: a new one comes first, and wakes one that's asleep.
 const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";
@@ -175,7 +178,9 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     )}
     {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} creator={a.creator} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
     {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
-    {trouble !== null && trouble.kind !== "chosen" && trouble.kind !== "unavailable" && (
+    {/* Most hear again within minutes, so nothing's asked of anybody yet (lib's unheard.ts, as Home says it). */}
+    {soon && trouble?.kind === "unheard" && trouble.since !== null && <p class="sr-chosen">Stopped getting messages <Time at={trouble.since} format="words" />. It may come back by itself.</p>}
+    {trouble !== null && trouble.kind !== "chosen" && trouble.kind !== "unavailable" && !soon && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
         <Icon name="alert" />
         <div class="sr-why">
