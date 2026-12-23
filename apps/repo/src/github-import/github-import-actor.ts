@@ -1,5 +1,5 @@
 // The github-import aspect's one message: github-import/step, the next page of the copy that's running.
-import * as Queue from "@githost/lib/queue";
+import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import * as GithubImportOps from "./github-import-ops.ts";
 
