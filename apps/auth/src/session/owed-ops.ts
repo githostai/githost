@@ -138,7 +138,11 @@ function over(
       if (live === undefined) return login + " was stopped";
       if (another) return login + " was started again";
       // Running alone doesn't say so: a wake its runner refuses runs first too (SessionOps.isBack).
-      return live.wakeRefused === null ? login + " is back at work" : undefined;
+      if (live.wakeRefused !== null) return undefined;
+      // Its computer is back, and it was between turns there, or is about to be woken (SessionOps.runnerBack).
+      return owed.kind === "lost" && live.state === "asleep"
+        ? login + "'s computer is back online"
+        : login + " is back at work";
     case "disk":
       if (live === undefined)
         return login + "'s session ended, and its disk with it";

@@ -706,7 +706,9 @@ is back at work.
 
 `setup` says how the setup its repository asks for ([devcontainer.json](../using/devcontainer.md)) went on its machine,
 where there's something to say, and is null otherwise. `skipped` is why nothing of the file was applied, `failed` the
-step it stopped at, and `size` the machine's size where the file asked for it.
+step it stopped at, and `size` the machine's size where the file asked for it. `getting` is true while its start waits for
+the repository's newest files, and `settings` is why the repository's [Claude Code
+settings](../using/claude-code-settings.md) aren't used.
 
 A session under Remote Control says `remote_control: true` once its runner has said its link.
 `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the

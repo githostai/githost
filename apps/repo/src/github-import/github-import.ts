@@ -1,12 +1,12 @@
 // The github-import aspect's types: a GitHub repository's labels, milestones, issues and their comments,
-// and its pull requests with their line comments and reviews, copied into a repository here that has none of
-// its own (githost#605). Its releases don't come yet.
+// its pull requests with their line comments and reviews, and its releases, copied into a repository here that
+// has no issues or pull requests of its own (githost#605).
 import type * as Repo from "../repo/repo.ts";
 import type { List, Refusal } from "./github-read.ts";
 
 /**
  * The order it reads them in: what an issue names is there before it, and so is the pull request it's part of.
- * Reviews come last, since GitHub gives one pull request's at a time.
+ * Releases name nothing here, and take a page or two. Reviews come last, since GitHub gives one pull request's at a time.
  */
 const LISTS: readonly List[] = [
   "labels",
@@ -15,6 +15,7 @@ const LISTS: readonly List[] = [
   "issues",
   "comments",
   "line-comments",
+  "releases",
   "reviews",
 ];
 
@@ -43,9 +44,15 @@ type GithubImportMissed =
   | "other-commits"
   /** What was said on the ones that didn't come. */
   | "pull-request-comments"
+  /** Attached to releases: they stay on GitHub, and each release links to its own. */
+  | "release-files"
+  /** Of releases that came: a release's tag isn't here. */
+  | "tags"
+  /** Releases nobody has published. */
+  | "draft-releases"
   | "assignees"
   | "reactions"
-  /** An issue whose number something made here had taken. */
+  /** An issue whose number, or a release whose tag, something made here had taken. */
   | "taken"
   /** Comments whose issue isn't here: it was deleted, or its number was taken. */
   | "no-issue"
@@ -76,6 +83,8 @@ interface GithubImportView {
    * missing from what a repository's object answers until it has the code that copies them.
    */
   readonly pulls?: boolean | undefined;
+  /** Whether its releases were read; false, or missing, for a copy that can go on for them. */
+  readonly releases?: boolean | undefined;
   /** How many pull requests' reviews were read, of those that came. */
   readonly reviewed?: number | undefined;
   /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */

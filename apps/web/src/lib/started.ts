@@ -55,6 +55,13 @@ const whose = (login: string): string =>
   login.includes("/") ? agentPath(login) : profilePath(login);
 
 /**
+ * Whether it began in somebody's window with the agent's token: anyone who has the token can, so nobody is named
+ * (githost#916).
+ */
+export const namesNobody = (s: Pick<Started, "cause" | "runner">): boolean =>
+  s.cause === null && s.runner !== undefined && onMachine(s.runner);
+
+/**
  * The words for how a session started, as parts. `viewer` is said as "you"; `short` names the issue by `repo#n` even
  * where its title is known, for a line with little room.
  */
@@ -88,8 +95,7 @@ export function startedParts(
           : [{ text: s.startedBy, href: whose(s.startedBy) }];
     return [...who, { text: " assigned it " }, { text: label, href }];
   }
-  // Anyone with the agent's token can begin one there, so nobody is named (githost#916).
-  if (s.runner !== undefined && onMachine(s.runner))
+  if (namesNobody(s))
     return [{ text: "Started in Claude Code on its computer" }];
   if (s.startedBy === "") return [{ text: "Started" }];
   return [

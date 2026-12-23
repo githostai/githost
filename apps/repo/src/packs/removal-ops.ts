@@ -766,7 +766,7 @@ function release(sql: SqlStorage, id: number, now: number): void {
   // Nor is it in what's kept of the front page, from when a branch still had it.
   CodeFront.dropAll(sql);
   // Nor what its message began with, on the pushes that brought it or built on it.
-  RefsActor.clearTitles(sql);
+  RefsActor.forgetTitles(sql, now);
   PacksSql.setRemovalState(sql, id, "removing", null);
   ReclaimOps.askReclaim(sql, now);
 }
@@ -856,7 +856,7 @@ function letGoOf(
   if (freed > 0) StoredSql.addStoredBytes(sql, -freed);
   if (kept) {
     // Here too, and not only once released: this removal may stop before that.
-    RefsActor.clearTitles(sql);
+    RefsActor.forgetTitles(sql, now);
     ReclaimOps.noteExpired(sql, now);
     ReclaimOps.askReclaim(sql, now);
   }

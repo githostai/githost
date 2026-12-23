@@ -1,6 +1,8 @@
 // The starts aspect's typed client (backend-client): one function per route in starts-routes.ts,
 // each one call to `r<repoId>`, on issues-client.ts's callRepo.
-import type { DevcontainerStart } from "@githost/lib/devcontainer";
+import type { DevcontainerStart, RunsUnasked } from "@githost/lib/devcontainer";
+import { HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { queryString as query } from "../client-url.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Starts from "./starts.ts";
@@ -33,23 +35,35 @@ async function readGuide(
 }
 
 /**
- * `GET /starts/devcontainer`: what a codespace's start takes from the repository's devcontainer.json,
- * or null (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
+ * `GET /starts/unasked`: what of the repository's own runs with nobody asked, its devcontainer.json's part and whose
+ * files they are (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
+ *
+ * A repository still on 59 has only `GET /starts/devcontainer`, which doesn't say whose files they are: `stranger` is
+ * then absent, never null, so nobody takes it for a yes. That, and the second call, go in 61.
  */
-async function readDevcontainer(
+async function readUnasked(
   access: CollabAccess,
   repoId: number,
   path: string | null,
   agent: { readonly ownerId: number; readonly chain: readonly number[] },
-): Promise<DevcontainerStart | null> {
+): Promise<Older<RunsUnasked, "stranger">> {
   const q: Record<string, string> = {
     owner: String(agent.ownerId),
     chain: agent.chain.join(","),
   };
   if (path !== null) q["path"] = path;
-  return (
-    await callRepo(access, repoId, "GET", "/starts/devcontainer" + query(q))
-  ).json<DevcontainerStart | null>();
+  try {
+    return await (
+      await callRepo(access, repoId, "GET", "/starts/unasked" + query(q))
+    ).json<Older<RunsUnasked, "stranger">>();
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
+  }
+  return {
+    devcontainer: await (
+      await callRepo(access, repoId, "GET", "/starts/devcontainer" + query(q))
+    ).json<DevcontainerStart | null>(),
+  };
 }
 
 /** `GET /starts/wiki`, of a wiki by its own id: its size, or null with no pages, for the agent that starts (auth's). */
@@ -154,7 +168,7 @@ export {
   readPull,
   readTranscripts,
   readGuide,
-  readDevcontainer,
+  readUnasked,
   readSetup,
   readWiki,
   checkGuide,

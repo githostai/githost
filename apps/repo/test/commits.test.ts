@@ -159,7 +159,11 @@ function world(
       )
         return Promise.reject(new Error("a pack put without its index"));
       calls.push("put " + key);
-      onPut(key);
+      try {
+        onPut(key);
+      } catch (error) {
+        return Promise.reject(error);
+      }
       return Promise.resolve();
     },
   };
@@ -1454,6 +1458,69 @@ describe("POST /commits", () => {
     expect(out.puts).toBe(3);
     expect(out.garbage).toContain("branch moved");
   });
+
+  it.each([
+    {
+      failures: 1,
+      says: "once is stored on a second try, under a key of its own",
+    },
+    {
+      failures: 9,
+      says: "at all commits nothing, and its writer hears that sending it again is safe",
+    },
+  ])(
+    "a pack that can't be stored $says (githost/githost#951)",
+    async ({ failures }) => {
+      const out = await withCollab(async (base) => {
+        let left = 0;
+        const w = world(base, () => {
+          if (left === 0) return;
+          left -= 1;
+          // As engine-client.ts hands on what the engine's Worker answers when R2 refuses the put.
+          throw new HttpError({ status: 500, message: "Internal error" });
+        });
+        const one = await first(w);
+        left = failures;
+        const before = w.calls.length;
+        const ask = CommitsOps.commitFiles(w.access, owner(), {
+          branch: "main",
+          message: "Edit\n",
+          edits: [edit("README.md", "# web 2\n", one.blobs["README.md"])],
+        });
+        const two = failures === 1 ? await ask : await refused(ask);
+        return {
+          one,
+          two,
+          tip: tipOf(w.access),
+          puts: w.calls.slice(before).filter((c) => c.startsWith("put ")),
+          garbage: w.access.context.sql
+            .exec<{ key: string }>("SELECT key FROM pack_garbage")
+            .toArray()
+            .map((g) => "put " + g.key),
+          settles: settles(w.access),
+        };
+      });
+      expect(out.puts).toHaveLength(2);
+      expect(new Set(out.puts).size).toBe(2);
+      expect(out.garbage).toContain(out.puts[0]);
+      if ("commit" in out.two) {
+        expect(failures).toBe(1);
+        expect(out.tip).toBe(out.two.commit);
+        expect(out.garbage).not.toContain(out.puts[1]);
+        return;
+      }
+      expect(failures).toBeGreaterThan(1);
+      expect(out.two).toEqual({
+        status: 503,
+        type: "unavailable",
+        message:
+          "githost couldn't store this just now, so nothing was committed. It's safe to send it again",
+      });
+      expect(out.tip).toBe(out.one.commit);
+      expect(out.garbage).toContain(out.puts[1]);
+      expect(out.settles.settling).toBeGreaterThan(0);
+    },
+  );
 
   it("stops when its receive expired between two tries, whose reservation went with it", async () => {
     const out = await withCollab(async (base) => {

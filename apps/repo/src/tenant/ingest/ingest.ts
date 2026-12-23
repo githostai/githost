@@ -207,6 +207,17 @@ interface AccountRunEvent extends StreamEventBase {
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */
   readonly stopped: AgentStopped | null;
+  /**
+   * The computer it sleeps on for being offline and nothing else: it waits, so what `stopped` says of that same
+   * computer isn't kept. `stopped` is sent all the same, for a Tenant that doesn't know `offline` yet.
+   */
+  readonly offline: AgentOffline | null;
+}
+
+/** A computer that's offline, by name, and since when: the agent asleep on it goes on when it's back. */
+interface AgentOffline {
+  readonly computer: string;
+  readonly since: number;
 }
 
 /** What stopped an agent that nobody chose: auth decides it (session/ending.ts's causes). */
@@ -458,8 +469,7 @@ interface RepoTagsReplacedEvent extends StreamEventBase {
 
 /**
  * A commit of the repository was removed for good: what its pushes so far were titled goes from the feed and from
- * agents' activity, since any may be that commit's words (feed-titles.ts). Received from release 59 on, and sent from
- * the one after: an account stops at a kind of event it doesn't know.
+ * agents' activity, since any may be that commit's words (feed-titles.ts).
  */
 interface RepoTitlesClearedEvent extends StreamEventBase {
   readonly type: "repo/titles-cleared";
@@ -652,6 +662,7 @@ export type {
   AccountGoalEvent,
   AccountRunEvent,
   AccountSpendEvent,
+  AgentOffline,
   AgentStopped,
   AccountChainEvent,
   AccountCreatedEvent,
