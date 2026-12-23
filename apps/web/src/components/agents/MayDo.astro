@@ -6,16 +6,20 @@
  * Whoever manages it adds a repository in place (githost#665): a link to the same page with the form open, then a post
  * that gives it the role chosen there (ADD_ROLES, githost#894). Each repository it has a role in is taken away after a confirmation in place
  * (`?confirm=take-away&repo=<name>`): its role there goes, as removing a collaborator does, and the agents below it
- * lose it too, as the confirmation says. A role is changed on the repository's Collaborators page, whose form keeps the
- * branches and folders it's limited to: a link there for whoever may, where the role was given there (githost#902). Whether it starts agents is changed the same way, by whoever holds its switch.
+ * lose it too, as the confirmation says. Its role on every repository goes the same way (`?confirm=take-all`,
+ * githost#906), and the question says what it keeps, which keys go, and where the agents below lose a role with it.
+ * A role is changed on the repository's Collaborators page, whose form keeps the
+ * branches and folders it's limited to: a link there for whoever may, where the role was given there (githost#902).
+ * Whether it starts agents is changed the same way, by whoever holds its switch.
  *
  * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902). After those
  * it was given come those it has only while it works in a repository its organization gave them to.
  *
- * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
+ * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
+import type * as Tenant from "@githost/repo/tenant";
 import { keysAfter, keysBack, type AgentKeys } from "../../lib/account/agent-keys";
-import { ADD_ROLES, MAY_REPOS, nowHas, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
+import { ADD_ROLES, MAY_REPOS, losesWords, nowHas, takingWords, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { ROLE_NAME } from "../../lib/people";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
@@ -44,6 +48,11 @@ interface Props {
   page: string;
   /** Whether the viewer gives it repositories and takes them away. */
   manages: boolean;
+  /**
+   * The question before its role on every repository is taken away: who below loses what with it. Null where it isn't
+   * asked.
+   */
+  taking: Tenant.Reach.LosingAnswer | null;
   /** Whether the viewer says if it starts agents. */
   switches: boolean;
   /** Whether that form is open. */
@@ -61,7 +70,7 @@ interface Props {
   giveKey: string | null;
   agentId: number;
 }
-const { short, login, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
+const { short, login, may, rows, labelledby, repositories, hasBelow, page, manages, taking, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
 const { keys } = uses;
 // Nothing to list, and nowhere left to look.
 const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
@@ -83,7 +92,16 @@ const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
 const took = asked.get("took");
 /** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
 const shown = rows.slice(0, MAY_REPOS);
-const { works, starts } = may;
+const { every, works, starts } = may;
+/** The agents below that lose a role with it, and where: by repository, since that's what tells whose work stops. */
+const losers = taking?.agents ?? [];
+const says = taking === null ? null : takingWords(taking, short, page.split("/")[2] ?? "");
+const at = says?.at ?? [];
+/** What becomes of its own keys; "" where it isn't known which repositories it keeps. */
+const keysThen = says?.goes == null ? "" : keysAfter(uses, says.goes, org !== null, says.there);
+/** The first few in view, so a phone shows the button with them, and the rest behind a press. */
+const first = at.length > 6 ? 5 : at.length;
+const unnamed = taking?.by?.more ?? 0;
 const form = switches && open && starts !== null;
 const addForm = manages && adding !== null;
 /** The saved keys it would have back, before it's added: for "Add it again", which names the repository. */
@@ -97,7 +115,34 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
         <p class="may-says"><Sentence of={works.says} />.</p>
         {works.limits.map((m) => <p class="set-row-d"><Sentence of={m} />.</p>)}
       </div>
-      {manages && !addForm && <div class="set-row-side"><Button size="sm" href={`${page}?add=1`} aria-label={`Add a repository… to where ${short} works`}>Add a repository…</Button></div>}
+      {manages && !addForm && <div class="set-row-side may-works">{every !== null && taking?.role == null && <Button size="sm" href={`${page}?confirm=take-all#take-all`} aria-label={`Take away… ${short}'s role on every repository`}>Take away…</Button>}<Button size="sm" href={`${page}?add=1`} aria-label={`Add a repository… to where ${short} works`}>Add a repository…</Button></div>}
+    </li>
+  )}
+  {manages && taking !== null && taking.role !== null && (
+    <li>
+      <Confirm id="take-all" title={`Take away ${short}'s role on every repository?`} action={page} value="take-all" confirm="Take away its role on every repository" cancel={`${page}#may-h`}>
+        From its next request, {says?.keeps}.{keysThen !== "" && ` ${keysThen}`}{losers.length > 0 && ` ${losers.length === 1 && taking.next === null ? "This agent below it loses" : `${taking.next === null ? "These" : "More than"} ${String(losers.length)} agents below it lose`} a role too:`}
+        <Fragment slot="facts">
+          {at.slice(0, first).map((l) => <li><strong>{l.where}</strong>: {l.words}.</li>)}
+          {at.length > first && (
+            <li>
+              <details class="may-rest">
+                <summary>{String(at.length - first + unnamed)} more repositories</summary>
+                <ul>{at.slice(first).map((l) => <li><strong>{l.where}</strong>: {l.words}.</li>)}{unnamed > 0 && <li>And {String(unnamed)} more.</li>}</ul>
+              </details>
+            </li>
+          )}
+          {losers.length > 1 && (
+            <li>
+              <details class="may-rest">
+                <summary>Which agents</summary>
+                <ul>{losers.map((l) => <li><strong>{l.login ?? "An agent githost has no name for yet"}</strong> loses {losesWords(l)}.</li>)}</ul>
+              </details>
+            </li>
+          )}
+          {(taking.next !== null || !taking.known) && <li>{taking.next !== null ? "There are more below it than fit here." : "There may be others below it: githost is still working out who made some agents."}</li>}
+        </Fragment>
+      </Confirm>
     </li>
   )}
   {manages && took !== null && (
@@ -214,6 +259,9 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
 </ul>
 <style>
   .may-row { align-items: flex-start; }
+  .may-rest > summary { cursor: pointer; }
+  .may-rest > ul { display: grid; gap: var(--space-pair); margin: var(--space-inline) 0 0; padding: 0; list-style: none; }
+  .may-works { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .may-key { margin: 0; }
   .may-says { margin: 0; overflow-wrap: anywhere; }
   .set-row-d { overflow-wrap: anywhere; }

@@ -1090,12 +1090,34 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/reach/agents/:accountId/all",
     accepts: [principal],
-    subrequests: TOLD_AT_ONCE,
+    subrequests: 1 + TOLD_AT_ONCE,
     summary:
-      'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
+      "Take \"all of <owner>'s repositories\" from an agent and from every agent below it, in the same act (one mark on every repository here): its own collaborator rows stay, and those below it on the same repositories. The owner, or an agent above it (githost#906). The directory once for its path where this Tenant doesn't hold its tree. 204.",
     // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
     // measured 19 written lowering it (access-rows.test.ts), 17 before.
     rows: { read: 40, written: 20 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/agents/:accountId/all/losing",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Before that DELETE, for whoever may make it: {role, givenAt, agents: [{accountId, login, role, repositories}], next, by, known}, a page (?after=) of the agents below that lose what they have with it; `by`, to its owner on the first page, says it by repository and what the agent keeps; `role` null where it has none. The directory once, as there.",
+    // 50 agents, each a seek in two indexes, its "all of" row, its name, and its rows until 100 go, each with its repository (16,067 at the most, access-rows.test.ts); then 20 repositories by name, and 21 of the agent's own.
+    rows: { read: 17_000, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
+    path: "/reach/everywhere",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The agents with a role on every repository here (?after=&limit=), highest role first, then by login: {agents: [{accountId, login, role, maker, givenAt}], total, next}. Anyone inside the Tenant.",
+    // Every such row twice, with its name, for the order and the count: they're kept in no order. 100 of them.
+    rows: { read: 900, written: 0 },
   },
   {
     aspect: "reach",

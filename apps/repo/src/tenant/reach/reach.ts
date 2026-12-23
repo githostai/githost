@@ -846,6 +846,64 @@ interface PeopleAnswer {
   readonly you?: readonly Source[];
 }
 
+/** An agent that loses what it has as "all of" is taken from one above it. */
+interface Loser {
+  readonly accountId: number;
+  /** Null where this Tenant doesn't know it: another owner's agent. */
+  readonly login: string | null;
+  /** The role it has on every repository here itself, which goes; null for none. */
+  readonly role: Role | null;
+  /** The repositories it has a role on by itself that it loses, counted to 100. */
+  readonly repositories: number;
+}
+
+/** What goes and what stays when "all of" is taken from an agent, by repository, each named without its owner. */
+interface LosingBy {
+  /** Where this page's agents lose a role of their own: the most agents first, LOSING_NAMED of them at most. */
+  readonly loses: readonly { readonly name: string; readonly agents: number }[];
+  /** How many more such repositories there are. */
+  readonly more: number;
+  /** Where the agent itself keeps the role it was given there, by name. */
+  readonly keeps: readonly string[];
+  /** Whether it keeps more than are named. */
+  readonly keepsMore: boolean;
+}
+
+/** `GET /reach/agents/:accountId/all/losing`: an agent's "all of" here, and who below loses what with it. */
+interface LosingAnswer {
+  /** Null, as `givenAt`, where it has none: then nobody loses anything. */
+  readonly role: Role | null;
+  readonly givenAt: number | null;
+  readonly agents: readonly Loser[];
+  /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
+  readonly next: string | null;
+  /**
+   * By repository, for whoever owns them, on the first page: an agent above isn't told names, since one below it may
+   * work where it can't read. Null otherwise.
+   */
+  readonly by: LosingBy | null;
+  /** False while some agent's makers aren't known here, so there may be one below that this doesn't name. */
+  readonly known: boolean;
+}
+
+/** `GET /reach/everywhere`: the agents with a role on every repository here, highest role first, then by login. */
+interface EverywhereAnswer {
+  readonly agents: readonly {
+    readonly accountId: number;
+    readonly login: string | null;
+    readonly role: Role;
+    /** Who made it, a person or an agent; null where this Tenant doesn't know. */
+    readonly maker: {
+      readonly accountId: number;
+      readonly login: string | null;
+    } | null;
+    readonly givenAt: number;
+  }[];
+  /** How many there are, on every page. */
+  readonly total: number;
+  readonly next: string | null;
+}
+
 /** The refusals reach's writes make, as HttpError `type`s. */
 type Refusal =
   | "last-owner"
@@ -1183,6 +1241,9 @@ const countedAs = (
 ): number => countsAs?.accountId ?? accountId;
 
 export type {
+  EverywhereAnswer,
+  LosingAnswer,
+  LosingBy,
   MadeAnswer,
   MadeBy,
   AgentKey,

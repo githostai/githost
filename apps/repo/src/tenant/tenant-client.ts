@@ -772,14 +772,13 @@ async function tenantAgentKeyUses(
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
   ).json<
-    Omit<Older<Reach.AgentKeyUses, "through">, "repos"> & {
+    Omit<Reach.AgentKeyUses, "repos"> & {
       readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
     }
   >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: nobody said.
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
   return {
     ...uses,
-    through: uses.through ?? null,
     repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
   };
 }
@@ -1373,6 +1372,58 @@ async function putAccessByAdmin(
     "/reach/by-admin/access/" + seg(repoId) + "/" + seg(accountId),
     body,
   );
+}
+
+/** `DELETE /reach/agents/:accountId/all`: its role on every repository of the Tenant's, taken from it. */
+async function deleteTenantAgentAll(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    "DELETE",
+    "/reach/agents/" + seg(accountId) + "/all",
+  );
+}
+
+/** `GET /reach/agents/:accountId/all/losing`: that role, and a page of who below loses what with it. */
+async function getTenantLosing(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null,
+): Promise<Reach.LosingAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/agents/" +
+        seg(accountId) +
+        "/all/losing" +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Reach.LosingAnswer>();
+}
+
+/** `GET /reach/everywhere`: a page of the agents with a role on every repository of the Tenant's. */
+async function getTenantEverywhere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: string | null; readonly limit: number },
+): Promise<Reach.EverywhereAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/everywhere?limit=" +
+        String(page.limit) +
+        (page.after === null ? "" : "&after=" + encodeURIComponent(page.after)),
+    )
+  ).json<Reach.EverywhereAnswer>();
 }
 
 /** `DELETE /reach/access/:repoId/:accountId`. */
@@ -3194,6 +3245,9 @@ export {
   noteTenantRestore as noteRestore,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
+  deleteTenantAgentAll as deleteAgentAll,
+  getTenantEverywhere as getEverywhere,
+  getTenantLosing as getLosing,
   putTenantMember as putMember,
   putTenantTeam as putTeam,
   putTenantTeamGrant as putTeamGrant,
