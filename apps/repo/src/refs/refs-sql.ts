@@ -1690,6 +1690,26 @@ function selectMoves(sql: SqlStorage, ref: string, limit: number): Move[] {
     .toArray();
 }
 
+/** The most of a ref's moves looked back through for where it was (selectTipAt). */
+const TIP_AT_MOVES = 5000;
+
+/** Where `ref` was at `at`, by its last TIP_AT_MOVES moves; undefined when it wasn't there, or they don't go back that far. */
+function selectTipAt(
+  sql: SqlStorage,
+  ref: string,
+  at: Repo.Millis,
+): Repo.Oid | undefined {
+  const oid = sql
+    .exec<{ oid: string }>(
+      "SELECT oid FROM (SELECT new AS oid, at, seq FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?) WHERE at <= ? ORDER BY seq DESC LIMIT 1",
+      ref,
+      TIP_AT_MOVES,
+      at,
+    )
+    .toArray()[0]?.oid;
+  return oid === ZERO_OID ? undefined : oid;
+}
+
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
 function selectLastMove(
   sql: SqlStorage,
@@ -1746,6 +1766,7 @@ export {
   PUBLIC_ROOTS,
   KEPT_ROOTS,
   selectMoves,
+  selectTipAt,
   selectKeptAt,
   selectRefsAt,
   countKept,

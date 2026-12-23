@@ -170,6 +170,10 @@ conflict, the approvals are dismissed and auto-merge turns off. The timeline say
 rebase, the ones above still list the merged one's commits until you rebase them, though merging them brings only their own.
 The [API's guide](../api/pulls.md) has every case, under "When its base is deleted".
 
+**When somebody changes a pull request's base by hand, its approvals are dismissed.** Before you approve it again, githost says
+what merging it does now that it didn't when you last read it, or that it can't tell, and then to read the whole change. An
+approval sent for the old base is refused, saying the same.
+
 **Squashing the bottom one can make the next one conflict,** if the next one edits lines the bottom one added. Its
 approvals are then dismissed, and it has to be rebased. Merging the bottom one with a merge commit avoids that.
 

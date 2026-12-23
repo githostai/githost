@@ -446,7 +446,9 @@ another open pull request into.
 draft turns auto-merge off and takes it out of the merge queue.
 
 **A new base** given here dismisses every approval: each was given to what the pull request changed on the old one,
-so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
+so ask for a new review. An approval sent after it, of a commit pushed before it, is refused once to each reviewer with `422`, whose
+`message` says what merging it does now that it didn't when they read it, in up to five files' names, or that githost can't
+tell. Sent again, it's taken. Change requests stand. The pull request leaves the merge queue, and
 auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
 nothing. Its author, assignees and subscribers are told (`state_change`).
 
