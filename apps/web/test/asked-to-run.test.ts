@@ -72,13 +72,21 @@ void test("the one the address names stays, answered or not, while another waits
 void test("a settled one goes after a while, with nothing else waiting, and is never shown unnamed", () => {
   const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
   assert.equal(shownOf(list([], [longAgo]), "a", me, false, NOW), null);
-  assert.equal(shownOf(list([], [over("a", "allowed")]), null, me, false, NOW), null);
+  assert.equal(
+    shownOf(list([], [over("a", "allowed")]), null, me, false, NOW),
+    null,
+  );
 });
 
 void test("allowed is said only once the step started, by whom and through what", () => {
   const stands = (q: Question.View) =>
-    shownOf(q.state === "over" ? list([], [q]) : list([q]), q.id, me, false, NOW)?.ask
-      .stands;
+    shownOf(
+      q.state === "over" ? list([], [q]) : list([q]),
+      q.id,
+      me,
+      false,
+      NOW,
+    )?.ask.stands;
   const given = {
     answer: "yes",
     answeredBy: ME,
@@ -117,8 +125,8 @@ void test("allowed is said only once the step started, by whom and through what"
 
 void test("an answer that came after the terminal's is said to have changed nothing", () => {
   const late = (tried: boolean, q: Question.View) => {
-    const stands = shownOf(list([], [q]), "a", { id: ME, tried }, false, NOW)?.ask
-      .stands;
+    const stands = shownOf(list([], [q]), "a", { id: ME, tried }, false, NOW)
+      ?.ask.stands;
     return stands?.kind === "elsewhere" ? stands.late : undefined;
   };
   assert.equal(late(false, over("a", "allowed_there")), false);
