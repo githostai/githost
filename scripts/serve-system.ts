@@ -446,53 +446,11 @@ const projects = systemProjects({
       ? silenceable({ ...p, outbound: testReceivers() }, env("GITHOST_SILENCE"))
       : p,
 );
-try {
-  await egressHeld.free();
-  await agentDoorHeld?.free();
-  miniflare = await startWorkers({
-    // gh's local hosts last: the first Worker takes what no route does (tests/gh, tests/serve).
-    workers: [
-      ...projects,
-      ghLocalWorker({
-        GATEWAY: "githost-web",
-        API: "githost-api",
-        AUTH: {
-          worker: "githost-auth",
-          patterns: workerSpec("auth").apex ?? [],
-        },
-      }),
-    ],
-    port,
-    persist: join(state, "workers"),
-    onLog: (l) => {
-      process.stderr.write(`[workers] ${l.replace(/ready/gi, "up")}\n`);
-    },
-    count: env("GITHOST_COUNT_SUBREQUESTS") === "1",
-  });
-} catch (e) {
-  log(`the Workers didn't start: ${String(e)}`);
-  await shutdown(1);
-}
-log(`Workers up (${since()})`);
-if (env("GITHOST_CRONS") === "1") {
-  const auth = await miniflare?.getWorker("githost-auth");
-  setInterval(() => {
-    auth?.scheduled({ cron: "* * * * *" }).catch((e: unknown) => {
-      log(`auth's cron failed: ${String(e)}`);
-    });
-  }, 60_000).unref();
-}
-
-// Each D1 a system Worker owns, migrated as a deploy migrates it: a local D1 starts empty.
-try {
-  if (miniflare !== undefined) await migrateSystem(miniflare, log);
-} catch (e) {
-  log(`migrating the D1 databases failed: ${String(e)}`);
-  await shutdown(1);
-}
 
 // ---- the native engine, standing in for the Container ----
 
+// Up before the Workers: on data an earlier serve left, work already due asks it at once (githost#933). It calls the
+// engine Worker's egress only to answer a request.
 const engineRing = keys.service.engine;
 if (engineRing === undefined) throw new Error("no engine service ring");
 // The secrets the Container's credentials derive from, as EngineDomain derives them. Derived here,
@@ -584,6 +542,54 @@ await until(
   async () => (await fetch(`http://127.0.0.1:${String(enginePort)}/health`)).ok,
 );
 log(`engine on 127.0.0.1:${String(enginePort)} (${since()})`);
+
+// ---- the Workers start ----
+
+try {
+  await egressHeld.free();
+  await agentDoorHeld?.free();
+  miniflare = await startWorkers({
+    // gh's local hosts last: the first Worker takes what no route does (tests/gh, tests/serve).
+    workers: [
+      ...projects,
+      ghLocalWorker({
+        GATEWAY: "githost-web",
+        API: "githost-api",
+        AUTH: {
+          worker: "githost-auth",
+          patterns: workerSpec("auth").apex ?? [],
+        },
+      }),
+    ],
+    port,
+    persist: join(state, "workers"),
+    onLog: (l) => {
+      process.stderr.write(`[workers] ${l.replace(/ready/gi, "up")}\n`);
+    },
+    count: env("GITHOST_COUNT_SUBREQUESTS") === "1",
+  });
+} catch (e) {
+  log(`the Workers didn't start: ${String(e)}`);
+  await shutdown(1);
+}
+log(`Workers up (${since()})`);
+if (env("GITHOST_CRONS") === "1") {
+  const auth = await miniflare?.getWorker("githost-auth");
+  setInterval(() => {
+    auth?.scheduled({ cron: "* * * * *" }).catch((e: unknown) => {
+      log(`auth's cron failed: ${String(e)}`);
+    });
+  }, 60_000).unref();
+}
+
+// Each D1 a system Worker owns, migrated as a deploy migrates it: a local D1 starts empty.
+try {
+  if (miniflare !== undefined) await migrateSystem(miniflare, log);
+} catch (e) {
+  log(`migrating the D1 databases failed: ${String(e)}`);
+  await shutdown(1);
+}
+
 await until(
   "web",
   async () => (await fetch(`http://127.0.0.1:${String(port)}/healthz`)).ok,
