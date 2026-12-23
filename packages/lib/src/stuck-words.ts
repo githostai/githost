@@ -8,7 +8,8 @@ export type StuckTold = Exclude<IfStuck, "tidying">;
 export const STUCK_SAYS: Readonly<Record<StuckTold, string>> = {
   access:
     "Access that somebody ended, such as a leaked token's, may still work.",
-  running: "An agent that was stopped may still be running.",
+  running:
+    "An agent that was stopped may still be running, or one started again may still be stopped.",
   stored: "Something that was deleted may still be stored.",
   waiting: "An agent or a check that should have gone on may still be waiting.",
   money: "What somebody used or paid for may be counted wrong.",

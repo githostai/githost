@@ -15,6 +15,7 @@ import {
   worstStuck,
   type StuckTold,
 } from "@githost/lib/stuck-words";
+import { UNSEEN } from "@githost/lib/stuck-unseen";
 import * as InboxClient from "@githost/repo/inbox";
 import * as AccountOps from "../account/account-ops.ts";
 import { STUCK_TOLD_PAGE } from "../routes.ts";
@@ -56,7 +57,7 @@ async function worst(directory: Reads, now: number): Promise<StuckTold | null> {
 async function getStuck(access: SignInAccess): Promise<Response> {
   await requireSiteAdmin(access);
   const steps = await query(access.directory, stuckQuery(Date.now()));
-  return AccountOps.json({ steps } satisfies Service.Stuck);
+  return AccountOps.json({ steps, unseen: UNSEEN } satisfies Service.Stuck);
 }
 
 /** What was last told, from its stored row; undefined before the first, or where it can't be read. */
