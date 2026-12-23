@@ -127,7 +127,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
             since: asks.at,
             holds: asks.on === IN_SESSION,
             // Room, which comes as another agent finishes, or a codespace's setup, which ends by itself.
-            asksNobody: Listing.isHeldOn(asks.on) && saysToAll(asks.thing),
+            endsByItself: Listing.isHeldOn(asks.on) && saysToAll(asks.thing),
           },
     goal:
       held === null

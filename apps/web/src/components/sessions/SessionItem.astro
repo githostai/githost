@@ -31,7 +31,7 @@ interface Props {
   /** Who's reading, so their own start reads "started by you". */
   viewer?: string | undefined;
   /** How the agent stands, for the session it's in: the row says what its header does (githost/githost#981). */
-  stands?: Stands<string> | undefined;
+  stands?: Stands<string> | null | undefined;
   /** It ran on githost because the agent that started it runs there (lib/started.ts beganBeside). */
   beside?: boolean | undefined;
 }

@@ -238,7 +238,7 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
     "4 things have gone wrong.|",
   );
   // A cause this version doesn't know is said without one, never left out.
-  assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
+  assert.equal(say(needs([group(null, 2)])), "2 agents can't go on.|");
 });
 
 void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
