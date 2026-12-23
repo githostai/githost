@@ -3136,7 +3136,10 @@ function losingBy(
 ): LosingBy {
   const agents = new Map<number, number>();
   for (const id of goes.flat()) agents.set(id, (agents.get(id) ?? 0) + 1);
-  const most = [...agents].toSorted((a, b) => b[1] - a[1] || a[0] - b[0]);
+  // The most agents first, and otherwise the repository made first.
+  const most = [...agents]
+    .toSorted(([a], [b]) => a - b)
+    .toSorted(([, a], [, b]) => b - a);
   const loses = most.slice(0, LOSING_NAMED).flatMap(([id, n]) => {
     const repo = DirectorySql.selectRepoFull(sql, id);
     return repo === undefined ? [] : [{ name: repo.name, agents: n }];

@@ -967,6 +967,18 @@ describe("a role on every repository, seen and taken away (#906)", () => {
     });
   });
 
+  it("leaves a deleted repository out of what those below lose, though their rows wait for its restore", async () => {
+    await give(CHILD, R2, "write");
+    await deliver({ kind: "repo", id: R2 }, [
+      { type: "repo/deleted", seq: 2, at: 0, repoId: R2 },
+    ]);
+    expect(await losing(await owner(), MAKER)).toMatchObject({
+      role: "admin",
+      agents: [],
+      by: { loses: [], more: 0, keeps: [] },
+    });
+  });
+
   it("lowered, lowers nobody where the agent has a role of its own", async () => {
     await give(MAKER, R1, "write");
     await give(CHILD, R1, "write");

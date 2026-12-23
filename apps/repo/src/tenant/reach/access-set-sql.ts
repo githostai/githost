@@ -783,7 +783,7 @@ type LosingRow = {
   readonly path: string;
   /** Its own role on every repository; null for none. */
   readonly role: Reach.Role | null;
-  /** The repositories it has a row of its own on that goes, at most `most`: a JSON array of ids. */
+  /** The repositories it has a row of its own on that goes, at most `most`, and none that's deleted: a JSON array of ids. */
   readonly repoIds: string;
 };
 
@@ -819,7 +819,7 @@ function losingBelow(
         step("below.p") +
         " FROM below WHERE below.p IS NOT NULL LIMIT ?3) " +
         "SELECT p AS path, (SELECT role FROM agent_all WHERE creator_path = p) AS role, " +
-        "(SELECT json_group_array(repo_id) FROM (SELECT x.repo_id FROM access x WHERE x.creator_path = p AND NOT EXISTS " +
+        "(SELECT json_group_array(repo_id) FROM (SELECT x.repo_id FROM access x CROSS JOIN repos r ON r.repo_id = x.repo_id WHERE x.creator_path = p AND NOT EXISTS " +
         "(SELECT 1 FROM access o WHERE o.creator_path = ?4 AND o.repo_id = x.repo_id) LIMIT ?5)) AS repoIds " +
         "FROM below WHERE p IS NOT NULL",
       after ?? path,

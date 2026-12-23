@@ -1086,8 +1086,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Before that DELETE, for whoever may make it: {role, givenAt, agents: [{accountId, login, role, repositories}], next, by, known}, a page (?after=) of the agents below that lose what they have with it; `by`, to its owner on the first page, says it by repository and what the agent keeps; `role` null where it has none. The directory once, as there.",
-    // 50 agents, each a seek in two indexes, its "all of" row, its name, and its rows until 100 go; then 20 repositories by name, and 21 of the agent's own.
-    rows: { read: 11_000, written: 0 },
+    // 50 agents, each a seek in two indexes, its "all of" row, its name, and its rows until 100 go, each with its repository (16,067 at the most, access-rows.test.ts); then 20 repositories by name, and 21 of the agent's own.
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "reach",
@@ -1656,7 +1656,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 622 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1701,7 +1701,7 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "One ask, waiting or over, and the key of its name now with who has it: AccountKeys.AskAnswer. The keys object (1), and what agents homed elsewhere have (at most 5).",
     // Rows: one key's view, as GET /account-keys/:key.
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1711,7 +1711,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Give the agent the key it asked for: {value?, where?, until?, sure?}, saved first at `where` when there's none of the name. AccountKeys.View.",
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1733,7 +1733,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1756,7 +1756,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 223 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",
@@ -1801,7 +1801,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // Rows: Who has the keys, by their homes here, and how many agents may write in each repository (at most
     // reach-sql COUNTED_ROWS rows of each table, then it says it doesn't know): 230 read at 100 keys, agents and
     // repositories with three real agents, and up to 15,000 more with the most agents it counts.
-    rows: { read: 16_000, written: 0 },
+    rows: { read: 17_000, written: 0 },
   },
   {
     aspect: "account-keys",

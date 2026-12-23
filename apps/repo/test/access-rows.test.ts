@@ -287,6 +287,32 @@ it("taking all of away, and the pages that follow", async () => {
   );
 });
 
+it("asking who loses what with all of, where a page of agents has more repositories than are counted", async () => {
+  const range = (n: number): string =>
+    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ${String(n - 1)}) `;
+  await put(
+    `${range(110)} INSERT INTO repos (repo_id, name, owner_id, visibility) SELECT ${String(REPO + 1000)} + i, 'more' || i, ${String(ORG)}, 'private' FROM n`,
+    ...MANY.map(
+      (id) =>
+        `${range(110)} INSERT INTO access (repo_id, account_id, role, creator_path, given_at) SELECT ${String(REPO + 1000)} + i, ${String(id)}, 'write', '${pathOf(id)}', 1 FROM n`,
+    ),
+  );
+  const seal = await owner();
+  let answer: unknown;
+  const took = await used(async () => {
+    answer = await ok(seal, "GET", `/reach/agents/${String(AGENT)}/all/losing`);
+  });
+  expect(answer).toMatchObject({
+    by: { more: 80, keepsMore: true },
+    next: expect.any(String),
+  });
+  within(
+    "GET losing",
+    took,
+    route("GET", "/reach/agents/:accountId/all/losing"),
+  );
+});
+
 it("limiting an agent's branches, and the pages that follow", async () => {
   const seal = await owner();
   await ok(seal, "PUT", `/reach/access/${String(REPO)}/${String(AGENT)}`, {
