@@ -1,5 +1,5 @@
 // What a client answers when the object it asked is still on the version before this one, as some are for a few
-// minutes after a deploy: Home's read without the month's days or what machines cost, what needs a person without where it asked, and a
+// minutes after a deploy: Home's read without the month's days, what needs a person without where it asked, and a
 // person's Inbox without which comment asked them. Deploy 58 sends none of these.
 
 import { describe, expect, it } from "vitest";
@@ -21,17 +21,14 @@ const home = (answer: unknown) =>
   TenantClient.home(tenant(answer), { tenantId: 1 }, [0], [0], 0);
 
 describe("a Tenant on the version before", () => {
-  it("has no month's days, and no machines' cost", async () => {
+  it("has no month's days", async () => {
     const answer = {
       spend: {},
       done: { closed: [], more: false },
       toTry: { offers: [], more: false },
+      machines: { period: "2031-03", usedMicros: 5 },
     };
-    expect(await home(answer)).toEqual({
-      ...answer,
-      month: [],
-      machines: { period: "", usedMicros: 0 },
-    });
+    expect(await home(answer)).toEqual({ ...answer, month: [] });
   });
 
   it("doesn't know what an audited key is called", async () => {

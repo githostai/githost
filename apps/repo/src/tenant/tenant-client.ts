@@ -2317,14 +2317,10 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month" | "machines">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  ).json<Older<Listing.Home, "month">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
   // used is said as nothing.
-  return {
-    ...home,
-    month: home.month ?? [],
-    machines: home.machines ?? { period: "", usedMicros: 0 },
-  };
+  return { ...home, month: home.month ?? [] };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
