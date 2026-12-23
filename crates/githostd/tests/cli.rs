@@ -210,7 +210,9 @@ fn a_codespaces_open_sign_in_ends_once_somebody_signs_in_elsewhere() {
     let said = String::from_utf8_lossy(&o.stdout);
     assert!(o.status.success(), "{o:?}");
     assert!(
-        said.contains("THE SIGN-IN") && said.contains("Standing by."),
+        said.contains("THE SIGN-IN")
+            && said.contains("Signed in to Claude from another terminal.")
+            && said.contains("Standing by."),
         "{said}"
     );
     assert!(from.elapsed() < std::time::Duration::from_secs(30));

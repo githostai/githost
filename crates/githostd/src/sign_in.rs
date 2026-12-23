@@ -11,39 +11,80 @@ pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
 /// How a codespace's githost-runner tells the one in front of it that it was stopped from its page.
 pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
 
+/// How long somebody has been signed in before a sign-in still open here is taken as left behind. One finished here
+/// is saved before Claude Code is done with it, so it's given the time to end by itself.
+#[cfg(unix)]
+const LEFT_BEHIND: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Claude Code's own sign-in, at this terminal, until it ends or is skipped. Whether anybody is signed in
 /// after it is the caller's to ask. An error is that it couldn't be run. Once `over` says so, it's ended: with
-/// githost-runner gone, nothing should be left reading this terminal, and with somebody signed in, agents wait for it.
-pub fn open(claude: &str, over: impl Fn() -> bool) -> std::io::Result<()> {
+/// githost-runner gone, nothing should be left reading this terminal. So it is once somebody has signed in from
+/// another terminal, by `signed_in`, since agents wait for this one to end. Not on Windows, where nothing puts the
+/// console back as it was.
+pub fn open(
+    claude: &str,
+    over: impl Fn() -> bool,
+    signed_in: impl Fn() -> bool,
+) -> std::io::Result<()> {
     // One line: under a codespace's page the terminal is six rows high, and Claude's own words and link fill the rest.
     crate::say!(
         "Sign in to Claude first: your agents here work on it. For other ways, run `claude` and choose /login. Ctrl-C skips this."
     );
-    // Ended by `over`, it has no chance to put the terminal back as it was.
+    // Ended from here, it may not put the terminal back as it was.
     #[cfg(unix)]
-    let _as_it_was = crate::ssh_shell::Terminal::new(|_| ()).ok();
+    let as_it_was = crate::ssh_shell::Terminal::new(|_| ()).ok();
+    #[cfg(unix)]
+    let left_behind = lasting(signed_in, LEFT_BEHIND);
+    #[cfg(windows)]
+    let left_behind = {
+        let _ = signed_in;
+        || false
+    };
+    let mut elsewhere = false;
     let ran = passing_over_ctrl_c(|| {
         let mut login = std::process::Command::new(claude)
             .args(["auth", "login"])
             .spawn()?;
         while login.try_wait()?.is_none() {
-            if over() {
-                let _ = login.kill();
-                login.wait()?;
+            elsewhere = left_behind();
+            if elsewhere || over() {
+                end(&mut login)?;
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         Ok(())
     });
+    #[cfg(unix)]
+    drop(as_it_was);
     println!();
+    if elsewhere {
+        crate::say!("Signed in to Claude from another terminal.");
+    }
     ran
 }
 
-/// Whether somebody has signed in somewhere else since, such as with `claude` in another terminal, so the sign-in open
-/// here has nothing left to wait for. `signed_in` is asked once a second, and one finished here is left the time to
-/// end by itself, saying so.
-pub fn elsewhere(signed_in: impl Fn() -> bool) -> impl Fn() -> bool {
+/// Asked to end, so it can put away what it has open, and killed if it hasn't in two seconds.
+fn end(login: &mut std::process::Child) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: a signal to a child that hasn't been waited for, so its id is still its own.
+        unsafe { libc::kill(login.id() as i32, libc::SIGTERM) };
+        for _ in 0..20 {
+            if login.try_wait()?.is_some() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    let _ = login.kill();
+    login.wait()?;
+    Ok(())
+}
+
+/// Whether `so` has held for `long`, asking it once a second.
+#[cfg(unix)]
+fn lasting(so: impl Fn() -> bool, long: std::time::Duration) -> impl Fn() -> bool {
     use std::time::{Duration, Instant};
     let asked = std::cell::Cell::new(None::<Instant>);
     let since = std::cell::Cell::new(None::<Instant>);
@@ -53,15 +94,9 @@ pub fn elsewhere(signed_in: impl Fn() -> bool) -> impl Fn() -> bool {
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
         {
             asked.set(Some(Instant::now()));
-            since.set(if signed_in() {
-                since.get().or_else(|| Some(Instant::now()))
-            } else {
-                None
-            });
+            since.set(so().then(|| since.get().unwrap_or_else(Instant::now)));
         }
-        since
-            .get()
-            .is_some_and(|t| t.elapsed() >= Duration::from_secs(3))
+        since.get().is_some_and(|t| t.elapsed() >= long)
     }
 }
 

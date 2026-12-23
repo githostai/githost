@@ -494,7 +494,10 @@ fn signed_out_of_claude_code_its_sign_in_opens_and_githost_runner_goes_on() {
     );
     let from = Instant::now();
     let (ok, said) = at_a_terminal(c.join(&g.url, "7QK2-M4XD-9TWH"), "y");
-    assert!(ok && said.contains("THE SIGN-IN"), "{said}");
+    assert!(
+        ok && said.contains("Signed in to Claude from another terminal."),
+        "{said}"
+    );
     assert!(!unwrapped(&said).contains("Couldn't find"), "{said}");
     assert!(from.elapsed() < Duration::from_secs(45), "{said}");
 }
