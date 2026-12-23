@@ -348,7 +348,8 @@ function heldBack(part: Element, next: Element): HeldBack {
 function keepStill(part: Element, next: Element): HeldBack {
   if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
   const held = heldBack(part, next);
-  if (held.changed === 0) {
+  // With no rows there's nothing somebody could be about to press, so the first ones just come.
+  if (held.changed === 0 || rowsOf(part).length === 0) {
     if (!filling(part)) become(part, next);
     waitedThen.set(part, waitingIn(next));
     return NOTHING_HELD;

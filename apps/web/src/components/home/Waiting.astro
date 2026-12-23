@@ -56,7 +56,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
         const name = r.who === null ? null : nameOf(r.who);
         const about = r.on === null ? "" : `, ${r.on.title}`;
         return (
-          <li class="item-row wt-row" data-live-key={r.key}>
+          <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
             <span class="wt-mark">{r.who === null ? <span class="wt-tile"><Icon name="inbox" /></span> : <IdentityMark name={r.who} kind={isAgent(r.who) ? "agent" : "user"} size={32} />}</span>
             <div class="item-main">
               <p class="wt-who">
