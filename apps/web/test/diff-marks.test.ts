@@ -79,6 +79,29 @@ void test("a re-indent marks only the indentation that came or went", () => {
   ]);
 });
 
+void test("of padding within a line, only the spaces that came or went are marked", () => {
+  // A table lined up again around a longer cell: no box as wide as the column.
+  assert.deepEqual(
+    marked(
+      ["| `name`      | what it is |"],
+      ["| `name`, `id`      | what it is |"],
+    ),
+    ["| `name`      | what it is |", "| `name`[, `id`]      | what it is |"],
+  );
+  assert.deepEqual(marked(["| one     | two |"], ["| one   | two |"]), [
+    "| one   [  ]| two |",
+    "| one   | two |",
+  ]);
+  assert.deepEqual(marked(["let a = 1;"], ["let a = 1;  "]), [
+    "let a = 1;",
+    "let a = 1;[  ]",
+  ]);
+  assert.deepEqual(marked(["one\ttwo three"], ["one  two three"]), [
+    "one[\t]two three",
+    "one[  ]two three",
+  ]);
+});
+
 void test("with whitespace hidden, a difference in spaces isn't marked", () => {
   assert.deepEqual(marked(["  let a = one;"], ["    let a  = two;"], false), [
     "  let a = [one];",

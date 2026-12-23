@@ -182,6 +182,9 @@ const above = (path: string): string[] => {
   return parts.map((_, k) => parts.slice(0, k + 1).join("/"));
 };
 
+/** How long the word that a file went in stays, where nothing in it is to be pressed. */
+const NOTE_MS = 8_000;
+
 /** A note at the foot, after a file went in. */
 interface Note {
   readonly text: ReactNode;
@@ -259,6 +262,11 @@ export default function Workspace({
   );
   /** Files this person typed in here, kept over a reload: a commit offers these first. */
   const [mine, setMine] = useState<ReadonlySet<string>>(() => new Set());
+  /** What this person did here is theirs to commit: typed in, made, put in, moved or deleted. */
+  const touched = (...paths: readonly string[]): void =>
+    setMine((had) =>
+      paths.every((p) => had.has(p)) ? had : new Set([...had, ...paths]),
+    );
   const [clonesFailed, setClonesFailed] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [finding, setFinding] = useState(false);
@@ -284,6 +292,12 @@ export default function Workspace({
    */
   const [wants, setWants] = useState(whose.agent === undefined);
   const [note, setNote] = useState<Note | null>(null);
+  // In one's own codespace "Put in" asks nothing, and the file shows in the list, so it goes by itself.
+  useEffect(() => {
+    if (note?.tone !== "done" || !isPersons(whose)) return;
+    const goes = window.setTimeout(() => setNote(null), NOTE_MS);
+    return () => window.clearTimeout(goes);
+  }, [note, whose]);
   const [naming, setNaming] = useState<Naming | undefined>();
   const [menu, setMenu] = useState<MenuAt | undefined>();
   const [drag, setDrag] = useState<
@@ -733,18 +747,25 @@ export default function Workspace({
       return;
     }
     setFresh((f) => new Set(f).add(path));
+    touched(path);
     if (dir !== "") setOpen((o) => new Set(o).add(dir));
     await refresh(dir);
     setNote({
       tone: "done",
       text: (
         <>
-          <b>Put in.</b> <code>{path}</code>. {short} hasn't been told.{" "}
-          <a
-            href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
-          >
-            Tell it…
-          </a>
+          <b>Put in.</b> <code>{path}</code>.
+          {!isPersons(whose) && (
+            <>
+              {" "}
+              {short} hasn't been told.{" "}
+              <a
+                href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
+              >
+                Tell it…
+              </a>
+            </>
+          )}
         </>
       ),
     });
@@ -846,6 +867,7 @@ export default function Workspace({
       setOn((had) => (had === undefined ? had : to(had)));
       setOpen((had) => new Set([...[...had].map(to), ...above(path)]));
       setMine((had) => new Set([...had].map(to)));
+      touched(n.from, path);
       setRecent((had) => had.map(to));
       setListings((had) => {
         const next = new Map(had);
@@ -871,6 +893,7 @@ export default function Workspace({
       setOpen((had) => new Set([...had, ...above(path), path]));
       return;
     }
+    touched(path);
     opensTheirs({ path, focus: true });
     keepTab(path);
   };
@@ -893,6 +916,8 @@ export default function Workspace({
       etag === undefined ? {} : { headers: { "if-match": etag } },
     );
     if (gone === undefined) return;
+    touched(path);
+    setNote(null);
     const shut = under(
       path,
       tabs.map((t) => t.path),
@@ -1303,9 +1328,7 @@ export default function Workspace({
                   changedHere();
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
-                  setMine((had) =>
-                    had.has(path) ? had : new Set(had).add(path),
-                  );
+                  touched(path);
                   keepTab(path);
                   onTheirOwn?.();
                 }
@@ -1391,9 +1414,12 @@ export default function Workspace({
                     showing={app?.port}
                     onShow={
                       showsApps
-                        ? (next) => {
-                            // Pressed again, it's put away, as anything else that opens from a button.
-                            const away = app?.port === next.port && !narrow();
+                        ? (next, stays) => {
+                            // Its button pressed again puts it away, as anything else that opens from a button.
+                            const away =
+                              stays !== true &&
+                              app?.port === next.port &&
+                              !narrow();
                             setApp(away ? undefined : next);
                             setAppFront(!away);
                           }
