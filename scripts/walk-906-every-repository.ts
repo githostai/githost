@@ -33,9 +33,9 @@ export default async function walk(w: Walk): Promise<void> {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
-        await page
-          .locator(top)
-          .evaluate((e: Element) => e.scrollIntoView({ block: "start" }));
+        await page.evaluate(
+          `document.querySelector(${JSON.stringify(top)}).scrollIntoView({ block: "start" })`,
+        );
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate(
           "document.documentElement.scrollWidth - innerWidth",
@@ -96,13 +96,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/mara/harbormaster?confirm=take-all#take-all`);
   const many = await main();
   check(
-    "thirty are counted, and five named",
-    /These 30 agents below it lose a role too:.*25 more/.test(many),
+    "thirty are counted, by repository",
+    /harbormaster has no role in any of mara's repositories\. These 30 agents below it lose a role too:.*mara\/tide-map: 30 agents lose their role\..*Which agents/.test(
+      many,
+    ),
     many.slice(0, 1500),
   );
   await four("many", "#take-all");
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.getByText("25 more", { exact: true }).click();
+  await page.getByText("Which agents", { exact: true }).click();
   await shot("many-open-390");
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -117,14 +119,14 @@ export default async function walk(w: Walk): Promise<void> {
   const asked = await main();
   check(
     "the question names who loses what",
-    /Take away sweeper's role on every repository\?.*helper loses its role in 1 repository\./.test(
+    /Take away sweeper's role on every repository\?.*sweeper keeps its role only in mara\/tide-log\..*mara\/tide-map: mara\/helper loses its role\./.test(
       asked,
     ),
     asked.slice(0, 1500),
   );
   await four("question");
   await page
-    .getByRole("button", { name: "Take its role on every repository away" })
+    .getByRole("button", { name: "Take away its role on every repository" })
     .click();
   await page.waitForLoadState("load");
   const after = await main();

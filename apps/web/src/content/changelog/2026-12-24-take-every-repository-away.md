@@ -9,5 +9,6 @@ docs:
 ---
 
 An agent can have a role on every repository of yours, those you make later too. Its page now lets you take that away, under
-**What it may do**, and first names each agent below it that loses something with it. The agent goes on working in the
+**What it may do**, and first says where it keeps a role and in
+which repositories the agents below it lose one. The agent goes on working in the
 repositories you added it to by name, and so do the agents below it there.

@@ -9,6 +9,7 @@ import {
   MAY_REPOS,
   mayDo,
   nowHas,
+  takingWords,
   said,
   type MaySentence,
   type RolesRead,
@@ -45,6 +46,73 @@ void test("what an agent below loses is its role on every repository, those one 
   );
   assert.equal(mayDo({ ...none, every: "admin" }, null, "ada")?.every, "admin");
   assert.equal(mayDo(none, null, "ada")?.every, null);
+});
+
+void test("the question says what the agent keeps, and where those below lose a role (#906)", () => {
+  const loser = (n: number, role: "write" | null = null) => ({
+    accountId: n,
+    login: `ada/a${String(n)}`,
+    role,
+    repositories: 1,
+  });
+  const by = { loses: [], more: 0, keeps: [], keepsMore: false };
+  const taking = {
+    role: "admin",
+    givenAt: 1,
+    agents: [],
+    next: null,
+    known: true,
+    by,
+  } as const;
+  assert.deepEqual(takingWords(taking, "wren", "ada"), {
+    keeps: "wren has no role in any of ada's repositories",
+    at: [],
+  });
+  assert.deepEqual(
+    takingWords(
+      {
+        ...taking,
+        agents: [loser(1), loser(2, "write")],
+        by: {
+          ...by,
+          loses: [
+            { name: "kit", agents: 2 },
+            { name: "log", agents: 1 },
+          ],
+          keeps: ["map", "tide"],
+        },
+      },
+      "wren",
+      "ada",
+    ),
+    {
+      keeps: "wren keeps its role only in ada/map and ada/tide",
+      at: [
+        { where: "Every repository", words: "1 agent loses its role" },
+        { where: "ada/kit", words: "2 agents lose their role" },
+        { where: "ada/log", words: "1 agent loses its role" },
+      ],
+    },
+  );
+  // The only one is named; and past what's named, a count.
+  const many = takingWords(
+    {
+      ...taking,
+      agents: [loser(1)],
+      by: {
+        ...by,
+        loses: [{ name: "kit", agents: 1 }],
+        keeps: ["map", "tide"],
+        keepsMore: true,
+      },
+    },
+    "wren",
+    "ada",
+  );
+  assert.deepEqual(many.at, [
+    { where: "ada/kit", words: "ada/a1 loses its role" },
+  ]);
+  assert.match(many.keeps, /in more than 2 repositories$/);
 });
 
 const none: RolesRead = { every: null, rows: [], more: false };

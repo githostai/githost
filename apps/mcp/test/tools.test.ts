@@ -6591,6 +6591,7 @@ describe("the supervisor tools", () => {
         { accountId: 9, login: "mona/kid", role: "write", repositories: 1 },
       ],
       next: null,
+      by: null,
       known: true,
     };
     const w = fakeWorld({
@@ -6634,6 +6635,7 @@ describe("the supervisor tools", () => {
       givenAt: null,
       agents: [],
       next: null,
+      by: null,
       known: true,
     };
     expect(JSON.stringify(await set(null))).toContain("nothing changed");

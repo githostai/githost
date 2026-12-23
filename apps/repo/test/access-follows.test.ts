@@ -945,6 +945,12 @@ describe("a role on every repository, seen and taken away (#906)", () => {
         { accountId: CHILD, login: login(CHILD), role: null, repositories: 1 },
         { accountId: THIRD, login: login(THIRD), role: "write" },
       ],
+      by: {
+        loses: [{ name: "r" + String(R2), agents: 1 }],
+        more: 0,
+        keeps: ["r" + String(R1)],
+        keepsMore: false,
+      },
     });
     await all("DELETE", MAKER);
     for (const when of ["at once", "after"]) {
@@ -997,6 +1003,11 @@ describe("a role on every repository, seen and taken away (#906)", () => {
       await expect(losing(seal, CHILD), who).rejects.toThrow(/40[34]/);
     }
     expect(await role(CHILD, R1)).toBe("write");
+    // An agent above could be told of a repository it can't read: it hears how many, and no names.
+    expect(await losing(await asAgent(MAKER), CHILD)).toMatchObject({
+      role: "write",
+      by: null,
+    });
     await ok(await asAgent(MAKER), "DELETE", path);
     expect(await role(CHILD, R1)).toBe(null);
   });

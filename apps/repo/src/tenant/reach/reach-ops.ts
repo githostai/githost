@@ -55,6 +55,7 @@ import {
   MAX_BULK_GRANTS,
   type EverywhereAnswer,
   type LosingAnswer,
+  type LosingBy,
   type NamedAnswer,
   type NamedBody,
   type WritersBringAnswer,
@@ -3124,6 +3125,30 @@ async function removeAgentAll(
 const LOSING_PAGE = 50;
 /** Repositories losing() counts for one agent, at most. */
 const LOSING_COUNTED = 100;
+/** Repositories losing() names, of those that go and of those that stay, at most each. */
+const LOSING_NAMED = 20;
+
+/** The same losers by repository, and what the agent itself keeps. */
+function losingBy(
+  { sql }: Tenant.Context,
+  accountId: number,
+  goes: readonly (readonly number[])[],
+): LosingBy {
+  const agents = new Map<number, number>();
+  for (const id of goes.flat()) agents.set(id, (agents.get(id) ?? 0) + 1);
+  const most = [...agents].toSorted((a, b) => b[1] - a[1] || a[0] - b[0]);
+  const loses = most.slice(0, LOSING_NAMED).flatMap(([id, n]) => {
+    const repo = DirectorySql.selectRepoFull(sql, id);
+    return repo === undefined ? [] : [{ name: repo.name, agents: n }];
+  });
+  const kept = AccessSetSql.namesOfOwnRows(sql, accountId, LOSING_NAMED + 1);
+  return {
+    loses,
+    more: Math.max(0, most.length - LOSING_NAMED),
+    keeps: kept.slice(0, LOSING_NAMED).toSorted(),
+    keepsMore: kept.length > LOSING_NAMED,
+  };
+}
 
 /**
  * `GET /reach/agents/:accountId/all/losing`: before "all of" is taken from an agent, who below it loses what
@@ -3138,13 +3163,28 @@ async function losing(
   const { context } = access;
   const { sql } = context;
   const path = await allPath(context, accountId);
-  requireMayTakeAll(access, accountId, path);
+  const caller = requireMayTakeAll(access, accountId, path);
   const all = AccessSetSql.selectAgentAll(sql, accountId);
   if (all === undefined)
-    return { role: null, givenAt: null, agents: [], next: null, known: true };
+    return {
+      role: null,
+      givenAt: null,
+      agents: [],
+      next: null,
+      by: null,
+      known: true,
+    };
+  const named = caller.kind !== "agent" && after === null;
   const known = AccessSetSql.pathless(sql, 0, 1).length === 0;
   const answer = { role: all.role, givenAt: all.givenAt };
-  if (path === null) return { ...answer, agents: [], next: null, known: false };
+  if (path === null)
+    return {
+      ...answer,
+      agents: [],
+      next: null,
+      by: named ? losingBy(context, accountId, []) : null,
+      known: false,
+    };
   if (after !== null && !(after > path && after.startsWith(path)))
     refuse(400, "contract", "Bad cursor");
   const rows = AccessSetSql.losingBelow(
@@ -3154,7 +3194,12 @@ async function losing(
     LOSING_PAGE,
     LOSING_COUNTED,
   );
-  const losers = rows.filter((r) => r.role !== null || r.repositories > 0);
+  const losers = rows
+    .map((r) => ({
+      ...r,
+      goes: JSON.parse(r.repoIds) as readonly number[],
+    }))
+    .filter((r) => r.role !== null || r.goes.length > 0);
   const ids = losers.map((r) => idsOf(r.path).at(-1) ?? 0);
   const names = new Map(
     DirectorySql.selectAccounts(sql, ids).map((a) => [a.accountId, a.login]),
@@ -3165,9 +3210,16 @@ async function losing(
       accountId: ids[i] ?? 0,
       login: names.get(ids[i] ?? 0) ?? null,
       role: r.role,
-      repositories: r.repositories,
+      repositories: r.goes.length,
     })),
     next: rows.length === LOSING_PAGE ? (rows.at(-1)?.path ?? null) : null,
+    by: named
+      ? losingBy(
+          context,
+          accountId,
+          losers.map((r) => r.goes),
+        )
+      : null,
     known,
   };
 }

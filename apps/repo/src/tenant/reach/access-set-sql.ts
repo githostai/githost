@@ -783,8 +783,8 @@ type LosingRow = {
   readonly path: string;
   /** Its own role on every repository; null for none. */
   readonly role: Reach.Role | null;
-  /** The repositories it has a row of its own on that goes, counted to `most`. */
-  readonly repositories: number;
+  /** The repositories it has a row of its own on that goes, at most `most`: a JSON array of ids. */
+  readonly repoIds: string;
 };
 
 /**
@@ -819,8 +819,8 @@ function losingBelow(
         step("below.p") +
         " FROM below WHERE below.p IS NOT NULL LIMIT ?3) " +
         "SELECT p AS path, (SELECT role FROM agent_all WHERE creator_path = p) AS role, " +
-        "(SELECT COUNT(*) FROM (SELECT 1 FROM access x WHERE x.creator_path = p AND NOT EXISTS " +
-        "(SELECT 1 FROM access o WHERE o.creator_path = ?4 AND o.repo_id = x.repo_id) LIMIT ?5)) AS repositories " +
+        "(SELECT json_group_array(repo_id) FROM (SELECT x.repo_id FROM access x WHERE x.creator_path = p AND NOT EXISTS " +
+        "(SELECT 1 FROM access o WHERE o.creator_path = ?4 AND o.repo_id = x.repo_id) LIMIT ?5)) AS repoIds " +
         "FROM below WHERE p IS NOT NULL",
       after ?? path,
       path + RANGE_END,
@@ -831,4 +831,20 @@ function losingBelow(
     .toArray();
 }
 
-export { losingBelow, sparedByOwn };
+/** The repositories an account has a row of its own on here, by name, at most `limit`, in no order. */
+function namesOfOwnRows(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ name: string }>(
+      "SELECT r.name FROM access a JOIN repos r ON r.repo_id = a.repo_id WHERE a.account_id = ? LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.name);
+}
+
+export { losingBelow, namesOfOwnRows, sparedByOwn };

@@ -421,6 +421,7 @@ describe("managing an organization's agents", () => {
         { accountId: 9, login: "acceptance/x", role: null, repositories: 2 },
       ],
       next: null,
+      by: null,
       known: true,
     };
     const w = fakeWorld({
@@ -447,6 +448,7 @@ describe("managing an organization's agents", () => {
       givenAt: null,
       agents: [],
       next: null,
+      by: null,
       known: true,
     };
     expect((await all("GET")).body).toMatchObject({

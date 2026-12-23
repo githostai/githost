@@ -6,7 +6,9 @@
 import type * as Agents from "@githost/auth/agents";
 import type { Role } from "@githost/lib/agent-roles";
 import { ROLES } from "@githost/lib/agent-roles";
+import type * as Tenant from "@githost/repo/tenant";
 import { startsOnWords } from "../runs-on.ts";
+import { names } from "./removal.ts";
 
 /** One thing it may or may not do. */
 export interface MaySentence {
@@ -179,6 +181,47 @@ export function mayDo(
             ),
             limits: on === null ? [] : [said(on.replace(/\.$/, ""))],
           },
+  };
+}
+
+/** Where the agents below lose a role, and how many do: one is named. */
+export interface LosesAt {
+  readonly where: string;
+  readonly words: string;
+}
+
+/** The question before an agent's role on every repository goes, in what it changes: what the agent keeps, and where those below lose a role. */
+export function takingWords(
+  taking: Tenant.Reach.LosingAnswer,
+  short: string,
+  owner: string,
+): { readonly keeps: string; readonly at: readonly LosesAt[] } {
+  const { agents, by } = taking;
+  const [only] = agents;
+  const one =
+    agents.length === 1 && taking.next === null ? (only?.login ?? null) : null;
+  const lose = (n: number): string =>
+    n > 1
+      ? `${String(n)} agents lose their role`
+      : `${one ?? "1 agent"} loses its role`;
+  const every = agents.filter((a) => a.role !== null).length;
+  const kept = (by?.keeps ?? []).map((name) => `${owner}/${name}`);
+  return {
+    keeps:
+      by === null
+        ? `${short} has a role only where it was added by name`
+        : kept.length === 0
+          ? `${short} has no role in any of ${owner}'s repositories`
+          : by.keepsMore
+            ? `${short} keeps its role only where it was added by name, in more than ${String(kept.length)} repositories`
+            : `${short} keeps its role only in ${names(kept)}`,
+    at: [
+      ...(every > 0 ? [{ where: "Every repository", words: lose(every) }] : []),
+      ...(by?.loses ?? []).map((l) => ({
+        where: `${owner}/${l.name}`,
+        words: lose(l.agents),
+      })),
+    ],
   };
 }
 
