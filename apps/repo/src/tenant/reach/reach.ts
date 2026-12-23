@@ -324,8 +324,8 @@ interface AgentKeyUses {
   readonly moreAccounts: boolean;
   /**
    * What the agent's organization gave the repositories the agent may write in, which it has only while it works
-   * there: those the reader may read, all on the first page. Null where that's for nobody to have: a person's agent,
-   * and a later page.
+   * there: those the reader may read, all on the first page. Null for a person's agent, on a later page, and where
+   * the organization's keys couldn't be asked.
    */
   readonly through: AgentKeysThrough | null;
   /** Those with any; a page may have none and still have a `next`. */

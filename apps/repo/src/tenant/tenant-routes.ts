@@ -433,7 +433,9 @@ const TENANT_ROUTES: readonly Route[] = [
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
-    rows: { read: 100, written: 0 },
+    // What its organization gave repositories is the most of it: each of up to 300 is ranked for the agent and for the
+    // reader, and named (30 rows each: 9,000 read for 300, by an agent with a role on every repository). A quarter more.
+    rows: { read: 11_400, written: 0 },
   },
   {
     aspect: "reach",
@@ -2237,8 +2239,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "An agent's or the Tenant's person's repositories, at the home (?accountId=&after=&limit=): the home's with the role it acts with (an agent's capped by the chain the home keeps), and its direct grants elsewhere with the role as granted, each with whether it's public and whether the reader changes that role there; `every`, an agent's role on every repository of the home's, new ones included (null: none). An agent's for the agent, anyone in that chain, or the Tenant's owners; a person's for anyone signed in, where anyone but the person and their agents sees only the home's they can see and the public ones elsewhere. Not what an org's membership reaches.",
-    // 887 read for a page of 50 in a home of 60, each ranked for the agent and for the reader. A quarter more.
-    rows: { read: 1_110, written: 0 },
+    // Up to 1,000 of the home's looked through (about 3 rows each: 3,126 for an agent with a role in a few of 1,000), and
+    // each of the page's ranked for the agent and for the reader (887 for a page of 50 of 60).
+    rows: { read: 4_500, written: 0 },
   },
   {
     aspect: "views",

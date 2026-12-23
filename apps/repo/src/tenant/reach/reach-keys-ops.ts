@@ -139,7 +139,14 @@ async function agentKeyUses(
     ),
     after > 0 || context.entity.kind === "User"
       ? null
-      : KeysClient.givenRepos(keys, { accountId: context.entity.tenantId }),
+      : KeysClient.givenRepos(keys, {
+          accountId: context.entity.tenantId,
+        }).catch((error: unknown) => {
+          // Null says they weren't asked, and the page then says it has any its organization gave a repository.
+          // The keys it was given by name still stand.
+          console.error("reach: an organization's keys weren't asked", error);
+          return null;
+        }),
   ]);
   const writes =
     toRepos === null

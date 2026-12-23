@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import type { Route } from "@githost/lib/route-table";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -324,6 +325,19 @@ describe("a person's key", () => {
     // Given to it by name as well, it has it everywhere: said once.
     await ok(at(ORG, "PUT", usersPath(key, agent), { ownerId: ORG }));
     await sendAll(ORG);
+    // Where the organization's keys can't say what they gave repositories, as during a deploy, the rest still comes.
+    const old = vi
+      .spyOn(KeysClient, "givenRepos")
+      .mockRejectedValue(
+        new HttpError({ status: 404, type: "not-found", message: "No route" }),
+      );
+    onTestFinished(() => {
+      old.mockRestore();
+    });
+    const partly = await ok(throughOf(agent));
+    old.mockRestore();
+    expect(partly.through).toBe(null);
+    expect(partly.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
     const both = await ok(throughOf(agent));
     expect(both.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
     expect(both.through?.keys).toEqual([]);
