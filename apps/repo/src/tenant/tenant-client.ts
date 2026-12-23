@@ -1437,6 +1437,8 @@ async function tenantPeopleByRole(
         query({
           repoId: q.repoId,
           role: q.role === undefined ? null : (q.role ?? "none"),
+          find: q.find ?? null,
+          everywhere: q.everywhere === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),

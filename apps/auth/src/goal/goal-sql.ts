@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/goal/0002-tables.sql";
+import heard0001 from "../../migrations/goal-heard/0001-heard.sql";
 import type * as Session from "../session/session.ts";
 import type * as Goal from "./goal.ts";
 import * as GoalJson from "./goal-json.ts";
@@ -10,6 +11,7 @@ import * as GoalJson from "./goal-json.ts";
 /** The goal aspect's migrations, spread into the Domain's list. Append only. */
 const goalMigrations: readonly Migration[] = [
   { aspect: "goal", version: 2, name: "tables", sql: migration0002 },
+  { aspect: "goal-heard", version: 1, name: "heard", sql: heard0001 },
 ];
 
 type GoalRow = {
@@ -24,10 +26,11 @@ type GoalRow = {
   acts: number;
   claim: string | null;
   lastCall: string | null;
+  heardAt: number | null;
 };
 
 const COLUMNS =
-  "sentence, body, issue, state, stateAt, setBy, setAt, version, acts, claim, lastCall";
+  "sentence, body, issue, state, stateAt, setBy, setAt, version, acts, claim, lastCall, heardAt";
 
 const valOf = (row: GoalRow): Goal.Val => ({
   ...row,
@@ -84,11 +87,11 @@ function set(
   const goal = valOf(
     sql
       .exec<GoalRow>(
-        "INSERT INTO Goal (accountId, sentence, body, issue, state, stateAt, setBy, setAt, version, acts) " +
-          "VALUES (?1, ?2, ?3, ?4, 'working', ?5, ?6, ?5, 1, 1) ON CONFLICT (accountId) DO UPDATE SET " +
+        "INSERT INTO Goal (accountId, sentence, body, issue, state, stateAt, setBy, setAt, version, acts, heardAt) " +
+          "VALUES (?1, ?2, ?3, ?4, 'working', ?5, ?6, ?5, 1, 1, 0) ON CONFLICT (accountId) DO UPDATE SET " +
           "sentence = excluded.sentence, body = excluded.body, issue = excluded.issue, state = 'working', " +
           "stateAt = excluded.stateAt, setBy = excluded.setBy, setAt = excluded.setAt, " +
-          "version = version + 1, acts = acts + 1, claim = NULL RETURNING " +
+          "version = version + 1, acts = acts + 1, claim = NULL, heardAt = 0 RETURNING " +
           COLUMNS,
         accountId,
         words.sentence,
@@ -106,7 +109,7 @@ function set(
   return goal;
 }
 
-/** The goal held moved to `state`, its claim as given; its act is the caller's to write. */
+/** The goal held moved to `state`, its claim as given: an agent that claims it has read it. Its act is the caller's to write. */
 function move(
   sql: SqlStorage,
   accountId: number,
@@ -117,7 +120,8 @@ function move(
   return valOf(
     sql
       .exec<GoalRow>(
-        "UPDATE Goal SET state = ?, stateAt = ?, claim = ?, acts = acts + 1 WHERE accountId = ? RETURNING " +
+        "UPDATE Goal SET state = ?1, stateAt = ?2, claim = ?3, acts = acts + 1, " +
+          "heardAt = CASE WHEN heardAt = 0 AND ?3 IS NOT NULL THEN ?2 ELSE heardAt END WHERE accountId = ?4 RETURNING " +
           COLUMNS,
         state,
         now,
@@ -126,6 +130,17 @@ function move(
       )
       .one(),
   );
+}
+
+/** The agent has read its goal as it is now: the first time it's said stands. Written only then. */
+function noteHeard(sql: SqlStorage, accountId: number, at: number): void {
+  sql
+    .exec(
+      "UPDATE Goal SET heardAt = ? WHERE accountId = ? AND heardAt = 0 RETURNING accountId",
+      at,
+      accountId,
+    )
+    .toArray();
 }
 
 /** The goal held is worked on, or idle: no act of anyone's, so none is written. */
@@ -300,6 +315,7 @@ export {
   selectActs,
   set,
   setState,
+  noteHeard,
   countNudge,
   forgetRests,
   selectRest,

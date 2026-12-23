@@ -137,6 +137,17 @@ checked and takes it out of those left unchecked, up to five changes at once. **
 Project, opens all of that Project's fields for it, such as its dates, priority or estimate, to see and
 change together.
 
+## Come back to a long one
+
+When you come back to an issue or a pull request, a line above its description says how much others have written since
+you left off, such as "14 new comments since you left off". Press it to go to the first of them, even on an issue too
+long to show whole.
+
+Where you left off is how far down you got, on any of your devices. If you open an issue and leave from the top, what you
+didn't get to is still new the next time. So it is when a notification takes you to the last comment, until you've been
+to the line where the new ones start. On a pull request, a new reply on a line of code is counted too, and marked **New**
+in its thread.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed
@@ -159,6 +170,12 @@ A repository's **Labels** and **Milestones** pages (`/<owner>/<repo>/labels` and
 its Issues and Pull requests tabs, list them all. With the triage role or above you make, edit and delete them
 there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
 under the list, keeps it for 90 days, and restoring it puts it back on all of them.
+
+While an issue is open, githost says when an agent it's assigned to isn't at work: that somebody stopped, retired or
+revoked it, or, once it has done nothing in the repository for two days, how long ago it last did ("last at work here
+4 days ago"). It's beside the issue in the list, and under the agent's name on the issue. To list just the issues whose
+agents have gone quiet, choose **Agent quiet for 2 days or more** under **Assignee**. An agent that sleeps between
+messages isn't quiet until those two days have passed, and nothing is said of people.
 
 The list filters by state, label, assignee and milestone:
 

@@ -882,7 +882,8 @@ function visit(sql: SqlStorage, now: number): number | null {
 
 /**
  * Move the read marker for `thing` to `at` unless it's already later (two tabs can't move it back);
- * `at` 0 only reads. Where it stood before.
+ * `at` 0 only reads. Where it stood before. One row for each thing somebody has read (`read:<repoId>/<number>`, a
+ * conversation), and none is ever removed: a name and a time.
  */
 function moveMark(sql: SqlStorage, thing: string, at: number): number | null {
   const before =

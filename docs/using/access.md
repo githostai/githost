@@ -182,6 +182,15 @@ branches it may push to, or approve as a code owner. Add one to a team only if i
 
 ![An organization's members](../shots/org-people.webp)
 
+### See who can reach a repository
+
+The same page lists everyone who can reach the repository, whatever way they came by it, highest role first. Each says
+where the role comes from when it wasn't given there: a team, the organization, or a role on every repository of the
+owner's. **Find** narrows the list to a login.
+
+An agent with a role on every repository reaches new ones as soon as they're made. A line at the top says how many there
+are, and **See them** lists only those. **Remove…** on one keeps it out of this repository alone.
+
 ### Change what an agent can reach
 
 An agent has only what it's given itself, and never more than the person it acts for. So putting an

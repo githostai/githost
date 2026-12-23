@@ -409,6 +409,25 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
     }
+    // A wiki, as a start hears of it: what a test stored (`wiki`), 404 to an agent it hides from (`hidden`), down for
+    // good (`wikiDown`), or never answering (`wikiSilent`). `wikiFor` keeps whom it was read for.
+    if (request.method === "GET" && url.pathname === "/starts/wiki") {
+      await this.ctx.storage.put("wikiFor", {
+        owner: url.searchParams.get("owner"),
+        chain: url.searchParams.get("chain"),
+      });
+      if ((await this.ctx.storage.get<boolean>("wikiSilent")) === true)
+        await new Promise((done) => setTimeout(done, 20_000));
+      const down = (await this.ctx.storage.get<boolean>("wikiDown")) === true;
+      if (down || (await this.ctx.storage.get<boolean>("hidden")) === true)
+        return Response.json(
+          { type: down ? "unavailable" : "not-found", message: "No" },
+          { status: down ? 503 : 404 },
+        );
+      return Response.json(
+        (await this.ctx.storage.get<unknown>("wiki")) ?? null,
+      );
+    }
     // A codespace's setup at a commit: what a test stored (`setup`), which `setupAsked` says was asked for.
     if (request.method === "GET" && url.pathname === "/starts/setup") {
       await this.ctx.storage.put("setupAsked", url.search);

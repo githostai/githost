@@ -1,7 +1,7 @@
 // What a delivery says others wrote, as the agent's account is told it (githost#157): the shape a wake has.
 import { describe, expect, it } from "vitest";
 import type { Taken } from "@githost/repo/inbox";
-import { wroteIn } from "../src/tools/asks-kit.ts";
+import { goalIn, wroteIn } from "../src/tools/asks-kit.ts";
 
 const SELF = 1_000_000_001;
 type Thread = Taken["threads"][number];
@@ -83,5 +83,36 @@ describe("wroteIn", () => {
     expect(all).toHaveLength(20);
     expect(all[0]).toEqual({ by: 3, at: 500, on: null });
     expect(all[1]?.at).toBe(29);
+  });
+});
+
+describe("goalIn", () => {
+  const line = (id: string | undefined, updatedAt: number, title: string) =>
+    on(1, {
+      repo: null,
+      reason: "goal",
+      subject: {
+        type: "Session",
+        title,
+        url: "/x",
+        ...(id === undefined ? {} : { id }),
+      },
+      updatedAt,
+    });
+
+  it("says when the newest change of its goal was made", () => {
+    expect(
+      goalIn([line("s1", 40, "Goal: Tides"), line("s2", 70, "Goal: Harbors")]),
+    ).toBe(70);
+  });
+
+  it("is null for a role, a look at the hour, and anything else", () => {
+    expect(
+      goalIn([
+        line(undefined, 40, "Role: lead"),
+        line("look:s1", 50, "Goal: Tides"),
+        on(12, {}),
+      ]),
+    ).toBeNull();
   });
 });
