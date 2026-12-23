@@ -7,7 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
-import { ASKS_PURPOSE, tellAsked } from "./asks-kit.ts";
+import { TAKEN_BACK, ASKS_PURPOSE, tellAsked } from "./asks-kit.ts";
 import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,
@@ -1701,7 +1701,7 @@ const comment: Tool = {
       asks: {
         type: "boolean",
         description:
-          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply: what you asked before still stands. False takes back what you asked here; say why. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
     },
     // Text too, unless it only settles a thread.
@@ -1732,8 +1732,8 @@ const comment: Tool = {
       );
     if (said === undefined && a["resolve"] !== true && images.length === 0)
       return badArguments("markdown is required");
-    const asks = a["asks"] === true;
-    if (asks && inReplyTo !== undefined)
+    const asks = typeof a["asks"] === "boolean" ? a["asks"] : undefined;
+    if (asks === true && inReplyTo !== undefined)
       return badArguments(
         "asks goes on a comment in the conversation, not an answer in a line's thread",
       );
@@ -1762,7 +1762,7 @@ const comment: Tool = {
     if (body === undefined) return badArguments("markdown is required");
     const mentioned = mentionsAmong(names, body, full);
     // Whom it waits for is whom it mentions: asking nobody, its page would say it waits for no one.
-    if (asks && (mentioned.mentions ?? []).length === 0)
+    if (asks === true && (mentioned.mentions ?? []).length === 0)
       return badArguments(
         "asks needs an @mention of whom you're asking: your page says you wait for them",
       );
@@ -1771,7 +1771,7 @@ const comment: Tool = {
         IssuesClient.commentOn(collab(ctx, token), repoId, number, {
           body,
           ...mentioned,
-          ...(asks ? { asks } : {}),
+          ...(asks === undefined ? {} : { asks }),
           sentId,
         }),
       ),
@@ -1779,7 +1779,7 @@ const comment: Tool = {
     const again = sentAgain(made, images.length > 0);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
-    if (asks) {
+    if (asks !== undefined) {
       const retired = new Set([...names.retired.values()].map((g) => g.id));
       await tellAsked(
         ctx,
@@ -1791,6 +1791,7 @@ const comment: Tool = {
             repoId,
             thing: "issue/" + String(number),
           })),
+        asks,
         made.createdAt,
       );
     }
@@ -1806,7 +1807,13 @@ const comment: Tool = {
         ...gone.fields,
         ...waiting.fields,
       },
-      "commented" + again.words + gone.words + waiting.words,
+      "commented" +
+        again.words +
+        gone.words +
+        waiting.words +
+        (asks === false && (mentioned.mentions ?? []).length > 0
+          ? TAKEN_BACK
+          : ""),
     );
   },
 };

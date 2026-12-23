@@ -9580,6 +9580,41 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("ends a question whose agent takes it back, and leaves anybody else's (githost#886)", async () => {
+    const name = await fresh("person");
+    const word = (v: number, from: number, answer?: string) => {
+      const d = on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        {
+          mention: "c-" + String(v),
+          ...(answer === undefined ? {} : { answer }),
+        },
+        { mention: "", ...(answer === undefined ? {} : { answer: "" }) },
+      );
+      return {
+        ...d,
+        actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      };
+    };
+    const asked = async () =>
+      (await ready(name)).groups.flatMap((g) => g.asks.map((a) => a.asks));
+    await deliver(name, word(10, A.agent, "e-10"));
+    expect(await asked()).toEqual([true]);
+    // Another agent takes back what it never asked here: this one still waits.
+    await deliver(name, word(11, A.orgAgent, "-"));
+    expect(await asked()).toEqual([true]);
+    await deliver(name, word(12, A.agent, "-"));
+    // The words that say so are still to be read, and wait on nobody.
+    expect(await asked()).toEqual([false]);
+    await settle(name);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await asked()).toEqual([]);
+  });
+
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
     const name = await fresh("person");
     const words = (n: number): string =>
@@ -9762,6 +9797,29 @@ describe("what's ready (GET /ready)", () => {
     expect((await ready(name)).groups[0]?.asks).toMatchObject([
       { kind: "assigned", asks: false },
     ]);
+    // The agent that asked has ended (githost#886): nothing waits on them, and what it wrote is still to be read. Asked by
+    // somebody else since, it stands.
+    const gone = (from: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at: Date.now() + fake.skew,
+          done: false,
+          gone: true,
+        },
+      );
+    await deliver(name, { ...comment(1, 28, true), actor: byMember });
+    await settle(name);
+    await gone(A.stranger);
+    expect(await all()).toMatchObject([{ asks: true }]);
+    await gone(A.member);
+    expect(await all()).toMatchObject([{ read: false, asks: false }]);
     // Asked again it stands again, until its author deletes it.
     await deliver(name, comment(1, 30, true));
     await readAll();

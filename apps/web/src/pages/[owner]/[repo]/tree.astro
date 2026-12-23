@@ -94,7 +94,7 @@ const head = newestOf(entryCommits);
     <div class="stack">
       {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}<ToPull repo={name} url={Astro.url} /></Flash>}
       <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={branches} tags={tags} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={refsRead?.capped} path={path}>
-        {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path !== "" ? path : "any file here"} />}
+        {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path} />}
         {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir={path} />}
         <CodeMenu quiet={repo.is_template} repo={name} branch={branchOr(current, repo.defaultBranch)} url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
       </RefBar>

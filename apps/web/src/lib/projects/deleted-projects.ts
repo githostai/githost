@@ -39,6 +39,8 @@ export interface DeletedProjectRow {
   readonly deletedAt: number;
   /** Who deleted it, by login; null once nobody has that account. */
   readonly deletedBy: string | null;
+  /** The login of the agent that made it; undefined where a person did. */
+  readonly madeBy: string | undefined;
   /** When it's gone for good. */
   readonly until: number;
 }
@@ -67,6 +69,7 @@ export async function deletedOf(
       title: p.title,
       deletedAt: p.deletedAt,
       deletedBy: p.deletedByLogin,
+      madeBy: p.makerLogin,
       until: p.deletedAt + RESTORE_WINDOW_MS,
     })),
     more: next !== undefined,

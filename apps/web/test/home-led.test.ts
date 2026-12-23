@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import {
+  goesOn,
   LED_SHOWN,
   leadWords,
   ledOf,
@@ -425,6 +426,7 @@ void test("one that says its goal is done waits for whoever may say so, as one t
           row(1, 90),
           row(2, 10, { ...claimed, mayCall: true }),
           row(3, 20, {
+            run: { ...row(3, 1).run, state: "asleep" },
             asks: {
               account: 1,
               at: 5,
@@ -482,4 +484,48 @@ void test("one githost has never started is told apart from one that's only quie
   assert.equal(unstarted({ statusWithheld: true }), false);
   assert.equal(one({})?.unstarted, false);
   assert.equal(one({ ...never, status: row(1, 5).status })?.unstarted, false);
+});
+
+void test("one that asked and goes on comes after those that have stopped for the answer, and before those that asked nothing (githost#157)", () => {
+  const asks = (at: number, on = "mention"): Listing.Listed["asks"] => ({
+    account: 7,
+    at,
+    on,
+    repoId: 1,
+    thing: "issue/1",
+    machine: null,
+    machineName: null,
+  });
+  const run = (over: Partial<Listing.Run>): Listing.Run => ({
+    ...row(1, 1).run,
+    ...over,
+  });
+  const { agents } = ledOf(
+    [
+      {
+        agents: [
+          row(1, 90),
+          row(2, 50, { asks: asks(10) }),
+          row(3, 50, { asks: asks(20), run: run({ resting: 30 }) }),
+          row(4, 50, { asks: asks(30), run: run({ state: "asleep" }) }),
+          // Its question is open in its session, so its turn has stopped in the middle.
+          row(5, 50, { asks: asks(40, "session") }),
+        ],
+        more: false,
+        quiet: 0,
+      },
+    ],
+    "ada",
+    7,
+  );
+  assert.deepEqual(
+    agents.map((a) => [a.agentId, goesOn(a)]),
+    [
+      [3, false],
+      [4, false],
+      [5, false],
+      [2, true],
+      [1, false],
+    ],
+  );
 });
