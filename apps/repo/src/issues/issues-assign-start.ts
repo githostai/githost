@@ -148,6 +148,7 @@ async function receiveAssignStart(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
       });
@@ -161,6 +162,7 @@ async function receiveAssignStart(
 const assignStartPolicies: Queue.Policies<AssignStartMessage> = {
   "issues/assign-start": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "An assignment of an agent, off the write that made it: the owner's and assigner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry; never throws.",
     // The directory 1, the queue 1.
     cost: 2,

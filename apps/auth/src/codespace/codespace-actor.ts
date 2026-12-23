@@ -51,6 +51,8 @@ interface CodespaceExpireMessage {
 /** Ask about the one that has waited longest, if it's due (codespace-told-ops.ts lookNext), then the next. */
 interface CodespaceLookMessage {
   readonly type: "codespace/look";
+  /** The one that couldn't be asked about: it's asked again by itself, so how long it has failed is its own. */
+  readonly id?: string | undefined;
 }
 
 /** Whom a save's notice is for: the owner of the codespace's repository, and which it is. */
@@ -80,6 +82,7 @@ type CodespaceMessage =
 const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   "codespace/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued as a codespace changes: how the owners of its repository know it's there and can stop it. One a message. What's left to tell is in CodespaceTold, so a lost message is queued again at the object's next request. The receiver never throws: a call that fails leaves its row to the next round, a minute on, so one organization that can't be reached holds up neither the others nor what its person presses.",
     // The repository's owner, and the owner before where it moved.
     cost: 2,
@@ -87,6 +90,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/ask": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued with what a person pressed: their codespace starts, stops or stands by only through this. What's asked is in CodespaceAsk, which is cleared only once its queue has it, so a lost message is asked again at the next. A repeat asks for the same again: where only the answer was lost, whether its agents may work there counts at the queue as chosen once more. The receiver never throws: a call that fails queues its own successor with backoff, so one codespace that can't be reached holds up no other.",
     // The codespace's queue: its settings and a start, then again without it where the month's limit refused.
     cost: 2,
@@ -94,6 +98,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/keep": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "Queued as a person's access to a codespace's repository ends: what they hadn't pushed goes back to the repository only through this, and the codespace isn't deleted until it has. What's to keep is in CodespaceKeep, which is cleared only when it's kept. The receiver never throws: one that can't be asked queues its own successor with backoff, and each ask queues a look for when its credential runs out, which asks again if no answer came.",
     // The codespace's queue.
     cost: 1,
@@ -101,6 +106,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/save-notice": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued as a codespace's work is kept in its repository, or as it couldn't be, two days before it goes, and as it goes: how the repository's owners hear of it, who can act while its disk is there. The message carries the whole notice, since a deleted codespace's rows are gone. The receiver never throws: a call that fails queues its own successor with backoff, and an owner that's gone or refuses it ends it.",
     // The repository's name, twice where a copy of the directory hasn't heard of it, and the owner's Account.
     cost: 3,
@@ -108,6 +114,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/expire": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A codespace nobody uses keeps a disk githost pays for, and its page says when it goes. One a message; the next is queued for when it's due, read again from the rows each time. One that goes because its person's access ended is asked about once more first, and left some minutes when that can't be asked. The receiver never throws.",
     // The repository, then its owner's rule.
     cost: 2,
@@ -115,6 +122,7 @@ const codespacePolicies: Queue.Policies<CodespaceMessage> = {
   },
   "codespace/look": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "How a codespace shuts, or opens again, where nobody could tell this object that its person's access to the repository changed. When each is next asked about is in Codespace.lookAt, so a lost message is queued again as the object's next alarm ends, or its machine says anything. The receiver never throws: one that can't be asked waits some minutes, and holds up no other.",
     // The repository, then its owner's rule.
     cost: 2,
@@ -146,7 +154,11 @@ function queueAsk(
       id,
       ...(attempt === undefined ? {} : { attempt }),
     },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled },
+    {
+      priority: Queue.PRIORITY_FOREGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
   );
 }
 
@@ -159,6 +171,7 @@ function queueKeep(
   id: string,
   scheduled: number,
   attempt?: number,
+  failing?: true,
 ): void {
   QueueSql.enqueue<CodespaceMessage>(
     sql,
@@ -167,7 +180,7 @@ function queueKeep(
       id,
       ...(attempt === undefined ? {} : { attempt }),
     },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled, failing },
   );
 }
 
@@ -188,18 +201,22 @@ function queueSaveNotice(
       notice,
       ...(attempt === undefined ? {} : { attempt }),
     },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled,
+      failing: attempt === undefined ? undefined : true,
+    },
   );
 }
 
 /** Wake for the next to be deleted or told of, if one is asleep. One waiting for a later time is brought forward. */
-function queueExpiry(sql: SqlStorage): void {
+function queueExpiry(sql: SqlStorage, failing?: true): void {
   const scheduled = CodespaceSql.nextExpiry(sql);
   if (scheduled !== null)
     QueueSql.ensure<CodespaceMessage>(
       sql,
       { type: "codespace/expire" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled, failing },
     );
 }
 
@@ -230,10 +247,12 @@ function queueRound(
   sql: SqlStorage,
   message: CodespaceTellMessage,
   scheduled: number,
+  failing?: true | "still",
 ): void {
   QueueSql.ensure<CodespaceMessage>(sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled,
+    failing,
   });
 }
 
@@ -261,12 +280,14 @@ async function tellNext(
       sql,
       { type: "codespace/tell", after, ...(failed ? { failed } : {}) },
       Date.now(),
+      failed ? true : "still",
     );
   else if (CodespaceSql.selectUntold(sql, 1).length > 0)
     queueRound(
       sql,
       { type: "codespace/tell" },
       Date.now() + (failed ? TELL_AGAIN_MS : 0),
+      failed,
     );
 }
 
@@ -294,6 +315,7 @@ async function receiveCodespaceMessage(
       const attempt = message.attempt ?? 0;
       const now = Date.now();
       let next: number;
+      let failing: true | undefined;
       try {
         const endsAt = await CodespaceKeepOps.ask(context, message.id, now);
         if (endsAt === undefined) return;
@@ -304,8 +326,9 @@ async function receiveCodespaceMessage(
       } catch (error) {
         console.error("codespace/keep: asking", message.id, error);
         next = now + Runner.removedRetryMs(attempt);
+        failing = true;
       }
-      queueKeep(context.sql, message.id, next, attempt + 1);
+      queueKeep(context.sql, message.id, next, attempt + 1, failing);
       return;
     }
     case "codespace/save-notice": {
@@ -340,7 +363,24 @@ async function receiveCodespaceMessage(
       await CodespaceActOps.expire(context, Date.now());
       return;
     case "codespace/look":
-      await CodespaceToldOps.lookNext(context, Date.now());
+      {
+        const now = Date.now();
+        const unasked = await CodespaceToldOps.lookNext(
+          context,
+          now,
+          message.id,
+        );
+        if (unasked !== undefined)
+          QueueSql.enqueue<CodespaceMessage>(
+            context.sql,
+            { type: "codespace/look", id: unasked },
+            {
+              priority: Queue.PRIORITY_BACKGROUND,
+              scheduled: now + CodespaceToldOps.LOOK_AGAIN_MS,
+              failing: true,
+            },
+          );
+      }
       queueLook(context.sql);
   }
 }

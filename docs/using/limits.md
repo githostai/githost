@@ -53,7 +53,8 @@ You can always hold yourself to less, and never raise theirs. No agent can chang
   committed included, and it sleeps.
 - **When the month turns, or the limit is raised,** agents carry on by themselves, with their memory. A
   codespace waits for you to open it. Near the new limit, and at it, you're told again: at once, if it's set there
-  already.
+  already. Otherwise the notification you had says how it stands now, and leaves
+  [Ready for you](notifications.md) by itself.
 - **To go on before then,** start the agent on a computer of your own.
 
 The month is the calendar month in UTC. The API has [your own limit and what was

@@ -93,12 +93,14 @@ async function receiveForgetMessage(
   QueueSql.enqueue<ForgetMessage>(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: Date.now() + AGAIN_MS,
+    failing: true,
   });
 }
 
 const forgetPolicies: Queue.Policies<ForgetMessage> = {
   "boot/forget": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A retired agent's saved folder is deleted by nothing else. Queued so it's off the request path.",
     // The forget; and, for one that was up, its last minutes and its place back.
     cost: 3,

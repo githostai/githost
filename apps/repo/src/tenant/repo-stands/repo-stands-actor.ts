@@ -28,6 +28,7 @@ const PAGE = 50;
 const repoStandsPolicies: Queue.Policies<RepoStandsMessage> = {
   "repo/stands": {
     kind: "must-not-be-lost",
+    ifStuck: "running",
     why: "Agents working in a deleted repository go on spending on work that can't be saved there, and once it's restored nothing else starts them again. Queued because any number may have a role on it, and the deletion shouldn't wait for them. A send that fails throws, and the drain tries it again.",
     cost: 1,
     // A page off each of two indexes, the listing's row, and the next page's message.

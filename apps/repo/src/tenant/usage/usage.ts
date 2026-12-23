@@ -175,8 +175,6 @@ interface DeletionFacts {
   readonly stopping: number;
   /** Its agents' budget not yet spent, micro-dollars. */
   readonly budgetLeft: number;
-  /** A paid plan's name for people, which deleting ends; null on a free plan or none. */
-  readonly paidPlan: string | null;
 }
 
 interface UsageAnswer {

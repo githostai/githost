@@ -1337,10 +1337,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name.",
-    // The repositories' count, the agents' counts as one row, and GET /usage's limits and meters
-    // (up to RELEASE (10) expired reservations released, usage/expired queued past them).
-    rows: { read: 40, written: 20 },
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, and their budget not yet spent.",
+    // The repositories' count, and the agents' counts as one row.
+    rows: { read: 40, written: 0 },
   },
   // projects (GitHub's Projects: src/projects)
   {
@@ -1561,13 +1560,13 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "Block them (the account itself, or an owner of the organization; never an organization, which the front refuses). 422 `has-standing` for a member or someone with a direct role here, which is taken away first; 422 for this account itself or past 1,000. Their pending invitations here are withdrawn in the same act, each repository asking hears it at once, and it's audited. Again, nothing changes. 204.",
+      "Block them (the account itself, or an owner of the organization; never an organization, which the front refuses). 422 `has-standing` for a member or someone with a direct role here, which is taken away first; 422 for this account itself or past 1,000. Their pending invitations here are withdrawn and their roles on deleted repositories taken away in the same act, each repository asking hears it at once, and it's audited. Again, nothing changes. 204.",
     // Their standing (a member row, any direct grant), the count, the row and its audit entry, their invitations
-    // (at most one to the org and one per repository, each removed and its home told: 10 read, 9 written), and the
-    // askers told (reach-askers' bound).
+    // (at most one to the org and one per repository, each removed and its home told: 10 read, 9 written), a page of
+    // their roles on deleted repositories (reach/blocked-roles' bound), and the askers told (reach-askers' bound).
     rows: {
-      read: 1_100 + 10 * MAX_INVITATIONS,
-      written: 60 + 9 * MAX_INVITATIONS,
+      read: 1_700 + 10 * MAX_INVITATIONS,
+      written: 510 + 9 * MAX_INVITATIONS,
     },
   },
   {
@@ -1932,7 +1931,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["repo"], "reads")],
     subrequests: 1,
     summary:
-      "One page ranked for the reader (?kind=&cursor=&limit=), scanning ≤2,000 rows, with the reader's (sig, epoch).",
+      "One page ranked for the reader (?kind=&cursor=&limit=; events also ?kinds=, comma-separated, at most 20), scanning ≤2,000 rows, with the reader's (sig, epoch).",
     // Its costliest kind is one actor's events, read as GET /feed/events does. Reviews (and waiting) are
     // the same ReviewsOps.list as GET /reviews, at most REVIEWS_PAGE_READ, and repositories read as the
     // directory's own routes do.

@@ -7,6 +7,9 @@
 /** Statuses a test set, by subscription id. */
 const statuses = new Map<string, string>();
 
+/** Subscriptions asked not to renew. */
+const ending = new Set<string>();
+
 /** stripe.test's answer; undefined for any other host. */
 async function fakeStripe(request: Request): Promise<Response | undefined> {
   const url = new URL(request.url);
@@ -60,15 +63,20 @@ async function fakeStripe(request: Request): Promise<Response | undefined> {
     });
   }
   const sub = /^\/v1\/subscriptions\/sub_([a-z_]+)_(\d+)$/.exec(url.pathname);
-  if (request.method === "GET" && sub !== null) {
+  if (sub !== null) {
     const [, named, accountId] = sub;
     const id = "sub_" + String(named) + "_" + String(accountId);
+    if (request.method === "DELETE") statuses.set(id, "canceled");
+    if (request.method === "POST") {
+      const form = new URLSearchParams(await request.text());
+      if (form.get("cancel_at_period_end") === "true") ending.add(id);
+    }
     return Response.json({
       id,
       customer: "cus_" + String(accountId),
       status: statuses.get(id) ?? named,
       metadata: { githost_account_id: String(accountId) },
-      cancel_at_period_end: false,
+      cancel_at_period_end: ending.has(id),
       created: 1_700_000_000,
       items: {
         data: [

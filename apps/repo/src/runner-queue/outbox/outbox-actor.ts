@@ -66,12 +66,21 @@ const FIRST_MS = 2_000;
 const MAX_MS = 600_000;
 
 /** Queue a send unless one is queued already (the mark), in the caller's transaction. */
-function queueSend(context: Ctx.Context, now: number, delayMs = 0): void {
+function queueSend(
+  context: Ctx.Context,
+  now: number,
+  delayMs = 0,
+  failing?: true,
+): void {
   if (OutboxSql.markSend(context.sql))
     QueueSql.enqueue<OutboxMessage>(
       context.sql,
       { type: "outbox/send" },
-      { priority: Queue.PRIORITY_FOREGROUND, scheduled: now + delayMs },
+      {
+        priority: Queue.PRIORITY_FOREGROUND,
+        scheduled: now + delayMs,
+        failing,
+      },
     );
 }
 
@@ -149,6 +158,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
       context,
       Date.now(),
       Math.min(MAX_MS, FIRST_MS * 2 ** (failures - 1)),
+      true,
     );
     return;
   }
@@ -169,6 +179,7 @@ async function receiveOutboxMessage(
 const outboxPolicies: Queue.Policies<OutboxMessage> = {
   "outbox/send": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A move never told leaves the agent's Account showing the wrong state. Queued so sends run one at a time, in seq order, off the request path.",
     cost: 1,
     rows: { read: 30, written: 9 },

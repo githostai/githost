@@ -98,6 +98,7 @@ async function receiveSaidMessage(
     QueueSql.ensure<SaidMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + RETRY_MS,
+      failing: true,
     });
     return;
   }
@@ -111,6 +112,7 @@ async function receiveSaidMessage(
 const saidPolicies: Queue.Policies<SaidMessage> = {
   "said/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Where a computer is picked would go on saying nobody is signed in there, or not say it.",
     cost: 1,
     rows: { read: 30, written: 9 },

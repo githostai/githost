@@ -166,29 +166,41 @@ const LOOK_AGAIN_MS = 10 * 60_000;
 
 /**
  * Whether one that's to be deleted since its person's access ended still goes: asked once more (2 calls), so what
- * nobody told this object costs them nothing. One that can't be asked about is left for LOOK_AGAIN_MS.
+ * nobody told this object costs them nothing. One that can't be asked about is left for LOOK_AGAIN_MS: undefined.
  */
 async function goesStill(
   context: Account.Context,
   c: Codespace.Val,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   try {
     return !(await askAccess(context, c, crypto.randomUUID()));
   } catch (error) {
     console.error("codespace/expire: asking", c.id, error);
     CodespaceSql.postpone(context.sql, c, Date.now() + LOOK_AGAIN_MS);
-    return false;
+    return undefined;
   }
 }
 
-/** Ask about the one that has waited longest, if it's due (2 calls). Never throws. */
-async function lookNext(context: Account.Context, now: number): Promise<void> {
-  const c = CodespaceSql.takeLook(context.sql, now, now + LOOK_AGAIN_MS);
-  if (c === undefined) return;
+/**
+ * Ask about the one that has waited longest, if it's due, or about `id` alone, which couldn't be asked about
+ * before (2 calls). Never throws: the one that couldn't be asked about, if so.
+ */
+async function lookNext(
+  context: Account.Context,
+  now: number,
+  id?: string,
+): Promise<string | undefined> {
+  const c =
+    id === undefined
+      ? CodespaceSql.takeLook(context.sql, now, now + LOOK_AGAIN_MS)
+      : CodespaceSql.selectById(context.sql, id);
+  if (c === undefined) return undefined;
   try {
     await askAccess(context, c, crypto.randomUUID());
+    return undefined;
   } catch (error) {
     console.error("codespace/look: asking", c.id, error);
+    return c.id;
   }
 }
 
@@ -217,4 +229,13 @@ async function look(access: Account.ContextAccess, id: string): Promise<void> {
   await askAccess(context, c, rid);
 }
 
-export { askAccess, askUse, goesStill, look, lookNext, tell, tenantAs };
+export {
+  LOOK_AGAIN_MS,
+  askAccess,
+  askUse,
+  goesStill,
+  look,
+  lookNext,
+  tell,
+  tenantAs,
+};

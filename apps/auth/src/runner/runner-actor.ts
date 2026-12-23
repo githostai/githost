@@ -8,6 +8,7 @@
 //   then (githost#549). Queued with the computer, and again whenever its end comes earlier.
 // - runner/added-by: whoever added computers here may no longer add one (they left the organization,
 //   aren't its owner, or their account ended); what they added ends, a page a step.
+// - runner/org-gone: this organization was deleted; its computers are removed, a page a step.
 // - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
 //   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
 // - runner/adder-gone-org: one of those organizations that couldn't be told, told again by itself.
@@ -40,6 +41,11 @@ interface RunnerAddedByMessage {
   readonly at: number;
 }
 
+/** End this deleted organization's computers, a page; queued again while there may be more. */
+interface RunnerOrgGoneMessage {
+  readonly type: "runner/org-gone";
+}
+
 /**
  * Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`;
  * `again`: the walk's second time round, which queues no third.
@@ -63,12 +69,14 @@ type RunnerMessage =
   | RunnerRemovedMessage
   | RunnerEndsMessage
   | RunnerAddedByMessage
+  | RunnerOrgGoneMessage
   | RunnerAdderGoneMessage
   | RunnerAdderGoneOrgMessage;
 
 const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/removed": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with the revoke of a runner's row: the row stops its credential, but only its RunnerQueue's revoke closes the socket the computer may still hold and stops the queue handing it jobs, and the computer can't ask for that itself once its credential is refused. api and web revoke the queue right after the row, and this is what still does it when they don't. The receiver never throws: a revoke that fails queues its own successor with backoff until the queue has it, since it's idempotent there; a queue that isn't there (404) has nothing to close.",
     cost: 1,
     // The account and the runner's row read; a failed revoke's successor queued.
@@ -76,6 +84,7 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/ends": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "A computer added with a person's token stops at its end at every verify, but only its removal closes the socket it may hold and ends the sessions running there, so the removal at its end mustn't be lost. Synchronous and idempotent: a computer already removed, or whose end isn't due, is left.",
     cost: 0,
     // The account and the runner's row read; the row revoked, with its index entries, its audit entry and
@@ -84,14 +93,24 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/added-by": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Whoever added these computers may no longer add one here, so what they added mustn't go on taking this account's work. A page of them a step, each removed through revokeRow, as any removal is; the next page is queued while there may be more. Idempotent: a removed computer isn't found again.",
     cost: 0,
     // A page (Runner.ENDED_PAGE, 20) of computers, each revoked with its audit entry and queued close, and
     // the next page queued: 31 R, 29 W for two (token-computers.test.ts), so 310 and 290 for a page, and a fifth more.
     rows: { read: 380, written: 350 },
   },
+  "runner/org-gone": {
+    kind: "must-not-be-lost",
+    ifStuck: "access",
+    why: "Queued with the organization's deletion: nobody can reach its computers' page from then on, so nothing else would remove them, and each would keep a credential that works again if the organization were restored. A page a step, each removed through revokeRow, as any removal is; the next page is queued while there may be more. Idempotent: a removed computer isn't found again, and it does nothing once the organization is restored.",
+    cost: 0,
+    // As runner/added-by's page, and the mark read: 31 R, 24 W for two (token-computers.test.ts).
+    rows: { read: 384, written: 350 },
+  },
   "runner/adder-gone": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. An organization that can't be told is gone past and told by itself (runner/adder-gone-org), so it holds up no other; a page that can't be read is read again 30 s later, from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
     cost: RunnerOps.ADDER_GONE_COST,
     // The account read; the next page queued, and a message for each organization that failed.
@@ -99,6 +118,7 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
   },
   "runner/adder-gone-org": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "One organization runner/adder-gone couldn't tell, told by itself so the rest weren't held up. Lost, the computers the person added there go on taking work after they've lost their standing. The receiver never throws: a failure queues its own successor with backoff, up to 10 minutes apart, until the organization has it; telling it twice changes nothing.",
     cost: 1,
     // The account read; a failure's successor queued.
@@ -120,6 +140,9 @@ async function receiveRunnerMessage(
     case "runner/added-by":
       RunnerOps.endAddedByStep(access.context, message, Date.now());
       return;
+    case "runner/org-gone":
+      RunnerOps.endWithOrgStep(access.context, Date.now());
+      return;
     case "runner/adder-gone":
       await RunnerOps.adderGoneStep(access.context, message);
       return;
@@ -136,5 +159,6 @@ export type {
   RunnerRemovedMessage as RemovedMessage,
   RunnerEndsMessage as EndsMessage,
   RunnerAddedByMessage as AddedByMessage,
+  RunnerOrgGoneMessage as OrgGoneMessage,
 };
 export { runnerPolicies as policies, receiveRunnerMessage as receive };

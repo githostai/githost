@@ -14368,6 +14368,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    // A codespace's: none is on Windows.
+    #[cfg(unix)]
     #[test]
     fn a_folder_an_agent_left_opens_for_its_codespaces_person_and_as_them() {
         let home = std::env::temp_dir().join(format!("githostd-left-{}", std::process::id()));
@@ -14982,6 +14984,8 @@ mod tests {
 
     const KEPT_LINE: &str = "{\"type\":\"mode\"}\n";
 
+    // Kept by githost's own machines: none is on Windows.
+    #[cfg(unix)]
     #[test]
     fn what_stays_of_a_conversation_is_kept_with_it_and_read_first() {
         for more in [json!({}), json!({ "files_of": "s0" })] {

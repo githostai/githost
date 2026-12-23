@@ -97,16 +97,21 @@ interface SettleMessage {
  * Settle at `at`, or sooner if one already waits for an earlier time. The slots say when each is due,
  * so one message waits for the earliest, and each run queues the next.
  */
-function settleAt(sql: Ctx.Context["sql"], at: number): void {
+function settleAt(
+  sql: Ctx.Context["sql"],
+  at: number,
+  failing?: true | "still",
+): void {
   QueueSql.ensure<SettleMessage>(
     sql,
     { type: "slots/settle" },
-    { priority: PRIORITY_FOREGROUND, scheduled: at },
+    { priority: PRIORITY_FOREGROUND, scheduled: at, failing },
   );
 }
 
 const settlePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "untold",
   why:
     "A slot that never settles is a notification never shown or taken, and a quiet principal may get " +
     "no later cause for days. Scheduled: it runs at the earliest slot's deadline. A failed readability " +
@@ -1697,7 +1702,10 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         ? SlotsSql.nextWaitEnd(sql, t)
         : null;
     const at = Math.min(next ?? Infinity, wait ?? Infinity);
-    if (at !== Infinity) settleAt(sql, Math.max(at, t));
+    if (at === Infinity) return;
+    // A turn that asked no Tenant says nothing of whether the one that didn't answer does now.
+    const asked = turn === undefined ? "still" : undefined;
+    settleAt(sql, Math.max(at, t), turn?.roles === "failed" ? true : asked);
   });
 }
 

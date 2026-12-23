@@ -104,6 +104,7 @@ function receiveUntakenMessage(
 const untakenPolicies: Queue.Policies<UntakenMessage> = {
   "jobs/untaken": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A start on a computer that never takes it stays `starting` with nobody told: nothing else ends it.",
     cost: 0,
     // Nearly always the job was taken, and it reads 2. One that fails a start also prunes as any

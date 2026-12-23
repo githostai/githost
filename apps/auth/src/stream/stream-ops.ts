@@ -194,7 +194,11 @@ function scheduleDelivery(
   QueueSql.ensure(
     context.sql,
     { type: "stream/deliver", attempt },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: dueAt },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled: dueAt,
+      failing: attempt > 0 ? true : undefined,
+    },
   );
 }
 
@@ -218,6 +222,7 @@ function askStartOver(
           ? now
           : now +
             Math.min(RETRY_BASE_MS * 2 ** (attempt - 1), STANDING_RETRY_CAP_MS),
+      failing: attempt > 0 ? true : undefined,
     },
   );
 }

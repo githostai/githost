@@ -148,7 +148,7 @@ async function step(
     storage.transactionSync(() => {
       const tries = CiPlansSql.countTry(sql, runId);
       if (tries <= MAX_TRIES)
-        CiPlansSql.armStep(sql, runId, now + retryDelay(tries));
+        CiPlansSql.armStep(sql, runId, now + retryDelay(tries), true);
       else {
         countItems(jobs.length);
         CiJobsOps.failRun(access, runId, { title: NOT_PLANNED, why }, now);

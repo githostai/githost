@@ -37,7 +37,11 @@ function queue(sql: SqlStorage, at: number, attempt = 0): void {
     QueueSql.ensure(
       sql,
       { type: "audit/deliver", attempt },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: at,
+        failing: attempt > 0 ? true : undefined,
+      },
     );
 }
 
@@ -105,6 +109,7 @@ async function receiveAuditMessage(
 const auditPolicies: Queue.Policies<AuditMessage> = {
   "audit/deliver": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "The copies wait in audit_out until the home Tenant has them, and nothing else sends them. The receiver never throws: a failed call queues its own successor with backoff. Sent twice, the Tenant keeps one.",
     // The Tenant's one call.
     cost: 1,

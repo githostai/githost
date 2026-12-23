@@ -38,6 +38,7 @@ const RETRY_MS = 60_000;
 
 const sendPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "untold",
   why:
     "Whether an agent heard a comment that mentioned it is kept only by this: lost, its author " +
     "reads it as never heard. A repository that doesn't answer is asked again after RETRY_MS; one " +
@@ -127,6 +128,7 @@ async function send(
   );
   if (batch === null) return;
   let next = now;
+  let failing: true | undefined;
   const heard = batch.rows.flatMap((r) =>
     r.heard === undefined ? [] : [r.heard],
   );
@@ -148,6 +150,7 @@ async function send(
     } else {
       console.warn("inbox mentions: a repository didn't answer", error);
       next = now + RETRY_MS;
+      failing = true;
     }
   }
   storage.transactionSync(() => {
@@ -158,6 +161,7 @@ async function send(
         next,
         SUCCESSOR,
         sendMessage(SUCCESSOR),
+        failing,
       );
   });
 }

@@ -158,6 +158,7 @@ async function receiveLanded(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: againAt(m.attempt),
+            failing: true,
           },
         );
         QueueSql.finish(sql);
@@ -185,6 +186,7 @@ async function receiveLanded(
 const landedPolicies: Queue.Policies<LandedMessage> = {
   "pushhooks/landed": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A register.ts put in place that names agents to start: whether each could start now, asked of their owners' homes, and one notice to whoever landed it when one couldn't. Schedules its own retry; never throws.",
     // The directory 1, each owner's home ≤ 3 (PushHooksStartable.MAX_HOMES).
     cost: 4,

@@ -198,11 +198,15 @@ const describe = (e: unknown): string =>
 async function receiveRepoDelete(context: Repo.Context): Promise<void> {
   const job = RepoSql.selectDeletion(context.sql);
   if (job === undefined) return;
-  const again = (delayMs: number): void => {
+  const again = (delayMs: number, failing?: true): void => {
     QueueSql.enqueue(
       context.sql,
       { type: "repo/delete" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: Date.now() + delayMs },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now() + delayMs,
+        failing,
+      },
     );
   };
   /** Look again later, since the purge waits for `what`. */
@@ -312,7 +316,7 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     console.warn(
       `repo/delete r${String(job.repoId)}: ${describe(error)} (failure ${String(failures)})`,
     );
-    again(sagaBackoff(failures));
+    again(sagaBackoff(failures), true);
     await tellWaiting(context, job, ON_FAILURE, Date.now());
     return;
   }
@@ -380,6 +384,7 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + sagaBackoff(failures),
+        failing: true,
       },
     );
   }
@@ -473,6 +478,7 @@ async function receiveRepoTransfer(
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + sagaBackoff(failures),
+      failing: true,
     });
   }
 }
@@ -538,6 +544,7 @@ async function receiveRepoMessage(
 const repoPolicies: Queue.Policies<RepoMessage> = {
   "repo/beacon-purge": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Lost, a repository made private stays \"public\" in the beacon's tiers until its max-age runs out. Queued so a refused purge (the account's purge rate) retries after the change commits, without holding the request.",
     cost: 1,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
@@ -545,6 +552,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers (2). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
     cost: 11 + MAX_OPEN_IMPORTS,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
@@ -552,6 +560,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/purge": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "The window's end: lost, a deleted repository is never purged, its name held and its storage kept forever.",
     cost: 0,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
@@ -559,6 +568,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/recovered": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A repository recovered to a moment before, whose recovery never said so: until its streams start over, its owner's Tenant and everyone's inbox take what it says next for what they had already. The next delivery finds it again.",
     cost: 1,
     // As POST /pitr/ended, but for what was carried over the recovery: nobody did.
@@ -566,6 +576,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/restore": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A restored repository whose directory row stays deleted can't be found by name, and its payer's reservation never becomes its slot.",
     cost: 2,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
@@ -573,6 +584,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/transfer": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "Usage counted at both payers until it settles: losing it over-counts the old payer forever. Ordered after the move's transaction.",
     // Its keys' home told, the old payer settled, the directory's row moved and the new payer settled.
     cost: 4,

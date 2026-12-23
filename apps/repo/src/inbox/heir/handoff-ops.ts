@@ -37,6 +37,7 @@ interface HandoffMessage {
 
 const handoffPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "untold",
   why:
     "Whoever wrote to the agent believes it was heard, and nothing else would ever pass it on. Queued " +
     "because it's a page at a time. A failed call is tried again with a backoff, and never thrown; the " +
@@ -64,6 +65,7 @@ function arm(
         (failed === 0
           ? 0
           : Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_CAP_MS)),
+      failing: failed > 0 ? true : undefined,
     },
   );
 }

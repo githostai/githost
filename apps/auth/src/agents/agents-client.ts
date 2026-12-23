@@ -360,6 +360,15 @@ async function rechainAgent(
   return response.json<Agents.RechainAnswer>();
 }
 
+/** `POST /tree/below`: an agent below one somebody took over says it stopped (auth `tree`, for the one below). */
+async function stoppedBelow(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Agents.BelowBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/tree/below", { json: body });
+}
+
 /** `POST /tree/children/:id/reassign`: a creator hands a child to another of its own (202). */
 async function reassignAgent(
   access: Client.AccountAccess,
@@ -425,6 +434,7 @@ export {
   revokeAccount,
   markAgentListed,
   rechainAgent,
+  stoppedBelow,
   replaceAgentTokens,
   restoreAgent,
   makePlaceholder,

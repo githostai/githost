@@ -96,7 +96,11 @@ function again(context: Repo.Context, m: EventMessage): void {
     QueueSql.enqueue<EventMessage>(
       sql,
       { ...m, attempt: m.attempt + 1 },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: againAt(m.attempt) },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: againAt(m.attempt),
+        failing: true,
+      },
     );
     QueueSql.finish(sql);
   });
@@ -728,6 +732,7 @@ const KEY_CHARS = 100;
 const eventPolicies: Queue.Policies<EventMessage> = {
   "pushhooks/event": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "register.ts's hooks' reaction to one event, off the write that made it: the webhook's body for it, a push's changed paths, and the leaf's /event; then each hook's run, with what it asked for queued as its own message. Records a failure on the hook's runs and schedules its own retry; never throws.",
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
     // `work: true`, when there's work), the leaf 1.

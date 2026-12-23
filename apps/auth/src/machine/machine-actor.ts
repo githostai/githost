@@ -34,6 +34,7 @@ type MachineMessage = MachineAskMessage;
 const machinePolicies: Queue.Policies<MachineMessage> = {
   "machine/ask": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Asks a person about a computer's transcripts where they look for what's asked of them, or takes the question back once it's answered. Lost, the question goes unseen and nothing uploads from that computer, or an answered one goes on asking. One delivery, idempotent by its event; an Inbox that's gone (404, 410) is let go.",
     cost: 1,
     rows: { read: 1, written: 1 },

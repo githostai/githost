@@ -25,11 +25,11 @@ interface SendMessage {
 }
 
 /** Send at `at`, or sooner if a send already waits: the outbox says what there is to carry. */
-function sendAt(sql: Ctx.Context["sql"], at: number): void {
+function sendAt(sql: Ctx.Context["sql"], at: number, failing?: true): void {
   QueueSql.ensure<SendMessage>(
     sql,
     { type: "timeline/send" },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at, failing },
   );
 }
 
@@ -43,6 +43,7 @@ const RETRY_MS = 60_000;
 
 const sendPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "tidying",
   why:
     "A message is kept in its agents' timelines only by this: lost, a supervisor reads a " +
     "conversation with a gap in it. A home that doesn't answer, or refuses for now, is asked again " +
@@ -142,6 +143,7 @@ async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   if (batch === null) return;
   // What's written while this runs queues its own send.
   let next = batch.more ? now : undefined;
+  let failing: true | undefined;
   const messages = batch.rows.flatMap((r) =>
     r.out?.kind === "message" ? [r.out.recorded] : [],
   );
@@ -174,9 +176,10 @@ async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
     } else {
       console.warn("inbox timeline: a home didn't answer", error);
       next = now + RETRY_MS;
+      failing = true;
     }
   }
-  if (next !== undefined) sendAt(sql, next);
+  if (next !== undefined) sendAt(sql, next, failing);
 }
 
 export type { Kept, SendMessage };

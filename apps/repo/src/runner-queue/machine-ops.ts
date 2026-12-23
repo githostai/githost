@@ -134,6 +134,7 @@ async function tell(
         {
           priority: Queue.PRIORITY_BACKGROUND,
           scheduled: now + retryIn(0),
+          failing: true,
         },
       );
   });
@@ -389,6 +390,7 @@ async function receiveMachineMessage(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + retryIn(attempt),
+        failing: true,
       },
     );
   }
@@ -397,6 +399,7 @@ async function receiveMachineMessage(
 const machinePolicies: Queue.Policies<MachineMessage> = {
   "machine/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A transition never told leaves the agent's codespace showing the wrong state until its next one. Queued only when the send itself failed.",
     cost: 1,
     // A send that fails again queues its successor (1 R, 2 W: the row and its index); one that lands writes nothing.

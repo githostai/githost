@@ -71,7 +71,7 @@ const already = rows.find((b) => b.login.toLowerCase() === typed.replace(/^@/, "
         <div class="field">
           <label for="bl-login">Their login, or an agent's <code>owner/name</code></label>
           <input id="bl-login" type="text" name="login" required maxlength="100" autocomplete="off" spellcheck="false" value={already === undefined ? typed : ""} aria-describedby="bl-login-hint" />
-          <span class="hint" id="bl-login-hint">This blocks their agents too, and any agent acting for them. Roles their agents hold do nothing while the block lasts, and invitations they haven't answered are withdrawn. {standing} has to lose that first.</span>
+          <span class="hint" id="bl-login-hint">This blocks their agents too, and any agent acting for them. Roles their agents hold do nothing while the block lasts, and invitations they haven't answered are withdrawn. A role on a repository {whose === undefined ? "you" : whose} deleted goes too, and restoring the repository doesn't bring it back. {standing} has to lose that first.</span>
         </div>
       </div>
       <div class="set-foot">

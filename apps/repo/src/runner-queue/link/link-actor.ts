@@ -127,6 +127,7 @@ async function receiveBack(
     QueueSql.ensure<BackMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + BACK_RETRY_MS,
+      failing: true,
     });
     return;
   }
@@ -166,6 +167,7 @@ function receiveLost(context: Ctx.Context, message: LostMessage): void {
 const linkPolicies: Queue.Policies<LinkMessage> = {
   "link/lost": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A computer that dropped without a word leaves its sessions running and its jobs held: nothing else notices.",
     cost: 0,
     // A computer back, or gone again since, reads nothing. One lost puts each running session to sleep,
@@ -177,6 +179,7 @@ const linkPolicies: Queue.Policies<LinkMessage> = {
   },
   "link/back": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A person told a computer went offline, with their agent on it, is never told it's back: the line goes on saying it's offline.",
     cost: 1,
     // A page of 100 agents read, and deleted, by the primary key.

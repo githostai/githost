@@ -109,7 +109,11 @@ async function tellPerson(context: Ctx.Context): Promise<void> {
     QueueSql.ensure<HeldSweepMessage>(
       context.sql,
       { type: "held/sweep" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + RETRY_MS },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: now + RETRY_MS,
+        failing: true,
+      },
     );
   }
 }
@@ -147,6 +151,7 @@ async function receiveHeldMessage(
     QueueSql.ensure<HeldSendMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + RETRY_MS,
+      failing: true,
     });
     return;
   }
@@ -162,6 +167,7 @@ async function receiveHeldMessage(
 const heldPolicies: Queue.Policies<HeldMessage> = {
   "held/sweep": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A runner whose hold changed and never swept tells its waiting starts' agents nothing, or never clears them.",
     // A codespace's person, whom their Stop holds there.
     cost: 1,
@@ -171,6 +177,7 @@ const heldPolicies: Queue.Policies<HeldMessage> = {
   },
   "held/limit": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A start in a sleeping codespace that no limit lets start would go on asking its person to sign in there. Queued since what's asked is another object's. The port answers and never throws: no answer is no limit.",
     // Its owner's Tenant: may it start?
     cost: 1,
@@ -179,6 +186,7 @@ const heldPolicies: Queue.Policies<HeldMessage> = {
   },
   "held/send": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A start told as held on its person, and never told it ran, goes on saying it waits on them.",
     cost: 1,
     // A page of 100 held starts read through held_untold, and each marked told or deleted (2 W),

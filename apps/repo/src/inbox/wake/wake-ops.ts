@@ -69,6 +69,7 @@ const JUDGE: JudgeMessage = { type: "wake/judge" };
 
 const judgePolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "waiting",
   why:
     "An agent with work waiting and nothing listening is woken only by this. Scheduled: at the next " +
     "moment the answer can change. A failed send is unmarked and retried by its successor, never thrown.",
@@ -150,10 +151,11 @@ const SEND_RETRY_MS = 60_000;
  * Judge at `at`, or sooner if a judgment already waits (a settle, the last close, the session asleep,
  * a listen owing a took): it's made from what's stored then, and queues the next. In a transaction.
  */
-function armJudge(context: Ctx.Kept, at: number): void {
+function armJudge(context: Ctx.Kept, at: number, failing?: true): void {
   QueueSql.ensure(context.sql, JUDGE, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled: at,
+    failing,
   });
 }
 
@@ -567,6 +569,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
     .some((s) => s.readyState === WebSocket.OPEN);
   const j = storage.transactionSync(() => check(context, listening, at));
   let next: number | undefined;
+  let failing: true | undefined;
   switch (j.kind) {
     case "none":
       next = j.next;
@@ -581,6 +584,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
       } catch (error) {
         console.warn("inbox wake: the unheard send failed", error);
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
     case "took":
@@ -592,6 +596,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         console.warn("inbox wake: the took send failed", error);
         WakeSql.oweTook(sql, j.message.window === true);
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
     case "gone":
@@ -603,6 +608,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         console.warn("inbox wake: the gone send failed", error);
         WakeSql.unsayGone(sql, at);
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
     case "cover":
@@ -613,6 +619,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         console.warn("inbox wake: the cover send failed", error);
         AsksSql.unask(sql);
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
     case "gave-up":
@@ -627,6 +634,7 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
           WakeSql.unsayWake(sql, before.sentAt ?? at, before),
         );
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
     case "wake":
@@ -637,10 +645,11 @@ async function judge(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
         console.warn("inbox wake: the wake send failed", error);
         storage.transactionSync(() => WakeSql.unsayWake(sql, at, j.before));
         next = at + SEND_RETRY_MS;
+        failing = true;
       }
       break;
   }
-  if (next !== undefined) armJudge(context, next);
+  if (next !== undefined) armJudge(context, next, failing);
 }
 
 /**

@@ -29,6 +29,36 @@ void describe("the inbound queues", () => {
   });
 });
 
+void describe("githost-usage-notice", () => {
+  const ok = {
+    kind: "usage-notice",
+    tenantId: 101,
+    metric: "machine",
+    period: "2026-12",
+    level: 100,
+    used: 5,
+    included: 5,
+    plan: "",
+    at: 1,
+  };
+  void it("takes no limit, or a limit of nothing, only where a notice is over", () => {
+    for (const good of [
+      ok,
+      { ...ok, level: 0 },
+      { ...ok, level: 0, included: 0 },
+      { ...ok, level: 0, included: null },
+    ])
+      assert.equal(Inbound.isUsageNoticeMessage(good), true);
+    for (const bad of [
+      { ...ok, level: 50 },
+      { ...ok, included: 0 },
+      { ...ok, included: null },
+      { ...ok, level: 0, included: undefined },
+    ])
+      assert.equal(Inbound.isUsageNoticeMessage(bad), false);
+  });
+});
+
 void describe("githost-credential-leaked", () => {
   const hash = "a".repeat(64);
   const ok = {

@@ -84,6 +84,7 @@ type CredentialMessage =
 const credentialPolicies: Queue.Policies<CredentialMessage> = {
   "credential/made-with-end": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with a token's revoke when what it made filled the revoke's own page: nothing else ends the rest, so a lost message would leave a token working that its maker's revoke should have ended. Its own writes only, and it queues its successor while a page comes back full.",
     cost: 0,
     // A page of MADE_WITH_PAGE (20) tokens revoked, each with its audit entry and the sessions it
@@ -93,6 +94,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/leaked-end": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with a leaked credential's end when what it led to filled the first page: nothing else ends the rest. Its own writes only, and it queues its successor while a page comes back full.",
     cost: 0,
     // As credential/made-with-end's page: 20 tokens and 20 connected apps, found by MadeFrom.
@@ -100,6 +102,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/runners-end": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or a new pass later when an owner didn't answer.",
     cost: TokenRunnersOps.RUNNERS_END_PAGE,
     // A page of 5 rows read and deleted, and the next page queued; a person's own computer revoked here,
@@ -119,6 +122,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/carry": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued with the press that marked the agents (EndingAgent's until), which nothing else carries on. The receiver never throws, and queues its own successor while any is marked.",
     cost: EndingOps.CARRY_COST,
     // A page of CARRY_PAGE (8): measured at 18 read and 10 written where each refused
@@ -128,6 +132,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/ending": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Nothing else tells a person that an agent's tokens are about to run out. TokenEndingWake keeps its time and generation; the receiver never throws, and queues its own successor until the tokens end.",
     cost: EndingOps.WAKE_COST,
     // Measured at 13 read and 4 written with one live token beside 60 ended (token-rows.test.ts). When
@@ -137,6 +142,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   },
   "credential/ending-notice": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued with the first of a group's EndingAgent rows, which the later ones count on: without it, none of the group is told of. Local writes only; its delivery is notice/page's. TELL_PAGE (200) agents a message, and it queues the next while a page comes back full.",
     cost: 0,
     // A full page, measured at 1,208 read and 407 written (token-rows.test.ts): about 6 read and 2

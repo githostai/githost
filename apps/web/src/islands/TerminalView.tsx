@@ -63,6 +63,9 @@ const LOST: Record<Reach, (place: string) => string> = {
     "This terminal can't be reached while the computer is offline. This page joins the terminal again by itself once the computer is back.",
 };
 
+/** The lines above its screen that a terminal joined again brings back: githostd's HISTORY (screen.rs). */
+const KEPT_LINES = 5_000;
+
 interface Props {
   /** The socket's address on this site, without which terminal or its size. */
   url: string;
@@ -238,6 +241,7 @@ export default function TerminalView({
   /** What became of anything typed that the machine hasn't said it has (lib/typed-in.ts). */
   const [typed, setTyped] = useState<Typed>("none");
   const typeAgain = useRef(() => {});
+  const answered = useRef<() => boolean>(() => false);
   const type = useRef<(text: string) => void>(() => {});
   /** Its computer was found offline, and nothing has come from it since, though the connection still looks open. */
   const [silent, setSilent] = useState(false);
@@ -358,6 +362,7 @@ export default function TerminalView({
       // Ended, there's nothing it could go to.
       if (!ended) keep.typed(text);
     };
+    answered.current = keep.settled;
     typeAgain.current = () => {
       keep.again();
       t.focus();
@@ -534,11 +539,22 @@ export default function TerminalView({
     tell.current?.(state === "open");
   }, [state]);
 
-  // The page doesn't read itself again under a terminal (lib/renew.ts): it would come back at Open a terminal, and
-  // without what it says of typing that didn't go in.
+  // The page may read itself again under a terminal (lib/renew.ts) only where joining it again shows all that's
+  // here now: not what the page says of typing that didn't go in, nor one that's over, nor where they'd scrolled to.
+  const settled = useRef(false);
+  settled.current = state === "open" && said === null;
   useEffect(() => {
     const hold = (e: Event): void => {
-      e.preventDefault();
+      const b = term.current?.buffer.active;
+      if (
+        !settled.current ||
+        !answered.current() ||
+        b === undefined ||
+        b.viewportY < b.baseY ||
+        b.baseY > KEPT_LINES ||
+        term.current?.hasSelection() === true
+      )
+        e.preventDefault();
     };
     document.addEventListener(RENEWING, hold);
     return () => document.removeEventListener(RENEWING, hold);

@@ -90,6 +90,7 @@ function again(
       scheduled:
         Date.now() +
         Math.min(AGAIN_MOST_MS, AGAIN_MS * 2 ** Math.min(tries - 1, 12)),
+      failing: true,
     },
   );
 }
@@ -281,6 +282,7 @@ function receiveMergeSweep(
     QueueSql.enqueue(access.context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + SWEEP_RETRY_MS,
+      failing: true,
     });
   }
 }
@@ -325,6 +327,7 @@ async function receiveMergeMessage(
 const mergePolicies: Queue.Policies<MergeMessage> = {
   "merge/compute": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Ordered behind the push that queued it and coalesced per pull: lost, the pull request would say it's checking until the next push or base move, so one that fails goes again later, by its own message (again). Engine, directory batch, Tenant team lookup, a fork head's loan of its packs (forks/lend), and the Tenant's roles of the code owners it asks to review, once per head (merge-compute.ts askOwners).",
     cost: 5,
     // Rows: at most 119 R / 24 W in the rows and system suites, and 585 R / 79 W in one api suite run
@@ -335,12 +338,14 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
   },
   "merge/base": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with no call.",
     cost: 1,
     rows: { read: 700, written: 420 },
   },
   "merge/auto": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued when a pull with auto-merge may have become mergeable (a check, a review, a compute), coalesced by its mark, which clears first: lost, auto-merge would stay on and do nothing, so one that fails goes again later, by its own message (again). can() as the enabler 1, the reviewers' roles ≤1 (merge-reviewers.ts), then MergePath's ≤12 (merge-path.ts), or on a queue's base the path check's ≤2 (forks/lend, the dry run).",
     cost: 14,
     // One pull's merge, or its entry in a queue: 348 read and 96 written merging, 118 and 32 entering,
@@ -354,6 +359,7 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
   },
   "merge/sweep": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version past the window, counted against the payer.",
     cost: 0,
     // A page of SWEEP_PAGE versions deleted, each with its index row: 507 read and 106 written for a

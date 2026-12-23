@@ -5,7 +5,7 @@
 // the suffix says which.
 //
 // Bounds, in subrequests: readDeleted 2 (one page of deleted branches, then the people it names);
-// removing 1; restoring 1, and 1 more to suggest a free name after "already exists".
+// removing 1; restoring 1, and 1 more to suggest a free name after "already exists"; nameInUse 1.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as RefsClient from "@githost/repo/refs-client";
@@ -77,6 +77,18 @@ export async function removeKeptTip(
   }
 }
 
+/** Whether a branch or tag named `ref`, in full, exists now: the first ref from its own name on is it. */
+export async function nameInUse(
+  s: Services,
+  repoId: number,
+  ref: string,
+): Promise<boolean> {
+  const page = await onRepo(s, "repo ref in use", (a) =>
+    RefsClient.list(a, repoId, { prefix: ref, after: "", limit: 1 }),
+  );
+  return page.items[0]?.name === ref;
+}
+
 /** lib/restore.ts's two calls on repo: a restore by seq, and whether a branch exists. */
 export function repoRestore(s: Services, repoId: number): RestoreApi {
   return {
@@ -87,12 +99,10 @@ export function repoRestore(s: Services, repoId: number): RestoreApi {
         throw Object.assign(new Error("no such kept tip"), { status: 404 });
       try {
         const r = await onRepo(s, "repo restore kept tip", (a) =>
-          RefsClient.restoreKept(
-            a,
-            repoId,
-            seq,
-            body.ref === undefined ? {} : { ref: body.ref },
-          ),
+          RefsClient.restoreKept(a, repoId, seq, {
+            ref: body.ref,
+            absent: body.absent,
+          }),
         );
         return { ref: r.ref, sha: r.oid };
       } catch (e) {

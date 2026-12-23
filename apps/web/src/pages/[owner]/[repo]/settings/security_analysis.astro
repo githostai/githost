@@ -37,14 +37,14 @@ const pushProtection = found.view.repo.settings.secretScanningPushProtection;
 const note = flash(Astro.url);
 ---
 <SettingsLayout title="Code security" repo={{ name, detail: repo, openPulls: found.openPulls }} current="security_analysis">
-  <PageHeader title="Code security" description="What githost does when somebody writes a githost token where others could read it." />
+  <PageHeader title="Code security" description="What githost does when somebody writes a githost token, or a key to another service, where others could read it." />
   {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="settings-flash">{note.text}</Flash>}
   <div class="stack-lg">
     <section class="set-sec" aria-labelledby="scanning-h">
       <h2 id="scanning-h">Secret scanning</h2>
       <div class="set-sheet">
         <dl class="facts set-body">
-          <dt>Status</dt><dd>Always on. A githost token found in anything written here is revoked.</dd>
+          <dt>Status</dt><dd>Always on. A githost token found in anything written here is revoked. githost can't end another service's key.</dd>
         </dl>
       </div>
     </section>
@@ -52,10 +52,11 @@ const note = flash(Astro.url);
       <h2 id="push-h">Push protection</h2>
       <form method="post" action={here} class="set-sheet">
         <div class="set-body">
-          <label class="choice"><input type="checkbox" name="push_protection" checked={pushProtection} aria-describedby="push-about" /> Block pushes that hold a githost token</label>
-          <p id="push-about" class="muted">
-            A blocked push lists each token's commit and file, with a link where whoever pushed can allow that one token for three hours.
-            When this is off, the push goes through and the token is still revoked.
+          <label class="choice"><input type="checkbox" name="push_protection" checked={pushProtection} aria-describedby="push-about" /> Block pushes that hold a githost token or another service's key</label>
+          <p id="push-about" class="muted ink-links">
+            A blocked push lists each one's commit and file, with a link where whoever pushed can allow that one for three hours.
+            When this is off, the push goes through. A githost token in it is still revoked, but another service's key stays in the repository, working, until somebody ends it at that service.
+            <a href="/docs/using/access#when-a-push-holds-another-services-key">Whose keys githost knows</a>.
             </p>
         </div>
         <div class="set-foot"><Button type="submit" variant="primary">Save</Button></div>

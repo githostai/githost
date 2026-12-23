@@ -95,6 +95,7 @@ function receiveCiMessage(
 const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/dispatch": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is the only planner of pending dispatches: lost, the armed mark stays set, nothing arms another, and every run asked for from then on waits forever.",
     cost: CiDispatchOps.DISPATCH_COST,
     // The step's own, which is all that one starting nothing takes, for at most DISPATCH_BATCH
@@ -115,6 +116,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/step": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is what starts a run's next jobs once those they need are over, and lets the next of its concurrency group go: lost, the run waits until something else of it changes, which may be never. It's queued because it calls the planner. Its receiver never throws: a failed call arms its own retry.",
     cost: CiStepOps.STEP_COST,
     // The run, its plan and its groups, then an item for each job it ends, stops or makes, and one for
@@ -129,6 +131,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/pump": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is the only starter, watcher and stopper of jobs' containers: lost, the mark (ci_pump) stays set, nothing arms another for a later time, jobs wait for good and those that are over keep their places. It's queued because it's scheduled and calls out. Its receiver never throws: what fails is tried again at its own time.",
     cost: CiPumpOps.PUMP_COST,
     // Its own reads, then each job in flight, which it looks at a few times (a waiting one about 2
@@ -142,6 +145,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/learn": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is what puts a new schedule on the clock and takes a deleted one off: lost, a schedule waits for the next push to the default branch. Its receiver never throws: a failed read queues its own retry, for 6 hours.",
     // The engine's read of the workflow files.
     cost: 1,
@@ -157,6 +161,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/trigger": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is the only thing that starts an issue's or a comment's workflows: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours.",
     // The engine's read, when ci/learn hasn't made it yet, and the names in the event's body.
     cost: 2,
@@ -169,6 +174,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/schedule": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "It is the repository's clock: lost, its armed mark stays set and no schedule runs again until one is added. SQL only, so it has nothing to fail on.",
     cost: 0,
     // Each schedule due, a batch at most: its next run, and its dispatch.
@@ -180,6 +186,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/charge": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "It is the only record of a finished attempt's minutes: lost, the payer is never charged for them and the plan's CI cap and its notices never see them.",
     // The Tenant's charge.
     cost: 1,
@@ -188,6 +195,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/caused": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "It is the only word its agent's home gets of the attempt's minutes: lost, the agent's page says it caused less CI than it did.",
     // The Tenant's count.
     cost: 1,
@@ -196,6 +204,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/prune": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "It is the only deleter of expired CI logs and logs ZIPs: lost, the armed mark stays set, nothing arms another, and expired bytes stay in R2 for good. It's queued because it's scheduled: for the oldest kept log's expiry, at most daily unless a step found a full batch. Its receiver never throws: a failed delete arms its own retry.",
     // One EngineService /logs/delete of at most PRUNE_BATCH keys.
     cost: 1,
@@ -216,6 +225,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/drop-run": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "It is the only deleter of what a deleted run stored: lost, its artifacts stay listed and billed, and its logs stay in R2. It's queued because a run of many attempts stores more than one step takes. SQL only, so it has nothing to fail on.",
     // The deletes and settles are queued.
     cost: 0,
@@ -229,6 +239,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/expire-artifacts": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "One waits for the repository, for the next artifact to expire, and each step queues the next: lost, nothing expires until another artifact is uploaded, and what's past its expiry stays downloadable and billed. Its bytes go through releases/delete-objects, which retries. Its receiver never throws.",
     // SQL only: the deletes and settles are queued.
     cost: 0,
@@ -241,6 +252,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/abandon-artifact": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Scheduled for when the job's claims are dead: the only thing that fails an artifact upload nobody finished and aborts it in R2 before its retention runs out. Lost, its multipart upload stays open until the bucket's abort rule. Its receiver never throws.",
     // R2's abort.
     cost: 1,
@@ -249,6 +261,7 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   },
   "ci/abandon-cache": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Scheduled for STALE_UPLOAD_MS after the reservation: the only thing that fails a cache upload nobody finished, gives its hold back and aborts it in R2. Lost, its multipart upload stays open until the bucket's abort rule. Its receiver never throws.",
     // R2's abort.
     cost: 1,

@@ -16,6 +16,7 @@
 // - Every write runs in one transactionSync, so nothing interleaves inside a write.
 import { DurableObject } from "cloudflare:workers";
 import { FOUND_RETRIES } from "@githost/directory/read";
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { agentEnded } from "./reach/agent-standing.ts";
 import type {
   AlarmInvocationInfo,
@@ -185,6 +186,7 @@ import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 import { reads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
@@ -816,14 +818,12 @@ function chainParam(url: URL): readonly number[] {
     : contract("chain must be comma-separated ids");
 }
 
-/** `kinds`: comma-separated feed kinds (absent or empty: every kind). */
-function kindsParam(url: URL): readonly string[] {
+/** `kinds`: comma-separated feed kinds; undefined for absent or empty, every kind. */
+function optionalKinds(url: URL): readonly string[] | undefined {
   const raw = url.searchParams.get("kinds");
-  if (raw === null || raw === "") return [];
-  const kinds = raw.split(",");
-  return kinds.every((k) => /^[A-Za-z0-9_.-]{1,64}$/.test(k))
-    ? kinds
-    : contract("kinds must be comma-separated feed kinds");
+  return raw === null || raw === ""
+    ? undefined
+    : (Feed.kindsOf(raw) ?? contract(Feed.KINDS_SAID));
 }
 
 /** A path parameter the matched route names. */
@@ -894,6 +894,7 @@ class TenantDomain extends DurableObject<Env> {
         AgentReachOps.queueIfMarked(this.context, Date.now());
         await QueueOps.scheduleNextAlarm(this.context, Date.now());
       }
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 
@@ -906,7 +907,7 @@ class TenantDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "tenant:t" + String(context.entity.tenantId),
         ...QueueOps.drainBudget<Tenant.Kept, Messages.Message>(
-          ALARM_BUDGETS.TenantDomain,
+          ALARM_BUDGETS.TenantDomain - TELL_STUCK_COST,
           Messages.policies,
           // Each message is a unit of work: its own Reads, made as it starts.
           (access, message) =>
@@ -918,6 +919,17 @@ class TenantDomain extends DurableObject<Env> {
           FOUND_RETRIES,
         ),
         policies: Messages.policies,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "tenant",
+              number: context.entity.tenantId,
+            },
+            stuck,
+            Date.now(),
+          ),
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
@@ -925,6 +937,7 @@ class TenantDomain extends DurableObject<Env> {
       // A delivery's received grants mark agents too.
       AgentReachOps.queueIfMarked(context, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
+      void noteSlowWrites("Tenant", this.ctx);
     }
   }
 
@@ -971,7 +984,11 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
-    MachineTimeActor.followPlan(this.context, Date.now());
+    // Its limits, and what settles what they ease, or neither.
+    const { context } = this;
+    context.storage.transactionSync(() =>
+      MachineTimeActor.followPlan(context, Date.now()),
+    );
     return this.context;
   }
 
@@ -2263,7 +2280,7 @@ class TenantDomain extends DurableObject<Env> {
             access,
             {
               accountId: requiredIntParam(url, "accountId"),
-              kinds: kindsParam(url),
+              kinds: optionalKinds(url) ?? [],
               cursor: url.searchParams.get("cursor"),
               limit: limitParam(url, PAGE),
             },
@@ -2527,6 +2544,7 @@ class TenantDomain extends DurableObject<Env> {
             repoId:
               kind === "events" || reviews ? optionalId(url, "repoId") : null,
             actorId: kind === "events" ? optionalId(url, "actorId") : null,
+            kinds: kind === "events" ? optionalKinds(url) : undefined,
             narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
             ...(kind === "search"
               ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
@@ -3052,12 +3070,13 @@ class TenantDomain extends DurableObject<Env> {
         const body = machineLimitOf(await readObject(request));
         return json(
           storage.transactionSync(() => {
-            MachineTimeOps.setLimit(sql, whose, body, now);
+            const told = MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
             lapsed();
-            // Set at or below what's used, or near it, its people hear so now, whether or not a machine runs.
-            MachineTimeActor.queueNotice(sql, rates(), now);
+            // Set at or below what's used, or near it, its people hear so now, whether or not a machine
+            // runs. Raised clear of it, what they were told of the old one is settled.
+            MachineTimeActor.queueNotice(sql, rates(), now, told);
             return whose === "site"
               ? MachineTimeOps.state(sql, rates(), now)
               : MachineTimeOps.most(sql, rates(), now);
@@ -3104,7 +3123,6 @@ class TenantDomain extends DurableObject<Env> {
         return json(UsageOps.usage(sql, now));
       case "GET /usage/deletion": {
         TenantAuth.requireOwner(access, "read");
-        const { limits } = UsageOps.usage(sql, now);
         const facts: Usage.DeletionFacts = {
           // As its own list counts them, and not the plan's count of what it's stored.
           repositories: DirectorySql.selectRepoCounts(
@@ -3112,8 +3130,6 @@ class TenantDomain extends DurableObject<Env> {
             access.context.entity.tenantId,
           ).total,
           ...ListingSql.deletionCounts(sql),
-          paidPlan:
-            limits.unlimited || limits.plan === "free" ? null : limits.label,
         };
         return json(facts);
       }

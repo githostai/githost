@@ -303,8 +303,9 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_add_item, three of a repository's issues at once",
-      // 122 and 44 measured with each item's history and open values kept (projects 0017 and 0018).
-      rows: { read: 146, written: 53 },
+      // 122 and 44 measured with each item's history and open values kept (projects 0017 and 0018);
+      // and 6 read for the mark that the directory is behind (migration 0034), as a draft's below.
+      rows: { read: 152, written: 53 },
       design: {
         read: BATCH.read + 3 * BATCH.perItem.read,
         written: BATCH.written + 3 * BATCH.perItem.written,
@@ -366,7 +367,9 @@ export async function projectActions({
       name: "projects: MCP project_add_item, a draft",
       // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
       // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
-      rows: { read: 56, written: ADD_DRAFT.written },
+      // The mark that the directory is behind reads 6 more (migration 0034): 4 to set it, 1 to clear
+      // it and 1 when the alarm is set. Counted by statement in the Project: 50 awake, 82 asleep.
+      rows: { read: 62, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },
