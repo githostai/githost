@@ -70,7 +70,7 @@ const MISSED: Readonly<
   "open-pull-requests": [
     "pull request still open on GitHub",
     "pull requests still open on GitHub",
-    "The branches they're between aren't here, so they'd open with nothing to merge. Their numbers are kept.",
+    "One comes only when both its branches are here. Each number is kept for its own.",
   ],
   "other-commits": [
     "open pull request with other commits here",
@@ -80,7 +80,7 @@ const MISSED: Readonly<
   "pull-request-comments": [
     "comment on a pull request",
     "comments on pull requests",
-    "They belong with the pull requests, which didn't come.",
+    "Each is on a pull request that didn't come.",
   ],
   "no-issue": [
     "comment without its issue",

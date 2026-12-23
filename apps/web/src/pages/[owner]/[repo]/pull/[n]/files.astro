@@ -132,7 +132,7 @@ const data = await load(Astro, async () => {
     const [ts, changes, notes, pending] = await Promise.all([
       later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100, placedAt: head })),
       pullChanges(
-        { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base },
+        { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base, gone: p.commitsGone !== null },
         me !== null,
         (base) => code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }),
         () => onRepo(s, "repo base branch", (a) => RefsClient.branchTip(a, found.repoId, p.base.ref)),

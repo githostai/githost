@@ -36,11 +36,14 @@ export async function pullChanges<T>(
     readonly number: number;
     readonly open: boolean;
     readonly base: { readonly ref: string; readonly oid: string };
+    /** Its commits aren't here (Pulls.CommitsGone), so there's nothing to ask for. */
+    readonly gone: boolean;
   },
   signedIn: boolean,
   read: (base: string) => Promise<T>,
   baseTip: () => Promise<string | undefined>,
 ): Promise<Changes<T>> {
+  if (pull.gone) return { read: null, unread: { why: "gone" } };
   try {
     if (!pull.open) return { read: await read(pull.base.oid), baseGone: false };
     try {
@@ -54,7 +57,6 @@ export async function pullChanges<T>(
     if (gone !== null)
       return { read: null, unread: { why: "fork", detail: gone } };
     const status = statusOf(e);
-    if (status === 410) return { read: null, unread: { why: "gone" } };
     if (
       status === undefined ||
       isChangeover(e) ||

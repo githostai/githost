@@ -99,7 +99,7 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.state !== "running" && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}</p>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}</span></p>
                   {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">GitHub doesn't say which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}
@@ -114,7 +114,7 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.elsewhere.length > 0 && (
               <section aria-labelledby="gi-open">
                 <h2 id="gi-open">Still open on GitHub</h2>
-                <p class="gi-p gi-lead">Somebody has to finish these there, or push their branches here and open them again.</p>
+                <p class="gi-p gi-lead sec-sub">Somebody has to finish these there, or push their branches here and open them again.</p>
                 <ul class="set-sheet gi-list gi-open">
                   {copied.elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
                   {more > 0 && <li><a href={`${there}/pulls`}>{count(more, "more on GitHub", "more on GitHub")}</a></li>}
@@ -155,6 +155,7 @@ const has = (found.view.openIssues ?? 0) > 0;
   .gi { max-width: 48rem; }
   .gi h2 { margin: 0 0 var(--space-inline); font-size: var(--text-lg); }
   .gi-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
+  .gi-to { white-space: nowrap; }
   .gi-n { font-variant-numeric: tabular-nums; }
   .gi-list { margin: 0; }
   .gi-lead { margin: 0 0 var(--space-inline); }

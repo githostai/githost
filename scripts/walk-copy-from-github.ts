@@ -35,10 +35,11 @@ const issues = Array.from({ length: 46 }, (_, i) => ({
   title: TITLES[i % TITLES.length],
   body: 'As @mara said in tides/almanac#12, this began with #1.\n\n```js\nread("@station")\n```',
   user: by(i),
-  state: i % 3 === 0 ? "closed" : "open",
+  // A pull request is closed unless it's one of the last two.
+  state: i % 3 === 0 || (i % 6 === 5 && i < 35) ? "closed" : "open",
   state_reason: i % 3 === 0 ? "completed" : null,
   closed_at: i % 3 === 0 ? day(i + 20) : null,
-  closed_by: i % 3 === 0 ? by(i + 1) : null,
+  closed_by: i % 3 === 0 || i % 6 === 5 ? by(i + 1) : null,
   labels: i % 2 === 0 ? [LABELS[0]] : [],
   assignees: i % 5 === 0 ? [by(i)] : [],
   reactions: { total_count: i % 4 },
