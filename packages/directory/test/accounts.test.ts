@@ -4,6 +4,8 @@ import { describe, it } from "node:test";
 import {
   createAccount,
   exportAccounts,
+  markOrgDeleted,
+  releaseLogin,
   renameAccount,
   setCreator,
   setRetired,
@@ -149,6 +151,45 @@ void describe("accounts' writes", () => {
       1,
       "rolled back",
     );
+  });
+
+  void it("frees the login of an organization removed for good, and its earlier ones, keeping its row deleted", async () => {
+    const { d1, w } = fresh();
+    const old = "a-name-as-long-as-any-login-may-ever-be";
+    const { id } = await createAccount(w, {
+      login: "first",
+      type: "Organization",
+    });
+    await renameAccount(w, id, old);
+    const org = { id, login: old, at: 5 };
+    // Not while it stands, nor for another deletion than the one that's over.
+    await releaseLogin(w, org);
+    assert.equal((await accountByLogin(w.reads, old))?.id, id);
+    await markOrgDeleted(w, id, { at: 5, by: 9, until: 6 });
+    await releaseLogin(w, { ...org, at: 4 });
+    const row = () => {
+      const [r] = d1.db
+        .prepare("SELECT login, login_v, deleted_at FROM accounts WHERE id = ?")
+        .all(id);
+      return { ...r };
+    };
+    assert.equal(row().login, old);
+    await releaseLogin(w, org);
+    const end = "_" + String(id);
+    const freed = {
+      login: old.slice(0, 39 - end.length) + end,
+      login_v: 2,
+      deleted_at: 5,
+    };
+    assert.deepEqual(row(), freed);
+    await releaseLogin(w, org);
+    assert.deepEqual(row(), freed, "a repeat changes nothing");
+    assert.equal(await accountByLogin(w.reads, freed.login), undefined);
+    for (const login of [old, "first"]) {
+      assert.equal(await accountByLogin(w.reads, login), undefined);
+      const next = await createAccount(w, { login, type: "User" });
+      assert.equal((await accountByLogin(w.reads, login))?.id, next.id);
+    }
   });
 
   void it("renames back onto its own old login, ending that redirect", async () => {

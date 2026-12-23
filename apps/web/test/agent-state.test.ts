@@ -452,6 +452,9 @@ void test("what it waits for is said by kind and count, and since when for one (
 
 void test("in a turn, or with nothing said of one, it's working", () => {
   assert.equal(stateOf(up("working", 160), "running").label, "Working");
+  // For as long as this turn has gone on, not since its session came up; where nothing says, since then.
+  assert.equal(stateOf(up("working", 160), "running").at, 160);
+  assert.equal(stateOf(up("working", 60), "running").at, 100);
   assert.equal(stateOf(up(null, 160), "running").label, "Working");
 });
 

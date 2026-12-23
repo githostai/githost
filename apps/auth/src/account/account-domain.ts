@@ -58,6 +58,7 @@ import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
 import * as CapsSql from "../caps/caps-sql.ts";
 import type * as Deletion from "../deletion/deletion.ts";
+import * as DeletionEnd from "../deletion/deletion-end.ts";
 import * as DeletionAgentOps from "../deletion/deletion-agent-ops.ts";
 import * as DeletionDomain from "../deletion/deletion-domain.ts";
 import * as DeletionOps from "../deletion/deletion-ops.ts";
@@ -285,6 +286,10 @@ class AccountDomain extends DurableObject<Env> {
       CodespaceActor.queueTell(context.sql, Date.now());
       CodespaceActor.queueLook(context.sql);
       await QueueOps.scheduleNextAlarm(context, Date.now());
+      if (DeletionEnd.isOver(context)) {
+        DeletionEnd.logOver(context, Date.now());
+        await this.empty();
+      }
       void noteSlowWrites("Account", this.ctx);
     }
   }
@@ -1436,17 +1441,20 @@ class AccountDomain extends DurableObject<Env> {
       DeletionAgentOps.parseAgentRemoved(await AccountOps.readJson(request)),
       Date.now(),
     );
-    if (over) {
-      this.context = undefined;
-      await this.ctx.storage.deleteAlarm();
-      await this.ctx.storage.deleteAll();
-      QueueSql.forget(this.ctx.storage.sql);
-      this.schema.forget();
-    }
+    if (over) await this.empty();
     const answer: Deletion.AgentRemovedAnswer = {
       answer: over ? "gone" : "going",
     };
     return AccountOps.json(answer);
+  }
+
+  /** Nothing left here, its alarm too: an account removed for good with its organization, or the organization itself. */
+  private async empty(): Promise<void> {
+    this.context = undefined;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    QueueSql.forget(this.ctx.storage.sql);
+    this.schema.forget();
   }
 
   /** The caller's own account, session and budget: itself only. */
