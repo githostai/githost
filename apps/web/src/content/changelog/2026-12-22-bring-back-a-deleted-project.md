@@ -2,7 +2,7 @@
 title: "Bring back a deleted Project"
 date: "2026-12-22"
 order: 40
-added: "2026-12-23T05:44:19Z"
+added: "2026-12-23T06:08:42Z"
 docs:
   label: "Delete a Project"
   href: "/docs/using/projects#change-its-name-close-it-or-delete-it"
