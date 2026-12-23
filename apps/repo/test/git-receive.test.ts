@@ -6342,6 +6342,12 @@ describe("RepoService /imports", () => {
         kept: false,
       },
     ];
+    // Nothing could be sent to be revoked, and the refusal says how to try that again.
+    spy.mockRejectedValueOnce(new Error("The queue is down"));
+    expect(await (await complete()).text()).toContain(
+      "It couldn't be sent to be revoked just now: complete the import again so it is.",
+    );
+    calls.length = 0;
     const refused = await complete();
     expect(refused.status, await refused.clone().text()).toBe(409);
     const answer = await refused.json<{

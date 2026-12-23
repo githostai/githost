@@ -408,9 +408,9 @@ function tokensWords(
   ];
 }
 
-/** Why a push whose tokens were let through is refused when their revocation couldn't be queued. */
-const TOKENS_UNSENT =
-  "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
+/** Why what's sent with its tokens let through is refused when their revocation couldn't be queued, and how to try `again`. */
+const tokensUnsent = (again: string): string =>
+  `githost: this holds a githost token, which couldn't be sent to be revoked just now, so none of it was kept: ${again}.`;
 
 /** Why someone who may only push to a pull request's branch in a fork can't push several refs at once. */
 const ONE_BRANCH =
@@ -847,6 +847,8 @@ function applyReceive(
   held?: PacksSql.Receive,
   /** The caller tells the pusher which starts would be refused (withStarts, PushHooksOps.register). */
   tells = false,
+  /** What whoever sent it does to try again. */
+  again = PUSH_AGAIN,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -985,9 +987,7 @@ function applyReceive(
         "githost credentials found",
         sent
           ? Leaked.WHAT_ENDS
-          : [
-              "It couldn't be sent to be revoked just now: push again so it is.",
-            ],
+          : [`It couldn't be sent to be revoked just now: ${again} so it is.`],
       );
     // Another service's key refused it, and there's nothing githost can end.
     if ((o.outsideKeys.length > 0 || o.outsideMore) && o.error !== null)
@@ -1002,10 +1002,10 @@ function applyReceive(
     if (o.tokens.length > 0 && !sent)
       return end(
         "githost credentials not sent to be revoked",
-        PUSH_AGAIN,
+        again,
         "ok",
         [],
-        [TOKENS_UNSENT],
+        [tokensUnsent(again)],
       );
     // Checked again, it fails for want of what only the rewritten pack held: not the pack's fault.
     if (o.error !== null && req.check !== undefined && req.check > 1)

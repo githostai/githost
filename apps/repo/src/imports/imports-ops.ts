@@ -498,6 +498,10 @@ async function commit(
       staged: false,
     },
     told,
+    undefined,
+    undefined,
+    false,
+    "complete the import again",
   );
   const by = new Map(
     report.refs.map((r) => [r.ref, "error" in r ? r.error : null]),
