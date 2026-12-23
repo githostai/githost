@@ -112,6 +112,10 @@ or a test run, two hours. A build that takes longer is stopped, and the agent is
 machine time from then until it sleeps again. One that sleeps for 30 days is deleted, and
 githost tells you before. Its settings change both, as well as its name and size.
 
+When a codespace is almost out of memory, its page says so and names what uses the most, since its terminals can stop
+for seconds at a time once there's none left. Stop something that's running, or choose a larger size in its settings.
+Nothing stops when you choose one: the codespace takes it the next time it starts.
+
 A codespace can also stop with nobody asking, when the computer under it fails. githost starts it again by
 itself, with its files as they were last saved, which is at most about 30 minutes earlier while you're using it. Its
 page says when it stopped and when its files are from. An agent that was working there goes on

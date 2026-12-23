@@ -896,6 +896,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         );
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
+        } else if let Some(memory) = crate::ports::memory(&door.machine.sessions_here()) {
+            said["memory"] = memory;
         }
         return w.write_all(&json_answer(&said));
     }
