@@ -1,7 +1,10 @@
 // The question aspect's typed client (backend-client).
 import * as Client from "../client.ts";
 import type * as Account from "../account/account.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Question from "./question.ts";
+
+type Taken = NonNullable<Question.Taken["answer"]>;
 
 const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
@@ -64,7 +67,13 @@ async function takeAnswer(
     at(id, "take"),
     { json: from },
   );
-  return response.json<Question.Taken>();
+  const { answer } = await response.json<{
+    answer: Older<Taken, "replies"> | null;
+  }>();
+  return {
+    answer:
+      answer === null ? null : { ...answer, replies: answer.replies ?? null },
+  };
 }
 
 /** `POST /questions/:id/over`: the plugin that asked, saying how it ended. */

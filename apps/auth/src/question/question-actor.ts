@@ -3,6 +3,7 @@ import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
+import * as QuestionReplyOps from "./question-reply-ops.ts";
 
 /** Withdraw what wasn't taken and end what's over. It reads which as it runs. */
 interface QuestionLook {
@@ -17,9 +18,13 @@ interface QuestionTell {
   readonly attempt?: number | undefined;
 }
 
-type QuestionMessage = QuestionLook | QuestionTell;
+type QuestionMessage =
+  | QuestionLook
+  | QuestionTell
+  | QuestionReplyOps.KeepMessage;
 
 const questionPolicies: Queue.Policies<QuestionMessage> = {
+  "question/keep": QuestionReplyOps.keepPolicy,
   "question/look": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
@@ -42,6 +47,8 @@ async function receiveQuestionMessage(
   message: QuestionMessage,
 ): Promise<void> {
   switch (message.type) {
+    case "question/keep":
+      return await QuestionReplyOps.send(access.context, message);
     case "question/look":
       return QuestionOps.lookNow(access.context, Date.now());
     case "question/tell":

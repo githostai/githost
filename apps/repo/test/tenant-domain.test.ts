@@ -13898,6 +13898,71 @@ describe("the feed and reviews, as a reader sees them", () => {
     ).toEqual([]);
   });
 
+  it("keeps what a person answered to an agent's own question as their message, heard, for the agent the claim names (githost#948)", async () => {
+    const home = tenantName("person");
+    await deliver(home, { kind: "account", id: A.agent }, [
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: A.agent,
+        chain: [A.person],
+      },
+    ]);
+    const now = Date.now();
+    const kept = {
+      id: "question-q1",
+      by: A.person,
+      text: '> Which database?\n\nChose: "Postgres"',
+      via: null,
+      at: now - 60_000,
+      heardAt: now - 50_000,
+      session: "s-1",
+    };
+    const as_ = (who: Account): Caller => ({
+      kind: "service",
+      iss: "auth",
+      purpose: "answer-kept",
+      for: who,
+    });
+    const keep = async (caller: Caller, body: object): Promise<number> => {
+      const r = await call(home, "POST", "/timeline/answers", caller, body);
+      await r.text();
+      return r.status;
+    };
+    expect(await keep(as_("agent"), kept)).toBe(204);
+    // Sent again, it's kept once, and heard when it first was.
+    expect(await keep(as_("agent"), { ...kept, heardAt: now })).toBe(204);
+    const read = (await ok(
+      home,
+      "GET",
+      "/timeline?accountId=" + String(A.agent),
+      as("person"),
+    )) as Timeline.Page;
+    expect(read.unheard).toBe(0);
+    expect(read.events).toEqual([
+      expect.objectContaining({
+        kind: "message",
+        direction: "received",
+        text: kept.text,
+        steering: true,
+        heard: expect.objectContaining({
+          at: kept.heardAt,
+          session: "s-1",
+        }) as unknown,
+      }),
+    ]);
+    // For an agent homed here and no other, whatever the body says; from auth alone; and whole.
+    expect(await keep(as_("orgAgent"), { ...kept, id: "question-q2" })).toBe(
+      404,
+    );
+    expect(await keep(repoSvc("timeline"), kept)).toBe(401);
+    expect(await keep(as("person"), kept)).toBe(401);
+    expect(
+      await keep(as_("agent"), { ...kept, text: "x".repeat(16_385) }),
+    ).toBe(400);
+  });
+
   it("keeps an agent's messages both ways and reads them with its statuses and pushes, newest first", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [

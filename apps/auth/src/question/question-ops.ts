@@ -9,7 +9,8 @@
 //   not at all. The take checks that itself, against the time of the press, and is a write in this one object, as
 //   the withdrawal is, so one of them wins.
 //
-// The words that were asked and said go as soon as the question is over (settle).
+// The words that were asked and said go as soon as the question is over (settle). What a person replied to a question of
+// the agent's own is kept as their message to it (question-reply-ops.ts).
 import { accountsByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -27,6 +28,7 @@ import { signService } from "../sign.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as Question from "./question.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
+import * as QuestionReplyOps from "./question-reply-ops.ts";
 import * as QuestionSql from "./question-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -44,6 +46,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /** An id Claude Code or the plugin gives: a step's, a tool's name. */
 const isName = (v: unknown): v is string =>
   typeof v === "string" && /^[\w.:/-]{1,200}$/.test(v);
+
+/** As many replies as a body may hold; Claude Code asks four at once at most. */
+const MAX_REPLIES = 20;
 
 const isDigest = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
@@ -114,15 +119,38 @@ function parseOverBody(body: unknown): Question.OverBody {
   return { ...from, how };
 }
 
+/** A reply's own part: whether it answers what was asked is judged beside that (QuestionReplyOps.requireFits). */
+function parseReplies(given: unknown): readonly Question.Reply[] {
+  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_REPLIES)
+    throw invalid("replies: one for each question");
+  return given.map((r: unknown) => {
+    const { picked, words } = isRecord(r) ? r : {};
+    if (
+      !Array.isArray(picked) ||
+      !picked.every((p): p is number => Number.isSafeInteger(p) && p >= 0)
+    )
+      throw invalid("picked: each choice's place, from 0");
+    return { picked, words: wordsIn(words, "words", Question.MAX_WORDS) };
+  });
+}
+
 /** POST /questions/:id/answer's body. */
 function parseAnswerBody(body: unknown): Question.AnswerBody {
-  const { digest, answer, words } = isRecord(body) ? body : {};
+  const { digest, answer, words, replies } = isRecord(body) ? body : {};
   if (!isDigest(digest)) throw invalid("digest: of the words you were shown");
-  if (answer !== "yes" && answer !== "no") throw invalid("answer: yes or no");
+  if (answer !== "yes" && answer !== "no" && answer !== "reply")
+    throw invalid("answer: yes, no or reply");
+  if ((answer === "reply") !== ((replies ?? null) !== null))
+    throw invalid("replies: with a reply, and only then");
   const said = wordsIn(words, "words", Question.MAX_WORDS);
   // Claude Code has nowhere to put them: they'd be lost without a word of it.
-  if (said !== null && answer === "yes") throw invalid("words: only with a no");
-  return { digest, answer, words: said };
+  if (said !== null && answer !== "no") throw invalid("words: only with a no");
+  return {
+    digest,
+    answer,
+    words: said,
+    replies: answer === "reply" ? parseReplies(replies) : null,
+  };
 }
 
 async function sha256Of(text: string): Promise<string> {
@@ -372,7 +400,15 @@ function take(
       QuestionSql.setTaken(context.sql, id, now);
       wrote(context, now);
     }
-    return { answer: { answer: q.answer, words: q.words, digest: q.digest } };
+    const reply = q.answer === "reply";
+    return {
+      answer: {
+        answer: q.answer,
+        words: reply ? null : q.words,
+        replies: reply ? QuestionReplyOps.repliesOf(q) : null,
+        digest: q.digest,
+      },
+    };
   });
 }
 
@@ -393,6 +429,8 @@ function over(
       QuestionSql.setEnded(context.sql, id, body.how);
       return;
     }
+    // Before its words go.
+    QuestionReplyOps.keep(context, q, body.how, now);
     QuestionSql.end(context.sql, id, body.how, now);
     wrote(context, now);
   });
@@ -573,11 +611,14 @@ async function answer(
         ? conflict("not-here", "This one is answered where the agent runs")
         : conflict(
             "hidden",
-            "Not all of this can be shown, so it can only be allowed where the agent runs",
+            body.answer === "reply"
+              ? "It doesn't take a reply here"
+              : "Not all of this can be shown, so it can only be allowed where the agent runs",
           );
+    if (body.replies !== null) QuestionReplyOps.requireFits(q, body.replies);
     QuestionSql.setAnswer(sql, id, {
       answer: body.answer,
-      words: body.words,
+      words: body.replies === null ? body.words : JSON.stringify(body.replies),
       by: principal.id,
       through: throughOf(principal),
       at: now,

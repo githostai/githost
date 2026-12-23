@@ -1,7 +1,7 @@
 // What an agent's Claude Code asks before it goes on, over REST (docs/api/accounts.md, "What an agent asks to do"):
 //
 //   GET  /api/v3/users/:agent/questions              what it asks now, whole, and the newest that ended
-//   POST /api/v3/users/:agent/questions/:id/answer   {digest, answer: yes|no, words?}
+//   POST /api/v3/users/:agent/questions/:id/answer   {digest, answer: yes|no|reply, words?, replies?}
 //
 // Thin routes over auth's question aspect at the agent's Account, on the caller's seal: the Account decides who may
 // read and answer, and what may be allowed here at all. Each is the agent by login (1), the Account's route (1), and
@@ -49,19 +49,47 @@ async function questionsOut(
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
-/** The answer as auth takes it, which checks it whole. */
-function answerOf(body: unknown): Question.AnswerBody {
-  const of = (key: string): unknown =>
+const fieldOf =
+  (body: unknown) =>
+  (key: string): unknown =>
     typeof body === "object" && body !== null
       ? Reflect.get(body, key)
       : undefined;
+
+function replyOf(given: unknown): Question.Reply {
+  const of = fieldOf(given);
+  const picked = of("picked") ?? [];
+  const words = of("words") ?? null;
+  if (
+    !Array.isArray(picked) ||
+    !picked.every((p): p is number => typeof p === "number") ||
+    (words !== null && typeof words !== "string")
+  )
+    throw invalid(
+      "replies: one `{picked, words}` for each question, `picked` the choices by place, from 0",
+    );
+  return { picked, words };
+}
+
+/** The answer as auth takes it, which checks it whole. */
+function answerOf(body: unknown): Question.AnswerBody {
+  const of = fieldOf(body);
   const [digest, answer, words] = [of("digest"), of("answer"), of("words")];
   if (typeof digest !== "string")
     throw invalid("digest: the `digest` of the question you read");
-  if (answer !== "yes" && answer !== "no") throw invalid("answer: yes or no");
+  if (answer !== "yes" && answer !== "no" && answer !== "reply")
+    throw invalid("answer: yes, no or reply");
   if (words !== undefined && words !== null && typeof words !== "string")
     throw invalid("words: a string");
-  return { digest, answer, words: words ?? null };
+  const replies = of("replies") ?? null;
+  if (replies !== null && !Array.isArray(replies))
+    throw invalid("replies: a list, one for each question");
+  return {
+    digest,
+    answer,
+    words: words ?? null,
+    replies: replies === null ? null : replies.map(replyOf),
+  };
 }
 
 /**

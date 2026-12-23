@@ -1946,7 +1946,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 60 },
     summary:
-      "{digest, answer: yes|no, words?}: who may: as GET /questions. 409 once it's over or answered, where the digest isn't the one asked, and for a yes to one that holds a part back. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
   },
   {
     aspect: "question",
@@ -1966,7 +1966,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
+      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. A reply that was taken, and that Claude Code went on with (`allowed`), is kept at the agent's home as a message from whoever gave it (question/keep). 204.",
   },
   {
     aspect: "timer",

@@ -1,10 +1,11 @@
 // What the person who may answer hears when a question of their agent's has stood for a while (githost/githost#841):
 // one notice an agent, to their phone too, until none of its questions is open. It says what kind of step the agent
-// wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words.
+// wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words. A question
+// of the agent's own is the exception (githost/githost#948): somebody decides from its words whether to open it now.
 //
 // Whom to tell is kept in the same step as what it's about, and the queue holds only the person: `tell` reads what's
 // kept as it runs, so a send tried again can't bring old news (owed-ops.ts does the same, for what went wrong).
-import { askedTool } from "@githost/lib/asked-tool";
+import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
@@ -41,12 +42,30 @@ function hearerOf(
     : undefined;
 }
 
+/** The most of an agent's question a notice shows, in characters. */
+const TITLE_MOST = 140;
+
+/** A question of its own, for a locked screen: "It asks: Which database? (and 2 more)". */
+function askTitle(asks: readonly AskedQuestion[]): string | undefined {
+  const line = asks[0]?.question.replace(/\s+/g, " ").trim();
+  if (line === undefined) return undefined;
+  return (
+    "It asks: " +
+    (line.length > TITLE_MOST
+      ? line.slice(0, TITLE_MOST).toWellFormed().trimEnd() + "…"
+      : line) +
+    (asks.length > 1 ? " (and " + String(asks.length - 1) + " more)" : "")
+  );
+}
+
 /** What it wants, for a locked screen: "It wants to run a command on studio". */
 function titleOf(
   context: Account.Context,
   live: Session.Val,
   q: Question.Val,
 ): string {
+  const asks = askTitle(askedTool(q.tool, q.input).asks);
+  if (asks !== undefined) return asks;
   const { kind, wants } = askedTool(q.tool, null);
   const on = Machine.onMachine(live.runner)
     ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
