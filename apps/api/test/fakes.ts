@@ -5710,6 +5710,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     held: null,
     limitedUntil: null,
     unheardAt: null,
+    asks: false,
     exhausted: reach.exhausted,
     manage: viewer === 101,
     sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,

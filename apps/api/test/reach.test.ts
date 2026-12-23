@@ -75,6 +75,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
       held: null,
       limited_until: null,
       unheard_since: null,
+      asks: false,
     });
     // Every call but the assignment's.
     expect(w.subrequests()).toBeLessThanOrEqual(bound - 1);
@@ -175,6 +176,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
         held: null,
         limited_until: null,
         unheard_since: null,
+        asks: false,
       });
     }
     const outsider = world();
