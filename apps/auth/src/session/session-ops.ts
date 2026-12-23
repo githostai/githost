@@ -51,9 +51,11 @@ import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   accountsByIds,
+  type DirectoryRepo,
   isAgentId,
   namedByIds,
   repoByName,
+  reposByIds,
 } from "@githost/directory/read";
 import { markAgentStopped } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -78,6 +80,7 @@ import { SETUP_LOG, type SessionSetup } from "@githost/lib/session-setup";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as Inbound from "@githost/lib/inbound";
 import * as StartsClient from "@githost/repo/starts-client";
+import * as TenantClient from "@githost/repo/tenant";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
@@ -1645,19 +1648,35 @@ function refusalOf(error: unknown): unknown {
   }
 }
 
-/** The repositories a job clones, as this instance serves them: those named, else the goal's. */
+/**
+ * The repositories a session goes on with from its last one, its goal's first: it may have been given that goal since.
+ * One whose folder another has already is left out, as the runner would clone only the first (parseRepos). None stays none.
+ */
+function withGoals(
+  kept: readonly string[],
+  goal: Session.Goal | null,
+): readonly string[] {
+  const repo = goal === null ? undefined : Session.goalRepo(goal);
+  if (repo === undefined || kept.length === 0) return kept;
+  const folder = (r: string): string =>
+    r.slice(r.indexOf("/") + 1).toLowerCase();
+  return [repo, ...kept.filter((r) => folder(r) !== folder(repo))];
+}
+
+/**
+ * The repositories a job clones, as this instance serves them: those named (none, for an empty list), else the goal's.
+ * undefined: the start named none, and withOnlyRepo may choose.
+ */
 function reposOf(
   named: readonly string[] | undefined,
   goal: Session.Goal | null,
   origin: string,
 ): RunnerQueue.JobSpec["repos"] {
   const repo = goal === null ? undefined : Session.goalRepo(goal);
-  const repos = named ?? (repo === undefined ? [] : [repo]);
-  return repos.length === 0
-    ? undefined
-    : repos.map((r) => ({
-        url: origin.replace(/\/+$/, "") + "/" + r + ".git",
-      }));
+  const repos = named ?? (repo === undefined ? undefined : [repo]);
+  return repos?.map((r) => ({
+    url: origin.replace(/\/+$/, "") + "/" + r + ".git",
+  }));
 }
 
 /**
@@ -2676,9 +2695,26 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          saved: savedOf(leftWork),
+          unsaved:
+            leftWork.kept?.some((k) => k.result === "failed") === true
+              ? (true as const)
+              : undefined,
           deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
+  // Given nothing new to do, it goes on with the repositories its last session was started with: in a new folder,
+  // on another machine, it has none of them until they're cloned there (githost#237). Taken over since, it's told
+  // nothing that session was started with (githost#835). A renew keeps the list for a move after it.
+  const kept =
+    body.goal === null && before !== undefined && !theirs
+      ? SessionSql.selectRepos(sql, before)
+      : undefined;
+  const repos =
+    body.repos ??
+    (last === undefined || resumes !== undefined || kept === undefined
+      ? undefined
+      : withGoals(kept, goal));
   const job: PrepareJob = {
     spec: {
       kind:
@@ -2701,7 +2737,8 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
-      repos: reposOf(body.repos, goal, origin),
+      // Resumed, it's in the folder it has, with the clones it kept there.
+      repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
     },
@@ -2785,6 +2822,8 @@ async function startAs(
       },
       now,
     );
+    const named = body.repos ?? kept;
+    if (named !== undefined) SessionSql.setRepos(sql, ref, named);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (tellsNotYet && agentGoal !== undefined)
       SessionSql.setGoal(sql, ref, {
@@ -2914,7 +2953,7 @@ function prepareRetryMs(attempt: number): number {
 
 /**
  * The session/prepare message: read the role's guide still to read, as whoever asked may (2), and
- * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2), with what its
+ * record it; then choose the repository of a start that names none (withOnlyRepo, 3), read a start's devcontainer.json from its goal's repository (withDevcontainer, 2), with what its
  * wiki is (wikiBeside, 2), and queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
  * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
@@ -3015,7 +3054,11 @@ async function tellPrepare(
     }
     await fillRunsOn(access, ref);
     requireFilledWithin(context, ref, next);
-    const kept = JSON.parse(next.job) as PrepareJob;
+    const kept = await withOnlyRepo(
+      context,
+      access.rid,
+      JSON.parse(next.job) as PrepareJob,
+    );
     // Side by side: what's said of the wiki adds nothing to the wait for the other.
     const [read, wiki] = await Promise.all([
       withDevcontainer(context, access.rid, kept),
@@ -3337,6 +3380,62 @@ function onlyRepo(
   return one.url.startsWith(from) && one.url.endsWith(".git")
     ? one.url.slice(from.length, -".git".length)
     : undefined;
+}
+
+/**
+ * A start's job with the repository it clones, where it named none and its goal names none, as one begun by a message:
+ * the one its agent works in, where its home knows of exactly one (Views.Writes' `only`: 1), read now as the agent may
+ * (its id's name, 1; its Repo's GET /starts/devcontainer, 1), so a name it may no longer see isn't told it. With several
+ * there's no one to choose: nothing is cloned, and githostd says so in its first words. A resumed conversation has its
+ * folder already, so nothing is chosen for it.
+ */
+async function withOnlyRepo(
+  context: Account.Context,
+  rid: string,
+  job: PrepareJob,
+): Promise<PrepareJob> {
+  const { spec } = job;
+  const agent = context.entity;
+  if (
+    spec.repos !== undefined ||
+    (spec.kind !== "start" && spec.kind !== "fresh") ||
+    agent.type !== "Bot"
+  )
+    return job;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "session",
+    aud: ["repo"],
+    acting: { for: agent.accountId },
+    rid,
+  });
+  let repo: DirectoryRepo | undefined;
+  try {
+    const { only } = await TenantClient.agentWrites(
+      { TenantDomain: context.env.TenantDomain, token },
+      { tenantId: agent.ownerId },
+      [],
+    );
+    if (only === null) return job;
+    repo = (await reposByIds(context.directory, [only])).get(only);
+    if (repo === undefined) return job;
+    await StartsClient.readDevcontainer(
+      { RepoDomain: context.env.RepoDomain, token },
+      repo.id,
+      null,
+      { ownerId: agent.ownerId, chain: chainOf(context) },
+    );
+  } catch (error) {
+    // Refused, it starts with nothing cloned; not answered, or asked to wait, the start is tried again.
+    if (isFinalRefusal(error)) return job;
+    throw error;
+  }
+  const repos = reposOf(
+    [repo.owner + "/" + repo.name],
+    null,
+    context.env.PUBLIC_ORIGIN,
+  );
+  return { ...job, spec: { ...spec, repos } };
 }
 
 /**
@@ -4859,6 +4958,21 @@ const savesOf = (
   return from.place === "githost" ? "now" : "next-start";
 };
 
+/** The most branches a start's job names, as its queue takes them (runner-queue-parse.ts). */
+const MAX_SAVED_TOLD = 10;
+
+/** The branches its session's end there saved work on; undefined for none. */
+function savedOf(
+  from: Session.Val,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  const saved = (from.kept ?? []).flatMap((k) =>
+    k.result === null && k.ref !== null
+      ? [{ repo: k.repository ?? k.repo, ref: k.ref }]
+      : [],
+  );
+  return saved.length === 0 ? undefined : saved.slice(0, MAX_SAVED_TOLD);
+}
+
 /** 409: started with something new to do, on a computer that has only just gone offline. */
 function waitsFirst(lost: Session.Val): HttpError {
   const computer = LOST_WHY.exec(lost.wakeRefused ?? "")?.[1] ?? "its computer";
@@ -5408,6 +5522,10 @@ async function queueStop(
           agent: jobAgentOf(context, agent),
           session: open.id,
           by,
+          // Nobody stopped it: it went on somewhere else while this computer was offline (leaveLost).
+          ...(TellingOps.movedOffComputer(open) === undefined
+            ? {}
+            : { moved: true as const }),
         },
         agentId: agent.accountId,
         ownerId: agent.ownerId,
@@ -7589,6 +7707,9 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
+  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
+  // asks nobody to turn that computer on, or to start the agent again (githost#237).
+  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
@@ -9042,6 +9163,29 @@ async function sessionMoved(
       (session.retiredWork === "later" && session.kept === null))
       ? TellingOps.leftLine(context.entity, body.kept)
       : undefined;
+  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
+  // it does that work again; and so does its person (githost#237).
+  const back =
+    moved?.state === "ended" && moved.stopCause === "moved"
+      ? TellingOps.movedOffComputer(session)
+      : undefined;
+  if (back !== undefined) {
+    await TellingOps.tellSaved(
+      context,
+      context.entity,
+      session,
+      left === undefined ? "saved" : "left",
+      body.kept,
+    );
+    if (left === undefined)
+      await TellingOps.tellMovedSaved(
+        context,
+        context.entity,
+        session,
+        back,
+        body.kept,
+      );
+  }
   if (left !== undefined)
     await TellingOps.tellAbout(
       access,
@@ -9050,6 +9194,7 @@ async function sessionMoved(
       left,
       "unsaved",
       now,
+      back === undefined ? undefined : TellingOps.movedFold(session),
     );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
@@ -10006,6 +10151,7 @@ async function startElsewhere(
         TellingOps.movedWords(context.entity.login, gone, started.on?.kind),
         "lost-moved",
         now,
+        TellingOps.movedFold(live),
       );
     return { wake: false, why: "started" };
   } catch (error) {

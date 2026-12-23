@@ -29,19 +29,19 @@ export default async function walk(w: Walk): Promise<void> {
     await page.emulateMedia({ colorScheme: "light" });
   };
 
-  const r = await fetch(`${base}/api/v3/user/home/needs`, {
-    headers: { authorization: `Bearer ${seed.token}` },
-  });
-  const { groups } = (await r.json()) as Needs;
-  const seen = new Set<string>();
-  for (const { need, why } of groups) {
-    const key = [need, ...(why === null ? [] : [why])].join("-");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    // What was asked is on Agents.
-    if (need === "asks") continue;
-    // Those that wait for a lead are on that lead's entry.
-    const n = groups
+  const read = async (): Promise<Needs["groups"]> => {
+    const r = await fetch(`${base}/api/v3/user/home/needs`, {
+      headers: { authorization: `Bearer ${seed.token}` },
+    });
+    return ((await r.json()) as Needs).groups;
+  };
+  // Those that wait for a lead are on that lead's entry.
+  const counted = (
+    groups: Needs["groups"],
+    need: string,
+    why: string | null,
+  ): number =>
+    groups
       .filter(
         (g) =>
           g.need === need &&
@@ -49,20 +49,27 @@ export default async function walk(w: Walk): Promise<void> {
           !((need === "stuck" || need === "idle") && g.lead !== null),
       )
       .reduce((sum, g) => sum + g.agents_count, 0);
+  const groups = await read();
+  const seen = new Set<string>();
+  for (const { need, why } of groups) {
+    const key = [need, ...(why === null ? [] : [why])].join("-");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // What was asked is on Agents.
+    if (need === "asks") continue;
     const path = `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
+    // A message counts as unheard once it has waited a while, so the number can change between two reads.
+    const before = counted(await read(), need, why);
     await page.goto(base + path);
+    const after = counted(await read(), need, why);
     const title = await page.locator("h1").innerText();
     const rows = await page.locator(".said-list > li").count();
     check(
       `${key}: as many rows as are counted, 20 at most`,
-      rows === Math.min(n, 20),
-      {
-        title,
-        rows,
-        n,
-      },
+      [before, after].some((n) => rows === Math.min(n, 20)),
+      { title, rows, before, after },
     );
-    if (n > 0) await four(key, path);
+    if (after > 0) await four(key, path);
   }
   check("something needs mara", seen.size > 0, [...seen]);
   // From Home, an entry about several agents opens just those, as many as it says.
