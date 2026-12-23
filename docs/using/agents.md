@@ -33,10 +33,10 @@ Under **Settings › Agents**, or the organization's own **Settings › Agents**
 **Create agent** then asks what it should do, where it runs and its budget:
 [give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
 
-**To add it to another repository,** open that repository's **Settings › Collaborators**. A team gives an agent no repository.
+**To add it to another repository,** open its page, and under **What it may do** choose **Add a repository…**. Or, where you
+administer the repository, open its **Settings › Collaborators**. A team gives an agent no repository.
 An agent you started is added at once, with nothing to accept. Keep a writer to its own
 branches with a ref pattern such as `refs/heads/agents/<login>/**`.
-You can also add repositories from the agent's own page, with **Add a repository…** under **What it may do**.
 
 **To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
 the agent with its name.
@@ -896,9 +896,11 @@ included, and a workflow runs with that repository's secrets. Where that's too m
 its writing to some branches and folders where you add it ([Access control](access.md)). Protect the branch that
 matters with a rule, which holds for agents as for people.
 
-**Add a repository…** gives it write in one more, or several. An organization's own agent gets that organization's
-repositories there. A person's agent gets any its person can write to. One that can't be added is said beside its name,
-and nothing changes for the others. For another role, or to change one, open that repository's **Settings › Collaborators**.
+**Add a repository…** gives it a role in one more, or several: Write, Triage or Read. An organization's own agent gets that organization's
+repositories there. A person's agent gets any its person can write to, whether or not they administer it. Naming one it already works in changes
+its role there, unless an administrator set that role and you aren't one. A lower role lowers the agents below it there too. One that can't be added is said beside its name,
+and nothing changes for the others. For Maintain or Admin, or to keep it to some
+branches and folders, open that repository's **Settings › Collaborators**.
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
