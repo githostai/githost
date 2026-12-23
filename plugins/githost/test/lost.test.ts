@@ -342,6 +342,7 @@ void describe("the plugin, as its session starts", () => {
           return ((await res.json()) as { result: never }).result;
         },
       },
+      command: { register: async () => undefined },
       clock: {
         every: () => undefined,
         sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),
@@ -486,6 +487,7 @@ void describe("the plugin, as its session starts", () => {
               };
             },
           },
+          command: { register: async () => undefined },
           clock: {
             every: () => undefined,
             sleep: (ms) => new Promise((r) => void setTimeout(r, ms).unref()),

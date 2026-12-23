@@ -199,6 +199,7 @@ function host(stub: Stub, session: Session, logs: string[] = []): Host {
       messages: async () => session.transcript.map((text) => ({ text })),
       ...NO_TRANSCRIPT,
     },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       // A wait left over once its call was answered keeps nothing alive.
@@ -2860,6 +2861,7 @@ void describe("metering", () => {
     let type = "too-late";
     const $ = {
       ...bareHost(),
+      command: { register: async () => undefined },
       clock: {
         every: () => undefined,
         sleep: () => new Promise<void>(() => undefined),
@@ -3589,13 +3591,16 @@ void describe("the budget", () => {
 });
 
 void describe("in Claude Code", () => {
-  // The install guide says what these do and that none approves a call (docs/using/claude-code-plugin.md,
-  // "What the plugin does in your session"): a hook added here is said there.
-  void test("hooks only the tool events the install guide tells of, and none that approves a call", () => {
+  // The install guide says what these do, and that only its person's own answer ever allows a call
+  // (docs/using/claude-code-plugin.md, "What the plugin does in your session"): a hook added here is said there.
+  // question.test.ts holds the one that can allow, `classic.PermissionRequest`, to that.
+  void test("hooks only the tool events the install guide tells of", () => {
     const events: string[] = [];
     register((event: string) => events.push(event));
     assert.deepEqual(events.toSorted(), [
+      "classic.PermissionRequest",
       "classic.Stop",
+      "command.run",
       "prompt.compose",
       "prompt.submit",
       "session.end",
@@ -3603,7 +3608,10 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
+      "tool.call",
+      "tool.check",
       "tool.offer",
+      "tool.run",
       "tool.run",
       "tool.run",
       "turn.complete",
@@ -3656,6 +3664,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",
       "mcp__githost__keep_timers",
+      "mcp__githost__carry_question",
     ]);
 
     const s = await startStub();
@@ -3960,6 +3969,7 @@ void describe("in Claude Code", () => {
           ...NO_TRANSCRIPT,
         },
         env: { get: async () => "a-runner-started-this" },
+        command: { register: async () => undefined },
         clock: { every: (_ms, fn) => void ticks.push(fn), sleep },
         ui: {
           log: () => undefined,

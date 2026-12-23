@@ -34,6 +34,16 @@ export interface StubLine {
   said?: Record<string, unknown>[];
 }
 
+export interface StubQuestion {
+  id: string;
+  args: Record<string, unknown>;
+  /** The window that asked, by its generation; undefined for a runner's session. */
+  live: unknown;
+  answer?: { answer: "yes" | "no"; digest: string; words?: string };
+  taken: number;
+  over?: string;
+}
+
 interface Slot {
   line: StubLine;
   now: string;
@@ -78,6 +88,15 @@ export interface Stub {
   readonly moved: number[];
   /** Every commit_files' arguments, in order. */
   readonly commits: Record<string, unknown>[];
+  /** Every question opened (githost#841), as `carry_question` gave it, with how it ended. */
+  readonly questions: StubQuestion[];
+  /** The person's answer, as githost keeps it: the waiting take hears of it. `digest`: other words than were asked. */
+  answer(
+    question: string,
+    allow: boolean,
+    words?: string,
+    digest?: string,
+  ): void;
   close(): Promise<void>;
 }
 
@@ -89,7 +108,12 @@ export const noTimers = {
 };
 
 export async function startStub(
-  opts: { port?: number; leaseMs?: number } = {},
+  opts: {
+    port?: number;
+    leaseMs?: number;
+    shared?: boolean;
+    runner?: boolean;
+  } = {},
 ): Promise<Stub> {
   const leaseMs = opts.leaseMs ?? 120_000;
   const slots = new Map<string, Slot>();
@@ -120,6 +144,9 @@ export async function startStub(
   }[] = [];
   const moved: number[] = [];
   const commits: Record<string, unknown>[] = [];
+  const questions: StubQuestion[] = [];
+  let runnersToken = false;
+  let answered = false;
   let newest = 0;
   /** A conversation's run begins, or is taken back, and becomes the live one (beginOnMachine). */
   function begin(native: string): Record<string, unknown> {
@@ -148,7 +175,10 @@ export async function startStub(
     for (const wake of w) wake();
     return {
       session: run.session,
-      transcripts: "machine",
+      // `shared`: its person has said that conversations here go to githost.
+      ...(opts.shared === true
+        ? { transcripts: "githost", yes: "yes-1", earlier: false }
+        : { transcripts: "machine" }),
       again,
       live: run.live,
       login: "acme/walker",
@@ -203,12 +233,20 @@ export async function startStub(
   async function takeWaiting(
     wait: number,
     gen?: number,
-  ): Promise<{ delivery: Record<string, unknown> | null; moved?: true }> {
+  ): Promise<{
+    delivery: Record<string, unknown> | null;
+    moved?: true;
+    answered?: true;
+  }> {
     const deadline = Date.now() + Math.min(Math.max(wait, 0), 50) * 1000;
     for (;;) {
       if (leftBehind(gen)) {
         moved.push(gen ?? 0);
         return { delivery: null, moved: true };
+      }
+      if (answered) {
+        answered = false;
+        return { ...take(gen), answered: true };
       }
       const r = take(gen);
       const left = deadline - Date.now();
@@ -281,6 +319,12 @@ export async function startStub(
         required: ["native_id", "machine_id", "machine_name"],
       },
     },
+    ...["carry_question"].map((name) => ({
+      name,
+      description:
+        "For githost's plugin: a question Claude Code has open for its person.",
+      inputSchema: { type: "object", properties: {} },
+    })),
     {
       name: "commit_files",
       description: "One commit of files on a branch.",
@@ -454,6 +498,32 @@ export async function startStub(
               : { agent: true, session: live },
           );
         if (m.params?.name === "waiting_delivery") return text(waiting());
+        if (m.params?.name === "carry_question") {
+          const o = a.open as Record<string, unknown> | undefined;
+          if (o !== undefined) {
+            // As githost has it: a window names its generation, and only a runner's own token does without.
+            if (a.live === undefined && !runnersToken)
+              return text({ moved: true });
+            const had = questions.find((q) => q.args.step === o.step);
+            const q = had ?? {
+              id: "q" + String(questions.length + 1),
+              args: o,
+              taken: 0,
+              live: a.live,
+            };
+            if (had === undefined) questions.push(q);
+            return text({ moved: false, id: q.id });
+          }
+          const q = questions.find(
+            (x) => x.id === (a.take ?? a.over) && x.live === a.live,
+          );
+          if (a.take !== undefined) {
+            if (q?.answer !== undefined) q.taken++;
+            return text({ answer: q?.answer ?? null });
+          }
+          if (q !== undefined) q.over ??= String(a.how);
+          return text({ over: true });
+        }
         if (m.params?.name === "send") {
           sent.push(a);
           return text({ sent: [{ to: a.to, id: "m-" + String(sent.length) }] });
@@ -562,6 +632,7 @@ export async function startStub(
     },
     setSession: (v) => {
       live = v;
+      runnersToken = v !== null && opts.runner !== false;
       if (typeof v?.id === "string") known.add(v.id);
     },
     setBudget: (v) => {
@@ -582,6 +653,20 @@ export async function startStub(
     begun,
     moved,
     commits,
+    questions,
+    answer(question, allow, words, digest) {
+      const q = questions.find((x) => x.id === question);
+      if (q === undefined) throw new Error(`no question ${question}`);
+      q.answer = {
+        answer: allow ? "yes" : "no",
+        digest: digest ?? String(q.args.digest),
+        ...(words === undefined ? {} : { words }),
+      };
+      answered = true;
+      const w = waiters;
+      waiters = [];
+      for (const wake of w) wake();
+    },
     close: () =>
       new Promise<void>((resolve) => {
         for (const wake of waiters) wake();
@@ -641,6 +726,7 @@ export function bareHost(): Host {
     prompt: { submit: async () => ({}) },
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: { every: () => undefined, sleep: async () => undefined },
     ui: {
       log: () => undefined,

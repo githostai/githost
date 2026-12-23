@@ -615,6 +615,7 @@ async function started(agent: boolean) {
     prompt: { submit: async () => ({}) },
     session: { ...NO_TRANSCRIPT, messages: async () => [] },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: (_ms, fn) => void ticks.push(fn),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms).unref()),

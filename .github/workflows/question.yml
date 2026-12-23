@@ -1,0 +1,44 @@
+# Claude Code's "may I run this?", answered from githost and in the terminal, with a real Claude Code whose
+# settings ask (githost#841, plugins/githost/test/question.ts): what a yes, a no and no answer each do, and
+# that nothing but its person turns it on. It needs a terminal, so it runs here.
+#
+# It runs when main gains a change to the plugin. To try a branch before merging:
+#   gh workflow run question.yml --ref <branch on GitHub>
+#
+# It uses no secret: githost is the plugin's stand-in, and the model is made up.
+name: question
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - plugins/githost/**
+      - .github/workflows/question.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: question-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  question:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # The version the agents' image has (crates/githostd/Dockerfile).
+      - name: Claude Code
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+          claude --version
+      - name: Claude Code's question, answered from githost
+        run: node plugins/githost/test/question.ts

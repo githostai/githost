@@ -93,6 +93,7 @@ void test("the first message ever typed goes, where the yes came after the windo
       waitUntil: (p: Promise<unknown>) => void waits.push(p),
     },
     env: { get: async () => undefined },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       sleep: (ms: number) => new Promise((ok) => setTimeout(ok, ms).unref()),
