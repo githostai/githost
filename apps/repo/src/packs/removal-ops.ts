@@ -719,6 +719,7 @@ function round(
       send(sql, removal.id, now);
       return;
     }
+    countItems(PullsSql.countComments(sql));
     if (PullsSql.hasCommentRoots(sql)) {
       PacksSql.setRemovalState(sql, removal.id, "clearing", null);
       send(sql, removal.id, now);
@@ -780,6 +781,8 @@ function clearing(
   answer: HoldsResult,
   now: number,
 ): void {
+  // Each comment is one of the swap's items (packs-actor.ts's rows for packs/swap): it reads them all.
+  countItems(PullsSql.countComments(sql));
   const cleared = PullsSql.clearHunksAt(sql, JSON.stringify(answer.holding));
   const left = answer.holding_total - answer.holding.length;
   const more = left > 0 && removal.clears < MAX_CLEARS;

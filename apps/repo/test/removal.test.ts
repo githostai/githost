@@ -24,7 +24,7 @@ import { listPack } from "./fixtures/packs.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { rowsOf } from "./rows-of.ts";
+import { itemsOf, rowsIn, rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 /** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
@@ -143,18 +143,28 @@ async function answer(
 ): Promise<number> {
   if (req === undefined) throw new Error("no look started");
   return inRepo(repoId, async (c) => {
-    expect(
-      JobsOps.recordReport(c, req.job_id, {
-        repo: "r" + String(repoId),
-        job_id: req.job_id,
-        kind: req.job.kind,
-        ...rootsRead(req.job_id),
-        result,
-      }),
-    ).toBe("reported");
-    await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    await answerIn(c, req, result);
     return unqueue(c);
   });
+}
+
+/** The same, from inside the repository. */
+async function answerIn(
+  c: Repo.Context,
+  req: JobRequest | undefined,
+  result: PackJobReport["result"],
+): Promise<void> {
+  if (req === undefined) throw new Error("no step started");
+  expect(
+    JobsOps.recordReport(c, req.job_id, {
+      repo: "r" + String(c.entity.repoId),
+      job_id: req.job_id,
+      kind: req.job.kind,
+      ...rootsRead(req.job_id),
+      result,
+    }),
+  ).toBe("reported");
+  await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
 }
 
 const holds = (commit: string, holding: string[]): HoldsResult => ({
@@ -855,6 +865,73 @@ describe("removing a commit for good: confirming", () => {
       c.sql.exec("DELETE FROM review_comments");
     });
     expect(await now()).toMatchObject({ commentsCopied: 1 });
+  });
+
+  it("declares the comments a clearing reads, however many were copied", async () => {
+    const started: JobRequest[] = [];
+    const id = await (async () => {
+      await repository(9416, started);
+      await inRepo(9416, (c) => {
+        // 3,000 copied ones, a reply in every two, each thread on a commit of its own; and 10 written here.
+        c.sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3010) " +
+            "INSERT INTO review_comments (comment_id, number, author_id, github_id, author_relation, body, path, side, commit_oid, original_commit_oid, original_line, diff_hunk, created_at, in_reply_to, root_id) " +
+            "SELECT i, 2, iif(i > 3000, 11, 0), iif(i > 3000, NULL, i), 'none', 'x', 'a.txt', 'RIGHT', printf('%040x', (i + 1) / 2), printf('%040x', (i + 1) / 2), 1, '+line', 1, iif(i % 2 = 0, i - 1, NULL), i - (i % 2 = 0) FROM n",
+        );
+      });
+      return ready(9416, started, oid(9), []);
+    })();
+    await inRepo(9416, (c) => {
+      RemovalOps.confirm(c, id, ADMIN2, Date.now());
+      unqueue(c);
+    });
+    const { rows } = PacksActor.policies["packs/swap"];
+    if (rows?.each === undefined) throw new Error("no rows for each item");
+    const commits = (from: number) =>
+      Array.from({ length: 500 }, (_, i) =>
+        (from + i).toString(16).padStart(40, "0"),
+      );
+    const steps = [
+      {},
+      { broken: commits(1501), broken_total: 500 },
+      {
+        holding: commits(1),
+        holding_total: 500,
+        broken: commits(501),
+        broken_total: 1000,
+      },
+    ];
+    for (const value of steps) {
+      await look(9416, id);
+      const job = started.at(-1);
+      let items = 0;
+      const used = await inRepo(9416, (c) =>
+        rowsIn(
+          c.sql,
+          async () => {
+            items = await itemsOf(() =>
+              answerIn(c, job, {
+                ok: true,
+                kind: "reaches",
+                value: { ...holds(oid(9), []), ...value },
+              }),
+            );
+          },
+          true,
+        ),
+      );
+      expect(used.read).toBeLessThanOrEqual(rows.each.read * items + rows.read);
+      expect(used.written).toBeLessThanOrEqual(
+        rows.each.written * items + rows.written,
+      );
+    }
+    await inRepo(9416, (c) => {
+      expect(RemovalOps.state(c.sql, id)).toMatchObject({
+        state: "removing",
+        commentsCleared: 1000,
+        commentsCopied: 2000,
+      });
+    });
   });
 
   it("looks again when a root appeared during the round, and stops a count that can't tell", async () => {

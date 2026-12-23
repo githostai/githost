@@ -3210,6 +3210,15 @@ const HUNKS_AT =
   "diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR root_id IN " +
   "(SELECT comment_id FROM review_comments WHERE original_commit_oid IN (SELECT value FROM json_each(?1))))";
 
+/** Every review comment and draft of one: what each query below reads, since a removal is too rare to index for. */
+function countComments(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT (SELECT count(*) FROM review_comments) + (SELECT count(*) FROM pending_comments) AS n",
+    )
+    .one().n;
+}
+
 /** Whether any comment written here still carries a hunk: COMMENT_ROOTS has a root. */
 function hasCommentRoots(sql: SqlStorage): boolean {
   return (
@@ -3420,6 +3429,7 @@ export {
   letGoWhy,
   COMMENT_ROOTS,
   COPIED_COMMENT_ROOTS,
+  countComments,
   hasCommentRoots,
   clearHunksAt,
   countCopiedHunks,
