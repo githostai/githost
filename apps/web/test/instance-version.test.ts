@@ -20,6 +20,7 @@ const v = (
   reading: true,
   heardAt: NOW,
   newer: [],
+  stuck: null,
   ...over,
 });
 

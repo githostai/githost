@@ -30,7 +30,10 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   named = String(form.get("to") ?? "").trim().replace(/^@/, "");
   draft = String(form.get("text") ?? "");
-  if (!AGENT.test(named)) refused = "Name an agent in full, as ines/builder-7.";
+  // One of the reader's own, by the name every page shows for it.
+  const { me } = Astro.locals;
+  if (me !== null && AGENT.test(`${me.name}/${named}`)) named = `${me.name}/${named}`;
+  if (!AGENT.test(named)) refused = "Name an agent: one of yours, as builder-7, or anyone's in full, as ines/builder-7.";
   else if (draft.trim() === "") refused = "Write a message first.";
   else
     try {

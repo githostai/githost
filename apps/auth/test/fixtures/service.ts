@@ -1,6 +1,7 @@
 // The service scope's contract fixtures: sign-in settings, identities, account creation and OAuth
 // consent, as the fronts call them. A service route enters no Account, so `account` is null.
 
+import { UNSEEN } from "@githost/lib/stuck-unseen";
 import type * as Service from "../../src/service/service.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
 
@@ -156,9 +157,29 @@ const version = {
     reading: true,
     heardAt: null,
     newer: [],
+    stuck: null,
   },
   match: ["reading", "newer"],
 } satisfies Fixture<null, Service.InstanceVersion>;
+
+const stuck = {
+  name: "an administrator reads which steps are stuck",
+  method: "GET",
+  route: "/service/stuck",
+  path: "/service/stuck",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: null,
+  status: 200,
+  answer: { steps: [], unseen: UNSEEN },
+  match: ["steps"],
+} satisfies Fixture<null, Service.Stuck>;
 
 const versionReading = {
   name: "an administrator stops the daily read of the list of releases",
@@ -509,6 +530,7 @@ const SERVICE_FIXTURES = {
   policyKeepingVerified,
   instance,
   version,
+  stuck,
   versionReading,
   invite,
   uninvite,

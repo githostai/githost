@@ -31,6 +31,7 @@ import { signService } from "../sign.ts";
 import * as CodespaceClient from "../codespace/codespace-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as RepoStandsClient from "../repo-stands/repo-stands-client.ts";
+import { tellStuckMessage } from "../stuck/stuck-queue.ts";
 import * as SessionClient from "./session-client.ts";
 
 /** What one wake message came to (tests read it). */
@@ -251,18 +252,25 @@ type Handle<M> = (env: Env, message: M) => Promise<unknown>;
 
 /**
  * For work that ends somebody's access: what a message is, in ids and hashes alone, for the log. It's tried for
- * days (queue-retry.ts), and logged as STUCK once that's gone on for a while. A 401 or 403 is about
+ * days (queue-retry.ts), and logged as STUCK once that's gone on for a while, when whoever runs the instance is
+ * told too (stuck-queue.ts), and told once it's over. A 401 or 403 is about
  * the seal this Worker just signed, not about the work, so it's no reason to let the work go.
  */
 interface Kept<M> {
   readonly names: (message: M) => string;
+  /** Its kind, whose work it is, and whether githost-dead has put it back, every try before having failed. */
+  readonly what: (message: M) => {
+    readonly kind: string;
+    readonly accountId: number;
+    readonly again: boolean;
+  };
 }
 
 const isAboutSeal = (error: HttpError): boolean =>
   error.status === 401 || error.status === 403;
 
 /** A batch: each message on its own, acked when done or refused for good, else retried. */
-async function consume<M>(
+async function consume<M extends object>(
   env: Env,
   batch: MessageBatch<unknown>,
   accepts: (body: unknown) => body is M,
@@ -273,16 +281,32 @@ async function consume<M>(
   for (const message of batch.messages) {
     const { attempts, body } = message;
     if (!accepts(body)) {
-      const stuck = kept !== undefined && attempts >= STUCK_FROM;
+      const late = kept !== undefined && attempts >= STUCK_FROM;
       console.error(
-        `${stuck ? "STUCK " : ""}${batch.queue}: a message this code can't read (attempt ${String(attempts)})`,
+        `${late ? "STUCK " : ""}${batch.queue}: a message this code can't read (attempt ${String(attempts)})`,
       );
       message.retry({ delaySeconds: waits(attempts) });
       continue;
     }
+    const what = kept?.what(body);
+    // Told from the try it's called stuck at, so any after that may have to say it's over.
+    const stuck = what !== undefined && (what.again || attempts >= STUCK_FROM);
+    const told = what !== undefined && (what.again || attempts > STUCK_FROM);
+    const say = async (next: number | undefined): Promise<void> => {
+      if (what !== undefined)
+        await tellStuckMessage(
+          env,
+          { queue: batch.queue, body, ...what },
+          next === undefined
+            ? undefined
+            : { since: message.timestamp.getTime(), next },
+          Date.now(),
+        );
+    };
     try {
       await handle(env, body);
       message.ack();
+      if (told) await say(undefined);
     } catch (error) {
       if (isFinal(error) && (kept === undefined || !isAboutSeal(error))) {
         // The status and type, which an HttpError's message alone leaves out: a refusal names itself.
@@ -294,14 +318,16 @@ async function consume<M>(
           error,
         );
         message.ack();
+        if (told) await say(undefined);
       } else {
         console.error(
-          kept !== undefined && attempts >= STUCK_FROM
+          kept !== undefined && stuck
             ? `STUCK ${batch.queue}: ${kept.names(body)} (attempt ${String(attempts)}, tried again within the hour)`
             : batch.queue + ": failed",
           error,
         );
         message.retry({ delaySeconds: waits(attempts) });
+        if (stuck) await say(Date.now() + waits(attempts) * 1000);
       }
     }
   }

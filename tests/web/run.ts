@@ -10670,6 +10670,7 @@ jobs:
         "/settings/instance/sign-in",
         "/settings/instance/organizations",
         "/settings/instance/version",
+        "/settings/instance/stuck",
       ]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);

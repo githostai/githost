@@ -452,3 +452,34 @@ void test("one that says its goal is done waits for whoever may say so, as one t
     ],
   );
 });
+
+void test("one githost has never started is told apart from one that's only quiet", () => {
+  const never: Partial<Listing.Listed> = {
+    run: {
+      state: "none",
+      since: null,
+      session: null,
+      resting: null,
+      cause: null,
+      last: null,
+    },
+    status: null,
+  };
+  const unstarted = (more: Partial<Listing.Listed>) =>
+    one({ ...never, ...more })?.unstarted;
+  assert.equal(unstarted({}), true);
+  // Funded when it was made: nothing is spent.
+  const spend = {
+    spent: 0,
+    budget: 20_000_000,
+    allotted: 0,
+    exhaustedAt: null,
+  };
+  assert.equal(unstarted({ spend }), true);
+  // It ran, spoke, spent or was given something to do; or the reader isn't told whether it did.
+  assert.equal(unstarted({ spend: { ...spend, spent: 1 } }), false);
+  assert.equal(unstarted(held("working")), false);
+  assert.equal(unstarted({ statusWithheld: true }), false);
+  assert.equal(one({})?.unstarted, false);
+  assert.equal(one({ ...never, status: row(1, 5).status })?.unstarted, false);
+});

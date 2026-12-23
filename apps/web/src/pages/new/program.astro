@@ -12,7 +12,7 @@ import Layout from "../../layouts/Layout.astro";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
+import { IN_CODESPACES, ON_GITHOST, STOPS, usesGithost } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -35,6 +35,8 @@ const wrong = (at: RefusedAt, id: string, hint?: string) => ({
 const state = p.claude?.containers === true ? (p.claude.credential ?? null) : null;
 const whose = owner.org ? `${owner.login}'s` : "your";
 const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
+// Somebody with a Claude plan and no computer at hand can make a codespace: offered until they have one, which is then a choice.
+const newCodespace = !owner.org && !p.choices.some((c) => c.value === IN_CODESPACES) ? "/codespaces/new?agents=1" : null;
 const nowhere = p.choices.length === 0;
 const canStart = !nowhere;
 // githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
@@ -183,7 +185,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             )}
             <div class="sp-acts">
               <a class:list={["btn", needsKey && "btn-primary"]} data-sp-key-go href={state.state !== "not-chosen" ? claudeKeyPath(owner, elsewhere) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
-              <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a>
+              {newCodespace === null ? <a href={computers} target="_blank" rel="noopener">Or run it on your own computer, with your Claude plan</a> : <span>Or use your Claude plan, <a href={computers} target="_blank" rel="noopener">on your own computer</a> or <a href={newCodespace} target="_blank" rel="noopener">in a codespace</a></span>}
             </div>
             <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
@@ -191,7 +193,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         {nowhere && state === null && (
           <div class="sp-set">
             <p class="sp-plain"><strong>There's nowhere for your lead to run yet.</strong> Connect a computer that has Claude Code signed in, and your lead runs there.</p>
-            <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a></div>
+            <div class="sp-acts"><a class="btn" href={computers} target="_blank" rel="noopener">Connect a computer</a>{newCodespace !== null && <a href={newCodespace} target="_blank" rel="noopener">Or make a codespace</a>}</div>
             <p class="hint">The page for that opens beside this one, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
           </div>
         )}
