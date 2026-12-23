@@ -5,6 +5,7 @@ import {
   askToMerge,
   changeWords,
   leftPagesOf,
+  wikiIsAll,
   wikiKept,
 } from "../src/lib/account/wiki-left-words.ts";
 import type { DiffFile } from "../src/lib/api.ts";
@@ -27,6 +28,7 @@ const kept = (k: Partial<Kept>): Kept => ({
   sha: "a".repeat(40),
   result: null,
   notes: [],
+  leftOut: 0,
   ...k,
 });
 
@@ -39,6 +41,22 @@ void test("a wiki's saved branch is found among what a session kept, and only on
   assert.equal(wikiKept([kept({ ref: null })]), null);
   assert.equal(wikiKept([kept({ repository: "ada/atlas" })]), null);
   assert.equal(wikiKept(null), null);
+});
+
+void test("the wiki's pages speak for all that was kept only where nothing else was", () => {
+  const code = { repository: "ada/atlas", folder: "." };
+  assert.equal(wikiIsAll([kept({})]), true);
+  assert.equal(
+    wikiIsAll([kept({ ...code, result: "nothing", ref: null }), kept({})]),
+    true,
+  );
+  assert.equal(wikiIsAll([kept(code), kept({})]), false);
+  assert.equal(
+    wikiIsAll([kept({ ...code, result: "failed", ref: null }), kept({})]),
+    false,
+  );
+  assert.equal(wikiIsAll([kept({ leftOut: 1 })]), false);
+  assert.equal(wikiIsAll([kept(code)]), false);
 });
 
 void test("each page says what publishing does to it", () => {
@@ -70,6 +88,7 @@ void test("a branch the wiki has all of is published; one with pages the wiki la
     [],
   );
   assert.equal(open.published, false);
+  assert.equal(open.others, 1);
   assert.deepEqual(
     open.pages.map((p) => p.title),
     ["Product Status", "map.png"],

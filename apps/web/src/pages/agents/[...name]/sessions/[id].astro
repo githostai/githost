@@ -22,10 +22,11 @@ import { goalRepo, goalTitle, rowsOf } from "../../../../lib/account/transcript-
 import { HttpError } from "@githost/lib/http-error";
 import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from "../../../../lib/account/sessions";
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
-import { leftOutWords, wentWords } from "../../../../lib/account/left-work";
+import { wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
 import { pressWikiLeft, readWikiLeft } from "../../../../lib/account/wiki-left";
-import { wikiKept } from "../../../../lib/account/wiki-left-words";
+import { wikiIsAll, wikiKept } from "../../../../lib/account/wiki-left-words";
+import KeptWork from "../../../../components/agents/KeptWork.astro";
 import WikiLeft from "../../../../components/agents/WikiLeft.astro";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
@@ -36,9 +37,9 @@ import { didntStartWords, heldWords, isComputerWaits, neverTaken } from "@githos
 import { placeInCodespace } from "../../../../lib/machine-view";
 import { overflowWords } from "../../../../lib/where";
 import { namesNobody } from "../../../../lib/started";
-import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
+import { agentNamed, agentPath, agentsPath, blobPath, orgAgentsPath, loginParam, ownCodespacePath, pageWhere, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
-import { closedThere, endedWords, endedDetail, goalHref, goalWords, keptWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
+import { closedThere, endedWords, endedDetail, goalHref, goalWords, linkDown, ranOn, sessionWords, usageWords, shownState } from "../../../../lib/sessions";
 import { usedTokens } from "../../../../lib/session-words";
 import { sessionActs } from "../../../../lib/acts";
 import AgentHeader from "../../../../components/agents/AgentHeader.astro";
@@ -160,6 +161,8 @@ const deleted = read.transcriptDeleted;
 // The wiki pages it left unpublished, with what publishing would change.
 const keptWiki = wikiKept(s.kept);
 const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
+// Where that's all there was to keep, the pages say it, and the branch and commit are folded under them.
+const wikiAlone = wikiLeft !== null && wikiIsAll(s.kept);
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -285,27 +288,15 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       <section class="ss-kept-box" aria-labelledby="kept-h">
         <h2 id="kept-h" class="ss-h">Its work</h2>
         {wentHere !== null && <p class="ss-went">{wentWords(short, wentHere)}</p>}
-        {unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
+        {!wikiAlone && unpushed !== null && unpushedWhere !== null && read.notPushed !== null && (
           <NotPushed facts={{ files: unpushed.files, unsure: unpushed.unsure, at: isLive || unpushedWhere.kind === "computer" ? read.notPushed.at : s.endedAt, where: unpushedWhere }} names={unpushed.names} />
         )}
-        {s.kept !== null && s.kept.length > 0 && <ul class="ss-kept">
-          {s.kept.map((k) => {
-            const where = k.repository ?? (k.folder === "." ? "its folder" : k.folder);
-            return (
-              <li>
-                {k.repository !== null ? <a href={repoPath(k.repository)}>{where}</a> : <span class="mono">{where}</span>}{" "}
-                <span class:list={{ muted: k.result === "nothing", "ss-out": k.result === "failed" || k.result === "skipped" }}>{keptWords(k)}</span>
-                {k.ref !== null && (k.repository !== null
-                  ? <> <a class="mono" href={treePath(k.repository, k.ref)}>{k.ref}</a></>
-                  : <> <span class="mono">{k.ref}</span></>)}
-                {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
-                {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
-                {(k.result === null || k.result === "nothing") && k.leftOut > 0 && <span class="ss-left">{leftOutWords(k, s.place === "githost" ? null : runner, read.notPushed !== null)}.</span>}
-              </li>
-            );
-          })}
-        </ul>}
+        {s.kept !== null && s.kept.length > 0 && !wikiAlone && <KeptWork kept={s.kept} computer={s.place === "githost" ? null : runner} counted={read.notPushed !== null} />}
         {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiAlone && s.kept !== null && <details class="ss-where">
+          <summary>Where githost keeps it</summary>
+          <KeptWork kept={s.kept} computer={null} counted={false} />
+        </details>}
       </section>
     )}
     <details class="ss-details">
@@ -388,13 +379,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-facts a { color: var(--fg-default); }
   /* It ran on another model or effort than it was set to: worth a look, and nothing is broken. */
   .ss-differs { color: var(--fg-attention); }
-  .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
   .ss-went { margin: 0; font-size: var(--text-sm); }
-  .ss-left { display: block; color: var(--fg-muted); }
-  .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .ss-where { margin-block-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
+  .ss-where > summary { cursor: pointer; width: fit-content; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }
   .ss-details > summary { cursor: pointer; width: fit-content; }

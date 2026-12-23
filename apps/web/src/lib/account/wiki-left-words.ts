@@ -29,6 +29,8 @@ export interface WikiLeft {
   readonly pages: readonly LeftPage[];
   /** How many files it changes in all, where `pages` is only the first. */
   readonly total: number;
+  /** How many of those are no page, such as a picture. */
+  readonly others: number;
   /** The agent's commits: publishing makes each of them part of the wiki's history. */
   readonly commits: number;
   /**
@@ -58,6 +60,22 @@ export const wikiKept = (
     )
       return { wiki: k.repository, branch: refName(k.ref) };
   return null;
+};
+
+/** Whether the wiki's branch is all there was to keep: any other repository had nothing, and no file was left out. */
+export const wikiIsAll = (kept: readonly Kept[] | null): boolean => {
+  const wiki = wikiKept(kept);
+  return (
+    wiki !== null &&
+    (kept ?? []).every(
+      (k) =>
+        k.leftOut === 0 &&
+        (k.result === "nothing" ||
+          (k.repository === wiki.wiki &&
+            k.ref !== null &&
+            refName(k.ref) === wiki.branch)),
+    )
+  );
 };
 
 const titleOfFile = (path: string): string =>
@@ -94,7 +112,10 @@ export function changeWords(
 export function leftPagesOf(
   cmp: Pick<Compare, "status" | "files" | "totalFiles" | "totalCommits">,
   asked: readonly string[],
-): Pick<WikiLeft, "published" | "pages" | "total" | "commits" | "clash"> {
+): Pick<
+  WikiLeft,
+  "published" | "pages" | "total" | "others" | "commits" | "clash"
+> {
   const files = cmp.files ?? [];
   const changed = new Set(
     files.flatMap((f) => (f.oldPath === null ? [f.path] : [f.path, f.oldPath])),
@@ -108,6 +129,7 @@ export function leftPagesOf(
       reads: f.status !== "deleted" && isPageFile(f.path),
     })),
     total: cmp.totalFiles ?? files.length,
+    others: files.filter((f) => !isPageFile(f.path)).length,
     commits: cmp.totalCommits,
     clash:
       asked.length === 0

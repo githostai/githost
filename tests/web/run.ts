@@ -14916,7 +14916,10 @@ export function register(on) {
       expect(
         v.length === 0 &&
           leftTip !== undefined &&
-          plain(r.html).includes("ada-runs left 1 wiki page unpublished"),
+          plain(r.html).includes("ada-runs left 1 wiki page unpublished") &&
+          // Said once: the branch and commit are folded under it.
+          !plain(r.html).includes("weren't pushed") &&
+          plain(r.html).includes("Where githost keeps it"),
         `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
       );
       const asks = await b.get(`${page}?confirm=discard-wiki`);
