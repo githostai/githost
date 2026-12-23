@@ -434,6 +434,22 @@ impl OwnCodespace {
         Ok(())
     }
 
+    /// What its person's setup gives everything here to run with (`devcontainer::launch_env`), over the environment
+    /// `place` gives. An agent's own `retry-setup` adds nothing to it (`Kept::persons`). Empty with no setup.
+    pub fn environment(&self, place: &dyn Fn(&Path) -> Place) -> Env {
+        let kept = hold(&self.kept).clone();
+        let Some(k) = kept else { return Env::new() };
+        let (Some(dc), Some(workspace)) = (k.persons.or(k.devcontainer), k.workspace) else {
+            return Env::new();
+        };
+        if dc.recovery {
+            return Env::new();
+        }
+        let place = place(&workspace);
+        let env = devcontainer::env_of(&dc, &place, &k.feature_env);
+        devcontainer::launch_env(env, &place.base_env, &place.pass_env)
+    }
+
     /// The devcontainer.json its setup is from, in its repository's folder: None with none, or with no clone.
     pub fn setup_file(&self) -> Option<(PathBuf, String)> {
         let path = hold(&self.kept)

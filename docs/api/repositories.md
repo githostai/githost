@@ -181,6 +181,9 @@ Giving the agent a key of that name any other way answers its ask too. Declined,
 if they said. Given, it hears once the key is in its machine, or why it isn't there yet. Either wakes it if it's asleep.
 The ask stands in Notifications for each person told until it's over, however often they look at it.
 
+When an agent is retired or deleted, what it asked for is over too, wherever it asked: `over` is `{by, given: false}`,
+with the agent's own id as `by`, and nobody has anything left to answer. An agent that's restored asks again.
+
 When the repository changes hands, its asks end along with every use.
 
 Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person:
