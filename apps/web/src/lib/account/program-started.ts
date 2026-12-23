@@ -429,7 +429,6 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
-        turnSince: session === null ? null : workingSince(session),
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,

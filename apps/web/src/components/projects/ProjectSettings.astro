@@ -279,6 +279,10 @@ const visibility = project.public ? "public" : "private";
     </div>
   </div>
 </Layout>
+<script>
+  import { stopAtUnsaved } from "../../lib/unsaved-parts";
+  stopAtUnsaved();
+</script>
 <style>
   .pjs { max-width: 48rem; }
   :global(.pjs-flash) { margin-bottom: var(--gap-rows); }

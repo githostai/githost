@@ -1000,6 +1000,28 @@ function dropSlots(sql: SqlStorage, keys: readonly string[]): void {
     .toArray();
 }
 
+/**
+ * Of the newest `limit` slots from key `first` to key `last`, those not read yet, whether or not they've rung:
+ * their keys.
+ */
+function unreadBetween(
+  sql: SqlStorage,
+  first: string,
+  last: string,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ readonly key: string }>(
+      "SELECT s.key FROM (SELECT key FROM slots WHERE key BETWEEN ? AND ? ORDER BY key DESC LIMIT ?) s " +
+        "LEFT JOIN threads t ON t.key = s.key WHERE t.key IS NULL OR (t.unread = 1 AND t.done = 0)",
+      first,
+      last,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.key);
+}
+
 export type {
   AskAt,
   HeardRow,
@@ -1013,6 +1035,7 @@ export type {
   UnheardRow,
   WaitingRow,
 };
+
 export {
   askOutside,
   dropSlots as dropAll,
@@ -1047,6 +1070,7 @@ export {
   settleRing,
   slotsMigrations as migrations,
   unheardSlots as unheard,
+  unreadBetween,
   updateSeen,
   upsertSlot as upsert,
   waitSlot as wait,

@@ -212,6 +212,23 @@ const isShared = (books: Ledger.Books, now: number): boolean =>
       (books.shares.get(u.agentId)?.open ?? null) === null,
   );
 
+/**
+ * In the caller's transaction, as the agent's goal is called done: the line that said its money was running low is
+ * over, since no work is left for it to stop (githost#895). It stands while other agents spend from the same budget.
+ */
+function settleDone(context: Account.Context, now: number): void {
+  const { sql, entity } = context;
+  if (entity.type !== "Bot") return;
+  const ask = LedgerSql.selectAsk(sql, entity.accountId);
+  if (ask?.news !== "low" || isShared(LedgerSql.booksOf(context), now)) return;
+  BudgetOps.settle(
+    context,
+    ask,
+    " has finished its goal, so it needs no more budget for now",
+    now,
+  );
+}
+
 /** Where the walk goes next: nowhere, the next account up, or the same one later. */
 type Step = "done" | "up" | "again";
 
@@ -387,4 +404,4 @@ async function tellSelf(
   });
 }
 
-export { next, noteLow, noteSpent, spare, tellLow, tellSpent };
+export { next, noteLow, noteSpent, settleDone, spare, tellLow, tellSpent };

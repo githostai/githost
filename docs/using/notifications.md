@@ -29,8 +29,9 @@ What somebody waits on you for stays under **Ready for you** once you've read it
   runs again. These are how the agent stands now, so there's nothing to mark read or Done.
 
 An assignment, or an agent mentioning you without asking you anything, leaves once you've read it. Pressing Done or
-Not yet on an agent's goal reads what that agent wrote to you on the issue its goal names. **Done** clears any of the
-rest, and the bell counts only what's unread.
+Not yet on an agent's goal reads what githost told you of that goal, such as that the agent says it's done, and what
+the agent wrote to you on the issue its goal names. Done also puts away the notice that the agent's budget is running
+low. **Done** on a notification clears any of the rest, and the bell counts only what's unread.
 
 A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
 is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back when it's your
