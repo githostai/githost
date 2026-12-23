@@ -29,6 +29,7 @@ import StatusText from "./StatusText.astro";
 import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
 import type { TeamAgent, TeamNode } from "../lib/account/team";
+import { unheardWhy } from "@githost/lib/unheard";
 import { UNHEARD } from "../lib/account/agent-state";
 import { accountPath, agentShown, issuePath, plural } from "../lib/format";
 import { shows } from "../lib/account/spent-words.ts";
@@ -68,7 +69,8 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "unavailable": return { mark: "chosen", word: "not available", alarm: false };
     case "exhausted": return { mark: "stopped", word: "budget spent", alarm: true };
     // Running, but nothing takes what's sent to it: attention, not a stop (agent-state.ts's word).
-    case "unheard": return { mark: "unheard", word: UNHEARD.toLowerCase(), alarm: "attention" };
+    case "unheard": if (s.since !== null && unheardWhy(s.since, Date.now()) === "recent") return { mark: "working", word: UNHEARD.toLowerCase(), alarm: false };
+      return { mark: "unheard", word: UNHEARD.toLowerCase(), alarm: "attention" };
     case "stopped": if (s.chosen) return { mark: "chosen", word: "stopped", alarm: false };
       return { mark: "stopped", word: (s.label ?? "stopped").toLowerCase(), alarm: true };
   }

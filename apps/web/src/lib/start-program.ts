@@ -103,6 +103,21 @@ export function shownOf(
 export const answerWords = (verdict: "done" | "not_yet", why: string): string =>
   `**${verdict === "done" ? "Done" : "Not yet"}:** ${why.trim()}`;
 
+/** The most characters a next round's goal takes from what they said: a few lines where a list shows it. */
+const NEXT = 240;
+
+/**
+ * What's next, said on a finished program's page, as its lead's goal: how it begins, on one line. The first sentence alone
+ * may be only thanks. Cut at a word where it's long, as the issue has it whole.
+ */
+export function nextGoal(words: string): string {
+  const line = words.trim().replace(/\s+/g, " ");
+  if (line.length <= NEXT) return line;
+  const cut = line.slice(0, NEXT);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > NEXT / 2 ? cut.slice(0, space) : cut.slice(0, -1)).trimEnd()}\u2026`;
+}
+
 /** Whether Done closes the issue the program was started on: it's open, and so is nothing under it. */
 export const doneCloses = (
   issue: { readonly open: boolean; readonly under: number } | null,

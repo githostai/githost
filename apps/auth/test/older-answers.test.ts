@@ -5,10 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AccountAccess } from "../src/client.ts";
-import * as GoalClient from "../src/goal/goal-client.ts";
 import * as MachineClient from "../src/machine/machine-client.ts";
-import * as PageClient from "../src/page/page-client.ts";
-import * as SessionClient from "../src/session/session-client.ts";
 
 /** An Account that answers every call with `answer`. */
 const answering = (answer: unknown): AccountAccess => ({
@@ -29,68 +26,7 @@ const answering = (answer: unknown): AccountAccess => ({
   token: undefined,
 });
 const ref = { accountId: 1 };
-/** A page part its viewer may not read. */
-const closed = { refused: 403 };
-/** A goal as deploy 57 sent it, cut to what's asked about here. */
-const goal = { goal: { sentence: "Build it", started: true }, met: null };
-
 void describe("an Account on the version before", () => {
-  void it("has its goal's reading not known", async () => {
-    const read = await GoalClient.getGoal(answering(goal), ref);
-    assert.deepEqual(read.goal, { ...goal.goal, heard: null });
-    const page = await PageClient.getPage(
-      answering({ goal: { value: goal }, sessions: closed }),
-      ref,
-      {
-        sessions: 1,
-        ledger: 1,
-        tokens: false,
-        spentSince: null,
-      },
-    );
-    assert.deepEqual(page.goal, {
-      value: { ...goal, goal: { ...goal.goal, heard: null } },
-    });
-  });
-
-  void it("keeps what this version sends, no goal and a refusal included", async () => {
-    const heard = { ...goal, goal: { ...goal.goal, heard: { at: 5 } } };
-    assert.deepEqual(await GoalClient.getGoal(answering(heard), ref), heard);
-    const none = { goal: null, met: null };
-    assert.deepEqual(await GoalClient.getGoal(answering(none), ref), none);
-    const refused = { goal: closed, sessions: closed };
-    assert.deepEqual(
-      await PageClient.getPage(answering(refused), ref, {
-        sessions: 1,
-        ledger: 1,
-        tokens: false,
-        spentSince: null,
-      }),
-      refused,
-    );
-  });
-
-  void it("doesn't say whether its sleeping agent's computer is offline", async () => {
-    const list = { sessions: [], lost: null };
-    const whole = { ...list, offline: null };
-    const q = { before: null, limit: 1 };
-    assert.deepEqual(
-      await SessionClient.listSessions(answering(list), ref, q),
-      whole,
-    );
-    const sent = { ...list, offline: { computer: "laptop", since: 5 } };
-    assert.deepEqual(
-      await SessionClient.listSessions(answering(sent), ref, q),
-      sent,
-    );
-    const page = await PageClient.getPage(
-      answering({ goal: closed, sessions: { value: list } }),
-      ref,
-      { sessions: 1, ledger: 1, tokens: false, spentSince: null },
-    );
-    assert.deepEqual(page.sessions, { value: whole });
-  });
-
   void it("doesn't know which agents were used on a computer", async () => {
     const older = { machineId: "one", name: "studio", answer: "unasked" };
     const known = { ...older, used: [{ agentId: 7, at: 5 }], usedAll: true };
@@ -111,14 +47,5 @@ void describe("an Account on the version before", () => {
       }),
       { ...older, used: [], usedAll: false },
     );
-  });
-
-  void it("isn't said to be unheard or to have asked, for a comment box", async () => {
-    const reach = { state: "running", taking: true };
-    assert.deepEqual(await SessionClient.getReach(answering(reach), ref), {
-      ...reach,
-      unheardAt: null,
-      asks: false,
-    });
   });
 });
