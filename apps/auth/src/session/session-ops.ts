@@ -8789,7 +8789,7 @@ async function sessionMoved(
       after === undefined
     )
       recordNow(context);
-    noteSetup(context, ref, body.setup ?? null, now);
+    noteSetup(context, session, body.setup ?? null, now);
     // Its link, which only the login's person reads (withLink), likewise.
     if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -10201,11 +10201,14 @@ function lookAtLink(
  */
 function noteSetup(
   context: Account.Context,
-  ref: Session.Ref,
+  session: Session.Val,
   setup: SessionSetup | null,
   now: number,
 ): void {
-  if (!SessionSql.setSetup(context.sql, ref, setup)) return;
+  // Most moves say what the last one did, and `session` was read just before: no row for those.
+  if (JSON.stringify(setup) === JSON.stringify(session.setup)) return;
+  const ref = { accountId: session.accountId, id: session.id };
+  SessionSql.setSetup(context.sql, ref, setup);
   const failed = setup?.failed;
   if (
     failed === undefined ||

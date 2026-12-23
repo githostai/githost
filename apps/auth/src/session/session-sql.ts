@@ -1816,21 +1816,17 @@ function setRemoteControlLink(
   );
 }
 
-/** Note how its machine's setup went, or that there's nothing to say: whether that's new to it. */
+/** Note how its machine's setup went, or that there's nothing to say. */
 function setSetup(
   sql: SqlStorage,
   ref: Session.Ref,
   setup: SessionSetup | null,
-): boolean {
-  const said = setup === null ? null : JSON.stringify(setup);
-  return (
-    sql.exec(
-      "UPDATE Session SET setup = ? WHERE accountId = ? AND id = ? AND setup IS NOT ?",
-      said,
-      ref.accountId,
-      ref.id,
-      said,
-    ).rowsWritten > 0
+): void {
+  sql.exec(
+    "UPDATE Session SET setup = ? WHERE accountId = ? AND id = ?",
+    setup === null ? null : JSON.stringify(setup),
+    ref.accountId,
+    ref.id,
   );
 }
 
