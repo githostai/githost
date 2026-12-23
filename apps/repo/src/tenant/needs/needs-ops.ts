@@ -109,8 +109,21 @@ function aboutOf(row: NeedsSql.Row, person: number): number | null {
     : null;
 }
 
+/** The computer that has to be put right, where it's `person`'s own: an organization's Tenant doesn't say whose one is. */
+function runnerOf(
+  entity: Tenant.Context["entity"],
+  row: NeedsSql.Row,
+  person: number,
+): string | null {
+  const [kind, id = ""] = (row.about ?? "").split(/:(.*)/s);
+  return kind === "runner" && id !== "" && entity.tenantId === person
+    ? id
+    : null;
+}
+
 /** One agent, as a group of its own. */
 const alone = (
+  entity: Tenant.Context["entity"],
   row: NeedsSql.Row,
   agent: Needs.Agent,
   person: number,
@@ -126,6 +139,7 @@ const alone = (
     lastUntil: agent.until,
     about: caused ? aboutOf(row, person) : null,
     lead: agent.lead,
+    runner: caused ? runnerOf(entity, row, person) : null,
   };
 };
 
@@ -166,7 +180,7 @@ function standing(
     const agent = agentOf(row, row.needs);
     if (agent.lead !== null && acting.has(agent.lead)) continue;
     if (personOf(entity, row) !== person) continue;
-    groups.push(alone(row, agent, person));
+    groups.push(alone(entity, row, agent, person));
     theirs.push(agent);
   }
   const rank = (a: Needs.Agent): number => Needs.NEEDS.indexOf(a.need);

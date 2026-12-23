@@ -3017,6 +3017,7 @@ async function fakeTenant(
                 lastUntil: 1_700_000_200_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,
@@ -3048,6 +3049,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: AGENT.id,
                 lead: AGENT.id,
+                runner: null,
               },
               {
                 need: "waits",
@@ -3058,6 +3060,7 @@ async function fakeTenant(
                 lastUntil: 4_000_000_000_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "asks",
@@ -3068,6 +3071,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "unheard",
@@ -3078,6 +3082,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,

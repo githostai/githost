@@ -352,6 +352,8 @@ export async function homeNeeds(deps: Deps) {
         // The agent that can, where it's one that made them.
         about: g.about === null || g.about === viewer ? null : bot(g.about),
         lead: g.lead === null ? null : bot(g.lead),
+        // The reader's own computer that has to be put right, by id, where it's one for all of them.
+        machine: g.runner,
         // The person or organization they belong to, where it's one for all of them.
         owner: owner === null ? null : (accounts.get(owner)?.login ?? null),
       };

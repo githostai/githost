@@ -140,6 +140,11 @@ interface NeedsGroup {
   readonly about: number | null;
   /** The agent whose move it would be, if it could act, where that's the same for all of them. */
   readonly lead: number | null;
+  /**
+   * The computer that has to be put right, by id, where it's one for all of them and the person's own. Null for any
+   * other, and in a word told before this was said.
+   */
+  readonly runner: string | null;
 }
 
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
@@ -168,8 +173,10 @@ const MAX_COUNTED = 200;
 const MAX_GROUPS = NEEDS.length * (CAUSES.length + 1);
 
 /** What two of a group share: null once they differ. */
-const shared = (a: number | null, b: number | null): number | null =>
-  a === b ? a : null;
+const shared = <T extends number | string>(
+  a: T | null,
+  b: T | null,
+): T | null => (a === b ? a : null);
 const least = (a: number | null, b: number | null): number | null =>
   a === null || b === null ? (a ?? b) : Math.min(a, b);
 const greatest = (a: number | null, b: number | null): number | null =>
@@ -214,6 +221,7 @@ function madeOne(
             lastUntil: greatest(had.lastUntil, g.lastUntil),
             about: shared(had.about, g.about),
             lead: shared(had.lead, g.lead),
+            runner: shared(had.runner, g.runner),
           },
     );
   }
@@ -294,6 +302,7 @@ function groupOf(v: unknown): NeedsGroup | null {
   const lastUntil = f("lastUntil");
   const about = f("about");
   const lead = f("lead");
+  const runner = f("runner") ?? null;
   return isNeed(need) &&
     (cause === null || typeof cause === "string") &&
     isInt(count) &&
@@ -302,8 +311,9 @@ function groupOf(v: unknown): NeedsGroup | null {
     isIntOrNull(firstUntil) &&
     isIntOrNull(lastUntil) &&
     isIntOrNull(about) &&
-    isIntOrNull(lead)
-    ? { need, cause, count, since, firstUntil, lastUntil, about, lead }
+    isIntOrNull(lead) &&
+    (runner === null || typeof runner === "string")
+    ? { need, cause, count, since, firstUntil, lastUntil, about, lead, runner }
     : null;
 }
 

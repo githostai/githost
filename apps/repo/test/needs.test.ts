@@ -289,6 +289,7 @@ describe("how a person's agents stand", () => {
               lastUntil: null,
               about: null,
               lead: null,
+              runner: null,
             },
           ],
           more: false,
@@ -677,6 +678,7 @@ describe("how a person's agents stand", () => {
         lastUntil: null,
         about: null,
         lead: i + 1,
+        runner: null,
         ...over,
       }));
     expect(Needs.groupsOf(of(3, {}))).toHaveLength(3);
@@ -686,6 +688,29 @@ describe("how a person's agents stand", () => {
     expect(Needs.groupsOf(of(most, {}))).toHaveLength(most);
     expect(Needs.groupsOf(of(most + 1, {}))).toMatchObject([
       { count: most + 1, lead: null },
+    ]);
+  });
+
+  it("says which computer has to be put right, where it's one of the person's own", async () => {
+    const [one, two] = [WORKER, WORKER + 1];
+    await made(ADA, one, ADA);
+    await made(ADA, two, ADA);
+    await say(ADA, one, stoppedBy("credential", "runner:r1"));
+    await say(ADA, two, stoppedBy("credential", "runner:r1"));
+    const groups = async () =>
+      (await told(ADA)).standings.flatMap((s) => s.groups);
+    expect(await groups()).toMatchObject([{ count: 2, runner: "r1" }]);
+    // On two computers, neither is said.
+    await say(ADA, two, stoppedBy("credential", "runner:r2"));
+    expect(await groups()).toMatchObject([{ count: 2, runner: null }]);
+  });
+
+  it("doesn't say which computer an organization's agent is on, which may be anybody's", async () => {
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, stoppedBy("credential", "runner:r1"));
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      { cause: "credential", runner: null },
     ]);
   });
 
