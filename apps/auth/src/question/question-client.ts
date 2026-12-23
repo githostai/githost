@@ -10,9 +10,13 @@ const at = (id: string, what: "answer" | "take" | "over"): string =>
   "/questions/" + Client.segment(id) + "/" + what;
 
 /** One from a release that kept none that nothing holds says nothing of it. */
-type OlderView = Older<Question.View, "held" | "rule" | "goodUntil" | "saidNo">;
+type OlderView = Older<
+  Question.View,
+  "session" | "held" | "rule" | "goodUntil" | "saidNo"
+>;
 const viewIn = (q: OlderView): Question.View => ({
   ...q,
+  session: q.session ?? "",
   held: q.held ?? true,
   rule: q.rule ?? null,
   goodUntil: q.goodUntil ?? null,
