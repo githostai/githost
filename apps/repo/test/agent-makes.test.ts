@@ -719,7 +719,7 @@ describe("a repository that's an agent's own", () => {
     own = false,
   ): Promise<{ status: number; message: unknown }> => {
     const res = await env.RepoDomain.getByName("r" + String(repoId)).fetch(
-      "https://repo/" + (own ? "?own=true" : ""),
+      "https://repo/" + (own ? "own" : ""),
       {
         method: "DELETE",
         headers: { Authorization: "Bearer " + (await sealOf(who)) },

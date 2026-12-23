@@ -1090,7 +1090,7 @@ function repoAnswer(s: Sent): Answer {
     return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
-  if (s.path === "/?own=true" && s.method === "DELETE")
+  if (s.path === "/own" && s.method === "DELETE")
     return { status: 204, body: null };
   if (s.path.startsWith("/refs/kept"))
     return s.method === "DELETE"
@@ -9298,7 +9298,7 @@ describe("delete_repository", () => {
         repo: "mona/kiosk",
       });
       expect(repoWork(w).map((s) => [s.method, s.path])).toEqual([
-        ["DELETE", "/?own=true"],
+        ["DELETE", "/own"],
       ]);
       expect(at(r.body, "result", "isError") === true).toBe(refused);
       expect(JSON.stringify(r.body)).toContain(
