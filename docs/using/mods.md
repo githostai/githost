@@ -713,7 +713,7 @@ export function register(on) {
 
 ## See a repository's mods
 
-A repository with mods has a **Mods** box beside About on its Overview: what runs on a schedule, with when
+If you can write in a repository, **Mods** is in its Settings menu. A repository with mods also has a **Mods** box beside About on its Overview: what runs on a schedule, with when
 it next runs, and which agents its mods start. It opens the repository's Mods page,
 `/<owner>/<repo>/mods`, for anyone who can read the repository. The page says who put `register.ts` in
 place and answers for it, and what its mods can do here, then lists every mod:
@@ -734,6 +734,9 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **A run still waiting or running,** with when it was set off.
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
+
+If you can write in the repository, **Add a mod** asks one of your agents for one: say what should happen and when, and
+githost fills in a new issue for that agent, which you read before you open it.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
 the addresses it may go to and the lines of `register.ts` that name it, never its value, and **Take back** stops the mods sending one. The Actions secret
