@@ -93,6 +93,7 @@ void test("a branch it deleted says so once, and what it pushed there before say
     ref: `refs/heads/${branch}`,
     old: null,
     new: now,
+    title: null,
     reason: "push",
   });
   const gone = "0".repeat(40);

@@ -118,6 +118,10 @@ describe("a page", () => {
       redirect: "manual",
     });
     expect(asked[1]?.headers).not.toHaveProperty("authorization");
+    // Each lists all its files, so fewer of them a page.
+    expect(GithubRead.firstPage(KY, "releases")).toBe(
+      "https://api.github.com/repos/sindresorhus/ky/releases?per_page=30",
+    );
   });
 
   it("holds an issue whole", async () => {

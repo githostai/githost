@@ -1420,6 +1420,9 @@ function applyEvent(
         UsageOps.forget(sql, e.repoId),
         Date.now(),
       );
+      // Before the rows go, while they say how far the feed got: agents' activity keeps its rows about a repository
+      // that left, and no word of a commit removed there later reaches this account.
+      FeedTitles.cleared(context, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       ReviewsActor.removed(sql);
@@ -1631,6 +1634,12 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "wiki/page",
   "wiki/page-removed",
 ]);
+
+/** A refused event as it's kept: a push without its title, since clearing titles doesn't reach what's kept here. */
+const withoutPushTitle = (raw: unknown): unknown =>
+  isObject(raw) && raw["type"] === "feed/event" && raw["kind"] === "refs.pushed"
+    ? { ...raw, title: null }
+    : raw;
 
 /** The event type in a raw body, if it carries one as a string. */
 function rawEventType(raw: unknown): string | undefined {
@@ -1878,7 +1887,13 @@ function applyBatch(
     // Record an event this version won't apply as refused (kept for a site administrator and replay),
     // and ack past it.
     const reject = (at: number, body: unknown, note: string): void => {
-      IngestSql.insertRejected(context.sql, batch.stream, at, now, body);
+      IngestSql.insertRejected(
+        context.sql,
+        batch.stream,
+        at,
+        now,
+        withoutPushTitle(body),
+      );
       RetentionOps.written(context, now);
       console.error(
         "tenant t" +
