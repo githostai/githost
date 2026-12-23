@@ -18,6 +18,10 @@ void test("a notice about an agent offers the act its link opens", () => {
     "See its open work",
   );
   assert.equal(
+    at("/agents/kelp/diver?tab=sessions&start=1&ways=1"),
+    "Set one up",
+  );
+  assert.equal(
     askOf({ type: "Issue", html_url: "/agents/a?start=1" }),
     undefined,
   );

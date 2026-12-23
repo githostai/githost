@@ -1977,9 +1977,9 @@ function retiredNews(
       ? []
       : [
           unreached === 1
-            ? "1 item couldn't be handed to anyone and was left unassigned"
+            ? "1 item couldn't be handed to anyone, so nobody is on it now"
             : String(unreached) +
-              " items couldn't be handed to anyone and were left unassigned",
+              " items couldn't be handed to anyone, so nobody is on them now",
         ]),
     ...(moved === 0
       ? []

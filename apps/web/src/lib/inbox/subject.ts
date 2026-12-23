@@ -23,6 +23,8 @@ export function askOf(subject: {
   if (url.pathname === "/settings/codespaces") return "Set it again";
   if (!url.pathname.startsWith("/agents/")) return undefined;
   if (url.searchParams.has("fund")) return "Fund";
+  // An organization's agents wait for a way to use Claude, which its owners can give them (waiting-start-line-ops).
+  if (url.searchParams.has("ways")) return "Set one up";
   if (url.searchParams.has("start")) return "Start it again";
   return undefined;
 }

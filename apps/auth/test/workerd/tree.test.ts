@@ -1102,7 +1102,7 @@ describe("retiring an agent", () => {
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
       "mona/lead was retired: 2 open items were handed to you; 1 item couldn't be " +
-        "handed to anyone and was left unassigned; 1 agent it made reports to you now",
+        "handed to anyone, so nobody is on it now; 1 agent it made reports to you now",
     );
     // Ready for them, opening the work.
     expect(told[0]).toContain('"reason":"account"');
@@ -1273,7 +1273,7 @@ describe("retiring an agent", () => {
       .filter((body) => body.includes("was retired"));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
-      "mona/helper was retired: 1 item couldn't be handed to anyone and was left unassigned\"",
+      "mona/helper was retired: 1 item couldn't be handed to anyone, so nobody is on it now\"",
     );
     // Nothing of it is theirs to do.
     expect(told[0]).toContain('"reason":"state_change"');

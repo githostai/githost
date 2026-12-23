@@ -28,6 +28,9 @@ export const SLOWEST_MS = 60_000;
 export const paceMs = (still: number): number =>
   Math.min(SLOWEST_MS, Math.max(LIVE_MS, still / 10));
 
+/** The longest between asks while an agent is in a turn: somebody watching it work is waiting to see it finish (githost#470). */
+export const WORKING_MS = 15_000;
+
 /**
  * How long a page waits after an answer that isn't its own, by the answer's `Retry-After` in seconds: as long as
  * it's told, which over the hour's allowance is until it's counted afresh; REFUSED_MS where it isn't told.

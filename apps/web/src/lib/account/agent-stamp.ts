@@ -1,4 +1,5 @@
 // What an open agent's page compares to know something on it has changed (agent-now.ts reads the row).
+import type * as Session from "@githost/auth/session";
 import type { Listing } from "@githost/repo/tenant";
 
 /** What an open agent's page asks: `stamp` differs once something it shows has changed, last at `at`. */
@@ -40,8 +41,24 @@ export interface StampRow {
     | undefined;
 }
 
-/** The row's state as one short text, and when the newest of it happened. Its spend is left out: it moves with every step. */
-export function nowOf(row: StampRow): AgentNow {
+/** As much of its session as the stamp reads: the turn it's in or between, which its home hears of only later (githost#470). */
+export interface StampSession {
+  readonly state: Session.Detail["state"];
+  readonly asking: { readonly since: number } | null;
+  readonly usage: Pick<
+    NonNullable<Session.Detail["usage"]>,
+    "activity" | "activitySince"
+  > | null;
+}
+
+/**
+ * The row's state as one short text, with its session's where there is one the reader may read, and when the
+ * newest of it happened. Its spend is left out: it moves with every step.
+ */
+export function nowOf(
+  row: StampRow,
+  session: StampSession | undefined,
+): AgentNow {
   const { run, status, stop, incident, held, withMe } = row;
   const last = withMe?.last ?? null;
   const next = withMe?.next ?? null;
@@ -61,6 +78,8 @@ export function nowOf(row: StampRow): AgentNow {
     last?.at,
     last?.heardAt,
     next?.at,
+    session?.usage?.activitySince,
+    session?.asking?.since,
   ];
   return {
     stamp: [
@@ -71,6 +90,8 @@ export function nowOf(row: StampRow): AgentNow {
       incident?.cause,
       held?.state,
       held?.version,
+      session?.state,
+      session?.usage?.activity,
     ]
       .map((x) => x ?? "")
       .join(","),
