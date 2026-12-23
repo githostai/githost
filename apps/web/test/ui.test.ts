@@ -6137,7 +6137,8 @@ void describe("server rendering", () => {
     const merges = /Merging is on: once you approve, this merges by itself\./;
     assert.match(await approve("7"), merges);
     assert.match(await approve("7/files"), merges);
-    assert.doesNotMatch(await approve("2"), /Merging is on/);
+    // Otherwise it's the reviewer's own view, never githost's word that nothing holds it.
+    assert.match(await approve("2"), /You think it('|&#39;)s ready as it is\./);
     assert.doesNotMatch(await approve("2/files"), /Merging is on/);
   });
 
