@@ -155,6 +155,18 @@ interface ListingLed {
   readonly more: boolean;
   /** Of those looked at, how many are stopped or done and have been still a day or more: not shown. */
   readonly quiet: number;
+  /**
+   * Of those looked at, the ones asleep on a computer that has been offline a day or more, with something of the
+   * caller's waiting there: a goal still open, or a message they haven't read (githost#944).
+   */
+  readonly away: readonly ListingAway[];
+}
+
+/** An agent asleep on a computer that's offline, by name, and since when. */
+interface ListingAway {
+  readonly accountId: number;
+  readonly computer: string;
+  readonly since: number;
 }
 
 /** Its spend, in micro-dollars: budget null is unlimited. */
@@ -511,7 +523,7 @@ interface ListingRows {
   readonly agents: readonly ListingListed[];
 }
 
-/** The most agents one POST /agents/startable asks about: as many as one register.ts has hooks. */
+/** The most agents one POST /agents/startable asks about: as many hooks as a repository's mods have. */
 const MAX_STARTABLE = 64;
 
 /** A person or an agent, as a start names them. */
@@ -522,7 +534,7 @@ interface ListingStartableWho {
 
 /** POST /agents/startable's body: whether a mod `lander` put in place could start these agents now, told to `reader`. */
 interface ListingStartableBody {
-  /** Whoever put register.ts in place, whose standing a mod's start takes. */
+  /** Whoever put the mod in place, whose standing a mod's start takes. */
   readonly lander: ListingStartableWho;
   /** Who is told; null: no one githost knows, who is told nothing. */
   readonly reader: ListingStartableWho | null;
@@ -532,7 +544,7 @@ interface ListingStartableBody {
 /**
  * How a mod's start of one agent would go now. `unseen`: the reader couldn't start it by hand, so
  * nothing more is said, the same whether it's stopped, retired or not here at all. `lander`: whoever
- * put register.ts in place couldn't start it by hand. An agent lander's own switch to start agents
+ * put the mod in place couldn't start it by hand. An agent lander's own switch to start agents
  * isn't judged here: auth asks it when a hook starts one.
  */
 type ListingStartableState =
@@ -587,6 +599,7 @@ export {
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
+  ListingAway as Away,
   ListingAsks as Asks,
   ListingWroteBack as WroteBack,
   ListingChoice as Choice,

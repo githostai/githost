@@ -49,7 +49,7 @@ const AT_ONCE = 5;
 const ROUNDS = 4;
 const ALONE_MS = 60_000;
 
-/** A register.ts whose push hook runs `body`, after `top` at the file's top level. */
+/** A mod whose push hook runs `body`, after `top` at the file's top level. */
 const file = (top: string, body: string): string => `${top}
 export function register(on) {
   on("pre-receive", function judgeIt($, e) {
@@ -208,9 +208,9 @@ class Repo {
       return { at, ms: Date.now() - at, ok: false, said: said(text) };
     }
   }
-  /** Put `source` at .githost/register.ts on the default branch. */
+  /** Put `source` at .githost/mods/bad.ts on the default branch. */
   async register(source: string): Promise<Pushed> {
-    await this.#commit(".githost/register.ts", source);
+    await this.#commit(".githost/mods/bad.ts", source);
     return this.#push("refs/heads/main");
   }
   /** One new commit, pushed to `count` new branches at once: a judgment each. */
@@ -222,7 +222,7 @@ class Repo {
         this.#push(`refs/heads/b${String(from)}-${String(i)}`),
       ),
     );
-    // Off again, so that a later push of register.ts changes nothing else: a repair goes through on its own.
+    // Off again, so that a later push of the mod changes nothing else: a repair goes through on its own.
     await this.#git("reset", "-q", "--hard", "HEAD~1");
     return pushed;
   }

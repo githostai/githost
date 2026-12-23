@@ -154,8 +154,9 @@ interface SlotWrite {
   readonly asked: Inbound.WakeAsked | null;
   /** What's ready on it now (slots/asks.ts); undefined: unchanged, for a slot that's there. */
   readonly ask: Inbox.AskKind | null | undefined;
-  readonly firstAt: number;
-  readonly due: number;
+  /** Both null where nothing is to be told. */
+  readonly firstAt: number | null;
+  readonly due: number | null;
   readonly at: number;
   readonly updatedAt: number;
 }
@@ -274,10 +275,11 @@ function updateSeen(
     .toArray();
 }
 
-/** Facets held with nothing to tell of them: what's pending stays as it is. */
+/** Facets held with nothing to tell of them, and the subject where it's another now: what's pending stays as it is. */
 function quietSlot(
   sql: SqlStorage,
   key: string,
+  subject: string | undefined,
   seen: Held,
   now: Held,
   ask: Inbox.AskKind | null | undefined,
@@ -287,10 +289,12 @@ function quietSlot(
   sql
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?" +
+        (subject === undefined ? "" : ", subject = ?") +
         set.sql +
         " WHERE key = ? RETURNING key",
       JSON.stringify(seen),
       JSON.stringify(now),
+      ...(subject === undefined ? [] : [subject]),
       ...set.args,
       key,
     )

@@ -752,6 +752,10 @@ organization gave it by name. **Take away…** beside one asks on that key's pag
 it. After those come the keys its organization gave a repository it writes in, with which one: it has each only while it
 works there, as every agent that writes there does.
 
+Taking a repository from an agent leaves its keys there given but unusable, and the page says so beside each: *it has no
+role there now*. Given a role there again, it can use them again, and the page says which when you add the repository. If it shouldn't,
+take the key away too.
+
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
 From the API, give an agent that's already made more repositories:
@@ -1008,7 +1012,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   **What carries on after a stop:** a push that was already uploading, the agents it started
   (unless you stop them [with it](#stop-an-agent-and-everyone-under-it)), and the saved keys it gave them. So do the
   [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
-  no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
+  no agent, but they still run on events and comment. Delete a mod's file to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.
 
   **Who can undo it:** whoever stopped it, or someone above them, by starting it again. An agent you
