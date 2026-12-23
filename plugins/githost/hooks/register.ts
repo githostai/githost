@@ -4455,6 +4455,16 @@ export type Decision =
   | { behavior: "allow" }
   | { behavior: "deny"; message: string };
 
+/**
+ * What an agent reads of a no from githost. It comes back as the refused call's own result, so it says whose it is: a
+ * real model took bare words for the command's output, and asked its person again (githost#841).
+ */
+export const saidNo = (words: string | undefined): string =>
+  "Your person said no to this on githost, " +
+  (words === undefined
+    ? "and gave no reason. None of it was done."
+    : `so none of it was done. They wrote:\n${words}`);
+
 /** A step Claude Code has begun, until it ends. */
 interface AskedStep {
   readonly tool: string;
@@ -4655,9 +4665,7 @@ export class Questions {
     if (!answer.allow)
       return {
         behavior: "deny",
-        message:
-          answer.words ??
-          "Your person said no to this, on githost, and gave no reason.",
+        message: saidNo(answer.words),
       };
     return { behavior: "allow" };
   }

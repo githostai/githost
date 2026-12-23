@@ -1,6 +1,9 @@
 // A repository's mods in words, for its Mods page and the Overview's panel (githost#574): what sets each
 // one off, what it may do, when it next runs and how its last run went, from GET /push-hooks; and what
-// its author says it does, from the comment above it in register.ts. Pure: the reads are ./mods-here.ts.
+// its author says it does, from its file's comments. Pure: the reads are ./mods-here.ts.
+//
+// A mod is one file in .githost/mods, which somebody put in place and answers for. It has one or more hooks,
+// each with what sets it off and its own runs.
 //
 // The facts are githost's and the sentence is the author's, so the page keeps them apart: a comment can
 // be wrong, and what githost registered can't.
@@ -8,7 +11,8 @@
 import type { Listing } from "@githost/repo/pushhooks";
 import type { RuleHook, RuleLine, RuleSpent } from "./rules-shown";
 
-type Hook = NonNullable<Listing["registration"]>["hooks"][number];
+type Listed = Listing["mods"][number];
+type Hook = Listed["hooks"][number];
 type Run = Listing["runs"][number];
 
 /** A mod's last run, as far as the runs read go. */
@@ -42,11 +46,15 @@ export interface Failed {
   readonly wellSince: boolean;
 }
 
-export interface Mod {
+/** One hook of a mod. */
+export interface ModHook {
+  /** Its name in the repository, as its runs have it: `triage/unanswered`. */
+  readonly id: string;
+  /** Its name in its file: `unanswered`. */
   readonly name: string;
-  /** Its author's words: the comment above it in register.ts. Null: none was found. */
+  /** Its author's words: the comment above it in its file. Null: none was found. */
   readonly says: string | null;
-  /** Where it is in register.ts, by line; null: not found. */
+  /** Where it is in its file, by line; null: not found. */
   readonly line: number | null;
   /** What sets it off: "every day", "when an issue is labeled", "before a push to main lands". */
   readonly when: string;
@@ -74,7 +82,25 @@ export interface Mod {
   readonly spent: RuleSpent | null;
 }
 
+/** One mod: a file, whoever answers for it, and its hooks in the file's order. */
+export interface Mod {
+  /** `triage.ts`. */
+  readonly file: string;
+  /** From the repository's root. */
+  readonly path: string;
+  /** Its author's words for the whole of it: the comment its file opens with. Null: there's none. */
+  readonly says: string | null;
+  /** Who put it in place, and so answers for it; null: not recorded. */
+  readonly by: string | null;
+  /** The pull request it landed in. */
+  readonly pull: number | null;
+  /** What it can do here (canOf). */
+  readonly can: string;
+  readonly hooks: readonly ModHook[];
+}
+
 export interface Mods {
+  /** Those that act with nobody at the keyboard first: on a schedule, soonest first, then those that start agents. */
   readonly mods: readonly Mod[];
   /** Every run the repository keeps was read, so a mod without one hasn't run. */
   readonly allRuns: boolean;
@@ -117,7 +143,7 @@ const WHENS: Readonly<Record<string, string>> = {
 };
 
 /**
- * A schedule's words. Not the day or the hour: register.ts gives those in UTC, and a Monday there is a
+ * A schedule's words. Not the day or the hour: its file gives those in UTC, and a Monday there is a
  * Sunday for some readers. When it next runs says both, in the reader's own zone.
  */
 const EVERY = {
@@ -200,8 +226,28 @@ const isComment = (s: string): boolean => /^(?:\/\/|\/\*|\*)/.test(s);
 /** The lines above a registration looked at for its `on(`. */
 const LOOK_UP = 8;
 
+/** A comment's line without its marks. */
+const unmarked = (l: string): string =>
+  l
+    .replace(/^(?:\/\/+|\/\*+|\*(?!\/))\s?/, "")
+    .replace(/\s*\*\/$/, "")
+    .trim();
+
+/** What a mod's file says of itself: the comment it opens with, but not a compiler's `/// <…>`. */
+export function opensWith(source: string): string | null {
+  const lines = source.split("\n").map((l) => l.trim());
+  const from = lines.findIndex((l) => l !== "" && !l.startsWith("///"));
+  const above: string[] = [];
+  for (const l of from === -1 ? [] : lines.slice(from)) {
+    if (!isComment(l)) break;
+    above.push(unmarked(l));
+  }
+  while (above[0] === "") above.shift();
+  return firstWords(above);
+}
+
 /**
- * Where `name` is registered in register.ts, and the comment directly above it. Found by the name as the
+ * Where the hook `name` is in its mod's file, and the comment directly above it. Found by the name as the
  * matcher's `name: "x"` or as `function x`, whichever comes first, then up to the `on(` it belongs to.
  * It would rather say nothing than give one mod another's words, so it stops at the end of a statement.
  */
@@ -232,12 +278,7 @@ export function saidOf(
   for (let i = at - 1; i >= 0; i--) {
     const l = lines[i] ?? "";
     if (!isComment(l)) break;
-    above.unshift(
-      l
-        .replace(/^(?:\/\/+|\/\*+|\*(?!\/))\s?/, "")
-        .replace(/\s*\*\/$/, "")
-        .trim(),
-    );
+    above.unshift(unmarked(l));
   }
   while (above[0] === "") above.shift();
   return { line: at + 1, says: firstWords(above) };
@@ -337,7 +378,7 @@ function failedOf(run: Run, last: LastRun, words: boolean): Failed | null {
 }
 
 /**
- * What a repository's mods can do there, given what register.ts declares and whether any of its hooks calls
+ * What a mod can do in its repository, given its permissions and whether any of its hooks calls
  * githost's API (`calls`). `permissions` is a ceiling: without a call, what a mod writes is comments and notices
  * (docs/using/mods.md "What a hook can do"); with one, also what the API lets a mod do ("Call githost's API").
  */
@@ -359,13 +400,13 @@ export function canOf(
       : issues
         ? "issues here (open, close, label, assign, set milestones)"
         : "pull requests here (close, reopen, ask for reviews)";
-  return `${base} A mod that calls its API can also manage ${what}, but can't merge or change what anyone wrote.`;
+  return `${base} It can also manage ${what}, but can't merge or change what anyone wrote.`;
 }
 
 /** How a hook names a secret it sends, exactly: the hooks Worker's door matches the same (apps/hooks/src/door.ts). */
 const PLACEHOLDER = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
-/** The lines of register.ts (`source`) that name secret `name`, from 1: what taking it back would touch. */
+/** The lines of a mod's code (`source`) that name secret `name`, from 1: what taking it back would touch. */
 export function linesNaming(source: string, name: string): readonly number[] {
   return source
     .split("\n")
@@ -382,26 +423,48 @@ const ofAgent = (why: string, agent: string | undefined): string =>
       ? `the agent${why.slice(agent.length)}`
       : why;
 
-/** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
+/** What orders the mods: when one is next due, then those that start an agent, then the rest. */
+const turnOf = (m: Mod): number =>
+  Math.min(
+    ...m.hooks.map((h) =>
+      h.kind === "schedule"
+        ? (h.next ?? Number.MAX_SAFE_INTEGER - 1)
+        : h.starts !== null
+          ? Number.MAX_SAFE_INTEGER
+          : Infinity,
+    ),
+  );
+
+/** The hook a mod is shown by where there's room for one: its next on a schedule, one that starts an agent, its first. */
+export const leadOf = (m: Mod): ModHook | undefined =>
+  m.hooks
+    .filter((h) => h.kind === "schedule")
+    .toSorted((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity))[0] ??
+  m.hooks.find((h) => h.starts !== null) ??
+  m.hooks[0];
+
+/** A repository's mods; `lines`: what the agents each hook starts spent; `words` as lastOf has it. */
 export function modsOf(
   listing: Listing | null,
   lines: readonly RuleLine[],
-  source: string | null,
   words: boolean,
 ): Mods {
-  const hooks = listing?.registration?.hooks ?? [];
-  if (listing === null || hooks.length === 0)
-    return { mods: [], allRuns: true };
+  if (listing === null) return { mods: [], allRuns: true };
   const starting = new Map(lines.map((l) => [l.rule, l]));
   const planned = new Map(listing.schedules.map((s) => [s.hook, s]));
   const starts = new Map(
-    (listing.landed?.starts ?? []).map((s) => [s.hook, s]),
+    listing.mods.flatMap((m) =>
+      (m.landed?.starts ?? []).map((s) => [s.hook, s] as const),
+    ),
   );
   const stopped = new Map(listing.stopped.map((r) => [r.hook, r]));
   const failed = new Map(listing.failed.map((r) => [r.hook, r]));
-  const mods = hooks.map((h): Mod => {
+  const hookOf = (mod: Listed, h: Hook): ModHook => {
+    const name = h.name.slice(h.name.indexOf("/") + 1);
     const said =
-      source === null ? { line: null, says: null } : saidOf(source, h.name);
+      mod.code === undefined
+        ? { line: null, says: null }
+        : saidOf(mod.code, name);
     const line = starting.get(h.name);
     const plan = planned.get(h.name);
     const halted = stopped.get(h.name);
@@ -420,7 +483,7 @@ export function modsOf(
     const problem =
       h.start === undefined
         ? null
-        : (listing.landed?.startProblem ?? starts.get(h.name)?.problem ?? null);
+        : (mod.landed?.startProblem ?? starts.get(h.name)?.problem ?? null);
     // A run that went well but for its start: why it couldn't then is why it can't now, or no longer matters.
     const lastToo =
       problem !== null &&
@@ -430,7 +493,8 @@ export function modsOf(
       (run.outcome === "pass" || run.outcome === "refuse");
     const last = lastToo ? { ...ran, why: null } : ran;
     return {
-      name: h.name,
+      id: h.name,
+      name,
       ...said,
       when: whenOf(h),
       kind:
@@ -464,12 +528,27 @@ export function modsOf(
           : failedOf(broke, last, words),
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };
+  };
+  const mods = listing.mods.map((m): Mod => {
+    const hooks = m.hooks.map((h) => hookOf(m, h));
+    return {
+      file: m.file,
+      path: m.path,
+      says: m.code === undefined ? null : opensWith(m.code),
+      by: m.landed?.by ?? null,
+      pull: m.landed?.pull ?? null,
+      can: canOf(
+        m.permissions,
+        hooks.some((h) => h.calls),
+      ),
+      hooks,
+    };
   });
-  return { mods, allRuns: listing.runs.length <= listing.limit };
+  return {
+    mods: mods.toSorted((a, b) => {
+      const [x, y] = [turnOf(a), turnOf(b)];
+      return x === y ? 0 : x < y ? -1 : 1;
+    }),
+    allRuns: listing.runs.length <= listing.limit,
+  };
 }
-
-/** The mods on a schedule, soonest first. */
-export const scheduledOf = (mods: readonly Mod[]): Mod[] =>
-  mods
-    .filter((m) => m.kind === "schedule")
-    .toSorted((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity));
