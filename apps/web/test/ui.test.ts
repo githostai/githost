@@ -4568,6 +4568,15 @@ void describe("server rendering", () => {
     });
     assert.equal(fresh.status, 503);
     assert.match(fresh.page, /whether this was sent</);
+    // One of the reader's own goes by the name every page shows for it.
+    const own = await send("/notifications/new", {
+      ...message,
+      text: "Which harbors have tables?",
+      sent_id: "0c4e7d15-6a2b-4f8c-9d31-2b3c4d5e6f71",
+      to: "builder-1",
+    });
+    assert.equal(own.status, 303);
+    assert.match(own.to, /ada\/builder-1\?done=Sent to builder-1/);
   });
 
   void test("a session past its limit gets the 429 page, its header drawn, asking auth nothing more", async () => {
