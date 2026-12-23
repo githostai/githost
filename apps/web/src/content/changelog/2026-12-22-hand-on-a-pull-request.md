@@ -1,7 +1,7 @@
 ---
 title: "Hand on a retired agent's pull request"
 date: "2026-12-22"
-order: 7
+order: 9
 added: "2026-12-22T21:04:12Z"
 docs:
   label: "Read it"

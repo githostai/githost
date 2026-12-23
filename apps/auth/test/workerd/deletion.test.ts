@@ -931,4 +931,84 @@ describe("restoring an organization", () => {
     // Nothing to restore now.
     expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(404);
   });
+
+  it("gives back all of one deleted before its removal was queued, though a request reached it since (githost/githost#862)", async () => {
+    const owner = await signedIn("person");
+    const made = await call(org, owner, "POST", "/agents", agentBody);
+    expect(made.status).toBe(201);
+    const agentId = Number(
+      Reflect.get(Object(Reflect.get(Object(made.body), "agent")), "accountId"),
+    );
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    await drain(org);
+    expect((await standing(agentId)).revoked).toBe(true);
+    // As it was left a day ago, by the code before the one that queues it.
+    const day = 24 * 3600_000;
+    const until = await runInDurableObject(
+      stubOfId(org),
+      (instance, { storage: { sql } }) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        sql.exec(
+          "UPDATE OrgDeletion SET at = at - ?, until = until - ?",
+          day,
+          day,
+        );
+        sql.exec(
+          "DELETE FROM actor_queue WHERE type IN ('runner/org-gone', 'billing/end', 'deletion/remind', 'deletion/end')",
+        );
+        sql.exec("DROP TABLE OrgRemovalPart");
+        sql.exec(
+          "DELETE FROM _migrations WHERE aspect = 'deletion' AND version >= 2",
+        );
+        sql.exec("DELETE FROM _schema");
+        instance.schema.forget();
+        QueueSql.forget(sql);
+        return DeletionSql.selectMark(sql, org)?.until;
+      },
+    );
+    // A token that's nobody's reaches it, and all that's due then is done.
+    expect(
+      (
+        await call(org, "nobodys", "POST", "/verify", {
+          aud: ["repo"],
+          rid: "test",
+          meter: null,
+        })
+      ).status,
+    ).toBe(401);
+    await drain(org);
+    const after = await runInDurableObject(
+      stubOfId(org),
+      (_instance, { storage: { sql } }) => ({
+        begun: sql.exec("SELECT part FROM OrgRemovalPart").toArray(),
+        ends: sql
+          .exec("SELECT scheduled FROM actor_queue WHERE type = 'deletion/end'")
+          .toArray(),
+        due: sql
+          .exec("SELECT type FROM actor_queue WHERE scheduled <= ?", Date.now())
+          .toArray(),
+      }),
+    );
+    expect(after).toEqual({ begun: [], ends: [{ scheduled: until }], due: [] });
+    // Not a day of its time is lost, and it comes back with its agent.
+    expect(until).toBeGreaterThan(Date.now() + RESTORE_WINDOW_MS - 2 * day);
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await drain(org);
+    expect((await standing(agentId)).revoked).toBe(false);
+    expect((await call(org, owner, "GET", "/")).status).toBe(200);
+    // What was queued for its end finds nothing deleted.
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'deletion/end'",
+      );
+      QueueSql.forget(state.storage.sql);
+    });
+    await drain(org);
+    expect(
+      await runInDurableObject(stubOfId(org), (_instance, state) =>
+        state.storage.sql.exec("SELECT part FROM OrgRemovalPart").toArray(),
+      ),
+    ).toEqual([]);
+  });
 });

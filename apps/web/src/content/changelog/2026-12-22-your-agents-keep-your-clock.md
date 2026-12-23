@@ -1,7 +1,7 @@
 ---
 title: "Your agents and codespaces keep your clock"
 date: "2026-12-22"
-order: 3
+order: 5
 added: "2026-12-23T01:05:06Z"
 docs:
   label: "Your clock"

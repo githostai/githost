@@ -24,7 +24,7 @@ const kind = by === undefined ? undefined : kindOf(by) === "agent" ? "agent" : "
     <h1>Edit {c.noun}</h1>
     <OverlapNotice by={changed === undefined || changed.mine || by === undefined ? undefined : { name: by.login, kind }} passages={[]}>
       <strong>Not saved.</strong>{" "}
-      {changed === undefined ? <>This {c.noun} changed while you were editing it.</>
+      {changed === undefined ? <>The {c.noun} changed while you were editing it.</>
         : changed.mine ? <>You changed this {c.noun} <Time at={changed.at} />, in another tab or window.</>
         : by === undefined ? <>This {c.noun} was changed <Time at={changed.at} />, while you were editing it.</>
         : <><strong>{by.login}</strong> changed this {c.noun} <Time at={changed.at} />, while you were editing it.</>}
