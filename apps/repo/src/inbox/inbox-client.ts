@@ -188,7 +188,7 @@ async function markInboxSubjectsRead(
   await callInbox(access, ref, "POST", "/subjects/read", body);
 }
 
-/** `POST /subjects/judged` (auth `deliver`), at a person's own Inbox: they called an agent's goal done or not yet. */
+/** `POST /subjects/judged` (`deliver`, auth's or repo's), at a person's own Inbox: they called an agent's goal done or not yet, or the agent is gone. */
 async function judgedInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,

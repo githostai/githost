@@ -199,8 +199,9 @@ export async function projectActions({
   // of Status and Priority, two views and the schema's version. It stops at MAX_FIELDS, MAX_OPTIONS and
   // MAX_VIEWS (rows.json grows, ProjectDomain GET /). The person's Tenant and Account, asleep too, add
   // about 10: a view's PATCH read 70 with all three woken and 26 with none, and an MCP call 45 more
-  // than warm (GitHub, 2026-12-20). Each action may pay it once, beside its warm figure.
-  const COLD = 45;
+  // than warm (GitHub, 2026-12-20). And whether it's deleted, and which of its fields are, a row each
+  // (migrations 0035 and 0036, #885): the same PATCH read 72. Each action may pay it once, beside its warm figure.
+  const COLD = 47;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.
@@ -404,8 +405,8 @@ export async function projectActions({
       // Deleted at the end, so the next run posts the Project's first again.
       name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
       // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling. And the
-      // mark that the directory is behind, set and cleared by each of its three changes: 6 written.
-      rows: { read: 128, written: 15 },
+      // mark that the directory is behind, set and cleared by each of its three changes: 18 read, 6 written.
+      rows: { read: 146, written: 15 },
       act: async () => {
         const posted = await tool(me, "project_save_status_update", {
           ...at,

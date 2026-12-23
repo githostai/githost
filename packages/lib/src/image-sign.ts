@@ -133,7 +133,7 @@ const MARKERS = new RegExp(
 );
 
 /** An owner's login, then a repository's name, as a path's first two segments. */
-const REPO_PATH = "/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+";
+export const REPO_PATH = "/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+";
 const OWN_IMAGE = new RegExp(
   `^${REPO_PATH}/images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
 );

@@ -331,7 +331,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     accepts: [runner],
     subrequests: 2,
     summary:
-      "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's free disk dropping past a mark tells its agent and whoever made it (githost-session-moved, 1).",
+      "The runner's reconcile: what it holds. 413 past the report caps. A container's renews its place among its owner's agents running at once when it nears its end (the Tenant's places, 1), and a container's disk running low, staying low or having room again is told to its agent's Account (githost-session-moved, 1).",
     // At the caps: its folders replaced whole (REPORT_MAX_FOLDERS), its live sessions reconciled
     // (MAX_LIVE_SESSIONS), and what's ready offered to its socket (PUSH_BURST).
     rows: { read: 2800, written: 560 },

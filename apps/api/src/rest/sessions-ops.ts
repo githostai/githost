@@ -723,6 +723,9 @@ async function renew(
   const r = await resolve(call, login, true);
   const old = await liveSession(call, r, id);
   const role = roleOf(b, goal, old.guide?.program);
+  const { resume } = b;
+  if (resume !== undefined && typeof resume !== "boolean")
+    throw fail(422, "resume must be true or false");
   // auth carries the old session's goal and role over unless given them.
   const s = await SessionClient.startSession(access(call, r), ref(r), {
     runner,
@@ -731,7 +734,7 @@ async function renew(
     role,
     repos,
     fresh: true,
-    resume: false,
+    resume: resume === true,
     ...model,
   });
   return await startedOut(call, r, s);

@@ -29,7 +29,7 @@ import {
   type ProjectView,
 } from "@githost/repo/projects";
 import { formText } from "../form";
-import { dateValue } from "../format";
+import { dateValue, longDate } from "../format";
 import type { Services } from "../services/request";
 import { outcomeParam, OUTCOME_KEY } from "./moves";
 import { onProject } from "./on-project";
@@ -552,10 +552,12 @@ export async function fieldWrite(
     const now = (read = await readUse(s, found.id, id));
     if (!isCustom(now.field)) return undefined;
     if (op === "delete") {
-      await onProject(s, "project field delete", (a) =>
-        ProjectsClient.deleteField(a, found.id, id),
+      const { restorableUntil } = await onProject(
+        s,
+        "project field delete",
+        (a) => ProjectsClient.deleteField(a, found.id, id),
       );
-      return `${base}/settings?${new URLSearchParams({ done: `Deleted the field ${now.field.name}.` }).toString()}#fields`;
+      return `${base}/settings?${new URLSearchParams({ done: `Deleted the field ${now.field.name}. It can be restored until ${longDate(restorableUntil)}.` }).toString()}#fields`;
     }
     const name = text(form, "name");
     const change: Change = OPTION_OPS.has(op)

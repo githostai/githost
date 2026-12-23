@@ -342,6 +342,10 @@ async function standingOf(
   };
 }
 
+/** The agent that made it; undefined where a person did. */
+const makerOf = (p: Projects.ProjectVal): number | undefined =>
+  p.creator.type === "Bot" ? p.creator.id : undefined;
+
 /** What the directory's row says of the Project's own settings. */
 const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   title: p.title,
@@ -350,6 +354,7 @@ const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   shortDescription: p.shortDescription ?? undefined,
   readme: p.readme ?? undefined,
   template: p.template,
+  makerId: makerOf(p),
 });
 
 /**
@@ -509,6 +514,7 @@ function portsOf(
         title: p.title,
         deletedAt: d.at,
         deletedBy: d.by.id,
+        makerId: makerOf(p),
       }),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     teamsTold: (id, ownerId, teams) =>
@@ -564,8 +570,8 @@ class ProjectDomain extends DurableObject<Env> {
   /**
    * A deleted Project whose time is over goes for good (end), and nothing else of these is done for it. Else:
    * copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, the
-   * directory told what it may not have (projects-ops.ts relist), and a page of open_values' filling
-   * (projects-sql.ts fillOpenValues).
+   * directory told what it may not have (projects-ops.ts relist), the deleted fields whose time is over
+   * gone for good (endFieldsOver), and a page of open_values' filling (projects-sql.ts fillOpenValues).
    * At most 4 subrequests, the last to say what of these is stuck (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
@@ -590,7 +596,8 @@ class ProjectDomain extends DurableObject<Env> {
         Date.now(),
       );
       await ProjectsOps.relist(this.sql, ports, Date.now());
-      ProjectsSql.fillOpenValues(storage.sql);
+      ProjectsOps.endFieldsOver(this.sql, Date.now());
+      ProjectsSql.fillOpenValues(this.sql);
       await this.sayStuck(archive);
     }
     if (built) await this.schedule();
@@ -653,8 +660,8 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * The alarm, no later than auto-archive is next due, the directory is next told or a deleted Project's time
-   * is over, and at once while open_values has pages left.
+   * The alarm, no later than auto-archive is next due, the directory is next told or the time of a deleted
+   * Project or field is over, and at once while open_values has pages left.
    */
   private async schedule(): Promise<void> {
     if (ProjectsSql.selectDeletion(this.sql)?.ending === true) {
@@ -668,6 +675,7 @@ class ProjectDomain extends DurableObject<Env> {
       ProjectsOps.archiveNext(this.sql),
       ProjectsOps.relistNext(this.sql),
       ProjectsOps.endNext(this.sql),
+      ProjectsOps.fieldEndNext(this.sql),
     ].filter((at) => at !== null);
     if (dues.length === 0) return;
     // One that's due already is due now: an alarm can't be set for 0.
@@ -828,6 +836,7 @@ class ProjectDomain extends DurableObject<Env> {
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
+            makerId: makerOf(project),
           },
         );
       return json(project, 201);
@@ -928,6 +937,13 @@ class ProjectDomain extends DurableObject<Env> {
         );
       case "DELETE /fields/:fieldId(\\d+)":
         return json(await ProjectsOps.deleteField(ctx, fieldId));
+      case "GET /fields/deleted":
+        return json(await ProjectsOps.deletedFields(ctx));
+      case "POST /fields/:fieldId(\\d+)/restore":
+        return json(await ProjectsOps.restoreField(ctx, fieldId));
+      case "DELETE /fields/:fieldId(\\d+)/deleted":
+        await ProjectsOps.endField(ctx, fieldId);
+        return new Response(null, { status: 204 });
       case "GET /items":
         return json(
           await ProjectsOps.items(ctx, ProjectsParse.parseItemsQuery(url)),

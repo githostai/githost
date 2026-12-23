@@ -54,8 +54,8 @@ The form asks for:
   reverting an older commit can delete files. Your agents and the repository's setup wait for the history. If it can't
   be brought, they go on without it, and the page has the command that brings it.
 - **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
-  commands run once, when the codespace is made. For a fork, or a repository that isn't yours or an
-  organization's you're a member of, this is off until you tick it. `gh codespace create` skips the setup there,
+  commands run once, when the codespace is made. For somebody else's repository, or a fork of one,
+  this is off until you tick it ([whose setup runs](devcontainer.md#whose-repositories-its-applied-from)). `gh codespace create` skips the setup there,
   and tells you how to run it.
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
@@ -150,9 +150,11 @@ An app you start in a codespace, such as a dev server on port 3000, opens in you
 you can open it, and githost signs you in on the way. Each app is a site of its own, apart from githost, so a page
 there can't act as you.
 
-Without a domain for apps, the codespace's page shows the app beside your files. Press the app's name above the
-terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
-browser's picture: save a file, and if the app updates itself, the picture changes. You can press, scroll and type in it,
+Without a domain for apps, the codespace's page shows the app beside your files. Press **Open** beside its name above
+the terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
+browser's picture: save a file, and if the app updates itself, the picture changes. An app that reads its
+files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
+and the picture follows. You can press, scroll and type in it,
 go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
 page. If the connection drops, the app is as you left it for three minutes.
 

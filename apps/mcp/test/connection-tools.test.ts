@@ -245,7 +245,9 @@ describe("what a person's connection says of stopping, in their words", () => {
         others: [{ kind: "codespace", name: "cove" }],
       },
     });
-    expect(signIn).toContain("Nobody is signed in to Claude in harbor,");
+    expect(signIn).toContain(
+      "Claude needs you to sign in, in harbor's terminal.",
+    );
     expect(signIn).toContain("their codespace cove");
     // Where nobody is signed in to Claude, or that isn't known until it's up, the first answer says where to.
     const theirs = (signedIn: boolean | null, asleep: boolean) => ({
@@ -268,7 +270,9 @@ describe("what a person's connection says of stopping, in their words", () => {
         ...theirs(false, asleep),
       });
       expect(none).toContain("waits until they sign in there");
-      expect(none).toContain("Nobody is signed in to Claude in harbor,");
+      expect(none).toContain(
+        "Claude needs you to sign in, in harbor's terminal.",
+      );
       expect(none).toContain(page);
       expect(none).not.toContain("ten minutes");
     }
@@ -289,7 +293,7 @@ describe("what a person's connection says of stopping, in their words", () => {
     // Full too, it says what they have to do and not only that it's full.
     expect(
       await started("starting", { waits: "full", ...theirs(false, false) }),
-    ).toContain("Nobody is signed in to Claude in harbor,");
+    ).toContain("Claude needs you to sign in, in harbor's terminal.");
     expect(await started("starting", theirs(true, false))).toContain(
       "as the Claude signed in there",
     );
