@@ -41,8 +41,24 @@ interface DeletionAgentAnswer {
   readonly revoked: boolean;
 }
 
+/** PUT /org-removed at an agent: the deletion that's over, and its own machine at githost, if it ever had one. */
+interface DeletionAgentRemoved {
+  readonly at: number;
+  readonly machine: string | null;
+}
+
+/** Whether the agent is gone, or has something still to do before it is. */
+interface DeletionAgentRemovedAnswer {
+  readonly answer: "going" | "gone";
+}
+
 /** What a deleted organization held that's removed for good on its own, once nobody can restore it (deletion-end.ts). */
-type RemovalPart = "repositories" | "projects";
+type RemovalPart =
+  | "repositories"
+  | "projects"
+  | "agents"
+  | "computers"
+  | "keys";
 
 /** How far a part is. */
 interface RemovalProgress {
@@ -59,6 +75,8 @@ export type {
   RemovalPart,
   RemovalProgress,
   DeletionAgentAnswer as AgentAnswer,
+  DeletionAgentRemoved as AgentRemoved,
+  DeletionAgentRemovedAnswer as AgentRemovedAnswer,
   DeletionMark as Mark,
   DeletionView as View,
   DeletionWalk as Walk,

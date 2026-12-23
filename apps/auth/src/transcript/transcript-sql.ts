@@ -829,6 +829,24 @@ function selectDue(
     .map((r) => ({ session: r.session, kept: r.kept === 1 }));
 }
 
+/** Have up to `limit` transcripts not due yet go at `now`: how many. Never one deleted for good, which holds nothing. */
+function makeDue(
+  sql: SqlStorage,
+  accountId: number,
+  now: number,
+  limit: number,
+): number {
+  return sql
+    .exec(
+      "UPDATE Transcript SET goesAt = ?2 WHERE accountId = ?1 AND session IN (SELECT session FROM Transcript " +
+        "WHERE accountId = ?1 AND deletedAt IS NULL AND (goesAt IS NULL OR goesAt > ?2) LIMIT ?3) RETURNING session",
+      accountId,
+      now,
+      limit,
+    )
+    .toArray().length;
+}
+
 /** When the next transcript falls due to go; null when none will. */
 function nextExpiry(sql: SqlStorage, accountId: number): number | null {
   return (
@@ -928,6 +946,7 @@ function deleteRetention(sql: SqlStorage, accountId: number): void {
 }
 
 export {
+  makeDue,
   selectTail,
   clearWholeMark,
   markDeleted,

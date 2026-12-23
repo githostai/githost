@@ -951,6 +951,11 @@ function selectWalkSince(
   return row === undefined ? undefined : { at: row.at, told: row.told === 1 };
 }
 
+/** An agent of an organization that's gone for good, gone itself: its row here too. */
+function deleteOwned(sql: SqlStorage, accountId: number): void {
+  sql.exec("DELETE FROM OwnedAgent WHERE accountId = ?", accountId);
+}
+
 /** Up to `limit` of the agents this account owns with ids past `after`, by id (the primary key). */
 function ownedIdsAfter(
   sql: SqlStorage,
@@ -1110,6 +1115,7 @@ function selectHeadedOne(
 }
 
 export {
+  deleteOwned,
   selectMadeAfter,
   selectChains,
   selectHeads,

@@ -314,6 +314,11 @@ interface PurgeBody {
   readonly cause: Audit.Cause | null;
 }
 
+/** `gone`: nothing of it is left here. `copying`: its keys are, and who has to hear of that hasn't yet. */
+interface OrgRemovedAnswer {
+  readonly answer: "gone" | "copying";
+}
+
 interface KeysWrite extends KeysOwner {
   readonly actor: Audit.Actor;
 }
@@ -868,6 +873,7 @@ export type {
   KeysContextAccess as ContextAccess,
   KeysOwner as Owner,
   MovedBody,
+  OrgRemovedAnswer,
   PurgeBody,
   KeysWrite as Write,
   KeysRef as Home,

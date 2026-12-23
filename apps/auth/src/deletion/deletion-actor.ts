@@ -66,7 +66,8 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     ifStuck: "stored",
     why: "A page of what's removed for good. OrgRemovalPart keeps how far each part is; the receiver never throws, and queues its own successor until nothing of the part is left.",
     cost: DeletionEnd.PART_COST,
-    rows: { read: 10, written: 8 },
+    // The most is a page of agents, each with its machine looked up, and each that's gone taken off the list.
+    rows: { read: 60, written: 40 },
   },
 };
 

@@ -75,6 +75,16 @@ async function forget(
   await call(access, home, "DELETE", "/", body);
 }
 
+/** `POST /org-removed` (S(auth, org-removed)): the organization goes for good, so these do, once its Tenant says so. */
+const goWithOrg = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  told: { readonly org: number; readonly at: number },
+): Promise<Keys.OrgRemovedAnswer> =>
+  (
+    await call(access, home, "POST", "/org-removed", told)
+  ).json<Keys.OrgRemovedAnswer>();
+
 const keyPath = (ref: Keys.Ref): string => "/keys/" + String(ref.number);
 
 const list = async (
@@ -466,6 +476,7 @@ export {
   giveWorkflows,
   giveMirror,
   givenTo,
+  goWithOrg,
   held,
   nearer,
   list,

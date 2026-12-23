@@ -839,25 +839,25 @@ describe("the press", () => {
     }
   });
 
-  it("stops where the lead has nothing to run on, and goes on once it has", async () => {
-    await world();
-    await keeps(ACCOUNTS.person, { kept: false });
-    await press();
-    await drain();
-    const stopped = await read();
-    expect(stopped).toMatchObject({
-      state: "stopped",
-      stopped: { at: "form" },
-    });
-    expect(at(stopped, "stopped", "why")).toContain(
-      "needs an Anthropic API key before it can run on githost",
-    );
-    await keeps(ACCOUNTS.person);
-    await press();
-    await drain();
-    expect(await read()).toMatchObject({ stopped: null, state: "started" });
-    expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
-  });
+  it.each([
+    { said: "githost was chosen", place: PLAN.place },
+    { said: "nothing was", place: null },
+  ])(
+    "makes everything with nothing for the lead to run on, whose start waits: $said",
+    async ({ place }) => {
+      await world();
+      await keeps(ACCOUNTS.person, { kept: false });
+      expect((await press({ ...PLAN, place })).status).toBe(200);
+      await drain();
+      expect(await read()).toMatchObject({
+        stopped: null,
+        state: "started",
+        plan: { place },
+        made: { role: true, sessionId: null },
+      });
+      expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
+    },
+  );
 
   it("makes nothing for a lead kept to codespaces while agents may work in none of them, and starts once they may", async () => {
     const plan: Proposal.Plan = {
@@ -971,7 +971,7 @@ describe("the press", () => {
     const bad: readonly unknown[] = [
       { ...PLAN, budget: null },
       { ...PLAN, budget: 0 },
-      { ...PLAN, place: null },
+      { ...PLAN, place: undefined },
       { ...PLAN, words: "  " },
       { ...PLAN, lead: "two--hyphens" },
       { ...PLAN, files: ["../outside"] },
