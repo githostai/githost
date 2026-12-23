@@ -13367,6 +13367,34 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("person", 15, [], hours(0.06)));
     expect(asks(await answer())).toEqual([]);
 
+    // One that retires will never answer: a message to it, or a mention of it, waits on nobody, and isn't
+    // said to have gone unanswered either (githost#878).
+    await say("r1", hours(0.05), true, "orgAgent", true);
+    await tell(wrote("agent", 16, [A.orgAgent], hours(0.05), true));
+    await tell(wrote("agent", 17, [A.orgAgent], hours(1.5)));
+    expect(asks(await answer())).toEqual([
+      [A.orgAgent, true],
+      [A.orgAgent, true],
+    ]);
+    expect((await answer()).lapsed).toMatchObject({ account: A.orgAgent });
+    await runInDurableObject(
+      env.TenantDomain.getByName(home),
+      (_instance: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "INSERT INTO accounts (account_id, login, kind, name, retired_at) VALUES (?, 'x/gone', 'Bot', '', ?) " +
+              "ON CONFLICT (account_id) DO UPDATE SET retired_at = excluded.retired_at",
+            A.orgAgent,
+            now,
+          )
+          .toArray(),
+    );
+    expect(await answer()).toEqual({
+      waiting: [],
+      lapsed: null,
+      elsewhere: [],
+    });
+
     // Only the agent itself.
     const other = await call(home, "GET", "/waiting", {
       ...agent,
