@@ -12,7 +12,8 @@
 // A session whose own work stops its container (it runs out of memory, say) would go round for ever, at
 // its person's expense. So MAX_CUTS in a row leaves it asleep with the reason, as a wake that couldn't
 // start does. A row ends when the session goes to sleep by itself, or has run RAN_WELL_MS. A codespace's
-// person stopping it isn't its work stopping it, however often they do, so that's no part of a row.
+// person stopping it isn't its work stopping it, however often they do, so that's no part of a row. Nor is its being
+// shut to them, as when their access to its repository ends.
 //
 // A command an agent left running, stopped for having had as long as one may (`command-stopped`), is told to it
 // once: it would most likely run it again, a little differently, and wait as long again. The next one before it has
@@ -37,17 +38,20 @@ const MAX_COMMANDS = 2;
 /** A session that ran this long before a cut wasn't stopped by starting. */
 const RAN_WELL_MS = 30 * 60_000;
 
-/** This cut counted, as how many in a row it makes: the row as it was where its codespace's person stopped it. */
+/** This cut counted, as how many in a row it makes: the row as it was where its codespace's person stopped it, or it's shut to them. */
 function countCut(
-  { sql, entity }: Ctx.Context,
+  context: Ctx.Context,
   s: SessionsSql.SessionRow,
   /** It's the first of a row: whatever cut it off before is over. */
   first: boolean,
 ): number {
-  const byPerson =
-    entity.kind === "codespace" &&
-    (CodespaceSql.select(sql)?.stoppedAt ?? null) !== null;
-  return byPerson
+  const { sql, entity } = context;
+  const codespace =
+    entity.kind === "codespace" ? CodespaceSql.select(sql) : undefined;
+  const itsWork =
+    codespace === undefined ||
+    (codespace.stoppedAt === null && !codespace.locked);
+  return !itsWork
     ? s.cuts
     : SessionsSql.setCuts(sql, s.id, first ? 1 : s.cuts + 1);
 }
