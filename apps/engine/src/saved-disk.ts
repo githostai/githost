@@ -144,6 +144,16 @@ class SavedDisk {
     }, this.#limitMs);
     try {
       return await Promise.race([kept, limit.promise]);
+    } catch (error) {
+      // Said here, whoever asked: a save that a program in the codespace asked for has nobody else to say it.
+      console.error(
+        JSON.stringify({
+          event: "disk-save-failed",
+          why: error instanceof Error ? error.message : String(error),
+          took: now() - at,
+        }),
+      );
+      throw error;
     } finally {
       clearTimeout(timer);
     }
