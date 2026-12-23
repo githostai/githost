@@ -5164,7 +5164,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false, quiet: 0 },
+        led: { agents: [], more: false, quiet: 0, away: [] },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -6112,6 +6112,14 @@ const TENANTS: Record<
           ],
           more: false,
           quiet: 0,
+          // Its computer has been gone three days, and its goal is still open (githost#944).
+          away: [
+            {
+              accountId: BUILDER + 8,
+              computer: "studio",
+              since: Date.now() - 3 * 86_400_000,
+            },
+          ],
         },
       } satisfies Listing.Said);
     }
@@ -6440,6 +6448,7 @@ const TENANTS: Record<
             fullName: "acceptance/atlas",
             // Another owner's repository, which wasn't asked: the page still offers its box.
             mayTakeAway: null,
+            hasRole: null,
             keys: [
               {
                 key: "r7.2",
@@ -7187,6 +7196,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 by: null,
+                step: null,
                 mentions: [],
                 read: false,
                 asks: false,
@@ -7212,6 +7222,7 @@ export class InboxDomain {
                 by: BUILDER,
                 read: true,
                 asks: true,
+                step: null,
                 mentions: [
                   {
                     by: BUILDER,

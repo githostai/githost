@@ -585,8 +585,8 @@ crawlers away before they reach githost, or add to `robots.txt`, from the zone's
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and
 50 ms of CPU for each call. A hook that calls githost's API has 200 ms, and is run from the `githost-mod-runs` queue. Dynamic Workers need the Workers Paid plan and bill only when used
 ([pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): requests and CPU at Workers
-rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. One is a repository's
-`register.ts` at one version, however often it runs. Hook runs don't count toward plans.
+rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. One is a
+mod at one version, however often it runs. Hook runs don't count toward plans.
 
 ## Cost
 

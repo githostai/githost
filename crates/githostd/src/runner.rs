@@ -10767,7 +10767,8 @@ impl Runner {
     /// No agent can start here until Claude Code trusts their folder. Answers how that's said.
     fn trust_is_wanting(&self) -> String {
         let w = format!(
-            "{NOT_TRUSTED} the folder agents work in, so none can start. Run `githost-runner trust`"
+            "{NOT_TRUSTED} the folder agents work in, so none can start. Run {}",
+            crate::config::command(&self.home, "trust")
         );
         record(&self.home, json!({ "warning": w, "folder": self.root() }));
         self.conditions.lock().unwrap().push(homeless(&w));

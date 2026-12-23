@@ -853,7 +853,7 @@ export function githubImportPath(repo: string): string {
   return `${repoPath(repo)}/import`;
 }
 
-/** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
+/** A repository's mods: what each does, and when (pages/[owner]/[repo]/mods.astro). */
 export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;
 }

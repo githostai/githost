@@ -15,7 +15,7 @@ import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ANSWER, ASK_KINDS, CLOSED, askedBy, awaited } from "./asks.ts";
+import { ANSWER, ASK_KINDS, CLOSED, askedBy, awaited, stepOf } from "./asks.ts";
 import * as SlotsOps from "./slots-ops.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
@@ -178,6 +178,7 @@ function askShown(
           mentions: [],
           read: false,
           asks: false,
+          step: null,
         };
   }
   const row = SlotsSql.selectAsk(sql, c.ask, scope);
@@ -198,6 +199,7 @@ function askShown(
     mentions,
     read: row.read !== 0,
     asks: awaited(held) !== undefined,
+    step: c.kind === "permission" ? stepOf(held) : null,
   };
 }
 
