@@ -81,7 +81,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
   return {
     value: IN_CODESPACES,
     label: IN_CODESPACES_LABEL,
-    detail: `${inCodespacesWords(now)} Never on your own computer, or in a container of githost's.`,
+    detail: `${inCodespacesWords(now)} The agent never runs anywhere else.`,
     link:
       letIn !== undefined
         ? {

@@ -470,6 +470,8 @@ export interface ProfileSessions {
   readonly yourLogin: boolean;
   /** It starts by itself once it has somewhere to run (githost#870): when what it starts on was written; null otherwise. */
   readonly waitsToStart: number | null;
+  /** What the start by hand that waits asked; null when none does. */
+  readonly waitsOn: Session.WaitsOn | null;
   /** A session's id, to who renewed it, by login. */
   readonly renewedBy: ReadonlyMap<string, string>;
 }
@@ -1586,6 +1588,7 @@ async function profileOf(
             chosen: list.chosen,
             yourLogin: list.yourLogin,
             waitsToStart: list.waitsToStart,
+            waitsOn: list.waitsOn,
             renewedBy: new Map(
               sessions.flatMap((d) =>
                 d.renewedBy === null

@@ -1564,6 +1564,40 @@ describe("what's written down", () => {
     expect((await homesOf(repoId)).length).toBe(waiting);
   });
 
+  it("says it's stuck once a copy has failed for half an hour, whose keys they are, and no more once it's taken", async () => {
+    const { repoId } = await ready();
+    const stub = keysOf(repoId) as DurableObjectStub<KeysDomain>;
+    const home = (to: number) =>
+      runInDurableObject(stub, (_: KeysDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE audit_out SET home = ?", to);
+      });
+    const stuck = async () =>
+      (
+        await env.directory
+          .prepare("SELECT step, means, kind FROM stuck_steps WHERE number = ?")
+          .bind(repoId)
+          .all()
+      ).results;
+    await home(999_999);
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([]);
+    await runInDurableObject(
+      stub,
+      (_: KeysDomain, state: DurableObjectState) => {
+        state.storage.kv.put("alarm-stuck", {
+          since: { "keys/audit": Date.now() - 31 * 60_000 },
+        });
+      },
+    );
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([
+      { step: "keys/audit", means: "waiting", kind: "repository" },
+    ]);
+    await home(OWNER);
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([]);
+  });
+
   it("a copy goes at once though an agent's home that doesn't answer is tried again only in an hour", async () => {
     const { repoId } = await ready();
     await sendKeys(repoId);

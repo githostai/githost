@@ -27,6 +27,8 @@ interface EngineEnv {
   readonly packs: R2Bucket;
   /** Pack-job reports, to repo's consumer. */
   readonly PackJobQueue: Queue;
+  /** What's stuck in a container's object, to repo's consumer (lib stuck-message.ts). */
+  readonly StuckQueue: Queue;
   /** The engine's own Ed25519 ring: what the Container's credentials derive from (egress-auth.ts). */
   readonly SERVICE_KEYS: string;
   /** The verifier's public keys: repo's, for pack grants. */

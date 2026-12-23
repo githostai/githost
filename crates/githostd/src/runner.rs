@@ -3684,11 +3684,28 @@ impl Runner {
             .any(file)
     }
 
-    /// `door_env`, with a codespace's person's own time zone in their terminals, and in what else runs as them.
+    /// `plain_door_env`, and for a codespace's person what its setup sets, then their own time zone where nothing
+    /// has set one. An agent's has both from its settings.
     fn door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
-        let mut env = self.door_env_on_its_clock(asked)?;
+        let mut env = self.plain_door_env(asked)?;
         let agents = left_by(asked).is_none() && asked.is_some();
-        if self.cfg.codespace() && !agents && !env.iter().any(|(k, _)| k == crate::clock::TZ) {
+        if !self.cfg.codespace() || agents {
+            return Ok(env);
+        }
+        if let Some(own) = &self.own {
+            let machines = self.base_env();
+            for (k, v) in own.environment(&|w| self.own_place(w, env.clone())) {
+                // Over what the machine has, and under their secrets and what githost set for them.
+                let is = |of: &[(String, String)]| {
+                    of.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
+                };
+                if is(&env) == is(&machines) {
+                    env.retain(|(n, _)| *n != k);
+                    env.push((k, v));
+                }
+            }
+        }
+        if !env.iter().any(|(k, _)| k == crate::clock::TZ) {
             let zone = self.persons_zone.lock().unwrap().clone();
             let zone = zone.and_then(|z| crate::clock::tz(&self.root, &z));
             env.extend(zone.map(|z| (crate::clock::TZ.to_string(), z)));
@@ -3699,7 +3716,7 @@ impl Runner {
     /// What a shell from the machine door runs with: what Claude Code's session runs with (its
     /// settings' `env` over the runner's plain environment) when it works as one (`door_owner`), or the
     /// plain one.
-    fn door_env_on_its_clock(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
+    fn plain_door_env(&self, asked: Option<&str>) -> Res<Vec<(String, String)>> {
         // In a folder an agent left nobody works but its codespace's person, so it's as in their own.
         let asked = match left_by(asked) {
             Some(login) => self.left_folder(login).map(|_| None)?,
@@ -4806,7 +4823,11 @@ impl Runner {
             cache: self.home.join("features"),
             clone: &|r, to| self.clone_own(r, to, session, &live),
             history: &|r, work, by| self.history_own(r, work, by, session, &live),
-            place: &|w| self.own_place(w, session),
+            // With what a terminal of its person's has, or of `session`'s agent.
+            place: &|w| {
+                let env = self.plain_door_env(session);
+                self.own_place(w, env.unwrap_or_else(|_| self.base_env()))
+            },
             shells: &|dc, place, env| self.write_shell(dc, place, env),
             live: &live,
             told: &|s| {
@@ -4849,7 +4870,9 @@ impl Runner {
     /// Whose the person's commits here are, in their own git config, where they haven't said.
     #[cfg(any(unix, test))]
     fn name_commits(&self, git: &crate::own_codespace::Git) {
-        let Ok(env) = self.door_env(None) else { return };
+        let Ok(env) = self.plain_door_env(None) else {
+            return;
+        };
         let config = |args: &[&str]| {
             std::process::Command::new("git")
                 .args(["config", "--global"])
@@ -5052,7 +5075,7 @@ impl Runner {
         r: &crate::own_codespace::Repository,
         session: Option<&str>,
     ) -> Res<(String, Vec<(String, String)>)> {
-        let mut env = self.door_env(session)?;
+        let mut env = self.plain_door_env(session)?;
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         Ok((
             format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name),
@@ -5060,8 +5083,12 @@ impl Runner {
         ))
     }
 
-    /// Where a codespace's setup runs, with what a terminal of its person's has, or of `session`'s agent.
-    fn own_place(&self, workspace: &Path, session: Option<&str>) -> crate::devcontainer::Place {
+    /// Where a codespace's setup runs, and what it runs with before what the setup's file adds.
+    fn own_place(
+        &self,
+        workspace: &Path,
+        base_env: Vec<(String, String)>,
+    ) -> crate::devcontainer::Place {
         use sha2::Digest;
         let kept = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
         crate::devcontainer::Place {
@@ -5072,10 +5099,7 @@ impl Runner {
                 workspace.as_os_str().as_encoded_bytes(),
             ))[..32]
                 .to_string(),
-            // The machine's own clock: a `TZ` the setup's file gives is told from the person's.
-            base_env: self
-                .door_env_on_its_clock(session)
-                .unwrap_or_else(|_| self.base_env()),
+            base_env,
             pass_env: self.cfg.pass_env.clone(),
         }
     }
@@ -7182,8 +7206,12 @@ impl Runner {
     /// The codespace's environment for a session's settings: what its config and features add to
     /// githostd's own, less every name githostd sets or depends on, PATH included
     /// (`devcontainer::launch_env`). A feature's PATH reaches the codespace's login shells and its
-    /// lifecycle commands, and a session is told to source the shells' script for it.
+    /// lifecycle commands, and a session is told to source the shells' script for it. In a person's
+    /// codespace it's their setup's, over the machine's own environment: their secrets aren't an agent's.
     fn codespace_env(&self, login: &str) -> Vec<(String, String)> {
+        if let Some(own) = &self.own {
+            return own.environment(&|w| self.own_place(w, self.base_env()));
+        }
         if self.cfg.agents_machine().is_none() {
             return Vec::new();
         }
@@ -12940,9 +12968,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[test]
-    fn a_session_and_its_persons_terminals_keep_the_persons_clock_and_a_tz_set_on_purpose_stands() {
-        let d = crate::util::TestDir::new("githostd-clock");
+    /// A person's codespace with two zones' files and an agent's session `s1`.
+    fn codespace_with_zones(d: &Path) -> (Arc<Runner>, Session) {
         let zones = d.join("usr/share/zoneinfo");
         std::fs::create_dir_all(zones.join("Asia")).unwrap();
         std::fs::create_dir_all(d.join("work/.claude")).unwrap();
@@ -12972,12 +12999,22 @@ mod tests {
             "workdir": d.join("work"), "state": "running", "started": 0, "plugin": true
         }))
         .unwrap();
-        let tz = || {
-            let (settings, _) = r.files(&s).unwrap();
-            let settings: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
-            settings["env"]["TZ"].as_str().map(String::from)
-        };
+        (r, s)
+    }
+
+    /// The `env` of the settings a session is given.
+    fn settings_env(r: &Runner, s: &Session) -> serde_json::Value {
+        let (settings, _) = r.files(s).unwrap();
+        let settings: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+        settings["env"].clone()
+    }
+
+    #[test]
+    fn a_session_and_its_persons_terminals_keep_the_persons_clock_and_a_tz_set_on_purpose_stands() {
+        let d = crate::util::TestDir::new("githostd-clock");
+        let (r, s) = codespace_with_zones(&d);
+        let tz = || settings_env(&r, &s)["TZ"].as_str().map(String::from);
         let is = |zone: &str| Some(zone.to_string());
         let told = || r.telling_clock(&s, "Go".into()) != "Go";
         // Nothing known of its person's: the machine's, and it's told so.
@@ -13020,6 +13057,47 @@ mod tests {
         std::fs::write(d.join("etc/localtime"), "Europe/Kyiv").unwrap();
         assert_eq!(mine(), None);
         assert_eq!(tz(), None);
+    }
+
+    #[test]
+    fn what_a_codespaces_setup_sets_is_in_every_command_of_its_person_and_their_agents() {
+        let d = crate::util::TestDir::new("githostd-setups-env");
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let kept = json!({
+            "name": "harbor", "repository": "ada/harbor", "setup": { "state": "done" },
+            "workspace": d.join("work"), "phase": "started", "feature_env": [], "started_in": "",
+            "devcontainer": { "containerEnv": {
+                "TZ": "Asia/Tokyo", "DB": "at ${localEnv:DB_URL}", "KEY": "the setup's"
+            } },
+        });
+        std::fs::write(d.join("githostd/own-codespace.json"), kept.to_string()).unwrap();
+        let (mut r, s) = codespace_with_zones(&d);
+        Arc::get_mut(&mut r).unwrap().persons_secrets = vec![
+            ("DB_URL".into(), "postgres://ada".into()),
+            ("KEY".into(), "ada's".into()),
+        ];
+        let kathmandu = "Asia/Kathmandu".to_string();
+        r.zones
+            .lock()
+            .unwrap()
+            .insert("s1".into(), kathmandu.clone());
+        *r.persons_zone.lock().unwrap() = Some(kathmandu);
+        let mine = r.door_env(None).unwrap();
+        let mine = |k: &str| {
+            let one: Vec<_> = mine.iter().filter(|(n, _)| n == k).collect();
+            assert_eq!(one.len(), 1, "{k}");
+            one[0].1.clone()
+        };
+        assert_eq!(mine("TZ"), "Asia/Tokyo");
+        // As in a shell there, and their own secret stands.
+        assert_eq!(mine("DB"), "at postgres://ada");
+        assert_eq!(mine("KEY"), "ada's");
+        // An agent's has the same setup, and nothing of its person's secrets through it.
+        let agents = settings_env(&r, &s);
+        assert_eq!(agents["TZ"], "Asia/Tokyo");
+        assert_eq!(agents["DB"], "at ");
+        assert_eq!(agents["KEY"], "the setup's");
+        assert_eq!(r.telling_clock(&s, "Go".into()), "Go");
     }
 
     #[cfg(unix)]
