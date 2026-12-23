@@ -156,8 +156,12 @@ its folder, what it's doing as it does it, and its session as a terminal. What y
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
 
 Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
-answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
-that instead.
+answer, as on Home. Open its place: what it asked is there beside its files, over the box to write your answer in. If it
+asked on an issue or a pull request, a link takes you to the comment. One that asked and is still working says that
+instead.
+
+If an agent is restarted while its place is open, a message you've begun to it is kept, and is in the box in its new
+session too.
 
 **How many work at once** goes by the codespace's size: four on ½ vCPU, six on 1, eight on 2 and twelve on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.

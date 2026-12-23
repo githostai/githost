@@ -1467,9 +1467,12 @@ function Open({
   }, []);
   const following = useFollowing({
     whose,
+    login,
     atSession,
     short,
-    to: whose.agent ?? itself?.login,
+    // Its session ended under this page: the box stays, with what's typed in it, since a message is the agent's.
+    to: whose.agent ?? itself?.login ?? over?.login,
+    restarted: next !== undefined,
     trouble: trouble !== null || up.kind === "offline",
     about: itself?.doing,
     question: itself?.question ?? undefined,
@@ -1676,7 +1679,8 @@ function Open({
       {next !== undefined && (
         <p className="mc-note" role="status">
           <b>{short} has started again.</b> This page still shows the session
-          before. Save what you've typed here, then{" "}
+          before. A message you've begun to {short} goes with you. Save any file
+          you've changed, then{" "}
           <a href={placeInCodespace(whose.codespace ?? "", next.login)}>
             go to the new one
           </a>

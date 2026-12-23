@@ -108,8 +108,10 @@ export interface Following {
 
 export function useFollowing({
   whose,
+  login,
   atSession,
   trouble,
+  restarted,
   about,
   question,
   onTold,
@@ -120,10 +122,14 @@ export function useFollowing({
   root,
 }: {
   whose: Whose;
+  /** Who's looking. */
+  login: string;
   /** Its session is in front of its person, and so is any question it has open. */
   atSession: boolean;
   /** Something keeps it from working or hearing, which the page says: "has finished its turn" beside it would mislead. */
   trouble: boolean;
+  /** It's at work again, in a session this page doesn't follow. */
+  restarted: boolean;
   /** What it's about, as githost has it. */
   about: AgentDoing | null | undefined;
   /** What it asked its person and they haven't answered, as githost has it. */
@@ -421,8 +427,16 @@ export function useFollowing({
     : doing.kind === "away" && !asksAsleep
       ? stateOf(doing.why)
       : its.words;
-  const latest =
-    question ?? said.findLast((w) => w.by === "agent" && w.text.trim() !== "");
+  const latest = said.findLast((w) => w.by === "agent");
+  /** On a phone, where its words aren't beside the files: what it asked, or its latest sentence. */
+  const inShort =
+    question !== undefined && question.text !== ""
+      ? askingSentence(question.text)
+      : question !== undefined
+        ? `See what ${short} asked`
+        : latest === undefined
+          ? undefined
+          : firstSentence(latest.text);
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
       {/* In its place in a codespace, whether it's asleep is said beside its name. */}
@@ -441,18 +455,18 @@ export function useFollowing({
           See the question
         </button>
       )}
-      {latest !== undefined && (
-        // On a phone, where its words aren't beside the files: its latest sentence, and all of them when pressed.
+      {inShort !== undefined && (
+        // All of its words when pressed.
         <button
           type="button"
           className="fl-said"
           aria-expanded={talk}
           onClick={() => setTalk((t) => !t)}
         >
-          {firstSentence(latest.text)}
+          {inShort}
         </button>
       )}
-      {latest === undefined && to !== undefined && (
+      {inShort === undefined && to !== undefined && (
         <button
           type="button"
           className="btn btn-sm fl-write"
@@ -506,6 +520,7 @@ export function useFollowing({
       said.length === 0 && to === undefined ? undefined : (
         <WordsSaid
           said={said}
+          login={login}
           to={to}
           as={whose.as}
           short={short}
@@ -515,7 +530,7 @@ export function useFollowing({
           later={
             doing.kind === "asking"
               ? `${short} reads this once you've answered its question.`
-              : trouble
+              : trouble && !restarted
                 ? `This is kept, and ${short} reads it once it can work again.`
                 : undefined
           }
@@ -672,6 +687,7 @@ function RunPanel({
 /** What it said and what was written to it, newest last, beside its files. */
 function WordsSaid({
   said,
+  login,
   to,
   as,
   short,
@@ -684,6 +700,7 @@ function WordsSaid({
   onClose,
 }: {
   said: readonly Said[];
+  login: string;
   /** The agent, `owner/name`, where the reader can write to it from here. */
   to: string | undefined;
   /** Its session, where the page is of one: in its place in a codespace. */
@@ -794,7 +811,7 @@ function WordsSaid({
           <p className="fw-who">{short} asked you</p>
           {question.text !== "" && <Its text={question.text} />}
           {question.on !== null && (
-            <a href={question.on.href}>
+            <a className="link" href={question.on.href}>
               {question.on.name === "its page"
                 ? "Read the rest on its page"
                 : `Answer on ${question.on.name}`}
@@ -805,6 +822,7 @@ function WordsSaid({
       {to !== undefined && (
         <WriteToIt
           to={to}
+          login={login}
           short={short}
           later={later}
           proposed={proposed}
@@ -827,6 +845,13 @@ function Its({ text }: { text: string }): ReactNode {
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
+}
+
+/** What it asked, for one line: its last question, or where it has no question mark, its first sentence. */
+function askingSentence(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const asked = flat.match(/[^.!?]*(?:[.!][^\s.!?][^.!?]*)*\?/g)?.at(-1);
+  return firstSentence((asked ?? text).trim());
 }
 
 /** The first sentence of what it said, for one line, without Markdown's marks. */

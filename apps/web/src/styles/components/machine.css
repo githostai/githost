@@ -1325,7 +1325,7 @@ tr.ch-del {
     display: flex;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)),
-  .mc-strip > .fl:has(> .fl-write) {
+  .mc-strip > .fl:has(> :is(.fl-write, .fl-said)) {
     order: 3;
     flex-basis: 100%;
   }
@@ -1635,6 +1635,9 @@ tr.ch-del {
   }
   .fl:has(.fl-said) .fl-w {
     flex: none;
+  }
+  .fl:has(.fl-said) .fl-w:empty {
+    display: none;
   }
   .fw.open {
     display: flex;
