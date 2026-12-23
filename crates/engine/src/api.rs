@@ -916,7 +916,7 @@ fn store(cfg: &Cfg, repo: &str, o: &Value, write: impl FnOnce(&mut dyn std::io::
     // writer took a bypass for. A merge's carries none.
     let allow: Option<Vec<String>> =
         o.get("outside").and_then(Value::as_array).map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect());
-    let indexed = super::look_made(&look, &path, &into, allow.as_deref(), || super::upload(cfg, key, &path))?;
+    let (indexed, lfs) = super::look_made(&look, &path, &into, allow.as_deref(), || super::upload(cfg, key, &path))?;
     // Stored with its index, or not at all (the delete takes both).
     if let Some(i) = &indexed.index_path
         && let Err(e) = super::ranged::store_index(cfg, key, i)
@@ -925,7 +925,12 @@ fn store(cfg: &Cfg, repo: &str, o: &Value, write: impl FnOnce(&mut dyn std::io::
         return Err(e);
     }
     super::record(cfg, repo, key, &indexed)?;
-    Ok(json!({"key": key, "objects": indexed.index.num_objects, "bytes": bytes}))
+    let mut stored = json!({"key": key, "objects": indexed.index.num_objects, "bytes": bytes});
+    // The files its Git LFS pointers stand for, as a push's answer has them; absent: none.
+    if let Some(told) = lfs {
+        stored["lfs"] = serde_json::to_value(told)?;
+    }
+    Ok(stored)
 }
 
 /// `{ours, theirs, methods?, owners?}` → `{<method>: {state, conflicts, conflictCommit?}}` for each
@@ -1383,6 +1388,8 @@ mod carry_tests {
         let src = Repo::new("carry");
         let ours = src.commit("base.txt", "the base\n", "base");
         src.git(&["checkout", "-q", "-b", "side"]);
+        let file = "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393";
+        src.write("film.mov", &format!("version https://git-lfs.github.com/spec/v1\noid sha256:{file}\nsize 12345\n"));
         src.commit("head.txt", "the head's own file\n", "head");
         let theirs = src.head();
         // The engine's copy: every object in one pack, under the repository's objects.
@@ -1434,6 +1441,8 @@ mod carry_tests {
         let ff_ids = stored();
         assert_eq!(ff["method"].as_str(), Some("fast-forward"), "{ff}");
         assert!(ff_ids.contains(&theirs_id) && ff_ids.contains(&head_blob), "{ff}");
+        // The files its pointers stand for, which the base asks the head's repository for.
+        assert_eq!(ff["pack"]["lfs"], json!({"files": 1, "bytes": 12345, "named": [[file, 12345]]}));
         // Past the limit: a 422 naming it and the count, and nothing stored.
         let before = uploads();
         let (status, refused) = ask("squash", true, false, Some(1));

@@ -225,6 +225,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   - Whoever manages it (auth's `may.manages`) adds a repository there, which gives it write, and takes one away after a
     confirmation in place. Another role, or a limit to some branches or folders, is chosen on the repository's
     Collaborators page.
+  - Its saved keys are listed here and nowhere else on the page, those a person or an organization gave it by name first
+    (`agent-keys.ts`, one call that asks each keys object). Taking one away is asked on the key's own page. A key given to
+    a repository isn't its own, so the section says in words that it has those too.
   - Its switch is offered to whoever may turn it (`may.startSwitch`), who isn't always the same person.
   - Taking a repository away takes it from the agents below too, so the confirmation says so when there are any.
     Adding it again gives it back to this agent alone.

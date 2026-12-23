@@ -1,8 +1,9 @@
 // The lfs aspect's routes: within the repository's object (LFS_ROUTES), and RepoService's
-// (LFS_SERVICE_ROUTES), which the git Worker calls for git-lfs by the repository's name. A caller is
+// (LFS_SERVICE_ROUTES), which the git Worker calls for git-lfs by the repository's name, and a surface
+// calls to show a file. A caller is
 // who git's own requests are (git-service.ts): the claims, the refusals and what a missing repository
 // answers are the same, so git-lfs can learn nothing here that git couldn't.
-import { service, type Route } from "@githost/lib/route-table";
+import { FRONTS, service, type Route } from "@githost/lib/route-table";
 
 /** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
 const MAX_BATCH = 500;
@@ -10,8 +11,15 @@ const MAX_BATCH = 500;
 /** The most missing files one push names (crates/engine lfs.rs MAX_NAMED). */
 const MAX_NAMED = 10_000;
 
+/** The most files one repository lends another in a call: the ledger's most in one borrow. */
+const MAX_LENT = 1000;
+
 const FETCH = service(["git"], "fetch");
 const PUSH = service(["git"], "push");
+/** A surface showing a file, on the claim it reads the repository's code with. */
+const CODE = service(FRONTS, "code");
+/** repo's own call from another repository in a fork network. */
+const FORK = service(["repo"], "fork");
 
 const REFUSED = " A refusal is an answer, as git's are (Refused).";
 
@@ -21,7 +29,7 @@ const LFS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/lfs/batch",
     whileStopped: true,
-    accepts: [FETCH, PUSH],
+    accepts: [FETCH, PUSH, CODE],
     subrequests: 7,
     summary:
       "{operation, files, ref?} → for each file (≤ 500, else 413) whether it's here, and for an upload the R2 key one that isn't goes to. An upload needs what a push does (can()'s calls: the Tenant's role, and for someone a pull request lets push to a fork's one branch, its parent asked 1 and its author's access ≤ 2), then its new bytes reserved together (1); a download needs read (1)." +
@@ -48,7 +56,7 @@ const LFS_ROUTES: readonly Route[] = [
     aspect: "lfs",
     method: "POST",
     path: "/lfs/read",
-    accepts: [FETCH],
+    accepts: [FETCH, CODE],
     subrequests: 2,
     summary:
       "{oid} → {key, bytes} of a file that's here, for RepoService to stream where R2 can't be read directly. Needs read; 404 for one that isn't here." +
@@ -67,6 +75,20 @@ const LFS_ROUTES: readonly Route[] = [
       REFUSED,
     rows: { read: 30, written: 0 },
   },
+  {
+    aspect: "lfs",
+    method: "POST",
+    path: "/lfs/lent",
+    accepts: [FORK],
+    subrequests: 0,
+    summary:
+      "For another repository in its fork network ({networkId, borrower: {repoId, visibility}, ask: {named} | {since: {at, oid}}} → {files}): which of the files it names are here (≤ 1,000), or the next 1,000 that came after `since`, each with its key, for it to borrow. A deleted repository answers the first while it can be restored: a pull request from it keeps its files. 403 outside the network, or for a repository more widely read than this one.",
+    rows: {
+      read: 20,
+      written: 0,
+      each: { read: 2, written: 0, most: MAX_LENT },
+    },
+  },
 ];
 
 const LFS_SERVICE_ROUTES: readonly Route[] = [
@@ -75,7 +97,7 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/lfs/batch",
     whileStopped: true,
-    accepts: [FETCH, PUSH],
+    accepts: [FETCH, PUSH, CODE],
     subrequests: 3,
     summary:
       "git-lfs's batch, by the repository's name: the directory D1, RepoDomain /lfs/batch, and beside it who may know of the repository (1). Each file's address is signed here, with no call.",
@@ -93,7 +115,7 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
     aspect: "lfs",
     method: "GET",
     path: "/lfs/file",
-    accepts: [FETCH],
+    accepts: [FETCH, CODE],
     subrequests: 4,
     summary:
       "?owner&name&oid: a file's bytes, where this instance can't sign an address in R2: as /lfs/batch, then R2's get (1).",
@@ -110,4 +132,4 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { LFS_ROUTES, LFS_SERVICE_ROUTES, MAX_BATCH, MAX_NAMED };
+export { LFS_ROUTES, LFS_SERVICE_ROUTES, MAX_BATCH, MAX_NAMED, MAX_LENT };

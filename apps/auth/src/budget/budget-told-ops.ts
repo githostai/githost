@@ -137,6 +137,7 @@ async function tell(context: Account.Context): Promise<void> {
         exhaustedAt,
         own,
         ownSince: told?.ownSince ?? null,
+        on: Ledger.mostSpentOn(told?.spentOn ?? {}),
       },
       now,
     );

@@ -8,6 +8,7 @@ const rows = (bodies: readonly string[], held: readonly number[] = []) =>
     bodies.map((body, i) => ({
       comment: { id: i + 1, body, created_at: "2026-12-20T10:00:00Z" },
       before: `7.c.${String(i)}.30`,
+      after: 20 + bodies.length - 1 - i,
     })),
     (c) => c,
     new Set(held),
@@ -25,6 +26,18 @@ void test("a line or two shows whole, and anything longer by its first words", (
   assert.match(two?.first ?? "", /^We keep the table\. It reads well/);
   assert.ok((two?.first ?? "").length <= 181);
   assert.match(list?.first ?? "", /^Two things: the index; the count$/);
+});
+
+void test("a list goes on after the words before it: what was decided is often in it", () => {
+  const [plan, bare] = rows([
+    "I've read all of this, and here's what we'll do.\n\n- **Storage** doesn't count.\n- Dates wrap\n- Rows stay\n\nThanks, all.",
+    "- One\n- Two",
+  ]);
+  assert.match(
+    plan?.first ?? "",
+    /^I've read all of this, and here's what we'll do\. Storage doesn't count\. Dates wrap; Rows stay/,
+  );
+  assert.match(bare?.first ?? "", /One; Two$/);
 });
 
 void test("each links to its place: here when the page draws it, or on the page that opens there", () => {
@@ -69,6 +82,13 @@ void test("the earlier one quotes what the later one says where it links", () =>
     "Decided today The count stays. Monday, not what I said.",
   );
   assert.ok(saysOf(`Monday, not ${link}. ${before}`, 1).length <= 141);
+});
+
+void test("only the last says how many comments came since", () => {
+  assert.deepEqual(
+    rows(["a", "b", "c"]).map((r) => r.since),
+    [0, 0, 20],
+  );
 });
 
 void test("a pinned copy loses its ids and nothing else", () => {

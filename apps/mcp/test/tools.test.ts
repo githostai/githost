@@ -931,6 +931,7 @@ function accountAnswer(s: Sent): Answer {
         ],
         next: null,
         funded: [{ by: 101, part: 5_000_000 }],
+        spentBelow: 0,
         spendsFrom: 101,
       } satisfies Budget.View,
     };
@@ -8689,21 +8690,29 @@ describe("the code tools", () => {
     expect(at(none.body, "result", "isError")).toBe(true);
   });
 
-  it("read_file says a Git LFS pointer's contents aren't here, and nothing of LFS for any other file", async () => {
+  it("read_file says where a Git LFS pointer's contents are, or that they aren't here, and nothing of LFS for any other file", async () => {
     const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a1".repeat(32)}\nsize 4404019\n`;
-    const read = async (text: string) => {
+    const read = async (text: string, is = "missing") => {
       const w = fakeWorld({
         reads: (s) =>
-          s.path === "/code/blob"
+          s.path === "/lfs/batch"
             ? {
                 status: 200,
-                body: new TextEncoder().encode(text),
-                headers: {
-                  "x-githost-oid": "c".repeat(40),
-                  "x-githost-size": String(text.length),
+                body: {
+                  most: 5e9,
+                  files: [{ oid: "a1".repeat(32), bytes: 4404019, is }],
                 },
               }
-            : answerFor(s),
+            : s.path === "/code/blob"
+              ? {
+                  status: 200,
+                  body: new TextEncoder().encode(text),
+                  headers: {
+                    "x-githost-oid": "c".repeat(40),
+                    "x-githost-size": String(text.length),
+                  },
+                }
+              : answerFor(s),
       });
       const r = await callTool(w, w.accounts.person.token, "read_file", {
         repo: "mona/kiosk",
@@ -8715,6 +8724,12 @@ describe("the code tools", () => {
     expect(at(out, "content")).toBe(pointer);
     expect(at(out, "git_lfs", "size")).toBe(4404019);
     expect(at(out, "git_lfs", "note")).toContain("aren't on githost");
+    expect(at(out, "git_lfs", "url")).toBeUndefined();
+    const here = await read(pointer, "here");
+    expect(at(here, "git_lfs", "url")).toMatch(
+      /\/mona\/kiosk\/raw\?path=film\.mp4$/,
+    );
+    expect(at(here, "git_lfs", "note")).toContain("are on githost");
     expect(at(await read("# kiosk"), "git_lfs")).toBeUndefined();
   });
 

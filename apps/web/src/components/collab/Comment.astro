@@ -154,12 +154,37 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
           <li class="heard-yes"><Icon name="check" /><AgentName class="heard-who" login={m.agent} /> read it {m.session !== null ? <a href={sessionPath(m.agent, m.session)}><Time at={ms(m.at ?? "")} /></a> : <Time at={ms(m.at ?? "")} />}</li>
         ))}
         {notYet.map((m) => (
-          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> {m.waits?.words ?? "hasn't read it yet"}</li>
+          <li class="heard-not"><span class="heard-dot" aria-hidden="true"></span><AgentName class="heard-who" login={m.agent} /> {m.waits !== undefined ? m.waits.words : <span data-unread={m.agent}>hasn't read it yet</span>}</li>
         ))}
       </ul>
     )}
   </article>
 </div>
+<script>
+  import { localizeAll } from "../../lib/local-times";
+  import { MAX_ROWS, reachUrl, unreadPieces, type OutsideRead, type ReachRead } from "../../lib/reach";
+  import { draw } from "../../lib/reach-draw";
+  // Why the comments not read yet aren't: asked once for each agent, as the box below asks for a draft's
+  // (Reach.astro), whose repository and reader this takes. The newest comments' agents first, and a few at most.
+  const box = document.querySelector<HTMLElement>("[data-reach]");
+  const waiting = new Map<string, HTMLElement[]>();
+  for (const at of [...document.querySelectorAll<HTMLElement>("[data-unread]")].reverse()) {
+    const login = at.dataset["unread"] ?? "";
+    waiting.set(login, [...(waiting.get(login) ?? []), at]);
+  }
+  if (box !== null)
+    for (const [login, places] of [...waiting].slice(0, MAX_ROWS))
+      void fetch(reachUrl(login, box.dataset["repo"] ?? ""), { headers: { accept: "application/json" } })
+        .then((res) => (res.ok ? (res.json() as Promise<ReachRead | OutsideRead>) : null), () => null)
+        .then((r) => {
+          const why = r === null ? null : unreadPieces(login, r, box.dataset["viewer"] ?? "");
+          if (why === null) return;
+          for (const at of places) {
+            at.append(...why.map(draw));
+            localizeAll(at);
+          }
+        });
+</script>
 <style>
   /* A comment is a sheet with its author's mark beside it, in the conversation's gutter. The sheet
      owns its padding (--pad-sheet); its head and body stack inside it. A bare verdict is a row. */
@@ -191,8 +216,9 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   .comment-heard :global(a.heard-who) { color: var(--fg-default); font-weight: var(--fw-medium); text-decoration: none; }
   .comment-heard a:hover { color: var(--fg-accent); text-decoration: underline; }
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
-  .comment-heard .heard-not { color: var(--fg-default); }
-  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; }
+  /* A sentence, not a run of facts: with its reason after it, it wraps as text does. */
+  .comment-heard .heard-not { display: block; color: var(--fg-default); line-height: 24px; }
+  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; display: inline-block; margin-inline-end: var(--space-pair); }
   .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }

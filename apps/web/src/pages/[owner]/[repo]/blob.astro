@@ -78,8 +78,11 @@ const base = repo.defaultBranch ?? "main";
 // The branch shown, by name when the link named one (the page doesn't load the repository to know
 // whether that's the default); findWatch tells a default-branch watch from either way.
 const on = ref !== "" ? ref.replace(/^refs\/heads\//, "") : undefined;
-// A file kept in Git LFS: what's here is a pointer to it, so the page says so in place of the pointer's text.
+// A file kept in Git LFS: git holds a pointer to it, so the page shows the file itself in place of the
+// pointer's text, or says that its contents aren't here.
 const lfs = blob !== null && !blob.binary && blob.encoding === "utf-8" ? lfsPointer(blob.content ?? "") : undefined;
+// One call, in place of the highlighter's. Failing, the page says it couldn't tell.
+const lfsHere = lfs !== undefined ? await code.lfsHere(name, lfs).catch(() => null) : null;
 const preview = lfs === undefined && rendered?.markup === "markdown" ? rendered : null;
 // A document that opens with its own h1 has that as the page's title (Document.astro); the file
 // head then names the file without a second h1.
@@ -132,11 +135,24 @@ const note = flash(Astro.url);
     <div class="with-outline"><div class="outline-grid">
     <section class="file" aria-label={`Contents of ${path}`}>
       {latest && <LatestCommit repo={name} commit={latest} history={commitsPath(name, { ref: at, path })} fold />}
-      <FileHead repo={name} ref={at} path={path} view={preview !== null || runs ? "preview" : "code"} previews={lfs === undefined && (markdown || web)} blame={lines !== null} history={latest === null} raw={lfs === undefined ? undefined : "Raw pointer"} meta={lfs === undefined ? [lines ? `${lines.length} lines` : null, language, bytes(blob.size)].filter(Boolean).join(" · ") : `${bytes(lfs.size)} · Git LFS`} outline={outlineId}>{canWatch && <WatchButton repo={name} glob={fileGlob(path)} ref={on} base={base} watching={findWatch(watches, fileGlob(path), on, base) !== undefined} what={path} />}{canEdit && <Button variant="invisible" size="sm" icon="pencil" href={editPath(name, refName(current), path)} title="Edit this file" aria-label="Edit this file" />}</FileHead>
+      <FileHead repo={name} ref={at} path={path} view={preview !== null || runs ? "preview" : "code"} previews={lfs === undefined && (markdown || web)} blame={lines !== null} history={latest === null} raw={lfs === undefined ? undefined : lfsHere === true ? { name: "Download", href: raw } : { name: "Raw pointer", href: `${raw}&pointer=1` }} meta={lfs === undefined ? [lines ? `${lines.length} lines` : null, language, bytes(blob.size)].filter(Boolean).join(" · ") : `${bytes(lfs.size)} · Git LFS`} outline={outlineId}>{canWatch && <WatchButton repo={name} glob={fileGlob(path)} ref={on} base={base} watching={findWatch(watches, fileGlob(path), on, base) !== undefined} what={path} />}{canEdit && <Button variant="invisible" size="sm" icon="pencil" href={editPath(name, refName(current), path)} title="Edit this file" aria-label="Edit this file" />}</FileHead>
       {runs ? (
         <RunningPage repo={name} repoId={found.repoId} ref={at} version={current} path={path} changes={hist?.commits ?? []} allChanges={hist?.next === null} />
       ) : preview ? (
         <Document html={preview.html} facts={frontMatter(blob.encoding === "utf-8" ? blob.content : null)} truncated={preview.truncated ? `${blobPath(name, at, path)}&plain=1` : null} />
+      ) : lfs !== undefined && lfsHere === true ? (
+        <>
+          <h2 class="sr-only">Contents</h2>
+          <div class="body">
+            {image ? (
+              <div class="image-view"><img src={raw} alt={`${parts.at(-1) ?? path}, as an image`} /></div>
+            ) : <p class="panel-pad muted">This file is kept in Git LFS, so it isn't shown here. <a href={raw}>Download it</a> ({bytes(lfs.size)}).</p>}
+          </div>
+        </>
+      ) : lfs !== undefined && lfsHere === null ? (
+        <Blankslate icon="file" level={2} title="This file is kept in Git LFS" bare>
+          githost couldn't tell just now whether its contents ({bytes(lfs.size)}) are here. Reload the page to try again.
+        </Blankslate>
       ) : lfs !== undefined ? (
         <Blankslate icon="file" level={2} title="This file's contents aren't on githost" bare>
           They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came with the repository. They're still wherever they were stored before.

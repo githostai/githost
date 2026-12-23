@@ -1,0 +1,169 @@
+---
+// Where the money went (githost#388): over today, a week or a month of the reader's days, which of their agents
+// spent the most and what on, and what most was spent on over them all (lib/account/spent.ts). Home's Spend
+// and the Agents page lead here. ?org= is one organization's the reader owns, ?mine=1 their own, ?days=.
+// Each agent's amount is its own, without the agents it started, so the rows add up to the total; what the
+// agents under one spent together is ./tree.astro.
+import { isAgentId } from "@githost/directory/read";
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import IdentityMark from "../../components/IdentityMark.astro";
+import ListState from "../../components/ListState.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import SpendDays from "../../components/agents/SpendDays.astro";
+import SpendRows from "../../components/agents/SpendRows.astro";
+import SpentOn from "../../components/agents/SpentOn.astro";
+import Time from "../../components/Time.astro";
+import Layout from "../../layouts/Layout.astro";
+import { myOrgs } from "../../lib/account/orgs";
+import { switches } from "../../lib/account/billing";
+import { readSpent } from "../../lib/account/spent";
+import { PERIODS, dateWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { agentPath, agentShown } from "../../lib/format";
+import { usd, usdRow } from "../../lib/money";
+
+const { services, me } = Astro.locals;
+// Under /agents/, which an agent's public profile shares, so the middleware lets a stranger through:
+// signed out, it's sign-in, then here.
+if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
+const q = Astro.url.searchParams;
+const isAgent = isAgentId(services.viewerId);
+// What an organization's agents spend is its owners' to see.
+const orgs = isAgent ? [] : (await myOrgs(services)).filter((o) => o.role === "owner");
+const asked = q.get("org");
+const org = asked === null ? null : orgs.find((o) => o.org.toLowerCase() === asked.toLowerCase());
+if (org === undefined) return Astro.rewrite("/404");
+const mine = org === null && q.get("mine") === "1";
+const period = periodOf(q.get("days"));
+const href = (whose: Record<string, string>, days: number) => {
+  const at = new URLSearchParams({ ...whose, ...(days === 7 ? {} : { days: String(days) }) }).toString();
+  return `/agents/spend${at === "" ? "" : `?${at}`}`;
+};
+const whose: Record<string, string> = org !== null ? { org: org.org } : mine ? { mine: "1" } : {};
+const read = isAgent ? null : await readSpent(services, period.days, org !== null ? org.id : mine ? services.viewerId : undefined);
+const s = read?.spent ?? null;
+const links = read?.links ?? new Map();
+const dates = s?.days.map((d) => d.date) ?? [];
+const from = dateWords(dates[0] ?? "");
+const over = period.days === 1 ? "today so far" : `in the last ${period.days} days, ${from} to today`;
+const agents = s?.agents.filter((a) => shows(a.usd)) ?? [];
+const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
+/** An agent by its name alone where every one here is one owner's, or the reader's own. */
+const owner = s === null ? undefined : ownerOf(s.agents);
+const short = (login: string) => agentShown(login, owner ?? me?.name);
+/** Who started whom shows one owner's agents: those that spent the most, where the reader picked nobody's. */
+const theirs = org ?? (mine ? undefined : orgs.find((o) => o.org === agents.find((a) => a.agent.login !== null)?.agent.login?.split("/")[0]));
+const tree = `/agents/tree?${theirs === undefined ? "mine=1" : new URLSearchParams({ org: theirs.org }).toString()}`;
+/** Where the machines' part is: a githost whose agents run on their own computers has none. */
+const on = await switches(services);
+const usage = !on.machines ? null : org === null ? "/settings/billing" : `/orgs/${org.org}/settings/billing`;
+const unknown = [...goals, ...agents.flatMap((a) => a.goals)].some((g) => g.on.kind === "unknown" && shows(g.usd));
+const unread = s?.left_out.filter((l) => l.reason === "unread").map((l) => l.owner) ?? [];
+const past = s?.left_out.filter((l) => l.reason === "past-the-last").map((l) => l.owner) ?? [];
+/** Counting began inside the period: what was spent before isn't in it. */
+const since = s === null || s.since === null || dates[0] === undefined || s.since.slice(0, 10) <= dates[0] ? null : Date.parse(s.since);
+---
+<Layout title="Spend" section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/agents" }, { label: "Spend" }]} />
+  <PageHeader title="Spend" description="What your agents spent on model calls, which of them, and on what." />
+  {s === null ? (
+    <Blankslate icon="cpu" title="This page is a person's" level={2}>It adds up everything a person's agents spent. <a href="/agents/tree">Who started whom</a> shows what each agent you started has spent.</Blankslate>
+  ) : (
+    <div class="sp">
+      <div class="sp-pick">
+        {orgs.length > 0 && (
+          <ListState label="Whose agents" items={[
+            { label: "All", href: href({}, period.days), current: org === null && !mine },
+            { label: "Yours", href: href({ mine: "1" }, period.days), current: mine },
+            ...orgs.map((o) => ({ label: o.org, href: href({ org: o.org }, period.days), current: org?.id === o.id })),
+          ]} />
+        )}
+        <ListState label="Since when" items={PERIODS.map((p) => ({ label: p.label, href: href(whose, p.days), current: p.days === period.days }))} />
+      </div>
+      {unread.length > 0 && <p class="sp-note">Without {unread.join(", ")}, which couldn't be read just now.</p>}
+      {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.days)}>{o}</a></>)}.</p>}
+      {!shows(s.total_usd) ? (
+        <Blankslate icon="cpu" title={period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{period.days < 30 && <>{" "}<a href={href(whose, 30)}>The last 30 days</a> may have more.</>}</Blankslate>
+      ) : (
+        <>
+          <section class="sheet padded sp-total" aria-label="In all">
+            <p class="sp-big">{usd(s.total_usd)} <span>{over}</span></p>
+            {period.days > 1 && <SpendDays days={s.days} />}
+            <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+          </section>
+          <div class="sp-two">
+            <section aria-labelledby="who-h">
+              <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={tree}>Who started whom</a></div>
+              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords="Other agents, which spent less each">
+                {(from: number, to: number) => agents.slice(from, to).map((a) => {
+                  const when = period.days === 1 ? null : whenWords(dates, a.days);
+                  const on = a.goals.filter((g) => shows(g.usd));
+                  return (
+                    <li class="item-row sp-row">
+                      <div class="sp-line">
+                        <span class="sp-who">
+                          {a.agent.login === null
+                            ? <span class="muted">A deleted agent</span>
+                            : <><IdentityMark name={a.agent.login} kind="agent" size={20} /><a class="sp-name" href={agentPath(a.agent.login)} title={a.agent.login}>{short(a.agent.login)}</a></>}
+                          {(a.retired || when !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && when !== null && " · "}{when}</span>}
+                        </span>
+                        <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
+                      </div>
+                      <div class:list={["sp-went", on.length === 1 && "one"]}>
+                      {on.length > 0 && (
+                        <ul class="sp-on" aria-label="What on">
+                          {on.map((g) => <li><SpentOn on={g.on} links={links} />{on.length > 1 || shows(a.usd - g.usd) ? <span class="sp-sub">{usdRow(g.usd)}</span> : null}</li>)}
+                        </ul>
+                      )}
+                      {shows(a.below_usd) && <p class="sp-below">and {usdRow(a.below_usd)} by agents below it</p>}
+                      </div>
+                      <span class="sp-bar" aria-hidden="true"><i style={`width:${((a.usd / s.total_usd) * 100).toFixed(1)}%`} /></span>
+                    </li>
+                  );
+                })}
+              </SpendRows>
+            </section>
+            <section aria-labelledby="what-h">
+              <div class="sec-head"><h2 id="what-h">What it went to</h2></div>
+              <SpendRows label="What it went to" rows={goals.length} noun="goal" total={s.total_usd} rest={s.goals_rest_usd} restWords="Everything else">
+                {(from: number, to: number) => goals.slice(from, to).map((g) => {
+                  const by = spentBy(g, s.agents);
+                  const [first, ...others] = by.logins;
+                  return (
+                    <li class="item-row sp-row">
+                      <div class="sp-line">
+                        <SpentOn on={g.on} links={links} full />
+                        <span class="sp-amt">{usdRow(g.usd)} <span>{shareWords(g.usd, s.total_usd)}</span></span>
+                      </div>
+                      {first !== undefined && (
+                        <p class="sp-by">
+                          {by.more === "most"
+                            ? <>by many agents, <a href={agentPath(first)} title={first}>{short(first)}</a> the most</>
+                            : <>by <a href={agentPath(first)} title={first}>{short(first)}</a>{others.map((l, i) => <>{i === others.length - 1 && by.more === "none" ? " and " : ", "}<a href={agentPath(l)} title={l}>{short(l)}</a></>)}{by.more === "some" && " and others"}</>}
+                        </p>
+                      )}
+                      <span class="sp-bar" aria-hidden="true"><i style={`width:${((g.usd / s.total_usd) * 100).toFixed(1)}%`} /></span>
+                    </li>
+                  );
+                })}
+              </SpendRows>
+              {unknown && <p class="sp-note">Goal not recorded: githost hadn't started keeping what each amount was for, or the agent changed goals too often to list each one.</p>}
+            </section>
+          </div>
+        </>
+      )}
+    </div>
+  )}
+</Layout>
+<style>
+  .sp { display: flex; flex-direction: column; gap: var(--gap-section); }
+  .sp-pick { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
+  .sp-total { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .sp-big { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
+  .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); }
+  .sp-note { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
+  .sp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-section) var(--gap-columns); align-items: start; }
+  .sp-two > section { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
+  .sp-two .sec-head { min-height: 2rem; }
+  @media (max-width: 60rem) { .sp-two { grid-template-columns: minmax(0, 1fr); } }
+</style>

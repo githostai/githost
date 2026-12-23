@@ -15,12 +15,12 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeAndRemedy, causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswered, questionLine, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
-import type { Writing } from "../../lib/account/steer-row";
+import type { Sent, Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
 import { agentPath, accountPath, agentShown, codespaceSecretsPath, sessionsPath, whoDid } from "../../lib/format";
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
@@ -66,10 +66,10 @@ interface Props {
   /**
    * Writing to it from here, where the list offers that: never on a repository's page, which is the
    * same for everyone. `open` is this row's box; `anyone`, whether a comment on what it names would be
-   * public; `sent`, that the viewer just wrote to it.
+   * public; `sent`, what the viewer just wrote to it.
    */
   steer?:
-    | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
+    | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: Sent | null }
     | undefined;
 }
 const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
@@ -99,7 +99,9 @@ const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
-const asksMe = asksYou(a, selfId);
+const sent = steer?.sent ?? null;
+const answered = sent?.as === "message" && justAnswered(a, selfId, sent.at);
+const asksMe = asksYou(a, selfId) && !answered;
 // A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
 // Or on anyone else's, or their organization's computer: what it waits for, and nobody's to answer here (githost#763).
 const held = heldAsk(a.asks, selfId);
@@ -119,7 +121,7 @@ const goesOn = a.working && !question && held === null;
 const by = trouble?.kind === "chosen" ? trouble : null;
 // Stopped with its goal not done and nothing in its way (githost#834): a word brings it back, the reader's first where they
 // set the goal. They've just written to it: that's the word.
-const idle = steer?.sent === true ? null : idleSince(a);
+const idle = sent !== null ? null : idleSince(a);
 const idleMine = idle !== null && idleForYou(a, viewer) !== null;
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-live-row={shown} data-live-waits={asksMe || inboxAsk !== undefined ? "" : undefined} data-at={said?.at}>
@@ -148,7 +150,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {a.withheld ? (
       <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
-      !asksMe && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
+      !asksMe && !answered && a.wroteBack === null && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : <>It hasn't said anything yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired }]}>
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
@@ -218,7 +220,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
       </div>
     )}
-    {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
+    {steer !== undefined && (!asksMe || (sent !== null && (a.asks?.since ?? 0) <= sent.at)) && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={sent} open={box !== null} /></div>}
     {steer !== undefined && box !== null && (
       <div class="sr-box" data-row-box={a.login} data-live-hold>
         <WriteBox to={issue !== null && "number" in issue ? { kind: "thread", repo: issue.repo, number: issue.number, public: steer.anyone } : null} title={null} login={a.login} short={shown} action={steer.action} tab={box.tab} draft={box.typed} chain={box.readers ?? a.withMe?.readers ?? null} viewer={steer.viewer} writerAgent={steer.writerAgent} waits={whenRead(a, viewer)} failed={box.failed} answers={held === null && asked !== null ? asked.id : null} inRow />
