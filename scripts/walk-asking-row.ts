@@ -166,6 +166,18 @@ export default async function walk(w: Walk): Promise<void> {
   await views("home-read", "/");
   await views("list-read", "/agents");
 
+  check(
+    "Notifications quotes it too, read and not answered",
+    (await words("/notifications")).includes(LEDGER),
+  );
+  await views("notifications-read", "/notifications");
+  const mentions = await words("/");
+  check(
+    "Home counts the mentions nobody marked as a question",
+    /mentioned in \d+ places? you haven't read\./.test(mentions),
+    around(mentions, "mentioned in"),
+  );
+
   // Answered, on the issue it asked on.
   const answer = await fetch(
     `${base}/api/v3/repos/harbor/host/issues/${String(issue)}/comments`,
@@ -183,6 +195,14 @@ export default async function walk(w: Walk): Promise<void> {
   check("mara answers", answer.status === 201, answer.status);
   await page.waitForTimeout(5_000);
   list = await words("/agents");
+  // Notifications lets go of it as the list does: the agent hasn't read the answer, and nobody waits for one.
+  const notices = await words("/notifications");
+  check(
+    "Notifications doesn't offer Answer for it once she's answered (githost#388)",
+    !notices.includes("ledger-check asked you") && !notices.includes(LEDGER),
+    around(notices, "ledger-check"),
+  );
+  await views("notifications-answered", "/notifications");
   check(
     "ledger-check's row, once answered",
     true,
