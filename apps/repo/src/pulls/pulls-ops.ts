@@ -25,6 +25,7 @@ import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { recorded } from "../repo/acting.ts";
@@ -1338,6 +1339,7 @@ function recordMerged(
   );
   refreshWaiting(access, number);
   PullsCommits.want(access.context.sql);
+  LfsBorrow.merged(access.context.sql, number);
 }
 
 // ---- reviewers ----
@@ -3459,6 +3461,7 @@ function readPullPage(
     },
     timeline: page.timeline,
     fresh: page.fresh,
+    pinned: page.pinned,
     reviews: windowReviews(access, number, page.timeline),
     verdicts: PullsSql.selectReviewerVerdicts(
       access.context.sql,

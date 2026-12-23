@@ -1916,6 +1916,59 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 3, written: 0 },
   },
   {
+    aspect: "question",
+    method: "GET",
+    path: "/questions",
+    accepts: [principal, service(FRONTS, "questions")],
+    // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
+    subrequests: 3,
+    rows: { read: 80, written: 0 },
+    summary:
+      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions",
+    accepts: [principal, service(FRONTS, "questions")],
+    // In a window, whether its person still shares what's said there: their membership, and their own object.
+    subrequests: 2,
+    // The question written, its session's mark, and its home told once.
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, and 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/answer",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 3,
+    rows: { read: 130, written: 60 },
+    summary:
+      "{digest, answer: yes|no, words?}: who may: as GET /questions. 409 once it's over or answered, where the digest isn't the one asked, and for a yes to one that holds a part back. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/take",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?}: the session that asked takes the answer, with the digest it was given to; null when there's none, or it's older than 30 seconds. Taken again, it's the same. 404 for any other session.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/over",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
+  },
+  {
     aspect: "timer",
     method: "PUT",
     path: "/timers",
@@ -2008,7 +2061,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{wrote: [{by, at, on: {repoId, number} | null}]}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). Written only where one of them was asked. 204.",
+      "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2642,10 +2695,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "The agent itself reports its turns' usage on a session, its own or, late, one of its sessions that has ended: each turn once, however late it's told again (its writer's mark, 1 read and 1 write; 410 too-late a week after its session ended), priced, and written to the budget it spends from: its own, or one above it (POST /budget/below/spend, 1, and 1 for each it's passed on to), 503 when that can't be reached, so the same report is sent again. Answers how that budget stands. Who hears that it's spent or running low hears it from the budget's queue. What an agent in githost's own container used is counted at its door instead (POST /usage/claude). A report that records turns marks the owner's list to hear it (session/listed, from the agent's queue afterwards).",
     // The first turn after its home was told it rests also tells its home it's at work again, with
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
-    // seldom does it: 47 R and 21 W when one did, its object's waking included.
+    // seldom does it: 51 R when one did, its object's waking included. One of the reads looks for an open
+    // question (githost#841), which recompact does after every change to a session.
     // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
     rows: {
-      read: 40,
+      read: 41,
       written: 33,
       each: { read: 3, written: 1, most: 50 },
     },
@@ -2882,7 +2936,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
-    rows: { read: 10, written: 0 },
+    // What it spent itself is carried by model: a row for each.
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -3011,10 +3066,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
-    // Taken away from three funders, measured at 47 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 49 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
-    // queued for its home, and the act each return carries (githost#732).
-    rows: { read: 48, written: 22 },
+    // queued for its home, the act each return carries (githost#732), and the look for an open question
+    // that recompact takes (githost#841).
+    rows: { read: 49, written: 22 },
   },
   {
     aspect: "budget",

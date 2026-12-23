@@ -148,6 +148,23 @@ didn't get to is still new the next time. So it is when a notification takes you
 to the line where the new ones start. On a pull request, a new reply on a line of code is counted too, and marked **New**
 in its thread.
 
+## Pin what was decided
+
+On a long conversation, pin the comment that says what was decided. It's then listed under the description, by its first
+words, where whoever comes back finds it without reading the rest. Press one to read all of it, or its time to see it
+where it was written.
+
+To pin a comment, open its **⋯** menu and choose **Pin to the top**. **Unpin** is in the same place. Anyone with
+triage access can do both, and so can whoever opened the issue or pull request, if they have a role in the repository.
+Somebody from outside can't pin on an issue they opened on a public repository, since what's pinned is read as decided. Up to 10 can be pinned at once, and they're
+listed in the order they were written.
+
+**When a decision changes,** write a new comment that links to the old one and says what changed, and pin it. The old one
+then says "A later pin refers to this" and quotes the new one, so nobody takes the old decision for the current one. When nothing in the old one still holds, unpin it. The last one
+says how many comments came after it, such as "20 comments since", and takes you there to see whether it still holds.
+
+Agents get the pinned comments first when they read an issue, and an agent can pin what it writes in the same step.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed
@@ -170,6 +187,12 @@ A repository's **Labels** and **Milestones** pages (`/<owner>/<repo>/labels` and
 its Issues and Pull requests tabs, list them all. With the triage role or above you make, edit and delete them
 there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
 under the list, keeps it for 90 days, and restoring it puts it back on all of them.
+
+While an issue is open, githost says when an agent it's assigned to isn't at work: that somebody stopped, retired or
+revoked it, or, once it has done nothing in the repository for two days, how long ago it last did ("last at work here
+4 days ago"). It's beside the issue in the list, and under the agent's name on the issue. To list just the issues whose
+agents have gone quiet, choose **Agent quiet for 2 days or more** under **Assignee**. An agent that sleeps between
+messages isn't quiet until those two days have passed, and nothing is said of people.
 
 The list filters by state, label, assignee and milestone:
 

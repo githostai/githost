@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import { errorText } from "@githost/lib/http-error";
@@ -20,6 +21,7 @@ import migration0032 from "../../migrations/issues/0032-asks.sql";
 import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import migration0034 from "../../migrations/issues/0034-acts.sql";
 import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
+import migration0036 from "../../migrations/issues/0036-pinned.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -60,6 +62,7 @@ const issuesMigrations: readonly Migration[] = [
     name: "comments-changed",
     sql: migration0035,
   },
+  { aspect: "issues", version: 36, name: "pinned", sql: migration0036 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -185,12 +188,14 @@ type CommentRow = {
   readonly version: number;
   readonly reach: string | null;
   readonly act: number | null;
+  readonly pinnedAt: number | null;
+  readonly pinnedBy: number | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach, act";
+  "deleted_at AS deletedAt, version, reach, act, pinned_at AS pinnedAt, pinned_by AS pinnedBy";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -326,6 +331,9 @@ function fromCommentRow(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     version: String(row.version),
+    ...(row.pinnedAt === null || row.pinnedBy === null
+      ? {}
+      : { pin: { at: row.pinnedAt, by: row.pinnedBy } }),
     ...reachField(row.reach),
     ...(row.act === null ? {} : { act: row.act }),
   };
@@ -716,6 +724,61 @@ function selectTitles(
       state:
         r.mergedAt !== null ? "merged" : r.state === "open" ? "open" : "closed",
     }));
+}
+
+/**
+ * What landed for issue `number` since `since`: the pull requests here that name it and merged since, and the
+ * commits on the default branch that name it or closed it. At most `look` of each are looked at, by the indexes
+ * issue_events_xref, _referenced and _closed_by, whose expressions these repeat.
+ */
+function selectLanded(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  since: number,
+  look: number,
+): {
+  readonly pulls: number;
+  readonly commits: number;
+  readonly more: boolean;
+} {
+  type Count = { readonly n: number; readonly looked: number };
+  const pulls = sql
+    .exec<Count>(
+      "SELECT count(DISTINCT p.number) AS n, count(*) AS looked FROM (" +
+        "SELECT json_extract(data, '$.sourceNumber') AS source FROM issue_events INDEXED BY issue_events_xref " +
+        "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? LIMIT ?" +
+        ") x LEFT JOIN issues p ON p.number = x.source AND p.is_pull = 1 AND p.merged_at >= ?",
+      number,
+      repoId,
+      look,
+      since,
+    )
+    .one();
+  const named = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_referenced WHERE event = 'referenced' AND number = ? LIMIT ?)",
+      since,
+      number,
+      look,
+    )
+    .one();
+  // It may have been closed, and opened again, more than once.
+  const closed = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
+        "AND json_extract(data, '$.commitOid') IS NOT NULL LIMIT 10)",
+      since,
+      number,
+    )
+    .one();
+  return {
+    pulls: pulls.n,
+    commits: named.n + closed.n,
+    more: pulls.looked === look || named.looked === look,
+  };
 }
 
 /** The whole issue: its row, labels, assignees, milestone and reactions. */
@@ -1901,14 +1964,16 @@ function selectIssues(
   sql: SqlStorage,
   repoId: number,
   query: Issues.Query,
+  now: number,
   limit: number,
   skip = 0,
-): Issues.List<Issues.Val> {
+): Issues.Listed {
   const { numbers, next, counts } = IssuesListSql.listIssues(
     sql,
     query,
     limit,
     skip,
+    now,
   );
   const rows = new Map(
     sql
@@ -1921,13 +1986,19 @@ function selectIssues(
       .toArray()
       .map((row) => [row.number, row]),
   );
+  const items = numbers.flatMap((number) => {
+    const row = rows.get(number);
+    return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
+  });
   return {
-    items: numbers.flatMap((number) => {
-      const row = rows.get(number);
-      return row === undefined ? [] : [fromIssueRow(sql, repoId, row)];
-    }),
+    items,
     next,
     counts,
+    quiet: ActedSql.selectQuiet(
+      sql,
+      items.flatMap((i) => i.assignees),
+      now,
+    ),
   };
 }
 
@@ -2977,7 +3048,101 @@ function updateCommentBody(
     .toArray();
 }
 
-/** Tombstone a comment (by whom, when), or bring it back (`at` null). */
+/** Pin a comment (`by`, at `at`), or unpin it (null). Its words and its version stay. */
+function setPin(
+  sql: SqlStorage,
+  commentId: number,
+  pin: Issues.CommentPin | null,
+): void {
+  sql
+    .exec(
+      "UPDATE issue_comments SET pinned_at = ?, pinned_by = ? WHERE comment_id = ? RETURNING comment_id",
+      pin?.at ?? null,
+      pin?.by ?? null,
+      commentId,
+    )
+    .toArray();
+}
+
+/** How many comments are pinned on an issue. */
+function countPinned(sql: SqlStorage, number: number): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM issue_comments WHERE number = ? AND pinned_at IS NOT NULL",
+      number,
+    )
+    .one().n;
+}
+
+/**
+ * An issue's pinned comments, oldest first, of a timeline of `total` items. A deleted one isn't pinned
+ * (markCommentDeleted). Each one's place is counted from the next one's, so together they walk the timeline once.
+ */
+function selectPinned(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  total: number,
+): Issues.Pinned[] {
+  const keys = sql
+    .exec<{ id: number; at: number }>(
+      "SELECT comment_id AS id, created_at AS at FROM issue_comments " +
+        "WHERE number = ? AND pinned_at IS NOT NULL ORDER BY created_at, comment_id LIMIT ?",
+      number,
+      Issues.MAX_PINNED,
+    )
+    .toArray();
+  let offset = total;
+  let after = 0;
+  let until: { readonly id: number; readonly at: number } = {
+    id: Number.MAX_SAFE_INTEGER,
+    at: Number.MAX_SAFE_INTEGER,
+  };
+  return keys.reduceRight<Issues.Pinned[]>((later, key) => {
+    const { comments, events } = countBetween(sql, number, key, until);
+    offset -= comments + events;
+    after += comments;
+    until = key;
+    const comment = selectComment(sql, repoId, key.id);
+    return comment === undefined
+      ? later
+      : [
+          {
+            comment,
+            before: timelineCursor(
+              { kind: "comment", id: key.id - 1, at: key.at },
+              offset,
+            ),
+            // It counts itself.
+            after: after - 1,
+          },
+          ...later,
+        ];
+  }, []);
+}
+
+/** How many of an issue's comments and events are from comment `from` up to comment `until`, which isn't counted. */
+function countBetween(
+  sql: SqlStorage,
+  number: number,
+  from: { readonly id: number; readonly at: number },
+  until: { readonly id: number; readonly at: number },
+): { readonly comments: number; readonly events: number } {
+  // At one time comments sort before events, so the events at `from`'s time are in, and those at `until`'s aren't.
+  return sql
+    .exec<{ comments: number; events: number }>(
+      "SELECT (SELECT COUNT(*) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (created_at, comment_id) >= (?2, ?3) AND (created_at, comment_id) < (?4, ?5)) AS comments, " +
+        "(SELECT COUNT(*) FROM issue_events WHERE number = ?1 AND at >= ?2 AND at < ?4) AS events",
+      number,
+      from.at,
+      from.id,
+      until.at,
+      until.id,
+    )
+    .one();
+}
+
+/** Tombstone a comment (by whom, when), or bring it back (`at` null). One deleted comes off the top, and comes back unpinned. */
 function markCommentDeleted(
   sql: SqlStorage,
   commentId: number,
@@ -2986,7 +3151,7 @@ function markCommentDeleted(
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET deleted_at = ?, deleted_by = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET deleted_at = ?, deleted_by = ?, version = version + 1, pinned_at = NULL, pinned_by = NULL WHERE comment_id = ? RETURNING comment_id",
       at,
       by,
       commentId,
@@ -5144,6 +5309,7 @@ export {
   selectMentionsHeard,
   selectRepoComments,
   selectHeadlines,
+  selectLanded,
   selectTitles,
   selectOpenTitles,
   insertClosing,
@@ -5259,6 +5425,9 @@ export {
   selectLastComments,
   updateCommentBody,
   markCommentDeleted,
+  setPin,
+  countPinned,
+  selectPinned,
   purgeComments,
   purgeReactions,
   selectLastCommentAt,

@@ -8,7 +8,7 @@
  * `data-steer-waits` marks one that isn't heard yet (or a send the list hasn't caught up with), which
  * AgentsSaid.astro asks about again until it is.
  *
- * @example <Steer agent={spoke} shown="maps" viewer="ines" writeHref="/agents?write=ines%2Fmaps#a-maps" sent={false} open={false} />
+ * @example <Steer agent={spoke} shown="maps" viewer="ines" writeHref="/agents?write=ines%2Fmaps#a-maps" sent={null} open={false} />
  */
 import IdentityMark from "../IdentityMark.astro";
 import ReadersLine from "./ReadersLine.astro";
@@ -17,6 +17,7 @@ import { aboveIt } from "../../lib/account/readers";
 import { unheardYet, whenRead, wordsStay, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath } from "../../lib/format";
 import { statusHtml } from "../../lib/status-html";
+import type { Sent } from "../../lib/account/steer-row";
 import type { RefsNow } from "../../lib/status-refs";
 
 interface Props {
@@ -27,25 +28,29 @@ interface Props {
   writerAgent: boolean;
   links: RefsNow;
   writeHref: string;
-  /** The viewer has just written to it: said here until the list has the words. */
-  sent: boolean;
+  /** What the viewer has just sent it: said here until the list has the words. */
+  sent: Sent | null;
   /** Its box is open, so there's no second way in. */
   open: boolean;
 }
 const { agent: a, shown, viewer, writerAgent, links, writeHref, sent, open } = Astro.props;
 const w = a.withMe;
 const now = Date.now();
-/** A send the list hasn't heard of yet: its words reach the agent's home a moment after they're taken. */
+/** How far apart two of githost's clocks may be. */
+const SKEW_MS = 2_000;
+/** A message is still unread, and what the agent is doing still what it was, for about this long after it's sent. */
 const JUST_MS = 60_000;
 const last = w?.last ?? null;
-const catching = sent && (last === null || now - last.at > JUST_MS);
-const words = w !== null && last !== null && !catching && wordsStay(a, now);
+/** A send the list hasn't heard of yet: its words reach the agent's home a moment after they're taken. */
+const catching = sent?.as === "message" && (last === null || last.at < sent.at - SKEW_MS) ? sent : null;
+const words = w !== null && last !== null && catching === null && wordsStay(a, now);
 const waits = w !== null && words && unheardYet(w);
 const home = a.said?.issue?.repo ?? null;
 const page = accountPath(a.login, "agent");
 ---
-{catching ? (
-  <div class="st" data-steer-waits role="status"><p class="st-by">Sent to {shown}. Your words show here in a moment.</p></div>
+{sent?.as === "comment" && <div class="st" role="status"><p class="st-by"><b>You</b> commented <Time at={sent.at} format="words" />.</p></div>}
+{catching !== null ? (
+  <div class="st" data-steer-waits role="status"><p class="st-by"><b>You</b> <Time at={catching.at} format="words" />.{now - catching.at < JUST_MS && <> <span class="st-wait">Not read yet.</span> {whenRead(a, viewer)}</>}</p></div>
 ) : words && w !== null && last !== null && (
   <div class="st" data-steer-waits={waits ? "" : undefined}>
     <div class="st-line">

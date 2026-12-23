@@ -126,9 +126,8 @@ fn serve_unix(addr: &str, lookup: std::sync::Arc<Lookup>) -> std::io::Result<Str
     let socket = std::path::Path::new(addr);
     if socket.as_os_str().len() > 100 {
         return Err(std::io::Error::other(format!(
-            "socket path too long for a Unix socket ({} bytes): {}; set `helper` in config.json to a shorter path",
-            socket.as_os_str().len(),
-            socket.display()
+            "a socket's path can be 100 bytes long, and this one is {}",
+            socket.as_os_str().len()
         )));
     }
     let _ = std::fs::remove_file(socket);

@@ -119,7 +119,7 @@ const by = async (
 async function takeUses(
   access: CollabAccess,
   repoId: number,
-  uses: readonly Keys.UseRef[],
+  uses: readonly Keys.TakeRef[],
 ): Promise<void> {
   await callRepo(access, repoId, "POST", "/keys/take", { uses });
 }

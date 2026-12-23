@@ -7615,6 +7615,55 @@ describe("a question open in a session (githost#760)", () => {
   });
 });
 
+describe("how the setup its repository asks for went (githost#569, githost#314)", () => {
+  it("is as its runner last said, and what it failed at is told the agent once", async () => {
+    await world();
+    const id = await started();
+    const read = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(
+          (await call(AGENT, await seal("agent"), "GET", "/session", null))
+            .body,
+        ),
+        "setup",
+      );
+    /** The messages it was sent, from itself, waiting to go to its Inbox. */
+    const told = () =>
+      runInDurableObject(stubOf("agent"), (_i, state) =>
+        state.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'goal/message' ORDER BY messageId",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      );
+    const skipped = { skipped: ".devcontainer.json wasn't applied." };
+    await move(moveOf(id, 1, "running", { setup: skipped }));
+    expect(await read()).toEqual(skipped);
+    // Its launch told it that already.
+    expect(await told()).toEqual([]);
+    const failed = { failed: "postCreateCommand failed" };
+    await move(moveOf(id, 2, "running", { setup: failed }));
+    expect(await read()).toEqual(failed);
+    const message = {
+      to: ACCOUNTS.agent,
+      from: ACCOUNTS.agent,
+      text: expect.stringContaining("postCreateCommand failed. ") as string,
+    };
+    expect(await told()).toEqual([expect.objectContaining(message)]);
+    // A new machine that sets itself up, and fails there the same way: its page says so, and it knows.
+    await move(moveOf(id, 3, "asleep", { setup: failed }));
+    await move(moveOf(id, 4, "running"));
+    expect(await read()).toBeNull();
+    await move(moveOf(id, 5, "running", { setup: failed }));
+    expect(await read()).toEqual(failed);
+    expect(await told()).toHaveLength(1);
+    const other = { failed: "onCreateCommand failed" };
+    await move(moveOf(id, 6, "running", { setup: other }));
+    expect(await told()).toHaveLength(2);
+  });
+});
+
 describe("whether a session's Remote Control link is live", () => {
   it("is as its runner last said, to whoever reads the session, while it runs", async () => {
     await world();
@@ -8445,9 +8494,11 @@ describe("what a move writes (#373)", () => {
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
+    // Every pass looks for an open question too (githost#841), 1 row: a taken one's words go when the session does,
+    // and the session's own row doesn't say there is one.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 18, written: 5 },
-      { read: 18, written: 3 },
+      { read: 19, written: 5 },
+      { read: 19, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
@@ -8511,7 +8562,7 @@ describe("what a move writes (#373)", () => {
     await runDurableObjectAlarm(stubOf("agent"));
     expect((await runs()).slice(toldStart)).toHaveLength(2);
     // Two flags cleared, the state row, two events and the delivery's message (2).
-    expect(pass).toEqual({ read: 24, written: 7 });
+    expect(pass).toEqual({ read: 25, written: 7 });
   });
 });
 

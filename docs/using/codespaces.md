@@ -130,12 +130,27 @@ if you may, or who can. One that's running keeps running if it's your plan's min
 limit in dollars it saves its files and sleeps within about 20 minutes, so push what you'll need (see
 [Limits](limits.md#machine-time-in-a-month)).
 
+## By keyboard
+
+You can do a whole piece of work in a codespace's page without a mouse:
+
+- <kbd>Ctrl</kbd>+<kbd>`</kbd> goes to the terminal. Pressed again there, it puts the terminal away and takes you back
+  to where you were. <kbd>F6</kbd> leaves the terminal and keeps it open.
+- <kbd>Ctrl</kbd>+<kbd>P</kbd> (<kbd>⌘ P</kbd> on a Mac) finds a file by its name and opens it, ready to type in.
+- <kbd>Esc</kbd>, then <kbd>Tab</kbd>, leaves the editor. <kbd>Tab</kbd> alone indents.
+- In the files, the arrow keys move and open folders. <kbd>Shift</kbd>+<kbd>F10</kbd> opens a file's menu, to rename
+  or delete it.
+- In **Changes**, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘ Enter</kbd> on a Mac) commits.
+
 ## Your agents beside you
 
 A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
+**How many work at once** goes by the codespace's size: two on ½ vCPU, three on 1, four on 2 and six on 4. The next one waits, and its page says so. It starts by itself when another there
+finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
 
 **When you retire an agent,** what it hadn't pushed goes to a branch of its repository whose name begins with `ended/`,
 and its folder stays on the codespace's disk until you delete it. The codespace's settings list these folders, with the
@@ -165,7 +180,8 @@ page. If the connection drops, the app is as you left it for three minutes.
 - Files can't be downloaded through it, and a screen reader can't read a picture. For those, and to work in the app for
   long, use your own browser: `gh codespace ports forward 3000:3000` brings the app to `localhost:3000` on your computer
   ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
-- A codespace on an image of your own shows no apps this way unless the image is built on githost's, which has the browser.
+- The browser comes with githost's standard image. A codespace on another [image](#images-githost-has), such as Python's,
+  shows no app beside your files. Its page has the `gh codespace ports forward` command that brings the app to your computer.
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
 

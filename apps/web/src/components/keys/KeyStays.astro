@@ -21,7 +21,7 @@ const { label, rows, within = false } = Astro.props;
   {rows.map((r, i) => {
     const value = useValue(r.use);
     const id = `stay-${String(i)}`;
-    const where = within ? "Its page" : (r.repository ?? "a repository that's gone");
+    const where = within ? "Its page" : r.account !== undefined ? `${r.account ?? "An account that's gone"}'s, wherever it works` : (r.repository ?? "a repository that's gone");
     return (
       <li>
         {r.mayTake ? (
@@ -33,7 +33,7 @@ const { label, rows, within = false } = Astro.props;
         <div class="stay-main">
           {r.mayTake ? <label for={id} class="mono">{r.name}</label> : <span class="mono">{r.name}</span>}
           <p class="stay-d">
-            {r.user !== undefined && <>Used by {r.user} · </>}{r.href === null || !r.mayTake ? where : <a href={r.href}>{where}<span class="sr-only">, {r.name}'s page</span></a>}{!r.mayTake && ". Someone who manages its secrets can take it away."}
+            {r.user !== undefined && <>Used by {r.user} · </>}{r.href === null || !r.mayTake ? where : <a href={r.href}>{where}<span class="sr-only">, {r.name}'s page</span></a>}{!r.mayTake && (r.account === undefined ? ". Someone who manages its secrets can take it away." : ". Only whoever keeps it can take it away.")}
           </p>
         </div>
       </li>

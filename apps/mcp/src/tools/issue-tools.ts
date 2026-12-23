@@ -19,6 +19,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { MAX_DEPENDENCIES, NOBODY, TIMELINE_SLICE } from "@githost/repo/issues";
+import type * as Acted from "@githost/repo/acted";
 import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
@@ -100,6 +101,32 @@ function issueIds(issue: Issues.Val): number[] {
 /** GitHub's login for an account that's gone, or never was one here. */
 const GHOST_LOGIN = "ghost";
 
+/**
+ * An open issue's assigned agents that aren't at work on it now (githost#907): why one can't be, or how many days
+ * it's been quiet in this repository. Never a person.
+ */
+function awayView(
+  issue: Issues.Val,
+  named: Named,
+  quiet: readonly Acted.Quiet[],
+): Record<string, unknown>[] {
+  if (issue.state !== "open") return [];
+  return issue.assignees.flatMap((id): Record<string, unknown>[] => {
+    const agent = named.agents.get(id);
+    if (agent === undefined) return [];
+    const why = waitsOf(agent)?.why;
+    const days = quiet.find((q) => q.agentId === id)?.days;
+    if (why === undefined && days === undefined) return [];
+    return [
+      {
+        agent: loginOf(named, id),
+        ...(why === undefined ? {} : { [why]: true }),
+        ...(days === undefined ? {} : { quiet_days: days }),
+      },
+    ];
+  });
+}
+
 /** Whom a value names: their login, or "ghost" where it's credited to nobody (an import's), as GitHub's API says. */
 function authorOf(
   named: Named,
@@ -114,7 +141,9 @@ function issueView(
   issue: Issues.Val,
   named: Named,
   page: string,
+  quiet: readonly Acted.Quiet[],
 ): Record<string, unknown> {
+  const away = awayView(issue, named, quiet);
   return {
     number: issue.number,
     title: issue.title,
@@ -125,6 +154,7 @@ function issueView(
     ...viaField(issue.author),
     ...sessionField(issue),
     assignees: issue.assignees.map((id) => loginOf(named, id)),
+    ...(away.length === 0 ? {} : { not_at_work: away }),
     labels: issue.labels.map((l) => l.name),
     milestone: issue.milestone?.title ?? null,
     locked: issue.locked,
@@ -244,7 +274,41 @@ function commentView(
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
+    ...(c.pin === undefined ? {} : { pinned: true }),
     ...mentionedView(c, named, viewer),
+  };
+}
+
+/** The most of a pinned comment's body an issue's read gives beside its timeline. */
+const PINNED_BODY = 4000;
+
+/**
+ * An issue's pinned comments, oldest first, by what a reader needs to act on one: who wrote it and when, its place in
+ * the timeline (`from`), and on a first read its body, which is left out where the timeline has it.
+ */
+function pinnedView(
+  pinned: readonly Issues.Pinned[],
+  items: readonly Issues.TimelineItem[],
+  named: Named,
+  first: boolean,
+): { readonly pinned?: readonly Readonly<Record<string, unknown>>[] } {
+  if (pinned.length === 0) return {};
+  const held = new Set(
+    items.flatMap((i) => (i.kind === "comment" ? [i.comment.commentId] : [])),
+  );
+  return {
+    pinned: pinned.map(({ comment: c, before }) => ({
+      id: c.commentId,
+      author: authorOf(named, c),
+      created_at: iso(c.createdAt),
+      pinned_by: loginOf(named, c.pin?.by ?? null),
+      from: Number(before.split(".").at(-1)),
+      ...(!first || held.has(c.commentId)
+        ? {}
+        : c.body.length > PINNED_BODY
+          ? { body: c.body.slice(0, PINNED_BODY), body_cut: true }
+          : { body: c.body }),
+    })),
   };
 }
 
@@ -492,14 +556,15 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work`: an open issue's agents that are stopped, retired or revoked, or did nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
   inputSchema: object(
     {
       repo: S.repo,
       state: { type: "string", enum: ["open", "closed", "all"] },
       assignee: {
         type: "string",
-        description: 'A login, "none" or "any".',
+        description:
+          'A login, "none", "any" or "quiet". Quiet: agents that have done nothing here for 2 days or more.',
       },
       labels: S.labels,
       sort: { type: "string", enum: ["created", "updated", "comments"] },
@@ -513,12 +578,12 @@ const issues: Tool = {
       similar: {
         type: "string",
         description:
-          "A title: the open issues and pull requests like it, possible duplicates, in place of the list. The other filters don't apply.",
+          "A title: the open issues and pull requests like it, in place of the list. The other filters don't apply.",
       },
       query: {
         type: "string",
         description:
-          "A search of the repository's issues and pull requests, open and closed, as GitHub's issue search reads it: words matched in titles, bodies and comments, and qualifiers such as is:pr, is:closed, label:bug, author:mona, -label:wontfix, in:title or blocked-by:#12. In place of the list: state, assignee, labels and sort don't apply (say them in the query).",
+          "A search of the repository's issues and pull requests, open and closed, as GitHub's search reads it: words in titles, bodies and comments, and qualifiers such as is:pr, is:closed, label:bug, author:mona, -label:wontfix, in:title or blocked-by:#12. In place of the list: state, assignee, labels and sort don't apply (say them in the query).",
       },
     },
     ["repo"],
@@ -568,7 +633,10 @@ const issues: Tool = {
     }
     const assignee = str(a, "assignee");
     const byLogin =
-      assignee !== undefined && assignee !== "none" && assignee !== "any";
+      assignee !== undefined &&
+      assignee !== "none" &&
+      assignee !== "any" &&
+      assignee !== "quiet";
     const names = await resolve(
       ctx,
       r.owner,
@@ -576,7 +644,7 @@ const issues: Tool = {
       byLogin ? [assignee] : [],
     );
     if (isResult(names)) return names;
-    let who: number | "none" | "any" | undefined;
+    let who: number | "none" | "any" | "quiet" | undefined;
     if (byLogin) {
       const ids = idsOf(names, [assignee]);
       if (typeof ids === "string") return badArguments(ids);
@@ -596,7 +664,7 @@ const issues: Tool = {
     const named = await namedByIds(ctx.directory, list.items.flatMap(issueIds));
     return toolResult(false, {
       issues: list.items.map((i) =>
-        issueView(i, named, pageOf(ctx, names, i.number, i.isPull)),
+        issueView(i, named, pageOf(ctx, names, i.number, i.isPull), list.quiet),
       ),
       counts: list.counts,
       next: list.next,
@@ -775,7 +843,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -845,6 +913,10 @@ const issue: Tool = {
     const named = await namedByIds(ctx.directory, [
       ...issueIds(page.issue),
       ...items.flatMap(itemIds),
+      ...page.pinned.flatMap(({ comment: c }) => [
+        c.author.accountId,
+        ...(c.pin === undefined ? [] : [c.pin.by]),
+      ]),
       ...(said ?? []).map((s) => s.agentId),
     ]);
     // The other repositories its links across name: which the caller reads, in the one batch.
@@ -940,6 +1012,7 @@ const issue: Tool = {
           page.issue,
           named,
           pageOf(ctx, names, number, page.issue.isPull),
+          page.quiet,
         ),
         ...(family === null
           ? {}
@@ -985,6 +1058,7 @@ const issue: Tool = {
               text: s.text,
             })),
           }),
+      ...pinnedView(page.pinned, items, named, start === undefined),
       timeline: {
         total: t.total,
         from: start ?? 0,
@@ -1703,6 +1777,7 @@ const comment: Tool = {
         description:
           "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply: what you asked before still stands. False takes back what you asked here; say why. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
+      pin: S.pin,
     },
     // Text too, unless it only settles a thread.
     ["repo", "number"],
@@ -1736,6 +1811,11 @@ const comment: Tool = {
     if (asks === true && inReplyTo !== undefined)
       return badArguments(
         "asks goes on a comment in the conversation, not an answer in a line's thread",
+      );
+    const pin = a["pin"] === true;
+    if (pin && inReplyTo !== undefined)
+      return badArguments(
+        "pin goes on a comment in the conversation, not an answer in a line's thread",
       );
     const full = r.owner + "/" + r.name;
     const names = await resolve(
@@ -1772,6 +1852,7 @@ const comment: Tool = {
           body,
           ...mentioned,
           ...(asks === undefined ? {} : { asks }),
+          ...(pin ? { pin } : {}),
           sentId,
         }),
       ),
@@ -1807,7 +1888,7 @@ const comment: Tool = {
         ...gone.fields,
         ...waiting.fields,
       },
-      "commented" +
+      (pin ? "commented, and pinned it" : "commented") +
         again.words +
         gone.words +
         waiting.words +
@@ -1819,14 +1900,16 @@ const comment: Tool = {
 const editComment: Tool = {
   name: "edit_comment",
   title: "Edit a comment",
-  description: "Replaces a comment's text as you.",
+  description:
+    "Edits or pins a comment as you. `markdown` replaces its text, `pin: true` pins it to the top of its issue or pull request and `pin: false` takes it down from there; give either or both.",
   inputSchema: object(
-    { repo: S.repo, comment: S.comment, markdown: S.markdown },
-    ["repo", "comment", "markdown"],
+    { repo: S.repo, comment: S.comment, markdown: S.markdown, pin: S.pin },
+    ["repo", "comment"],
   ),
   annotations: { title: "Edit a comment", ...EDIT },
   purpose: COLLAB_PURPOSE,
-  bound: 2,
+  // The directory batch, the text, the pin.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -1834,7 +1917,9 @@ const editComment: Tool = {
     const id = positive(a, "comment");
     if (typeof id === "string") return badArguments(id);
     const body = str(a, "markdown");
-    if (body === undefined) return badArguments("markdown is required");
+    const pin = typeof a["pin"] === "boolean" ? a["pin"] : undefined;
+    if (body === undefined && pin === undefined)
+      return badArguments("markdown or pin is required");
     const full = r.owner + "/" + r.name;
     const names = await resolve(
       ctx,
@@ -1844,16 +1929,49 @@ const editComment: Tool = {
     );
     if (isResult(names)) return names;
     const repoId = names.repo.id;
-    const edited = await ctx.call("repo", (token) =>
-      IssuesClient.editComment(collab(ctx, token), repoId, id, {
-        body,
-        ...mentionsAmong(names, body, full),
-      }),
-    );
+    const edited =
+      body === undefined
+        ? undefined
+        : await ctx.call("repo", (token) =>
+            IssuesClient.editComment(collab(ctx, token), repoId, id, {
+              body,
+              ...mentionsAmong(names, body, full),
+            }),
+          );
+    // The text is saved by now: a pin refused after it is said beside it, not as if nothing were done.
+    let refused: string | undefined;
+    if (pin !== undefined)
+      try {
+        await ctx.call("repo", async (token) => {
+          if (pin)
+            await IssuesClient.pinComment(collab(ctx, token), repoId, id);
+          else await IssuesClient.unpinComment(collab(ctx, token), repoId, id);
+        });
+      } catch (error) {
+        if (edited === undefined) throw error;
+        console.error("mcp: an edited comment wasn't pinned:", error);
+        refused =
+          error instanceof HttpError && error.status < 500
+            ? error.message
+            : "githost couldn't just now: call edit_comment again with only pin";
+      }
+    const done = pin === true ? "pinned" : "unpinned";
     return toolResult(
       false,
-      { id, number: edited.issue, updated_at: iso(edited.updatedAt) },
-      "edited",
+      {
+        id,
+        ...(edited === undefined
+          ? {}
+          : { number: edited.issue, updated_at: iso(edited.updatedAt) }),
+        ...(pin === undefined || refused !== undefined ? {} : { pinned: pin }),
+        ...(refused === undefined ? {} : { ["not_" + done]: refused }),
+      },
+      refused !== undefined
+        ? `edited, but not ${done}: ${refused}`
+        : [
+            ...(edited === undefined ? [] : ["edited"]),
+            ...(pin === undefined ? [] : [done]),
+          ].join(" and "),
     );
   },
 };

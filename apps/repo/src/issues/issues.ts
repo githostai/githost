@@ -3,6 +3,7 @@
 // by issues and pull requests). Its tables: issue_numbers, issues, labels,
 // issue_labels, milestones, issue_assignees, issue_mentions, issue_comments, reactions,
 // issue_events, issues_versions (migrations/issues).
+import type * as Acted from "../acted/acted.ts";
 import type * as Acts from "../acts/acts.ts";
 import type { Judged } from "../repo/judged.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -444,7 +445,8 @@ interface IssueQuery extends Repo.PageParams {
   readonly numbers?: readonly number[] | undefined;
   readonly state?: IssueState | "all" | undefined;
   readonly labels?: readonly string[] | undefined;
-  readonly assignee?: Repo.AccountId | "none" | "any" | undefined;
+  /** `quiet`: an agent that's been quiet here for days (acted.ts), one of several among them. */
+  readonly assignee?: Repo.AccountId | "none" | "any" | "quiet" | undefined;
   readonly author?: Repo.AccountId | undefined;
   readonly mentioned?: Repo.AccountId | undefined;
   readonly milestone?: number | "none" | "any" | undefined;
@@ -481,6 +483,15 @@ interface MentionHeard {
   } | null;
 }
 
+/** Who pinned a comment to the top of its conversation, and when. */
+interface CommentPin {
+  readonly at: Repo.Millis;
+  readonly by: Repo.AccountId;
+}
+
+/** The most comments pinned on one issue or pull request: what's pinned is read whole, on every visit. */
+const MAX_PINNED = 10;
+
 /** An agent a comment asked to look now, as its reads show it. */
 interface ReachMark {
   readonly accountId: Repo.AccountId;
@@ -492,6 +503,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis | null;
+  /** Absent unless it's pinned. */
+  readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
   readonly reach?: readonly ReachMark[];
   /**
@@ -795,6 +808,12 @@ type IssueEventData =
       readonly commentAuthor: Repo.AccountId;
     }
   | {
+      /** A comment was pinned to the top of the conversation, or taken down from there (githost/githost#901). */
+      readonly event: "comment_pinned" | "comment_unpinned";
+      readonly comment: number;
+      readonly commentAuthor: Repo.AccountId;
+    }
+  | {
       /** A prior version was restored from the history (undo). */
       readonly event: "restored";
       readonly thing: string;
@@ -948,6 +967,7 @@ type IssueViewerAction =
   | "close"
   | "triage"
   | "lock"
+  | "pin"
   | "react";
 
 interface IssueAllowance {
@@ -988,12 +1008,22 @@ interface IssuePicker<T> {
 }
 
 /** GET /issues/:n/page: everything the issue page reads, in one call. */
+/** A pinned comment, and the timeline cursor just before it: a page opened there shows it in its place. */
+interface IssuePinned {
+  readonly comment: CommentVal;
+  readonly before: string;
+  /** How many comments were written after it: what a reader has left to read to know that it still holds. */
+  readonly after: number;
+}
+
 interface IssuePageRead {
   readonly issue: IssueVal;
   readonly viewer: IssueViewer;
   readonly timeline: IssueTimelineWindow;
   /** What's new since `since`; null when nothing is, or it wasn't asked. */
   readonly fresh: IssueFresh | null;
+  /** Its pinned comments, oldest first: at most MAX_PINNED. */
+  readonly pinned: readonly IssuePinned[];
   /** The label and milestone pickers (assignee candidates are the Tenant's collaborators). */
   readonly labels: IssuePicker<LabelVal>;
   readonly milestones: IssuePicker<MilestoneVal>;
@@ -1001,6 +1031,8 @@ interface IssuePageRead {
   readonly types: readonly IssueTypeVal[];
   /** What blocks it and what it blocks, at most MAX_DEPENDENCIES each. */
   readonly dependencies: IssueDependencies;
+  /** Those of its assignees that are agents and have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /**
@@ -1110,6 +1142,12 @@ interface IssueCounts {
  */
 interface IssueList<T> extends Repo.Page<T> {
   readonly counts: IssueCounts;
+}
+
+/** GET /issues's answer. */
+interface IssueListed extends IssueList<IssueVal> {
+  /** The agents among its assignees that have been quiet here for days. */
+  readonly quiet: readonly Acted.Quiet[];
 }
 
 /** POST …/versions/:v/restore: which prior version to bring back. */
@@ -1390,6 +1428,7 @@ export type {
   CommentRef,
   CommentDef,
   CommentVal,
+  CommentPin,
   LabelRef,
   LabelDef,
   LabelVal,
@@ -1415,12 +1454,14 @@ export type {
   IssueViewer as Viewer,
   IssuePicker as Picker,
   IssueFresh as Fresh,
+  IssuePinned as Pinned,
   IssuePageRead as PageRead,
   IssueLists as Lists,
   IssuePageParams as PageParams,
   IssueReactionsQuery as ReactionsQuery,
   IssueCounts as Counts,
   IssueList as List,
+  IssueListed as Listed,
   IssueLinkFacts as LinkFacts,
   IssueRestore as Restore,
 };
@@ -1447,6 +1488,7 @@ export {
   NO_DEPENDENCIES,
   MAX_TITLE,
   FRESH_MOST,
+  MAX_PINNED,
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,
