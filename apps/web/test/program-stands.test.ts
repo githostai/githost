@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Goal from "@githost/auth/goal";
 import {
+  asksThem,
   restsWithPerson,
   standsOf,
   toldSince,
@@ -60,6 +61,7 @@ const stands = (is: LeadIs, goal: Read | null) =>
     started: false,
     question: false,
     told: false,
+    asked: false,
     wraps: false,
   });
 
@@ -90,6 +92,7 @@ void test("called done in the middle of a turn it's finished at once, and the pa
       started: false,
       question: false,
       told: false,
+      asked: false,
       wraps: true,
     });
   assert.equal(wraps(met), "finished");
@@ -133,6 +136,7 @@ void test("one that goes on by itself says what for, and one with nothing to wai
       started: true,
       question: false,
       told: false,
+      asked: false,
       wraps: false,
     }),
     "waits",
@@ -148,6 +152,7 @@ void test("a question open in its session is theirs, though its turn goes on", (
       started: false,
       question: true,
       told: false,
+      asked: false,
       wraps: false,
     });
   assert.equal(asked("working"), "asks");
@@ -179,6 +184,7 @@ void test("once its person has spoken, the next move is the lead's, and the page
       started: false,
       question: false,
       told: true,
+      asked: false,
       wraps: false,
     });
   // Its question, answered; a finished one, told what's next; one at rest.
@@ -208,4 +214,31 @@ void test("what its person said counts until a turn has ended since it was heard
   // A Not yet says as much, with nothing written here.
   assert.equal(toldSince(undefined, 6, 5), true);
   assert.equal(toldSince(undefined, 6, 9), false);
+});
+
+void test("a question on the issue is said while the lead works on, and until its person answers", () => {
+  const asked = (is: LeadIs, goal: Read) =>
+    standsOf({
+      is,
+      goal,
+      viewerId: ME,
+      started: false,
+      question: false,
+      told: false,
+      asked: true,
+      wraps: false,
+    });
+  assert.equal(asked("working", held("working")), "works-and-asks");
+  // It goes on, so an open page goes on asking how it is.
+  assert.equal(restsWithPerson("working", "works-and-asks"), false);
+  assert.equal(asked("asleep", held("working")), "asks");
+  assert.equal(asked("working", held("says_done")), "says-done");
+  assert.equal(asked("asleep", met), "finished");
+
+  const toAna = (text: string) => text.includes("@ana");
+  const said = (by: "lead" | "you", text: string) => ({ by, text });
+  assert.equal(asksThem(said("lead", "@ana, which one?"), toAna), true);
+  assert.equal(asksThem(said("lead", "All done."), toAna), false);
+  assert.equal(asksThem(said("you", "@ana/lead, the first"), toAna), false);
+  assert.equal(asksThem(undefined, toAna), false);
 });

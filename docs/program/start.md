@@ -58,6 +58,7 @@ The page you land on says how your lead stands, with what it last said and what 
 
 - **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
+- **Your lead has a question for you:** it asked you something on the issue, and goes on meanwhile with what doesn't need your answer.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.
   What you told your lead stays on the page. In a long conversation, your lead's older messages leave the page first, and your issue
   has everything.
