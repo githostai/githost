@@ -63,6 +63,7 @@ import {
 } from "./supervisor-tools.ts";
 import { removeStatus, status, statusSince, statuses } from "./status-tools.ts";
 import { turnEnd, turnRest } from "./goal-check-tools.ts";
+import { carryQuestion } from "./question-tools.ts";
 import { keepTimers } from "./timer-tools.ts";
 import type { Tool } from "./tool.ts";
 import {
@@ -95,6 +96,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
+import { questions } from "./questions-tool.ts";
 import { personSend, personStart, personStop } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
@@ -167,6 +169,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   turnEnd,
   turnRest,
   keepTimers,
+  carryQuestion,
 ];
 
 /** A supervisor's tools, in the gateway's SUPERVISOR_TOOLS order (supervise.ts). */
@@ -213,6 +216,7 @@ const AGENT_ONLY: ReadonlySet<Tool> = new Set([
   turnEnd,
   turnRest,
   keepTimers,
+  carryQuestion,
   takeDelivery,
   waitingDelivery,
   ackDelivery,
@@ -329,6 +333,7 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
     .map((t) => PERSON_VERSION.get(t) ?? t)
     .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
+  questions,
   proposeProgram,
 ];
 

@@ -38,6 +38,8 @@ import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
+import { routeLfs } from "../lfs/lfs-http.ts";
+import * as LfsSql from "../lfs/lfs-sql.ts";
 import { routeImages } from "../images/images-http.ts";
 import * as ImagesSql from "../images/images-sql.ts";
 import { routeDeployments } from "../deployments/deployments-http.ts";
@@ -68,6 +70,7 @@ import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
 import { routeStarts } from "../starts/starts-http.ts";
 import * as StartsSql from "../starts/starts-sql.ts";
@@ -179,6 +182,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
   ...ImagesSql.migrations,
+  ...LfsSql.migrations,
   ...DeploymentsSql.migrations,
   ...WatchesSql.migrations,
   ...SubscriptionsSql.migrations,
@@ -195,6 +199,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
+  // After the events, the statuses and what was spent, whose rows it starts from.
+  ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
@@ -257,6 +263,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   "secret-scanning": routeSecretScanning,
   releases: routeReleases,
   images: routeImages,
+  lfs: routeLfs,
   deployments: routeDeployments,
   environments: routeDeployments,
   watches: routeWatches,
@@ -877,7 +884,7 @@ class RepoDomain extends DurableObject<Env> {
       } = Messages.parseConstruct(body);
       const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: packsAware(this.ctx.storage, sql), sql },
+        { storage: packsAware(this.ctx.storage, sql), sql, env: this.env },
         def,
         reservationId,
         now,

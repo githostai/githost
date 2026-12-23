@@ -3,6 +3,7 @@
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
+import * as IssuesOffers from "../issues/issues-offers.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as MergeQueueSql from "../merge-queue/merge-queue-sql.ts";
 import * as PullsChecks from "../pulls/pulls-checks.ts";
@@ -343,6 +344,8 @@ function translate(
   sql: SqlStorage,
   repo: Repo.Val,
   event: Events.Def,
+  /** When it was written, and where this githost is: an offer's link says whether it's here. */
+  { now, origin }: { readonly now: number; readonly origin: string },
 ): Outgoing[] {
   const repoId = repo.repoId;
   switch (event.type) {
@@ -442,8 +445,21 @@ function translate(
   };
   const subjectId = Number(event.subject.id);
   const named = Number.isSafeInteger(subjectId) && subjectId > 0;
+  // What a closed issue offers to try, from its last comments (githost#716): the Tenant judges whose.
+  const offers =
+    titled === undefined
+      ? undefined
+      : IssuesOffers.offersOf(sql, origin, titled, event.type, now);
+  const entry = about ? [review(sql, repoId, number, added)] : [];
   const out: Outgoing[] = about
-    ? [feed, review(sql, repoId, number, added)]
+    ? [
+        feed,
+        ...entry.map((e) =>
+          offers === undefined || e.type !== "review/upsert"
+            ? e
+            : { ...e, offers },
+        ),
+      ]
     : event.subject.kind === "label" && named
       ? [feed, ...label(sql, repoId, subjectId)]
       : event.subject.kind === "milestone" && named

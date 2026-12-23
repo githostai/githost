@@ -57,14 +57,15 @@ export async function tellAsked(
 /** The most named in one ask: auth keeps as many things waited on (its MAX_REST_ON). */
 const MAX_ASKED = 16;
 
-/** What others wrote in a delivery the agent is being handed: 1 call, where it holds any. */
+/** What others wrote, and that its goal changed, in a delivery the agent is being handed: 1 call, where it holds either. */
 export async function tellAnswered(
   ctx: ToolContext,
   taken: Taken | null,
 ): Promise<void> {
   if (ctx.principal.kind !== "agent" || taken === null) return;
   const wrote = wroteIn(taken.threads, ctx.principal.id);
-  if (wrote.length === 0) return;
+  const goalAt = goalIn(taken.threads);
+  if (wrote.length === 0 && goalAt === null) return;
   await quietly("answered", () =>
     ctx.call(
       "auth",
@@ -72,7 +73,7 @@ export async function tellAnswered(
         GoalClient.answeredOnGoal(
           { AccountDomain: ctx.bindings.AccountDomain, token },
           { accountId: ctx.principal.id },
-          { wrote },
+          { wrote, goalAt },
         ),
       ASKS_PURPOSE,
     ),
@@ -111,6 +112,20 @@ export function wroteIn(
     .filter((w) => w.by !== self)
     .toSorted((a, b) => b.at - a.at)
     .slice(0, Inbound.WAKE_WROTE);
+}
+
+/** A line of its goal: named for its session, where a role's has no id and a look at the hour its own (lineDelivery). */
+const isGoalLine = ({ id }: Taken["threads"][number]["subject"]): boolean =>
+  id !== undefined && !id.startsWith("look:");
+
+/** When the newest change of the agent's goal a delivery tells of was made (auth's lineDelivery), or null. */
+export function goalIn(threads: Taken["threads"]): number | null {
+  const at = threads.flatMap((t) =>
+    t.subject.type === "Session" && t.reason === "goal" && isGoalLine(t.subject)
+      ? [t.updatedAt]
+      : [],
+  );
+  return at.length === 0 ? null : Math.max(...at);
 }
 
 async function quietly(what: string, call: () => Promise<void>): Promise<void> {

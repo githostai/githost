@@ -11,6 +11,7 @@ import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
 import type * as Listing from "../listing/listing.ts";
 import type { Given } from "@githost/lib/agent-roles";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
@@ -492,6 +493,11 @@ interface ReviewUpsertEvent extends StreamEventBase {
    * SEARCH_TEXT characters together.
    */
   readonly text: Reviews.Text;
+  /**
+   * What a closed issue's last comments offer to try, newest first and one an author; empty takes away
+   * what it offered, and absent says nothing of it (outcomes-ops.ts offered).
+   */
+  readonly offers?: readonly Outcomes.Offered[] | undefined;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */

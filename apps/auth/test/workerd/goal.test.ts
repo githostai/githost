@@ -183,6 +183,68 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("says when the agent read it, once for each time it's set", async () => {
+    const heard = async (as: As = "person") =>
+      (
+        (await call(as, "GET", "/goal")).body as {
+          goal: { heard: { at: number | null } | null; setAt: number };
+        }
+      ).goal;
+    const handed = (goalAt: number | null) =>
+      call("agent", "POST", "/goal/answered", { wrote: [], goalAt });
+    await set();
+    expect((await heard()).heard).toEqual({ at: null });
+    // Set before it began, it was in what it began on: read at its first turn, with no line to take.
+    await start(null);
+    expect((await heard()).heard).toEqual({ at: null });
+    await inAgent((c) =>
+      c.sql
+        .exec(
+          "UPDATE Session SET activity = 'working', activitySince = startedAt + 1, activityAt = startedAt + 1",
+        )
+        .toArray(),
+    );
+    const begun = (await heard()).heard?.at;
+    expect(begun).toBeGreaterThan(0);
+    // Kept as its turn ends, so its session's end doesn't take it away.
+    await turn(null);
+    expect(await inAgent((c) => GoalSql.select(c.sql, AGENT)?.heardAt)).toBe(
+      begun,
+    );
+    // Set anew while it runs: read when a delivery tells it of this one, and not of one before.
+    await set({ ...WORDS, sentence: "Harbors have names" });
+    const { setAt } = await heard();
+    expect((await handed(setAt - 1)).status).toBe(204);
+    expect((await handed(null)).status).toBe(204);
+    expect((await heard()).heard).toEqual({ at: null });
+    expect((await handed(setAt)).status).toBe(204);
+    const first = (await heard()).heard?.at;
+    expect(first).toBeGreaterThanOrEqual(setAt);
+    expect((await handed(setAt + 5)).status).toBe(204);
+    expect((await heard()).heard?.at).toBe(first);
+    // Only the agent says so.
+    expect(
+      (
+        await call("person", "POST", "/goal/answered", {
+          wrote: [],
+          goalAt: setAt,
+        })
+      ).status,
+    ).not.toBe(204);
+    // Set again, it isn't read again until it is; calling it done is reading it.
+    await set({ ...WORDS, sentence: "Harbors have maps" });
+    expect((await heard()).heard).toEqual({ at: null });
+    await claim();
+    expect((await heard()).heard?.at).toBeGreaterThan(0);
+    // One set before githost kept this: nobody can say.
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Goal SET heardAt = NULL").toArray(),
+    );
+    expect((await heard()).heard).toBeNull();
+    await handed(Date.now());
+    expect((await heard()).heard).toBeNull();
+  });
+
   it("gives its brief to whoever reads the agent's transcript: its owner's fine-grained token gets the goal without it", async () => {
     await set();
     const narrow = await principalSeal("person", "fine-grained");
