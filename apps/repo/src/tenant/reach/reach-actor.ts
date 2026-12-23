@@ -78,6 +78,7 @@ type ReachMessage =
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Scheduled: a new member's login waits for it, and the daily sweep is how a rename reaches the order. The receiver never throws: a failed directory read queues its own successor a minute on, and a mark whose message was lost stops blocking after a day.",
     cost: 1,
     rows: {
@@ -89,6 +90,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/audit-names": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "The only way a deleted account's name leaves the audit log when the account was never a member here. A failed directory read throws, and the drain tries it again; the last page queues the next day's walk.",
     cost: 1,
     // Its items are the names it checks: 1 read each, and a renamed or deleted one's rows besides.
@@ -100,24 +102,28 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/member-left": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the removal's transaction: the only way auth hears that the tokens this member made for the organization's agents must end. A failed send throws, and the drain tries it again.",
     cost: 1,
     rows: { read: 20, written: 4 },
   },
   "reach/owner-demoted": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the role change's transaction: the only way auth hears that the tokens this owner made for the organization's agents must end. A failed send throws, and the drain tries it again.",
     cost: 1,
     rows: { read: 20, written: 4 },
   },
   "reach/forget": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the change's transaction, one page of repositories a message: until a repository is told, a removed member's reads of it go on for up to a minute. A failed call throws, and the drain tries it again.",
     cost: TOLD_AT_ONCE,
     rows: { read: 20, written: 4 },
   },
   "reach/withdrawn": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with the withdrawal mark, one page of its subtree a message: until the cascade clears the mark, the rows below it stay, refused by the mark but listed at their agents' homes. A step that throws leaves its cursor where it was, and the drain tries it again. Before the first page, it asks the directory for the paths of rows that lack one, at most PATHS_PAGE reads a message.",
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page, a step taking one kind of page (removals-paged.test.ts, 2026-12-21):
@@ -133,6 +139,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/team-gone": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with a team's removal, one page of what it left a message: lost, its memberships and grants would stay, refused by every reader (the team is gone) but never deleted, and the team's note with them. The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // TEAM_GONE_PAGE (50) rows a page, each with its indexes, its audit entry and reach/0033's triggers,
@@ -143,6 +150,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/brought-ended": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with an organization's no to people bringing their own agents (githost#648), one page of the rows it ended a message: they stand no more from the no itself, but lost, they'd stay listed as collaborators and the agents below them would keep their rows. The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // BROUGHT_ENDED_PAGE (20) rows a page, each with its path, its indexes and audit entry, a told message
@@ -160,6 +168,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/team-ranks": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
     // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows (READS_A_WORK
@@ -171,6 +180,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/limited": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued with an agent's new branch or path limits, one page of the rows below it a message: lost, an agent it made would be free of them once it retires. The rows and the next page are one transaction, so a step that throws runs again. Before the first page it learns missing paths, as reach/withdrawn does.",
     cost: AccessSetOps.PATHS_PAGE,
     // CASCADE_PAGE (50) rows a page: 8 written a row, or 14 where "all of" takes a row of its own there.
@@ -179,6 +189,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/made-copy": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Queued as an agent another agent made first appears at its home, one page or one other owner's Tenant a message: lost, the agent lacks what its maker would have given it until someone gives it by hand. A failed call throws, and the drain tries it again.",
     cost: 1,
     // COPY_PAGE (25) rows a page, as POST /reach/agents/:accountId/like.
@@ -186,6 +197,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/moved": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "Queued as an agent's chain changes, one other Tenant it has a place at a message: lost, what's withdrawn there from its new maker wouldn't reach it until its next request there names its makers. A failed call throws, and the drain tries it again. Told twice, it changes nothing.",
     // Its path read from the directory, where this Tenant's copy of its tree has gone, and the other Tenant told.
     cost: 2,
@@ -193,6 +205,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/retired": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued as an agent's retirement arrives, one page of its rows a message: they give it nothing, since it stays retired, but a repository would go on listing it as a collaborator. The rows and the next page are one transaction, so a step that throws runs again.",
     cost: 0,
     // CASCADE_PAGE (50) rows a page, each with its indexes and audit entry, whose trigger first looks whether
@@ -201,6 +214,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "reach/owners": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Queued with a change of owners: until it runs, a revoke may not say it leaves this organization without one. The receiver never throws: a failed write queues the next try a minute on, and one that was lost is queued again when the object next wakes.",
     cost: 1,
     // Its items are the page of owners it sends (OwnersSql.selectOwnerIds): 111 and 2 at a full one.
@@ -212,6 +226,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/invited": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the invitation's transaction: the only way the invitee, or an invited agent's person, hears of it in their Inbox (it still lists, unannounced, if lost). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
     // At most six rows, each by its key, and the queue's own. Worked out from the code, not measured.
@@ -219,6 +234,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/invite-over": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the transaction that ends an invitation, and as one is made for when it runs out: without it the invitation stays ready for whoever answers it. A failed call throws, and the drain tries it again; the Inbox keeps the newest.",
     cost: 1,
     // The invitation, by its key, and the queue's own. Worked out from the code, not measured.
@@ -226,6 +242,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/role": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in a direct grant's transaction: the only way the repository's webhooks hear that a collaborator was added, changed or removed. A failed call throws, and the drain tries it again; the repository records one.",
     cost: 1,
     // One call, with what to say in the message: the Tenant's own tables aren't read.
@@ -233,6 +250,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/agent-role": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the transaction that changed an agent's own role: the only way the agent, and its person where somebody else changed it, hear of it (githost#674). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     // The makers of another owner's agent; the names this Tenant doesn't keep, in one; the agent; its person.
     cost: 4,
@@ -242,6 +260,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/agent-member": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the transaction that made somebody's agent a member of this organization: the only way its person, who wasn't asked, hears of it and that they can take it out (githost#734). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 2,
     // The organization and the agent's member row, each by its key, and the queue's own. Worked out from the
@@ -250,6 +269,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/below": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the act of one page of a withdrawal's cascade: the only way the agents below whose roles it took or lowered hear why (githost#686). A failed call throws with nothing more queued, and the drain tries it again; the Inbox keeps one line per event.",
     // One call each, and one for the names this Tenant doesn't keep, whoever they're for.
     cost: ReachAgentToldOps.BELOW_EACH + 1,
@@ -260,6 +280,7 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
   },
   "told/brought-limits": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the transaction that narrowed a person's branches or folders on a repository: the only way the agents they brought there hear that their own work there narrowed with it (githost#648). It only queues one told/agent-role each, so it can't fail halfway.",
     cost: 0,
     // The person's brought rows, at most MAX_BROUGHT by the index, and a told/agent-role queued for each (its

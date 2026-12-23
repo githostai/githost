@@ -434,6 +434,7 @@ function comment(
 const effectsPolicies: Queue.Policies<EffectsMessage> = {
   "pushhooks/effects": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "What one hook asked for about one event, queued with its run: its notices' readers, then all of it in one transaction, once. Schedules its own retry, and marks the run when it can't; never throws.",
     // The notices' logins 1 and readers 4, and the comments' mentions 2.
     cost: 7,

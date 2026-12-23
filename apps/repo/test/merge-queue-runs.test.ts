@@ -14,6 +14,7 @@ import * as Protection from "../src/protection/protection.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import { ALARM_BUDGETS } from "../src/routes.ts";
 import * as Rules from "./fixtures/rules.ts";
 import {
@@ -610,7 +611,7 @@ describe("merge queue: the landing's subrequests", () => {
       MergeQueueOps.LAND_SUBREQUESTS,
     );
     expect(MergeQueueOps.LAND_SUBREQUESTS).toBeLessThanOrEqual(
-      ALARM_BUDGETS.RepoDomain,
+      ALARM_BUDGETS.RepoDomain - TELL_STUCK_COST,
     );
   });
 });

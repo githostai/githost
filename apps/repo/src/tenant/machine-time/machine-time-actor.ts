@@ -33,6 +33,7 @@ const PAGE = 4;
 const machineTimePolicies: Queue.Policies<MachineTimeMessage> = {
   "machines/lifted": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Agents stopped at the month's limit go on by themselves when it's lifted, and nothing else starts them. Queued because the month turns with nobody asking, and raising a limit shouldn't wait for every agent to hear.",
     cost: PAGE,
     // A page of those that wait, taken off the list, the month's totals, and LAPSE places that ran
@@ -41,6 +42,7 @@ const machineTimePolicies: Queue.Policies<MachineTimeMessage> = {
   },
   "machines/lapsed": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Until they're taken out, machines whose places ran out count as running, and past LAPSE of them can make an admit refuse at the limit. Each ask for a place and each read of the month takes out LAPSE first; this takes out the rest when nobody asks. Queued so one call never takes out more than LAPSE.",
     cost: 0,
     // LAPSE places, each with its machine and its size's totals.

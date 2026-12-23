@@ -21,6 +21,7 @@ import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as ReleasesSql from "../src/releases/releases-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import { ALARM_BUDGETS } from "../src/routes.ts";
 import {
   A,
@@ -1000,7 +1001,7 @@ describe("ci/dispatch", () => {
         (4 + CiCalledOps.READ_COST) * CiDispatchOps.DISPATCH_BATCH,
     );
     expect(CiDispatchOps.DISPATCH_COST).toBeLessThanOrEqual(
-      ALARM_BUDGETS.RepoDomain,
+      ALARM_BUDGETS.RepoDomain - TELL_STUCK_COST,
     );
   });
 

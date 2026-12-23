@@ -43,6 +43,7 @@ const RETRY_MS = 60_000;
 
 const sendPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
+  ifStuck: "tidying",
   why:
     "A message is kept in its agents' timelines only by this: lost, a supervisor reads a " +
     "conversation with a gap in it. A home that doesn't answer, or refuses for now, is asked again " +

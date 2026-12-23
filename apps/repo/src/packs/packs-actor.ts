@@ -384,6 +384,7 @@ const purged = (context: Repo.Kept): boolean =>
 const packsPolicies: Queue.Policies<PacksMessage> = {
   "packs/receive-expire": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A push never committed holds its reservation against the payer's limit, and its stored pack is reachable by nothing, until this runs. Queued by the first start or clean-up scan after the receive's expiry (receives-ops.ts).",
     // A staged push's upload aborted.
     cost: 1,
@@ -393,6 +394,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/settle": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "A push's usage, decided in its commit's transaction, or a create's slot, in its construction's: lost, the payer's count is wrong forever. Queued so neither makes the call, and retried by itself.",
     cost: 1,
     rows: { read: 20, written: 4 },
@@ -414,6 +416,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/reclaim": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
     // Its items are the roots its sync takes and stores (ReclaimOps.SYNC_ROW): none on most
@@ -446,18 +449,21 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/cover": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A clone's cover, which full clones wait for: lost, its row stays running until its deadline's packs/cover-swap fails it, and clones asking meanwhile wait on it. Two calls: the roots object's put, then the Container job's start; a failed start ends the cover failed, never thrown.",
     cost: 2,
     rows: { read: 30, written: 11 },
   },
   "packs/cover-swap": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A cover's report made the ready cover, or its deadline: lost, the cover stays building and clones wait on it until the next ask finds it past its deadline. No call: one transaction.",
     cost: 0,
     rows: { read: 60, written: 20 },
   },
   "packs/cover-reach": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A suspended rest's reach check, after a clone ref moved away from a tip it holds: lost, the rest stays suspended, never served, and full clones wait on it and then have the engine build theirs. At most MAX_REACH (8) engine reach calls, one per tip that moved away; an error drops the rest, never thrown.",
     cost: 8,
     // Measured at 37 read and 2 written with ten branches (cover.test.ts), and two reads more for
@@ -470,6 +476,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/check": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "An administrator's connectivity check, recorded as the running pack job: lost, its job holds the repository's one job slot until its deadline swap refuses it. Two calls: the roots object's put, then the Container job's start; a failed start ends the job refused, never thrown.",
     cost: 2,
     // Its items are its sync's roots, as packs/reclaim's: a check whose roots are stored reads 14
@@ -482,6 +489,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/removal": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A removal's step, which an administrator waits for: its job reserved and a page of its roots copied, then sent again for the next page, or packs/removal-start once they're all copied. Lost, the removal stays where it is and no other can be asked. No calls. Sent again when a pack job it waited for ends.",
     cost: 0,
     // Its items are the roots it copies, at most a page a message (ReclaimOps.COPY_PAGE): a full page
@@ -494,6 +502,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/removal-start": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A removal step's job started, its roots all copied. Lost, the job's row stays running until its deadline, and the removal with it. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown.",
     cost: 2,
     // Its items are the roots it sends, up to ReclaimOps.MAX_ROOTS: each read to count it, to stream
@@ -514,6 +523,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/collect": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Garbage packs leave R2 only through it: lost, its mark stays set and nothing arms another, so a pushed-away object reclaim rewrote out stays stored. One page per step, at most 1,000 keys, one EngineService delete (and the ledger's release first in a fork network); a failure retries itself with backoff, never thrown.",
     cost: 2,
     // Its items are the rows it deletes. What it reads past those grows with all the garbage waiting:
@@ -527,6 +537,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/orphans": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A page of the orphan sweep: packs a job stored and never listed (a rewrite's extras whose report never came) leave R2 only through it. Lost, its mark stays set and nothing arms another. One page per step, at most 1,000 keys, one EngineService list; a failed list retries itself, never thrown.",
     cost: 1,
     // Its items are the keys its page lists: each looked up (3 read) and, an orphan, made garbage
@@ -540,6 +551,7 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/swap": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; a rewrite's checks its roots first, a page a message. Every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted

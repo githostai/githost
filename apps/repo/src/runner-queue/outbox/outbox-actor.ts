@@ -169,6 +169,7 @@ async function receiveOutboxMessage(
 const outboxPolicies: Queue.Policies<OutboxMessage> = {
   "outbox/send": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A move never told leaves the agent's Account showing the wrong state. Queued so sends run one at a time, in seq order, off the request path.",
     cost: 1,
     rows: { read: 30, written: 9 },

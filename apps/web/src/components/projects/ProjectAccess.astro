@@ -27,7 +27,9 @@ const note = flash(url);
 const q = url.searchParams;
 const project = read?.project;
 const org = project?.ownerType === "Organization";
-const removing = q.get("confirm") === "remove" ? read?.collaborators.find((c) => c.person.login === q.get("login")) : undefined;
+/** A person's own Project: its owner, and the agents they made, have every right here, whatever role is given. */
+const owns = (login: string): boolean => !org && login === project?.ownerLogin;
+const removing = q.get("confirm") === "remove" ? read?.collaborators.find((c) => c.person.login === q.get("login") && !owns(c.person.login)) : undefined;
 const unteaming = q.get("confirm") === "team-remove" ? teams?.find((t) => t.slug === q.get("team")) : undefined;
 const crumbs = [
   ...(project === undefined ? [] : [{ label: project.ownerLogin, href: org ? orgPath(project.ownerLogin) : profilePath(project.ownerLogin) }]),
@@ -78,10 +80,10 @@ const crumbs = [
                         <IdentityMark name={c.person.login} kind={c.person.type} size={32} />
                         <div class="set-row-main">
                           <p class="set-row-h"><a href={accountPath(c.person.login, c.person.type)} class="set-name">{c.person.login}</a> <span class="set-kind">{c.person.type === "Bot" ? "agent" : "user"}</span></p>
-                          <p class="set-row-d">{ROLES.find((r) => r.key === c.role)?.hint}</p>
+                          <p class="set-row-d">{owns(c.person.login) ? `Owns it, and can do everything here. So can ${c.person.login}'s own agents, whatever role one is given here.` : ROLES.find((r) => r.key === c.role)?.hint}</p>
                         </div>
                       </div>
-                      {removing !== c && (
+                      {removing !== c && !owns(c.person.login) && (
                         <div class="set-row-side pja-side">
                           <form method="post" action={here} class="pja-change">
                             <input type="hidden" name="action" value="add" />

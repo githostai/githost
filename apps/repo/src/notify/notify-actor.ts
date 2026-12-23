@@ -276,6 +276,7 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   // first time this repository tells it of any issue.
   "notify/team-page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A page of a mentioned team's members, queued so a team's size never grows the write that names it. Lost, everyone past the pages told so far never hears. It retries itself, later each time.",
     // Its members, and where a team was asked to review and isn't now, those of the teams still asked.
     cost: 2,
@@ -288,6 +289,7 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   },
   "notify/participant-page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A page of an item's earlier commenters, queued so a thread's length never grows the write that tells them. Lost, everyone past the pages told so far never hears. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
     // A page of 25: the event, the item, one page of its subscribers, then one log row for them all
@@ -296,6 +298,7 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   },
   "notify/watcher-page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A page of the repository's watchers, queued so how many watch never grows the write they hear of. Lost, everyone past the pages told so far never hears, or keeps a deleted comment's words. It reads DO SQL only and calls nothing, so it has nothing to retry.",
     cost: 0,
     // A page of 100: the watchers, which of them the item subscribed, the item and the event, then one
@@ -304,6 +307,7 @@ const notifyPolicies: Queue.Policies<NotifyMessage> = {
   },
   "notify/named-page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A page of a named issue's subscribers, told what the text that named it says now, queued so neither the issues one text names nor their subscribers grow its edit. Lost, those past the pages told so far keep the words as they were. It reads DO SQL only and calls nothing.",
     cost: 0,
     // A page of 25: the issue, which text named it (one index row), the subscribers, the source's

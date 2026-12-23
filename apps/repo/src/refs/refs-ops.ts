@@ -445,8 +445,8 @@ async function removeAllKept(
 
 /**
  * Put kept tip `seq` back at its ref, or at `restore.ref`. To its own ref it replaces whatever is
- * there (force); to another ref, that ref must not exist (422). 409 when the ref moved between the
- * check and the write.
+ * there (force), unless `restore.absent` asks for it only while it's gone (409); to another ref, that
+ * ref must not exist (422). 409 when the ref moved between the check and the write.
  */
 async function restoreKept(
   access: Repo.ContextAccess,
@@ -474,6 +474,19 @@ async function restoreKept(
     });
   }
   const current = RefsSql.select(context.sql, target);
+  if (
+    restore.absent === true &&
+    current !== undefined &&
+    current.oid !== kept.oid
+  ) {
+    // Judged as a write, not as a force of what's there: the name is why, whatever its rules say.
+    await can(access, "contents:write");
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: `${target} exists again: it's at ${current.oid}`,
+    });
+  }
   const answer = await can(access, "contents:write", {
     ref: target,
     create: current === undefined,

@@ -8,6 +8,7 @@ type ProposalMessage = ProposalSteps.Message;
 const proposalPolicies: Queue.Policies<ProposalMessage> = {
   "proposal/step": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A press answers once the plan is kept, and what it makes follows from here, whoever is still on the page: lost, a start would read as going on for ever. Ordered, since each step needs what the one before it made. The proposal's row holds how far it got; the receiver never throws, and queues its own successor until the start is done or stopped with its reason.",
     cost: ProposalSteps.STEP_COST,
     rows: { read: 40, written: 20 },

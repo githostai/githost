@@ -19,6 +19,7 @@ interface KeyGivenMessage {
 const keyGivenPolicies: Queue.Policies<KeyGivenMessage> = {
   "key/given": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "An agent that asked for a key waits to hear it has it, and nothing else tells it. A send that fails throws, and the drain tries it again.",
     cost: 1,
     rows: { read: 3, written: 3 },
