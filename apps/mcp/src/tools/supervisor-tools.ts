@@ -920,11 +920,9 @@ function nowOf(
 }
 
 /** Whether it's moving, as its home answers it. A home on the release before (59) sends none of it (#931). */
-type Moving = Partial<
-  Pick<
-    TenantClient.Feed.AgentsNowAnswer["agents"][number],
-    "said" | "lastActiveAt" | "goal"
-  >
+type Moving = Pick<
+  Awaited<ReturnType<typeof TenantClient.feedAgentsNow>>["agents"][number],
+  "said" | "lastActiveAt" | "goal"
 >;
 
 /** What it last said, when it last did something and its goal, as `agents` answers them; nothing where they weren't read. */
