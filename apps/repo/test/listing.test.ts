@@ -2709,12 +2709,14 @@ describe("the owner's listing row", () => {
     expect((await row())?.offline).toBeNull();
     await deliver(AGENT, [run(4, "asleep", laptop)]);
     expect((await row())?.offline).toEqual(laptop);
-    const { offline: _, ...older } = run(5, "asleep", null);
     await ok(
       "POST",
       "/replication/deliver",
       await serviceSeal("replication", null),
-      { stream: { kind: "account", id: AGENT }, events: [older] },
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [{ ...run(5, "asleep", null), offline: undefined }],
+      },
     );
     expect((await row())?.offline).toBeNull();
   });
