@@ -682,7 +682,10 @@ void test("asked in a turn it's still working on, it's said to work, with what i
           clauses: [question],
           since: 5_000,
           asking,
-          asked: asking === null ? null : { ...question, since: asked },
+          asked:
+            asking === null
+              ? null
+              : { ...question, since: asked, message: null },
           wroteBack: null,
         },
         sessions: {
