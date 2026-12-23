@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import type { Route } from "@githost/lib/route-table";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -291,6 +292,60 @@ describe("a person's key", () => {
     expect((await usesOf()).moreAccounts).toBe(false);
     await noted([910_004]);
     expect((await usesOf()).moreAccounts).toBe(true);
+  });
+
+  it("given to a repository, is said of an agent that may write there, to those who may read its page", async () => {
+    const [here, there] = [await makeRepo(ORG), await makeRepo(ORG)];
+    const agent = await makeAgent(here, { ownerId: ORG });
+    const elsewhere = await makeAgent(there, { ownerId: ORG });
+    const { body: key } = await save(ORG, { repoIds: [here] });
+    const throughOf = async (of: Agent, as = person(OWNER), after = "") =>
+      call<Reach.AgentKeyUses>(
+        tenantOf(ORG),
+        await sealOf(as),
+        "GET",
+        "/reach/agent-keys/" + String(of.id) + "/uses" + after,
+      );
+    const { through } = await ok(throughOf(agent));
+    expect(through?.keys).toMatchObject([
+      { number: key.number, name: key.name, at: [{ until: null }] },
+    ]);
+    // By the name a person would write, in one repository alone.
+    expect(through?.keys[0]?.at.map((r) => r.fullName)).toEqual([
+      expect.stringMatching(/^[^/]+\/[^/]+$/),
+    ]);
+    expect(through).toMatchObject({ more: false, mayTakeAway: true });
+    // It writes in another repository, which was given nothing.
+    expect((await ok(throughOf(elsewhere))).through?.keys).toEqual([]);
+    // Once, on the first page; and nobody else is told.
+    expect(
+      (await ok(throughOf(agent, person(OWNER), "?after=1"))).through,
+    ).toBe(null);
+    expect((await throughOf(agent, person(WRITER))).status).toBe(404);
+    // Given to it by name as well, it has it everywhere: said once.
+    await ok(at(ORG, "PUT", usersPath(key, agent), { ownerId: ORG }));
+    await sendAll(ORG);
+    // Where the organization's keys can't say what they gave repositories, as during a deploy, the rest still comes.
+    const old = vi
+      .spyOn(KeysClient, "givenRepos")
+      .mockRejectedValue(
+        new HttpError({ status: 404, type: "not-found", message: "No route" }),
+      );
+    onTestFinished(() => {
+      old.mockRestore();
+    });
+    const partly = await ok(throughOf(agent));
+    old.mockRestore();
+    expect(partly.through).toBe(null);
+    expect(partly.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    const both = await ok(throughOf(agent));
+    expect(both.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    expect(both.through?.keys).toEqual([]);
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await ok(throughOf(agent))).through?.keys).toHaveLength(1);
+    // Taken away from the repository, it's the agent's no more.
+    await ok(at(ORG, "DELETE", reposPath(key, here)));
+    expect((await ok(throughOf(agent))).through?.keys).toEqual([]);
   });
 
   it("saved for nobody says so", async () => {
@@ -1266,6 +1321,108 @@ describe("an ask by an agent that's gone (githost#873)", () => {
         ])
         .toSorted((x, y) => Number(x[2]) - Number(y[2])),
     ).toEqual([1, 2, 3, 4, 5, 6].map((n) => [OWNER, agent.id, n, true]));
+  });
+
+  it("closes a question its person won't answer: its agent hears that's no yes, and only that one ends, or all of them there (githost#886)", async () => {
+    const repoId = await makeRepo();
+    const [one, two] = [await makeAgent(repoId), await makeAgent(repoId)];
+    await settle(OWNER);
+    const asked = Date.now() - 1000;
+    const inTenant = <T>(f: (sql: SqlStorage) => T): Promise<T> =>
+      runInDurableObject(tenantOf(OWNER), (_held: unknown, state) =>
+        f(state.storage.sql),
+      );
+    await inTenant((sql) => {
+      for (const [asker, number] of [
+        [one.id, 1],
+        [two.id, 1],
+        [one.id, 2],
+      ])
+        sql.exec(
+          "INSERT INTO mention_asked (asker_id, repo_id, number, account_id, at, asks) VALUES (?, ?, ?, ?, ?, 1)",
+          asker,
+          repoId,
+          number,
+          OWNER,
+          asked,
+        );
+      sql.exec(
+        "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+          "VALUES ('close-1', ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'Feet?', 1)",
+        one.id,
+        OWNER,
+        asked,
+        one.id,
+        OWNER,
+      );
+    });
+    const judged = vi.spyOn(InboxClient, "judged").mockResolvedValue(undefined);
+    const deliver = vi
+      .spyOn(InboxClient, "deliver")
+      .mockResolvedValue(undefined);
+    onTestFinished(() => {
+      judged.mockRestore();
+      deliver.mockRestore();
+    });
+    const open = () =>
+      inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT asker_id AS asker, number FROM mention_asked WHERE repo_id = ? AND asks = 1 ORDER BY number, asker_id",
+            repoId,
+          )
+          .toArray(),
+      );
+    const told = () =>
+      deliver.mock.calls
+        .filter(([, , d]) => d.event.startsWith("closed-"))
+        .map(([, ref, d]) => [ref.accountId, d.subject.title]);
+    const as = async (who: Principal, body: object) =>
+      call(tenantOf(OWNER), await sealOf(who), "POST", "/waiting/closed", body);
+    const close = async (body: object): Promise<void> => {
+      await ok(as(person(OWNER), body));
+      await settle(OWNER);
+    };
+    await close({ asker: one.id, on: { repoId, number: 1 } });
+    // The other agent's stands, so the line in the person's Inbox does too.
+    expect(await open()).toEqual([
+      { asker: two.id, number: 1 },
+      { asker: one.id, number: 2 },
+    ]);
+    expect(judged).not.toHaveBeenCalled();
+    expect(told()).toEqual([
+      [
+        one.id,
+        expect.stringMatching(
+          /^\S+ closed your question on \S+\/\S+#1 without an answer\. If you needed a yes, you don't have one\./,
+        ),
+      ],
+    ]);
+    // Everyone's there, as Done in their Inbox says.
+    await close({ asker: null, on: { repoId, number: 1 } });
+    expect(await open()).toEqual([{ asker: one.id, number: 2 }]);
+    expect(judged.mock.calls.map(([, , b]) => [b.from, b.number])).toEqual([
+      [two.id, 1],
+    ]);
+    // Closed again, nobody hears more; and an agent has questions to answer, not to close.
+    expect(
+      (await as(asAgent(two), { asker: one.id, on: { repoId, number: 2 } }))
+        .status,
+    ).toBe(403);
+    await close({ asker: null, on: { repoId, number: 1 } });
+    expect(told()).toHaveLength(2);
+    await close({ asker: one.id, on: null });
+    expect(told()).toHaveLength(3);
+    expect(told()[2]?.[1]).toMatch(/closed your question in a message/);
+    expect(
+      await inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT asks FROM timeline_message WHERE message_id = 'close-1'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ asks: 0 }]);
   });
 
   it("stays while its agent is only stopped, or is restored before the ask was ended", async () => {

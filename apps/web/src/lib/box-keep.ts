@@ -137,6 +137,9 @@ export function keepBoxes(store: Storage, login: string): void {
     // those typed before this ran are.
     window.addEventListener("pageshow", (e) => {
       const words = Box.kept(store, at, login);
+      const returned = e.persisted || cameBack();
+      // The browser chooses the answer again too, after this page's script has run and whatever the page says now.
+      if ((returned || rebased) && !Box.approves(words, base)) unapprove();
       if (words !== undefined) {
         // The browser can fill a page it reads again with what the box held before the last words. Those kept are the
         // newest, unless they're typing in it now.
@@ -150,12 +153,10 @@ export function keepBoxes(store: Storage, login: string): void {
         return;
       }
       const typed = lf(box.value) !== lf(box.defaultValue);
-      const returned = e.persisted || cameBack();
       if (returned && id !== undefined && id !== null) id.value = newSendId();
       if (!typed) return;
       if (!returned || !wasLetGo(store, at, login, box.value)) {
-        // The words stay. What an Approve that wasn't kept was given for, nobody can say.
-        if (returned) unapprove();
+        // The words stay.
         save();
         return;
       }

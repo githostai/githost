@@ -16,7 +16,7 @@ import {
 } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Keys from "../../keys/keys.ts";
+import * as Keys from "../../keys/keys.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -110,7 +110,7 @@ async function agentKeyUses(
 ): Promise<Reach.AgentKeyUses> {
   const { context } = access;
   const { sql, env } = context;
-  ViewsOps.requireAgentReader(access, accountId);
+  const chain = ViewsOps.requireAgentReader(access, accountId);
   const reader = TenantAuth.principalOf(access);
   TenantAuth.requireFullCredential(reader);
   const listed = ReachSql.selectAgentKeys(sql, accountId, after, KEY_REPOS + 1);
@@ -124,7 +124,7 @@ async function agentKeyUses(
     rid: crypto.randomUUID(),
   });
   const keys = { KeysDomain: env.KeysDomain, token };
-  const [given, byName] = await Promise.all([
+  const [given, byName, toRepos] = await Promise.all([
     Promise.all(
       asked.map(async (repoId) => ({
         repoId,
@@ -137,7 +137,34 @@ async function agentKeyUses(
         keys: await KeysClient.givenTo(keys, { accountId: whose }, accountId),
       })),
     ),
+    after > 0 || context.entity.kind === "User"
+      ? null
+      : KeysClient.givenRepos(keys, {
+          accountId: context.entity.tenantId,
+        }).catch((error: unknown) => {
+          // Null says they weren't asked, and the page then says it has any its organization gave a repository.
+          // The keys it was given by name still stand.
+          console.error("reach: an organization's keys weren't asked", error);
+          return null;
+        }),
   ]);
+  const writes =
+    toRepos === null
+      ? []
+      : ReachSql.rankedRepos(
+          sql,
+          accountId,
+          chain,
+          ReachSql.lowestRank([reader.id, ...reader.chain], {
+            public: true,
+            direct: true,
+          }),
+          [...new Set(toRepos.given.map((g) => g.repoId))],
+          0,
+          null,
+          Keys.MAX_GIVEN_REPOS,
+        ).filter((r) => r.rank >= ReachSql.rankOf("write"));
+
   // The repositories, the accounts and who gave each key: one batch.
   const named = await namedByIdsWithRepos(
     context.directory,
@@ -146,6 +173,7 @@ async function agentKeyUses(
       ...byName.flatMap(({ whose, keys }) =>
         keys.length === 0 ? [] : [whose, ...keys.map((k) => k.givenBy)],
       ),
+      ...(writes.length === 0 ? [] : [context.entity.tenantId]),
     ],
     given.flatMap(({ repoId, keys }) => (keys.length === 0 ? [] : [repoId])),
   );
@@ -190,12 +218,64 @@ async function agentKeyUses(
       },
     ];
   });
+  const ours = loginOf(named, context.entity.tenantId);
+  const through =
+    toRepos === null
+      ? null
+      : throughOf(
+          // One it was given by name it has everywhere, there too.
+          {
+            ...toRepos,
+            given: toRepos.given.filter(
+              (g) =>
+                !accounts.some(
+                  (a) =>
+                    a.accountId === context.entity.tenantId &&
+                    a.keys.some((k) => k.number === g.number),
+                ),
+            ),
+          },
+          new Map(
+            writes.flatMap(({ repoId }) => {
+              const repo = DirectorySql.selectRepo(sql, repoId);
+              return repo === undefined || ours === null
+                ? []
+                : [[repoId, ours + "/" + repo.name] as const];
+            }),
+          ),
+          owns,
+        );
   return {
     accounts,
     moreAccounts: whoseKeys.length > KEY_ACCOUNTS,
+    through,
     repos,
     next: listed.length > asked.length ? (asked.at(-1) ?? null) : null,
   };
+}
+
+/** What `toRepos` gave the repositories in `names`, a key at a time. */
+function throughOf(
+  toRepos: Keys.GivenRepos,
+  names: ReadonlyMap<number, string>,
+  mayTakeAway: boolean,
+): Reach.AgentKeysThrough {
+  const keys = new Map<
+    number,
+    {
+      readonly number: number;
+      readonly name: string;
+      readonly at: { fullName: string; until: number | null }[];
+    }
+  >();
+  for (const { repoId, number, name, until } of toRepos.given) {
+    const fullName = names.get(repoId);
+    if (fullName === undefined) continue;
+    const key = keys.get(number) ?? { number, name, at: [] };
+    keys.set(number, key);
+    key.at.push({ fullName, until });
+  }
+  return { keys: [...keys.values()], more: toRepos.more, mayTakeAway };
 }
 
 /** `keysBy`'s place: past a repository (`7`), or within one, past one of its uses (`7:2.0`). */

@@ -3010,6 +3010,10 @@ async function fakeTenant(
                 since: 1_700_000_100_000,
                 until: 1_700_000_200_000,
                 lead: null,
+                working: null,
+                startedBy: null,
+                on: null,
+                message: null,
               },
             ],
             groups: [
@@ -3022,6 +3026,7 @@ async function fakeTenant(
                 lastUntil: 1_700_000_200_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,
@@ -3036,6 +3041,10 @@ async function fakeTenant(
                 since: 1_700_000_000_000,
                 until: null,
                 lead: null,
+                working: null,
+                startedBy: null,
+                on: null,
+                message: null,
               },
             ],
             // One of the four that wait is past its time, and isn't among those named.
@@ -3049,6 +3058,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: AGENT.id,
                 lead: AGENT.id,
+                runner: null,
               },
               {
                 need: "waits",
@@ -3059,6 +3069,7 @@ async function fakeTenant(
                 lastUntil: 4_000_000_000_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "asks",
@@ -3069,6 +3080,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "unheard",
@@ -3079,6 +3091,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,

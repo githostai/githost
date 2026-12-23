@@ -575,7 +575,11 @@ async function swap(
       return;
     }
     if (!result.ok) refuse(context, job.jobId, "engine: " + result.error, now);
-    else if (context.entity.state !== "live") {
+    else if (
+      context.entity.state !== "live" &&
+      // A check changes nothing, so a repository that can still be restored takes its answer.
+      !(result.kind === "check" && context.entity.state === "deleted")
+    ) {
       if (result.kind === "rewrite")
         for (const x of result.value.extras)
           PacksSql.insertGarbage(sql, x.key, "job refused", now);
@@ -716,8 +720,6 @@ function swapRepack(
   ReclaimOps.noteMerged(sql, job.inputs);
   for (const k of job.inputs) PacksSql.deletePack(sql, k);
   PacksSql.insertGarbageAll(sql, job.inputs, PacksSql.REPACKED, now);
-  // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
-  if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);
   // Objects kept packs hold were left out, but those no read by id is given there (`duplicates`), so
   // beside those it overlaps none of them; `merged` names what it
   // holds, so a push the engine checked against the packs it replaced isn't counted as overlapping

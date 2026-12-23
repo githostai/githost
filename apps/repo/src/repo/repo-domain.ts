@@ -657,6 +657,13 @@ class RepoDomain extends DurableObject<Env> {
           routing.path === "/webhooks/body" ||
           (routing.request.method === "POST" &&
             HOOK_DELIVERY.test(routing.path)) ||
+          // A site administrator can also see whether it's whole, and what it stores, while it can still be restored.
+          // The check's report comes back as every job's does.
+          CHECK.test(routing.path) ||
+          (routing.request.method === "GET" &&
+            routing.path === "/packs/reclaim") ||
+          (routing.request.method === "POST" &&
+            JOB_REPORT.test(routing.path)) ||
           // Its parent's word reaches a deleted fork, and its owner asks which forks go with it.
           routing.path === "/forks/parent-told" ||
           // A pull request from a deleted fork asks for the files its commits name.
@@ -1054,6 +1061,11 @@ export { RepoDomain, ASPECT_ROUTES, MIGRATIONS };
 
 /** What the delivery consumer asks a repository of its own webhook's delivery: the request, then its record. */
 const HOOK_DELIVERY = /^\/webhooks\/\d+\/(?:prepare|deliveries)$/;
+
+/** Whether a repository has lost anything: a check started or read (packs/check-ops.ts), which changes nothing. */
+const CHECK = /^\/packs\/check(?:\/[^/]+)?$/;
+/** What a pack job came to (packs/jobs-ops.ts). */
+const JOB_REPORT = /^\/packs\/jobs\/[^/]+$/;
 
 /** What passes between a repository and its wiki (wiki-port.ts), whatever the state of either. */
 const BETWEEN_WIKI: ReadonlySet<string> = new Set([

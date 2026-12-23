@@ -129,6 +129,14 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
           body,
         );
       },
+      async closeQuestions(tenantId, accountId, body) {
+        const ref: Tenant.Ref = { tenantId };
+        await TenantClient.closeQuestions(
+          await tenantAccess(env, ref, accountId),
+          ref,
+          body,
+        );
+      },
       async recordMessages(homeId, body) {
         const ref: Tenant.Ref = { tenantId: homeId };
         return TenantClient.recordMessages(

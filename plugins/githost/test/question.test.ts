@@ -1,0 +1,492 @@
+// Claude Code's "may I run this?" answered from githost (githost/githost#841): what's sent, what an answer does,
+// and that nothing but a yes to exactly what was shown is ever a yes.
+//
+//   node --test plugins/githost/test/question.test.ts
+
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+import {
+  type Goes,
+  hidOnlyNames,
+  type QuestionDock,
+  type Hook,
+  type Host,
+  type QuestionEnd,
+  Questions,
+  Refused,
+  register,
+} from "../hooks/register.ts";
+import { bareHost } from "./stub.ts";
+
+const sha = (t: string) => createHash("sha256").update(t).digest("hex");
+/** Lets what's under way finish: digests are worked out off the thread, so it waits behind some of its own. */
+const settled = async (): Promise<void> => {
+  for (let n = 0; n < 20; n++) {
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        crypto.subtle.digest("SHA-256", new Uint8Array(1)),
+      ),
+    );
+    await new Promise((r) => setImmediate(r));
+  }
+};
+
+interface Answer {
+  allow: boolean;
+  digest: string;
+  words?: string;
+}
+
+/** A githost that keeps questions, and Claude Code's masking as `mask`. */
+function githost(
+  goes: Goes | (() => Goes) = { rule: "clear", shared: true },
+  mask: (t: string) => string = (t) => t,
+  on = true,
+) {
+  const opened: Record<string, unknown>[] = [];
+  const answers = new Map<string, Answer>();
+  const over: [string, QuestionEnd][] = [];
+  const choice = { on };
+  const down = { open: 0, take: 0, refuse: false };
+  /** Questions githost still has: the same step asked again answers with the same id. */
+  const kept = new Map<unknown, string>();
+  const dock: QuestionDock = {
+    goes: async () => (typeof goes === "function" ? goes() : goes),
+    isOn: async () => choice.on,
+    open: async (args) => {
+      if (down.open-- > 0) throw new Error("unreachable");
+      if (down.refuse) throw new Refused("no", 409);
+      const same = kept.get(args["step"]);
+      if (same !== undefined) return { moved: false, id: same };
+      opened.push(args);
+      const id = `q${String(opened.length)}`;
+      kept.set(args["step"], id);
+      return { moved: false, id };
+    },
+    take: async (q) => {
+      if (down.take-- > 0) throw new Error("unreachable");
+      const a = answers.get(q);
+      return a === undefined
+        ? { answer: null }
+        : {
+            answer: {
+              answer: a.allow ? "yes" : "no",
+              words: a.words ?? null,
+              digest: a.digest,
+            },
+          };
+    },
+    over: async (q, how) => over.push([q, how]),
+    redact: async (t) => mask(t),
+    sleep: async () => undefined,
+  };
+  const questions = new Questions(dock);
+  /** A step that asks, as Claude Code's events come, and the hook's wait. */
+  const step = (
+    id: string,
+    input: Record<string, unknown>,
+    {
+      asks = true,
+      tool = "Bash",
+      helper = undefined as string | undefined,
+    } = {},
+  ) => {
+    questions.began(id, tool, helper, { ...input, tool, tool_use_id: id });
+    questions.checked(id, asks, input);
+    return questions.ask(tool, helper, input, "/w");
+  };
+  const answer = (q: string, a: Partial<Answer> & { allow: boolean }) => {
+    const n = Number(q.slice(1)) - 1;
+    answers.set(q, { digest: String(opened[n]?.digest), ...a });
+    questions.answered();
+  };
+  return { questions, opened, kept, over, down, choice, step, answer };
+}
+
+/** Whether a wait is still going. */
+const waits = async (p: Promise<unknown>): Promise<boolean> => {
+  await settled();
+  const still = Symbol("still");
+  return (await Promise.race([p, Promise.resolve(still)])) === still;
+};
+
+void test("a yes on githost allows the step, once it's exactly what was shown", async () => {
+  const g = githost();
+  const input = { command: "pnpm deploy", description: "Ship it", timeout: 9 };
+  const held = g.step("t1", input);
+  assert.equal(await waits(held), true);
+  assert.deepEqual(g.opened, [
+    {
+      step: "t1",
+      tool: "Bash",
+      input: JSON.stringify(input),
+      digest: sha(JSON.stringify(input)),
+      folder: "/w",
+    },
+  ]);
+  g.answer("q1", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+  // Said only once Claude Code has started it.
+  assert.deepEqual(g.over, []);
+  g.questions.ran("t1");
+  g.questions.ended("t1");
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed"]]);
+});
+
+void test("a yes given to other words is no yes: the terminal keeps the question", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "rm -rf build" });
+  await settled();
+  g.answer("q1", { allow: true, digest: sha("something else") });
+  assert.equal(await held, undefined);
+});
+
+void test("a no carries the person's words, and is said to be a refusal only once the step ended with it", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  g.answer("q1", { allow: false, words: "Use the test database." });
+  assert.deepEqual(await held, {
+    behavior: "deny",
+    message: "Use the test database.",
+  });
+  await settled();
+  assert.deepEqual(g.over, []);
+  g.questions.ended("t1");
+  await settled();
+  assert.deepEqual(g.over, [["q1", "refused"]]);
+  const bare = g.step("t2", { command: "x" });
+  await settled();
+  g.answer("q2", { allow: false });
+  assert.match(JSON.stringify(await bare), /Your person said no to this/);
+});
+
+void test("an answer in the terminal ends the wait, and githost hears which it was", async () => {
+  const g = githost();
+  // One after the other: githost names them in the order they reach it.
+  const yes = g.step("t1", { command: "a" });
+  await settled();
+  const no = g.step("t2", { command: "b" });
+  await settled();
+  g.questions.ran("t1");
+  g.questions.ended("t2");
+  assert.equal(await yes, undefined);
+  assert.equal(await no, undefined);
+  await settled();
+  assert.deepEqual(g.over, [
+    ["q1", "allowed_there"],
+    ["q2", "refused_there"],
+  ]);
+  // A no from githost that comes after a yes there is never taken for a refusal.
+  g.answer("q1", { allow: false });
+  g.questions.ended("t1");
+  await settled();
+  assert.equal(g.over.length, 2);
+});
+
+void test("a no taken as the terminal said yes is told as what happened: it ran", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "a" });
+  await settled();
+  g.answer("q1", { allow: false });
+  await held;
+  g.questions.ran("t1");
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed_there"]]);
+});
+
+void test("two helpers' questions each get their own answer", async () => {
+  const g = githost();
+  const a = g.step("t1", { command: "a" }, { helper: "h1" });
+  await settled();
+  const b = g.step("t2", { command: "b" }, { helper: "h2" });
+  await settled();
+  assert.deepEqual(
+    g.opened.map((q) => q.helper),
+    ["h1", "h2"],
+  );
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await b, { behavior: "allow" });
+  assert.equal(await waits(a), true);
+  g.answer("q1", { allow: false, words: "no" });
+  assert.deepEqual(await a, { behavior: "deny", message: "no" });
+});
+
+void test("nothing is sent where nobody can be asked, nor where what's said may not leave the computer", async () => {
+  // `claude -p`: PermissionRequest comes, though no person could be asked.
+  const g = githost();
+  assert.equal(
+    await g.step("t1", { command: "x" }, { asks: false }),
+    undefined,
+  );
+  // A question for a step Claude Code never began here.
+  assert.equal(
+    await g.questions.ask("Bash", undefined, { command: "y" }, "/w"),
+    undefined,
+  );
+  assert.deepEqual(g.opened, []);
+  for (const goes of [
+    { rule: "held", shared: true },
+    { rule: "unknown", shared: true },
+    { rule: "clear", shared: false },
+    { rule: "clear", shared: undefined },
+  ] as const) {
+    const h = githost(goes);
+    assert.equal(await h.step("t1", { command: "x" }), undefined);
+    assert.deepEqual(h.opened, []);
+  }
+});
+
+void test("not known yet whether it may go, as a session begins: it goes once that's known, and not before", async () => {
+  for (const [first, then] of [
+    [
+      { rule: "unknown", shared: true },
+      { rule: "clear", shared: true },
+    ],
+    [
+      { rule: "clear", shared: undefined },
+      { rule: "clear", shared: true },
+    ],
+  ] as const) {
+    let asked = 0;
+    const g = githost(() => (++asked < 4 ? first : then));
+    const held = g.step("t1", { command: "ls" });
+    assert.equal(await waits(held), true);
+    assert.deepEqual([asked >= 4, g.opened.length], [true, 1]);
+    g.answer("q1", { allow: true });
+    assert.deepEqual(await held, { behavior: "allow" });
+  }
+  // Known to be a no, it isn't asked about again.
+  let asked = 0;
+  const g = githost(() =>
+    ++asked === 1
+      ? { rule: "unknown", shared: true }
+      : { rule: "held", shared: true },
+  );
+  assert.equal(await g.step("t1", { command: "ls" }), undefined);
+  assert.deepEqual([asked, g.opened], [2, []]);
+});
+
+void test("what's masked or too long is never allowed from githost, whatever it answers", async () => {
+  const hide = (t: string) => t.replaceAll("hunter2", "[REDACTED]");
+  const g = githost({ rule: "clear", shared: true }, hide);
+  const held = g.step("t1", { command: "login --password hunter2" });
+  await settled();
+  const sent = JSON.stringify({ command: "login --password [REDACTED]" });
+  assert.equal(g.opened[0]!.hidden, "masked");
+  assert.equal(g.opened[0]!.input, sent);
+  // Of what was sent: one of the true command would let its holder test guesses at the secret.
+  assert.equal(g.opened[0]!.digest, sha(sent));
+  g.answer("q1", { allow: true });
+  assert.equal(await held, undefined);
+  const long = g.step("t2", { command: "é".repeat(50_000) });
+  await settled();
+  assert.equal(g.opened[1]!.hidden, "long");
+  assert.equal(g.opened[1]!.input, "");
+  g.answer("q2", { allow: true });
+  assert.equal(await long, undefined);
+});
+
+void test("a variable's name isn't a secret, and what could be one is", () => {
+  const masked = (t: string, ...hide: string[]) =>
+    hidOnlyNames(
+      t,
+      hide.reduce((x, h) => x.replace(h, "[REDACTED]"), t),
+    );
+  assert.equal(
+    masked('curl -H "Authorization: Bearer $TOKEN" u', 'Bearer $TOKEN"'),
+    true,
+  );
+  assert.equal(masked("A=${TOKEN} B=$X run", "${TOKEN}", "$X"), true);
+  assert.equal(masked("A=${TOKEN:-abc123} run", "${TOKEN:-abc123}"), false);
+  assert.equal(masked("A=$TOKEN P=hunter2 run", "$TOKEN", "hunter2"), false);
+  assert.equal(masked("P='$ecret' run", "'$ecret'"), false);
+  assert.equal(masked("P=$(cat key) run", "$(cat key)"), false);
+  assert.equal(hidOnlyNames("nothing hidden", "nothing hidden"), false);
+  assert.equal(hidOnlyNames("abc", "[REDACTED] else"), false);
+});
+
+void test("githost out of reach is tried again; its no leaves the question to the terminal", async () => {
+  const g = githost();
+  g.down.open = 2;
+  g.down.take = 2;
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  assert.equal(g.opened.length, 1);
+  g.answer("q1", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+  g.down.refuse = true;
+  const other = g.step("t2", { command: "y" });
+  assert.equal(await waits(other), true);
+  assert.equal(g.opened.length, 1);
+});
+
+void test("a question githost gave up while the computer slept is asked again once it's back", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "pnpm deploy" });
+  await settled();
+  // Out of reach for a moment: the same question still stands.
+  g.questions.back();
+  await settled();
+  assert.equal(g.opened.length, 1);
+  // Out for long: githost ended it, and has the same words as a new one.
+  g.kept.clear();
+  g.questions.back();
+  assert.equal(await waits(held), true);
+  assert.deepEqual(g.opened[1], g.opened[0]);
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+  g.questions.ran("t1");
+  await settled();
+  assert.deepEqual(g.over, [["q2", "allowed"]]);
+  // Answered here: nothing's asked again.
+  g.kept.clear();
+  g.questions.back();
+  await settled();
+  assert.equal(g.opened.length, 2);
+});
+
+void test("a question asked while githost couldn't be reached gets there once it can", async () => {
+  const g = githost();
+  g.down.open = 6;
+  const held = g.step("t1", { command: "pnpm deploy" });
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened.length, 0);
+  g.down.open = 0;
+  g.questions.back();
+  await settled();
+  g.answer("q1", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+});
+
+void test("turned off while the computer was away, its words aren't sent again", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "pnpm deploy" });
+  await settled();
+  g.kept.clear();
+  g.choice.on = false;
+  g.questions.back();
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened.length, 1);
+});
+
+void test("word of an answer that comes before the question's id is kept", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  g.answer("q1", { allow: false, words: "no" });
+  assert.deepEqual(await held, { behavior: "deny", message: "no" });
+});
+
+void test("a hook that can't go on holding says that only the terminal can answer", async () => {
+  const g = githost();
+  void g.step("t1", { command: "x" });
+  await settled();
+  g.questions.dropped("Bash", undefined, { command: "x" });
+  await settled();
+  assert.deepEqual(g.over, [["q1", "only_there"]]);
+});
+
+void test("turned off, githost has only that something is asked, and no answer of its counts", async () => {
+  const g = githost(undefined, undefined, false);
+  const held = g.step("t1", { command: "rm -rf build" });
+  await settled();
+  assert.deepEqual(g.opened, [
+    {
+      step: "t1",
+      tool: "Bash",
+      input: "",
+      digest: sha(""),
+      hidden: "off",
+      folder: "/w",
+    },
+  ]);
+  g.answer("q1", { allow: true });
+  assert.equal(await held, undefined);
+  const no = g.step("t2", { command: "x" });
+  await settled();
+  g.answer("q2", { allow: false, words: "no" });
+  assert.equal(await no, undefined);
+});
+
+void test("Claude Code letting go of the hook is a no there", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  g.questions.refusedThere("Bash", undefined, { command: "x" });
+  assert.equal(await held, undefined);
+  await settled();
+  assert.deepEqual(g.over, [["q1", "refused_there"]]);
+});
+
+void test("only its person, typing at this computer, turns it on or off", async () => {
+  let choose: Hook | undefined;
+  register((event: string, a: unknown, b?: unknown): void => {
+    if (event === "command.run") choose = (b ?? a) as Hook;
+  });
+  const store = new Map<string, unknown>();
+  const env = new Map<string, string>();
+  const asked: unknown[] = [];
+  let reachable = false;
+  const bare = bareHost();
+  const $: Host = {
+    ...bare,
+    env: { get: async (n) => env.get(n) },
+    // Time doesn't pass, so no call runs out of it.
+    clock: { ...bare.clock, sleep: () => new Promise(() => undefined) },
+    mcp: {
+      ...bare.mcp,
+      call: async (_server, _tool, args) => {
+        asked.push(args);
+        if (!reachable) throw new Error("unreachable");
+        return {
+          isError: false,
+          content: [{ type: "text", text: JSON.stringify({ runner: true }) }],
+        };
+      },
+    },
+    store: {
+      ...bare.store,
+      get: async (k) => store.get(k),
+      set: async (k, v) => void store.set(k, v),
+    },
+  };
+  const run = async (args: string, kind = "composer"): Promise<string> => {
+    const r = await choose?.(
+      $,
+      { args, origin: { kind } },
+      async () => undefined,
+    );
+    return (r as { text: string }).text;
+  };
+  // A window somebody opened: off.
+  assert.match(await run(""), /^Off:/);
+  for (const kind of ["plugin", "sdk", "bridge", "task-notification"])
+    assert.match(await run("on", kind), /^Only you can change this/);
+  assert.match(await run(""), /^Off:/);
+  assert.match(await run("on"), /^On:/);
+  assert.match(await run("off"), /^Off:/);
+  assert.match(await run("yes"), /^Type \/githost-answers on/);
+  // A variable isn't enough: githost says whether a runner started the session. Then it's on, until its person says no.
+  store.clear();
+  assert.deepEqual(asked, []);
+  env.set("GITHOST_SESSION", "1");
+  assert.match(await run(""), /^Off:/);
+  reachable = true;
+  assert.match(await run(""), /^On:/);
+  assert.match(await run(""), /^On:/);
+  assert.deepEqual(asked, [{ here: true }, { here: true }]);
+  assert.match(await run("off"), /^Off:/);
+});
+
+void test("turned off while a question waits, a yes from githost no longer counts", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  g.choice.on = false;
+  g.answer("q1", { allow: true });
+  assert.equal(await held, undefined);
+  await settled();
+  assert.deepEqual(g.over, [["q1", "only_there"]]);
+});

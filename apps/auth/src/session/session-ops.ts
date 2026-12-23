@@ -51,9 +51,11 @@ import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import {
   accountsByIds,
+  type DirectoryRepo,
   isAgentId,
   namedByIds,
   repoByName,
+  reposByIds,
 } from "@githost/directory/read";
 import { markAgentStopped } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -78,6 +80,7 @@ import { SETUP_LOG, type SessionSetup } from "@githost/lib/session-setup";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as Inbound from "@githost/lib/inbound";
 import * as StartsClient from "@githost/repo/starts-client";
+import * as TenantClient from "@githost/repo/tenant";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
@@ -1005,7 +1008,11 @@ function aboutOf(
       if (session.metered) return account(ownerId ?? accountId);
       if (session.remoteControl)
         return account(loginPersonOf(context) ?? ownerId ?? accountId);
-      return { kind: "runner", id: session.runner };
+      return {
+        kind: "runner",
+        id: session.runner,
+        of: session.runnerOwnerId,
+      };
     // One person's sign-in, whichever of their agents it stopped.
     case "sign-in-refused":
       return account(loginPersonOf(context) ?? ownerId ?? accountId);
@@ -1017,7 +1024,11 @@ function aboutOf(
       // A container is its agent's alone.
       return session.metered
         ? account(accountId)
-        : { kind: "runner", id: session.runner };
+        : {
+            kind: "runner",
+            id: session.runner,
+            of: session.runnerOwnerId,
+          };
     case "no-machine":
     case "machine-minutes":
     case "machine-limit":
@@ -1637,19 +1648,20 @@ function refusalOf(error: unknown): unknown {
   }
 }
 
-/** The repositories a job clones, as this instance serves them: those named, else the goal's. */
+/**
+ * The repositories a job clones, as this instance serves them: those named (none, for an empty list), else the goal's.
+ * undefined: the start named none, and withOnlyRepo may choose.
+ */
 function reposOf(
   named: readonly string[] | undefined,
   goal: Session.Goal | null,
   origin: string,
 ): RunnerQueue.JobSpec["repos"] {
   const repo = goal === null ? undefined : Session.goalRepo(goal);
-  const repos = named ?? (repo === undefined ? [] : [repo]);
-  return repos.length === 0
-    ? undefined
-    : repos.map((r) => ({
-        url: origin.replace(/\/+$/, "") + "/" + r + ".git",
-      }));
+  const repos = named ?? (repo === undefined ? undefined : [repo]);
+  return repos?.map((r) => ({
+    url: origin.replace(/\/+$/, "") + "/" + r + ".git",
+  }));
 }
 
 /**
@@ -2906,7 +2918,7 @@ function prepareRetryMs(attempt: number): number {
 
 /**
  * The session/prepare message: read the role's guide still to read, as whoever asked may (2), and
- * record it; then read a start's devcontainer.json from its goal's repository (withDevcontainer, 2), with what its
+ * record it; then choose the repository of a start that names none (withOnlyRepo, 3), read a start's devcontainer.json from its goal's repository (withDevcontainer, 2), with what its
  * wiki is (wikiBeside, 2), and queue its job on its runner (1); one back on githost because its computer was removed tells whoever
  * answers for it so (1, githost#237). A recast's guide is said to the agent
  * (session/line) and wakes it if asleep (its budget asked, then 1), as setRole did when it read the guide itself. Tried
@@ -3007,7 +3019,11 @@ async function tellPrepare(
     }
     await fillRunsOn(access, ref);
     requireFilledWithin(context, ref, next);
-    const kept = JSON.parse(next.job) as PrepareJob;
+    const kept = await withOnlyRepo(
+      context,
+      access.rid,
+      JSON.parse(next.job) as PrepareJob,
+    );
     // Side by side: what's said of the wiki adds nothing to the wait for the other.
     const [read, wiki] = await Promise.all([
       withDevcontainer(context, access.rid, kept),
@@ -3329,6 +3345,62 @@ function onlyRepo(
   return one.url.startsWith(from) && one.url.endsWith(".git")
     ? one.url.slice(from.length, -".git".length)
     : undefined;
+}
+
+/**
+ * A start's job with the repository it clones, where it named none and its goal names none, as one begun by a message:
+ * the one its agent works in, where its home knows of exactly one (Views.Writes' `only`: 1), read now as the agent may
+ * (its id's name, 1; its Repo's GET /starts/devcontainer, 1), so a name it may no longer see isn't told it. With several
+ * there's no one to choose: nothing is cloned, and githostd says so in its first words. A resumed conversation has its
+ * folder already, so nothing is chosen for it.
+ */
+async function withOnlyRepo(
+  context: Account.Context,
+  rid: string,
+  job: PrepareJob,
+): Promise<PrepareJob> {
+  const { spec } = job;
+  const agent = context.entity;
+  if (
+    spec.repos !== undefined ||
+    (spec.kind !== "start" && spec.kind !== "fresh") ||
+    agent.type !== "Bot"
+  )
+    return job;
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "session",
+    aud: ["repo"],
+    acting: { for: agent.accountId },
+    rid,
+  });
+  let repo: DirectoryRepo | undefined;
+  try {
+    const { only } = await TenantClient.agentWrites(
+      { TenantDomain: context.env.TenantDomain, token },
+      { tenantId: agent.ownerId },
+      [],
+    );
+    if (only === null) return job;
+    repo = (await reposByIds(context.directory, [only])).get(only);
+    if (repo === undefined) return job;
+    await StartsClient.readDevcontainer(
+      { RepoDomain: context.env.RepoDomain, token },
+      repo.id,
+      null,
+      { ownerId: agent.ownerId, chain: chainOf(context) },
+    );
+  } catch (error) {
+    // Refused, it starts with nothing cloned; not answered, or asked to wait, the start is tried again.
+    if (isFinalRefusal(error)) return job;
+    throw error;
+  }
+  const repos = reposOf(
+    [repo.owner + "/" + repo.name],
+    null,
+    context.env.PUBLIC_ORIGIN,
+  );
+  return { ...job, spec: { ...spec, repos } };
 }
 
 /**
@@ -4698,6 +4770,8 @@ async function askMove(
 function lostOf(
   context: Account.Context,
   open: Session.Val | undefined,
+  /** Its computer as its queue answers (offlineOf), which knows when it left: the agent may have slept long before. */
+  offline: Session.Offline | null,
 ): Session.Lost | null {
   const lost = lostAsleep(open);
   const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
@@ -4708,7 +4782,7 @@ function lostOf(
   });
   return {
     computer,
-    since: lost.since,
+    since: offline?.since ?? lost.since,
     movesAt: waits ? movesAt(lost) : null,
   };
 }
@@ -5030,6 +5104,32 @@ async function pickRunner(
   return picked.live >= picked.capacity
     ? { ...at, waits: "full", on }
     : { ...at, on, ...moved };
+}
+
+/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+async function offlineOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Promise<Session.Offline | null> {
+  if (
+    open?.state !== "asleep" ||
+    open.place !== "computer" ||
+    Machine.onMachine(open.runner)
+  )
+    return null;
+  try {
+    const queue = await runnerQueueAccess(access, "session");
+    const { online, gone } = await RunnerQueueClient.placement(queue, {
+      runnerId: open.runner,
+    });
+    return online || gone === null
+      ? null
+      : { computer: gone.name, since: gone.at };
+  } catch (error) {
+    // Its page is read all the same, without this.
+    console.error("session/list: whether its computer is online:", error);
+    return null;
+  }
 }
 
 /** Why a computer can't take a start now, as its own queue says (1 call); undefined when it can. */
@@ -7499,7 +7599,10 @@ async function listSessions(
     rows.length > rest.length
       ? (rest.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER)
       : null;
-  const details = await detailsOf(access, page);
+  const [details, offline] = await Promise.all([
+    detailsOf(access, page),
+    offlineOf(access, open),
+  ]);
   const goesOn =
     open === undefined
       ? resumable(context.sql, context.entity.accountId, { resume: true })
@@ -7518,7 +7621,8 @@ async function listSessions(
       CredentialSql.everUsed(context.sql, context.entity.accountId),
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
-    lost: lostOf(context, open),
+    lost: lostOf(context, open, offline),
+    offline,
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
@@ -9018,6 +9122,8 @@ async function sessionMoved(
     // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
     if (
       lost !== undefined &&
+      // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
+      session.state !== "asleep" &&
       !TellingOps.makerOwns(context, session.runnerOwnerId)
     )
       TellingOps.oweMaker(
