@@ -424,7 +424,7 @@ async function usageView(access: Account.ContextAccess): Promise<Plan.Usage> {
       included: limits.repositories,
     },
     agents: {
-      count: AgentsSql.selectLiveCount(sql),
+      count: AgentsSql.selectWorkingCount(sql),
       included: limits.agents,
     },
     warnings: warningsOf(
@@ -448,10 +448,10 @@ async function usageView(access: Account.ContextAccess): Promise<Plan.Usage> {
 }
 
 /**
- * The agents limit, kept here: 403 `agents_limit` when the payer has as many live agents as its
- * plan allows. Nothing when plans are off or the plan sets none.
+ * The agents limit, kept here: 403 `agents_limit` when the payer has as many agents that can work, `count`, as
+ * its plan allows. Nothing when plans are off or the plan sets none.
  */
-function requireAgentRoom(context: Account.Context): void {
+function requireAgentRoom(context: Account.Context, count: number): void {
   const plans = PlanConfig.plansOf(context.env);
   if (plans === undefined) return;
   const { entity, sql } = context;
@@ -461,7 +461,6 @@ function requireAgentRoom(context: Account.Context): void {
   );
   const max = plan.limits.agents;
   if (max === null) return;
-  const count = AgentsSql.selectLiveCount(sql);
   if (count < max) return;
   throw new HttpError({
     status: 403,
