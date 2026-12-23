@@ -1,0 +1,74 @@
+// The waiting-start aspect's queued work (githost#870):
+//
+// - waiting-start/look: at the owner, a way to run its agents arrived, so each start that waited is tried again.
+// - waiting-start/end: at the agent, a wait of its is over without a start, and its owner forgets it.
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Account from "../account/account.ts";
+import * as WaitingStartOps from "./waiting-start-ops.ts";
+import type * as WaitingStartQueue from "./waiting-start-queue.ts";
+
+/** Agents tried in one run: one send of a queue's one batch. */
+const PAGE = 50;
+
+const policies: Queue.Policies<WaitingStartQueue.Message> = {
+  "waiting-start/look": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "Somebody wrote to these agents, and was told each starts by itself once it can. Nothing else tries them. Queued because any number may wait, and saving a key or adding a computer shouldn't wait for them. A send that fails throws, and the drain tries it again: a start tried twice starts once.",
+    cost: 1,
+    // Two rows an agent at most, with its record, and the next page's message.
+    rows: { read: 4 * PAGE + 10, written: 2 * PAGE + 4 },
+  },
+  "waiting-start/end": {
+    kind: "must-not-be-lost",
+    ifStuck: "tidying",
+    why: "The owner's pages would go on naming an agent that was stopped, or whose issue was closed, as one that's about to start. It couldn't start: the start is judged again. The receiver never throws; it queues its own successor with backoff.",
+    cost: 1,
+    rows: { read: 2, written: 3 },
+  },
+};
+
+async function receive(
+  access: Queue.ReceiveAccess<Account.Context>,
+  message: WaitingStartQueue.Message,
+): Promise<void> {
+  const { sql } = access.context;
+  switch (message.type) {
+    case "waiting-start/look": {
+      const last = await WaitingStartOps.tryPage(
+        access.context,
+        message.after,
+        PAGE,
+      );
+      if (last !== undefined)
+        QueueSql.enqueue<WaitingStartQueue.Look>(
+          sql,
+          { type: "waiting-start/look", after: last },
+          { priority: Queue.PRIORITY_FOREGROUND },
+        );
+      return;
+    }
+    case "waiting-start/end":
+      try {
+        await WaitingStartOps.tellOwner(access.context, message);
+      } catch (error) {
+        console.error("waiting-start/end: attempt", message.attempt, error);
+        QueueSql.enqueue<WaitingStartQueue.End>(
+          sql,
+          { ...message, attempt: message.attempt + 1 },
+          {
+            priority: Queue.PRIORITY_BACKGROUND,
+            scheduled:
+              Date.now() + Math.min(10_000 * 2 ** message.attempt, 3_600_000),
+          },
+        );
+      }
+      return;
+    default:
+      return Queue.unknownMessage(message);
+  }
+}
+
+export type { Message } from "./waiting-start-queue.ts";
+export { PAGE, policies, receive };

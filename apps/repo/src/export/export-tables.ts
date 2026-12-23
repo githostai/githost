@@ -336,6 +336,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "the bytes those hold of pulls whose author can't write: derived, with fork_pull_heads",
   fork_parent_told:
     "what this fork last heard of its parent, by the parent's own event numbers: a restored copy hears afresh",
+  fork_tellings:
+    "what this repository last told its forks, by its own count: a restore is a repository of its own, with none",
   fork_heads_told:
     "what this repository's fork heads last told it: a restore is a repository of its own",
   fork_held:

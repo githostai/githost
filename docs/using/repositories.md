@@ -200,6 +200,8 @@ repository's private forks go with it,** and any private forks of those:
   before stays deleted when that comes back, and is its owner's to restore again.
 - If its owner's plan has no room when the repository is restored, the fork stays deleted, and its administrators hear
   that they have at least a week to make room and restore it.
+- When an organization is deleted, the private forks other people have of its private repositories go with it in the same
+  way, and come back when an owner restores the organization. The notification names who deleted it.
 - When the repository is deleted for good, by its owner or as its 90 days end, those forks are too, and the same people are
   told. **Delete for good…** names the first few and counts the rest.
 

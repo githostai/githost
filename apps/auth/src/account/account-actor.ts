@@ -25,6 +25,7 @@ import * as TimerActor from "../timer/timer-actor.ts";
 import * as TranscriptActor from "../transcript/transcript-actor.ts";
 import * as TreeActor from "../tree/tree-actor.ts";
 import * as UsageActor from "../usage/usage-actor.ts";
+import * as WaitingStartActor from "../waiting-start/waiting-start-actor.ts";
 import type * as Account from "./account.ts";
 
 type AccountMessage =
@@ -51,7 +52,8 @@ type AccountMessage =
   | TimerActor.Message
   | TranscriptActor.Message
   | TreeActor.Message
-  | UsageActor.Message;
+  | UsageActor.Message
+  | WaitingStartActor.Message;
 
 const accountPolicies: Queue.Policies<AccountMessage> = {
   ...AgentsActor.policies,
@@ -78,6 +80,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...TranscriptActor.policies,
   ...TreeActor.policies,
   ...UsageActor.policies,
+  ...WaitingStartActor.policies,
 };
 
 async function receiveAccountMessage(
@@ -146,6 +149,7 @@ async function receiveAccountMessage(
       return await CredentialActor.receive(access, message);
     case "deletion/told":
     case "deletion/agents":
+    case "deletion/remind":
       return await DeletionActor.receive(access, message);
     case "proposal/step":
       return await ProposalActor.receive(access, message);
@@ -191,6 +195,9 @@ async function receiveAccountMessage(
     case "usage/goal":
     case "usage/cause":
       return await UsageActor.receive(access, message);
+    case "waiting-start/look":
+    case "waiting-start/end":
+      return await WaitingStartActor.receive(access, message);
     case "transcript/retention":
     case "transcript/merge":
     case "transcript/whole":

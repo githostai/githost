@@ -1,8 +1,10 @@
 // A branch rule as the rules page says it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type * as Protection from "@githost/repo/protection";
 import {
   notAllowed,
+  ruleInShort,
   ruleWords,
   saysNotAllowed,
 } from "../src/lib/rule-words.ts";
@@ -89,4 +91,51 @@ void test("a refusal's reason is a sentence of its own", () => {
   );
   assert.ok(saysNotAllowed(notAllowed("Forbidden")));
   assert.ok(!saysNotAllowed("Unknown action."));
+});
+
+void test("a rule in a line says what a change needs to get in", () => {
+  const rule = (o: Partial<Protection.Rule>): Protection.Rule => ({
+    reviews: null,
+    checks: null,
+    enforceAdmins: true,
+    linearHistory: false,
+    forcePushes: false,
+    deletions: false,
+    blockCreations: false,
+    lock: false,
+    conversationResolution: false,
+    bypass: [],
+    bypassTeams: [],
+    mergeQueue: null,
+    ...o,
+  });
+  const reviews = (count: number) => ({
+    count,
+    dismissStale: false,
+    lastPush: false,
+    codeOwners: false,
+  });
+  const checks = (...contexts: string[]) => ({
+    strict: false,
+    contexts,
+    runner: [],
+  });
+  const said: [Partial<Protection.Rule>, string][] = [
+    [{}, "A push or a pull request"],
+    [{ reviews: reviews(0) }, "A pull request"],
+    [{ checks: checks("test") }, "A push or a pull request with 1 check"],
+    [
+      { reviews: reviews(2), checks: checks("test", "lint") },
+      "A pull request with 2 approvals and 2 checks",
+    ],
+    [
+      { reviews: reviews(1), blockCreations: true },
+      "A pull request with 1 approval. New branches are refused",
+    ],
+    [
+      { lock: true, reviews: reviews(1) },
+      "Locked: nothing can be pushed to it",
+    ],
+  ];
+  for (const [o, line] of said) assert.equal(ruleInShort(rule(o)), line);
 });

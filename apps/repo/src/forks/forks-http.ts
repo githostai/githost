@@ -30,6 +30,16 @@ const isVisibility = (v: unknown): v is Repo.Visibility =>
 const isId = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** {id, by}, as Forks.ParentOrg; undefined when it isn't one. */
+function parentOrgOf(v: unknown): Forks.ParentOrg | undefined {
+  if (!isObject(v) || !isId(v.id)) return undefined;
+  if (v.by !== null && !isId(v.by)) return undefined;
+  return { id: v.id, by: v.by };
+}
+
 /** {accountId, ownerId}, as Repo.Actor; undefined when it isn't one. */
 function actorOf(v: unknown): Repo.Actor | undefined {
   const accountId: unknown = Reflect.get(Object(v), "accountId");
@@ -123,18 +133,45 @@ function parseSynchronized(body: Record<string, unknown>): Forks.Synchronized {
 /** POST /forks/parent-told's body, or 400. */
 function parseParentTold(body: Record<string, unknown>): Forks.ParentTold {
   const { parentId, ownerId, name, stands, seq, until } = body;
+  const org = body.org === undefined ? undefined : parentOrgOf(body.org);
   if (
     !isId(parentId) ||
     !isId(ownerId) ||
     typeof name !== "string" ||
     (stands !== "deleted" && stands !== "restored" && stands !== "purged") ||
     !isId(seq) ||
-    !isId(until)
+    !isId(until) ||
+    (body.org !== undefined && org === undefined)
   )
     return Parse.contract(
-      "parent-told takes {parentId, ownerId, name, stands, seq, until}",
+      "parent-told takes {parentId, ownerId, name, stands, seq, until, org?: {id, by}}",
     );
-  return { parentId, ownerId, name, stands, seq, until };
+  return {
+    parentId,
+    ownerId,
+    name,
+    stands,
+    seq,
+    until,
+    ...(org === undefined ? {} : { org }),
+  };
+}
+
+/** POST /forks/owner-stands's body, or 400. */
+function parseOwnerStands(body: Record<string, unknown>): Forks.OwnerStands {
+  const { org, at, deletion } = body;
+  if (isId(org) && isId(at)) {
+    if (deletion === null) return { org, at, deletion };
+    if (isObject(deletion) && isId(deletion.by) && isId(deletion.until))
+      return {
+        org,
+        at,
+        deletion: { by: deletion.by, until: deletion.until },
+      };
+  }
+  return Parse.contract(
+    "owner-stands takes {org, at, deletion: {by, until} | null}",
+  );
 }
 
 async function routeForks(
@@ -289,6 +326,13 @@ async function routeForks(
           now,
         ),
       );
+    case "/forks/owner-stands":
+      ForksOps.ownerStands(
+        access.context,
+        parseOwnerStands(await readObject(request)),
+        now,
+      );
+      return new Response(null, { status: 204 });
     case "/forks/going":
       return json(await ForksOps.going(access));
     case "/forks/synchronized": {

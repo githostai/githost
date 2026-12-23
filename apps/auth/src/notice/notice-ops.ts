@@ -18,6 +18,8 @@ import type * as Codespace from "../codespace/codespace.ts";
 import * as PlanConfig from "@githost/lib/plan-config";
 import type * as Plan from "../plan/plan.ts";
 import { signService } from "../sign.ts";
+import * as DeletionSql from "../deletion/deletion-sql.ts";
+import * as DeletionWords from "../deletion/deletion-words.ts";
 import * as NoticeSql from "./notice-sql.ts";
 
 /** A notice is the account's current one for this long. */
@@ -432,6 +434,15 @@ async function deliverPage(
     const last = lastLimit(context, limit.metric);
     if (last !== undefined && limitKey(last) > key) return;
   }
+  // Restored since: its end isn't coming any more.
+  const ends = DeletionWords.isEndsKey(key)
+    ? DeletionSql.selectMark(sql, entity.accountId)
+    : undefined;
+  if (
+    DeletionWords.isEndsKey(key) &&
+    (ends === undefined || DeletionWords.endsKey(ends) !== key)
+  )
+    return;
   const { recipients, next } = await peoplePage(context, after);
   for (const recipient of recipients) {
     const token = await signService({
@@ -452,7 +463,10 @@ async function deliverPage(
           ...(limit === undefined
             ? {}
             : { id: LIMIT + String(entity.accountId) + ":" + limit.metric }),
-          title: notice.title,
+          title:
+            ends === undefined
+              ? notice.title
+              : DeletionWords.endsWords(entity.login, ends, recipient),
           url: notice.url ?? planPage(entity),
         },
         reason: "account",

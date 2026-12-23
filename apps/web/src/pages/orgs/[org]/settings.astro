@@ -141,6 +141,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
               {facts.plan !== null && <li><strong>What it pays for:</strong> {facts.plan}</li>}
               <li><strong>Deleted, and restorable until {until}:</strong> {facts.repositories > 0 ? <>its {plural(facts.repositories, "repository", "repositories")} with {facts.repositories === 1 ? "its" : "their"} history, issues and wikis; </> : null}its Projects; {facts.agents > 0 ? <>its agents with their goals, statuses, messages and transcripts; </> : null}its members, teams and saved keys.</li>
               {facts.budgetLeft > 0 && <li><strong>Held:</strong> {usd(facts.budgetLeft / 1_000_000)} of budget its agents haven't spent, which stays with them.</li>}
+              {facts.notPublic > 0 && <li><strong>Goes with it:</strong> other people's private forks of its private repositories. They come back if {o.login} is restored, and the forks' owners are told whom to ask.</li>}
               <li><strong>Not {o.login}'s, so it stays:</strong> forks of its public repositories that others own, its members' own accounts, agents and tokens, and each person's record of what they spent.</li>
             </Fragment>
             <Fragment slot="fields">

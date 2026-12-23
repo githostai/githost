@@ -21,7 +21,7 @@
 import type { CodespaceShut } from "@githost/lib/codespace-shut";
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
 import { HttpError } from "@githost/lib/http-error";
-import type * as Inbound from "@githost/lib/inbound";
+import * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { isAgentId, namedByIds } from "@githost/directory/read";
@@ -58,6 +58,7 @@ import * as Place from "../place/place.ts";
 import * as JoinClient from "../join/join-client.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
 const invalid = (message: string): HttpError =>
@@ -78,7 +79,8 @@ const MAX_RUNNER_ID = 128;
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes, asked, leaves, stays } = body;
+  const { agentId, by, runner, renews, resumes, asked, leaves, stays, start } =
+    body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -97,6 +99,14 @@ function parsePickBody(body: unknown): Runner.PickBody {
   if (stays !== undefined && typeof stays !== "boolean")
     throw invalid("stays: true or false");
   if (
+    start !== undefined &&
+    !(
+      Inbound.isMessageStartMessage(start) ||
+      Inbound.isAssignStartMessage(start)
+    )
+  )
+    throw invalid("start: the message or assignment that asked for it");
+  if (
     resumes !== undefined &&
     resumes !== null &&
     (typeof resumes !== "string" || resumes.length > MAX_RUNNER_ID)
@@ -112,6 +122,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     asked: asked ?? false,
     leaves: leaves ?? false,
     stays: stays ?? false,
+    start,
   };
 }
 
@@ -1704,8 +1715,9 @@ async function pickRunner(
   access: Account.ContextAccess,
   body: Runner.PickBody,
   now: number,
-): Promise<Runner.Pick> {
-  const { sql } = access.context;
+): Promise<Runner.Picked> {
+  const { context } = access;
+  const { sql } = context;
   const from = body.resumes ?? null;
   const stoppedIn =
     from !== null && CodespaceSql.selectStopped(sql).has(from)
@@ -1716,8 +1728,19 @@ async function pickRunner(
     (body.stays === true && !stillAllowed(access.context, body))
   )
     return { picked: false, why: "live" };
+  const { start } = body;
+  // Kept before what there is to run on is read, so a key saved while it's being read finds the start waiting.
+  if (start?.agentId === body.agentId) WaitingStartSql.put(sql, start);
   const pick = await pickPlace(access, body, now);
-  if (!pick.picked) return pick;
+  if (!pick.picked) {
+    if (start === undefined) return pick;
+    if (Runner.isNowhere(pick) && context.entity.revokedAt === null)
+      return { ...pick, startWaits: true };
+    WaitingStartSql.end(sql, body.agentId, start.key);
+    return pick;
+  }
+  // It starts, whatever asked: everything written to it is in its Inbox.
+  WaitingStartSql.end(sql, body.agentId, null);
   const codespace =
     pick.kind === "codespace"
       ? CodespaceSql.selectById(sql, pick.id)
