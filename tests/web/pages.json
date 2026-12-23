@@ -184,8 +184,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/f4b3a3f46dd3030c20d9fffbb8dd87f260aa09b7 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/f4b3a3f46dd3030c20d9fffbb8dd87f260aa09b7 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/1e4c7e3a4567593c8421d330a7157dbfd9e0ae9f renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/1e4c7e3a4567593c8421d330a7157dbfd9e0ae9f renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -356,6 +356,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/pull/[n]/commits.astro": [
+    "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "page /acceptance/atlas/pull/1/commits renders real data and is axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -367,6 +368,7 @@
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     "a review that was asked for says it was sent: approve and request changes, each sent directly and by finishing a pending review",
     "a suggestion from the files tab, applied with its button: the pull request gets a new head with the change",
+    "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "page /acceptance/atlas/pull/1/files renders real data and is axe-clean",
     "page /acceptance/atlas/pull/1/files?diff=split renders real data and is axe-clean",
     "pull request: a line comment's ⋯ menu edits and deletes it, on the conversation and the files tab; a review's author edits its body",
@@ -391,6 +393,7 @@
     "a review whose author owes an answer is 'waiting on the author', not 'awaiting a verdict', until the author pushes again",
     "a review whose required check fails waits on its author, with the check named, and isn't offered for approval",
     "a suggestion from the files tab, applied with its button: the pull request gets a new head with the change",
+    "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "comment through the UI reaches the review and the author's feed",
     "merge queue: Add to merge queue and Remove from queue through the PR page's forms; a reader is told why; the queue page empties as it lands; axe-clean",
     "merge through the UI moves main, attributed to the approver",
@@ -514,12 +517,14 @@
     "Danger zone: an admin archives a repository (read-only, said on its pages) and unarchives it",
     "Danger zone: an admin deletes a scratch repository by typing its name; a wrong name deletes nothing",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
+    "Update branch: a branch behind its strict base is brought up to date from the merge box, and a refusal says nothing changed",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     "a repository moves to an organization its person owns, from Settings' Danger zone; its old address leads there",
     "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
     "page /acceptance/atlas/settings renders real data and is axe-clean",
     "repository General: change visibility through the Danger zone's Confirm; acceptance's can't; axe-clean",
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean",
+    "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "wiki: Settings turns it off and on; a save made meanwhile is refused with the text still in the editor"
   ],
@@ -953,6 +958,9 @@
   "settings/instance/sign-in.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
+  "settings/instance/stuck.astro": [
+    "settings: sign-in methods and the instance's sign-in settings, axe-clean"
+  ],
   "settings/instance/version.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
@@ -971,7 +979,8 @@
   ],
   "settings/profile.astro": [
     "settings: create a token, see it once, use it, revoke it; profile and tokens axe-clean",
-    "settings: your agents (create, revoke: sticky, minting refused; restore) and an editable profile; axe-clean"
+    "settings: your agents (create, revoke: sticky, minting refused; restore) and an editable profile; axe-clean",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/repositories.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
