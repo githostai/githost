@@ -389,7 +389,8 @@ fn claude_code_says_whether_anyone_is_signed_in() {
 
 /// Where a person's settings say Claude Code's sandbox must work and it can't here, Claude Code refuses to start and
 /// githost-runner says why (githost#930): on Windows, which has none, and on Linux without bubblewrap. Without
-/// that setting it starts anyway, and nothing is said against it.
+/// that setting it starts anyway, and nothing is said against it. The person's sign-in is as it was after: Claude Code
+/// empties one that Anthropic refuses, as it does a made-up one.
 #[test]
 #[ignore = "needs Claude Code"]
 fn a_claude_code_that_refuses_to_start_says_why() {
@@ -403,6 +404,14 @@ fn a_claude_code_that_refuses_to_start_says_why() {
         let settings =
             json!({ "sandbox": { "enabled": true, "failIfUnavailable": must } }).to_string();
         write(&config.join("settings.json"), &settings);
+        let sign_in = json!({ "claudeAiOauth": {
+            "accessToken": "made-up-access", "refreshToken": "made-up-refresh",
+            "expiresAt": githostd::util::now_ms() + 8 * 3_600_000,
+            "scopes": ["user:inference", "user:profile"], "subscriptionType": "max",
+        } })
+        .to_string();
+        let kept = config.join(".credentials.json");
+        write(&kept, &sign_in);
         let mut env = as_nobody(&d, &config);
         if cfg!(target_os = "linux") {
             // Claude Code's own folder and nothing else: bubblewrap isn't in it.
@@ -416,6 +425,7 @@ fn a_claude_code_that_refuses_to_start_says_why() {
         }
         let said = githostd::claude_code::wont_start(&claude, &env);
         println!("{name}: {said:?}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), sign_in);
         said
     };
     assert_eq!(with("may", false), None);
