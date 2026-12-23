@@ -55,17 +55,20 @@ export interface SideReads {
   pulls: Repo.Page<Pulls.Stored>;
   /** Null: not shown to this viewer. */
   added: Tenant.Reach.PeopleAnswer | null;
+  /** The agent that made it, by id (RepoDetail.madeBy). */
+  madeBy: number | null | undefined;
 }
 
 /**
  * The people added directly to the repository, for someone who holds a role here; null for anyone
- * who reads it only because it's public, who isn't shown who else has access.
+ * who reads it only because it's public, who isn't shown who else has access. Null for a wiki, which has no
+ * access of its own: its repository's page says who has it, and the Tenant knows no repository by a wiki's id.
  */
 async function readAdded(
   s: Services,
   found: FoundRepo,
 ): Promise<Tenant.Reach.PeopleAnswer | null> {
-  if (!found.detail.inside) return null;
+  if (!found.detail.inside || found.view.repo.wikiOf !== null) return null;
   try {
     return await s.withSeal(async (on) => {
       s.budget.spend("tenant people");
@@ -122,7 +125,7 @@ export async function sideReads(
     ).catch(outside<Repo.Page<Pulls.Stored>>({ items: [], next: null })),
     readAdded(s, found),
   ]);
-  return { refs, capped, log, pulls, added };
+  return { refs, capped, log, pulls, added, madeBy: found.detail.madeBy };
 }
 
 /** The account ids the side column names, for the page's one directory batch. */
@@ -130,6 +133,7 @@ export const sideIds = (r: SideReads): number[] => [
   ...logIds(r.log),
   ...r.pulls.items.flatMap(pullIds),
   ...(r.added?.people ?? []).map((p) => p.accountId),
+  ...(r.madeBy == null ? [] : [r.madeBy]),
 ];
 
 const GRANT_ROLE: Readonly<Record<string, string>> = {
@@ -177,8 +181,11 @@ export function sideOf(
   log: LogEntry[];
   openPulls: ListPage<Pull>;
   added: Added | null;
+  /** The login of the agent that made it; undefined where a person did, or the reader isn't told. */
+  maker: string | undefined;
 } {
   return {
+    maker: r.madeBy == null ? undefined : who(r.madeBy).login,
     refs: r.refs,
     capped: r.capped,
     log: r.log.map((u) => logEntryOf(u, who)),
@@ -204,6 +211,8 @@ export interface CodeHomeData {
   log: LogEntry[];
   openPulls: ListPage<Pull>;
   added: Added | null;
+  /** The login of the agent that made it; undefined where a person did, or the reader isn't told. */
+  maker: string | undefined;
   tree: Tree | null;
   latestList: Commit[] | null;
   /** Each entry's last commit (null: not read, and the list shows sizes instead). */

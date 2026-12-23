@@ -1417,6 +1417,9 @@ jobs:
         'class="repo-owner" href="/acceptance">acceptance<',
       ],
     ],
+    // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
+    ["/acceptance/atlas.wiki", ["Home.md"]],
+    ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [
@@ -1437,7 +1440,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
-    ["/acceptance/atlas/import", ["Copy issues from GitHub"]],
+    ["/acceptance/atlas/import", ["Copy from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],

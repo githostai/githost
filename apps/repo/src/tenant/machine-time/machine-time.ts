@@ -1,4 +1,4 @@
-// The machine-time aspect's contract: what a payer's cloud machines (agents' and codespaces') cost
+// The machine-time aspect's contract: what a payer's cloud machines (agents', codespaces' and workflow jobs') cost
 // this month, at an hourly rate for each size, and the most they may (program requirements.md,
 // section 3, "Machine time githost pays for has its own monthly limit"). Money is whole micro-dollars.
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -21,6 +21,16 @@ type MachineStretch = Machine & {
   readonly end: boolean;
 };
 
+/** What a workflow's finished job used, charged with its minutes and once by their key. */
+interface MachineJob {
+  readonly repoId: number;
+  /** The workflow's file, and its name as this job's run had it. */
+  readonly path: string;
+  readonly name: string;
+  readonly size: AgentSize;
+  readonly ms: number;
+}
+
 /** What an hour of each size costs, micro-dollars. */
 type MachineRates = Readonly<Record<AgentSize, number>>;
 
@@ -40,9 +50,9 @@ interface MachineTimeState {
   readonly siteLimitMicros: number | null;
   /** The one the account's person, or its organization's owners, set. */
   readonly ownLimitMicros: number | null;
-  /** This month's, what's running now included. */
+  /** This month's: agents' and codespaces' with what's running now, workflows' with each job as it ends. */
   readonly usedMicros: number;
-  /** How many machines are running. */
+  /** How many agents' and codespaces' machines are running. */
   readonly running: number;
   readonly rates: MachineRates;
 }
@@ -59,8 +69,21 @@ interface MachineTimeNow extends MachineTimeState {
   readonly refused: MachineRefused | null;
 }
 
-/** What one agent, or one codespace of a person's own, used this month. */
-type MachineUsed = MachineUser & { readonly micros: number };
+/** What one workflow used this month. */
+interface MachineWorkflow {
+  readonly repoId: number;
+  /** Its repository's name; null once the account doesn't have it. */
+  readonly repo: string | null;
+  readonly path: string;
+  readonly name: string;
+  readonly jobs: number;
+  readonly ms: number;
+}
+
+/** What one agent, one codespace of a person's own, or one workflow used this month. */
+type MachineUsed = (MachineUser | MachineWorkflow) & {
+  readonly micros: number;
+};
 
 /** The month, with who used the most, most first. */
 interface MachineTimeMost extends MachineTimeState {
@@ -70,6 +93,7 @@ interface MachineTimeMost extends MachineTimeState {
 }
 
 export type {
+  MachineJob as Job,
   Machine,
   MachineLimitSet as LimitSet,
   MachineRates as Rates,
@@ -77,6 +101,7 @@ export type {
   MachineTimeNow as Now,
   MachineRefused as Refused,
   MachineStretch as Stretch,
+  MachineUser as User,
   MachineTimeState as State,
   MachineUsed as Used,
 };

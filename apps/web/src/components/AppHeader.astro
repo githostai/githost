@@ -189,6 +189,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import * as Box from "../lib/box-draft";
   import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
+  import * as LetGo from "../lib/let-go";
   import * as Unsaved from "../lib/workspace/unsaved";
   import { forgetPages } from "../lib/page-store";
   import * as Write from "../lib/write-draft";
@@ -220,6 +221,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         Box.clear(sessionStorage);
         Unsaved.clear(sessionStorage);
         Write.clear(sessionStorage);
+        LetGo.clear(sessionStorage);
         Draft.signedOut(sessionStorage);
         forgetPages(localStorage);
       });
@@ -236,6 +238,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
         Unsaved.clear(sessionStorage);
         Box.clear(sessionStorage);
         Write.clear(sessionStorage);
+        LetGo.clear(sessionStorage);
       });
   } catch {
     // Storage refused: nothing was kept.
