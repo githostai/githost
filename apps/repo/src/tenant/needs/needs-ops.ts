@@ -195,9 +195,9 @@ function standing(
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
   return {
-    agents: theirs
-      .slice(0, Needs.MAX_NAMED)
-      .map((a) => ({ ...a, message: messageOf(sql, a, person) })),
+    agents: Needs.NEEDS.flatMap((need) =>
+      theirs.filter((a) => a.need === need).slice(0, Needs.MAX_NAMED),
+    ).map((a) => ({ ...a, message: messageOf(sql, a, person) })),
     groups: Needs.groupsOf(groups),
     more:
       below.length === most ||

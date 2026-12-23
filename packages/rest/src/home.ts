@@ -249,9 +249,13 @@ function askedOn({ repoId, thing }: NonNullable<Tenant.Needs.Agent["on"]>): {
 /**
  * `GET /user/home/needs`: the person's agents that can't go on without them or wait for them, in every
  * organization they have some in (githost#157). Each owner's Tenant tells the person's own as it changes, so
- * this is two calls however many there are: the person's Tenant (1) and the names (1).
+ * this is two calls however many there are: the person's Tenant (1) and the names (1). The agents named are the first of
+ * all of them, or with `of`, of those with that need and cause alone; what's counted stays the same.
  */
-export async function homeNeeds(deps: Deps) {
+export async function homeNeeds(
+  deps: Deps,
+  of?: { readonly need: string; readonly why: string | null },
+) {
   const now = Date.now();
   const viewer = personOf(deps);
   const { standings } = await Tenant.viewNeeds(deps.tenant, {
@@ -307,6 +311,11 @@ export async function homeNeeds(deps: Deps) {
   const rank = (a: (typeof all)[number]): number =>
     Tenant.Needs.NEEDS.indexOf(a.need);
   const agents = all
+    .filter(
+      (a) =>
+        of === undefined ||
+        (a.need === of.need && (of.why === null || a.why === of.why)),
+    )
     .toSorted((a, b) =>
       a.need === b.need ? a.since - b.since : rank(a) - rank(b),
     )

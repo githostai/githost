@@ -79,7 +79,15 @@ async function getHomeStops(call: RestCall): Promise<Response> {
 
 /** @route GET /api/v3/user/home/needs */
 async function getHomeNeeds(call: RestCall): Promise<Response> {
-  return json(await Home.homeNeeds(await depsOf(call, READ_METER)));
+  const need = call.url.searchParams.get("need");
+  return json(
+    await Home.homeNeeds(
+      await depsOf(call, READ_METER),
+      need === null
+        ? undefined
+        : { need, why: call.url.searchParams.get("why") },
+    ),
+  );
 }
 
 /** @route GET /api/v3/user/home/spend */

@@ -149,7 +149,7 @@ interface NeedsGroup {
 
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
 interface NeedsStanding {
-  /** At most MAX_NAMED: those stuck first, then those that ask, and the longest first in each. */
+  /** At most MAX_NAMED of each need, so that many stuck leave none of the others unnamed: those stuck first, then those that ask, and the longest first in each. */
   readonly agents: readonly NeedsAgent[];
   /** All of them, each in one group; the most agents first. */
   readonly groups: readonly NeedsGroup[];
@@ -164,7 +164,7 @@ interface NeedsAnswer {
   })[];
 }
 
-/** The most agents one telling names. */
+/** The most agents one telling names of each need. */
 const MAX_NAMED = 20;
 /** The most agents one telling reads of each kind (theirs, and those that asked them). */
 const MAX_COUNTED = 200;
@@ -332,7 +332,7 @@ function standingOf(v: unknown): NeedsStanding | null {
   const more: unknown = Reflect.get(v, "more");
   if (
     !Array.isArray(list) ||
-    list.length > MAX_NAMED ||
+    list.length > MAX_NAMED * NEEDS.length ||
     !Array.isArray(grouped) ||
     grouped.length > MAX_GROUPS ||
     typeof more !== "boolean"

@@ -621,19 +621,22 @@ describe("how a person's agents stand", () => {
 
   it("says when the first of those that wait should have gone on, though it isn't among those named", async () => {
     await made(ORG, LEAD, ADA);
-    for (let i = 0; i < Needs.MAX_NAMED; i++) {
-      await made(ORG, LEAD + 100 + i, LEAD, ADA);
-      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    // As many as are named, by id, and then the one that should have gone on first.
+    const first = LEAD + 100 + Needs.MAX_NAMED;
+    for (let id = LEAD + 100; id <= first; id++) {
+      await made(ORG, id, LEAD, ADA);
+      const until = id === first ? 1_234 : 5_678;
+      await say(ORG, id, stoppedBy("limit", "account:1", until));
     }
-    await made(ORG, WORKER, LEAD, ADA);
-    await say(ORG, WORKER, stoppedBy("limit", "account:1", 1_234));
-    await made(ORG, OTHER, LEAD, ADA);
-    await say(ORG, OTHER, stoppedBy("limit", "account:1", 5_678));
     const { standings } = await told(ADA);
-    expect(standings[0]?.agents.map((a) => a.need)).not.toContain("waits");
+    expect(standings[0]?.agents.map((a) => a.agentId)).not.toContain(first);
     expect(standings[0]?.groups).toMatchObject([
-      { need: "stuck", count: Needs.MAX_NAMED },
-      { need: "waits", count: 2, firstUntil: 1_234, lastUntil: 5_678 },
+      {
+        need: "waits",
+        count: Needs.MAX_NAMED + 1,
+        firstUntil: 1_234,
+        lastUntil: 5_678,
+      },
     ]);
   });
 
@@ -721,6 +724,22 @@ describe("how a person's agents stand", () => {
     expect(await runner(BO)).toBeNull();
     // As it's said by an Account that doesn't tell whose yet.
     expect(await runner(null)).toBeNull();
+  });
+
+  it("names agents of every need, however many are stuck", async () => {
+    await made(ORG, LEAD, ADA);
+    const n = Needs.MAX_NAMED + 5;
+    for (let i = 0; i < n; i++) {
+      await made(ORG, LEAD + 100 + i, ADA);
+      await say(ORG, LEAD + 100 + i, stoppedBy("no-key"));
+    }
+    await made(ORG, WORKER, ADA);
+    await say(ORG, WORKER, run({ state: "unheard" }));
+    const { standings } = await told(ADA);
+    const named = (need: string) =>
+      standings[0]?.agents.filter((a) => a.need === need).length;
+    expect(named("stuck")).toBe(Needs.MAX_NAMED);
+    expect(named("unheard")).toBe(1);
   });
 
   it("doesn't say who else funds an agent, only that its budget is spent", async () => {
