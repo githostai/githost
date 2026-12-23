@@ -1040,7 +1040,7 @@ const haltRunner = live === undefined ? null : (() => {
           {underIt > 0 && <p><strong>{underIt} {underIt === 1 ? "agent is" : "agents are"} under it</strong>{a !== null && a.belowWorking !== null && `, ${a.belowWorking === 0 ? "none" : a.belowWorking} of them working`}. {underIt === 1 ? "It goes" : "They go"} on as before unless you stop {underIt === 1 ? "it" : "them"} too, and you can start them all again together. Any working outside githost are named once you've stopped the rest.</p>}
           <StillOn server:defer agent={login} short={short} />
         </Fragment>
-        <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
+        <p>{short} stops working, wherever it runs, until somebody starts it again. Its schedules don't run either, and messages wait for it. {short} keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
       </Confirm>
     </div>
