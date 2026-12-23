@@ -229,6 +229,7 @@ for (const e of stream.entries) {
   .sx-item, .sx-ev { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--gap-rows); align-items: start; position: relative; }
   .sx-mark { padding-top: var(--space-inline); position: relative; z-index: 1; display: flex; justify-content: center; }
   .sx-mark :global(.mark) { box-shadow: 0 0 0 4px var(--bg-page); }
+  .sx-mark :global(.mark.nobody) { background: var(--bg-page); }
   .sx-rail-icon, .sx-ev-icon { display: inline-flex; align-items: center; justify-content: center; justify-self: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-full); background: var(--bg-neutral); color: var(--fg-muted); box-shadow: 0 0 0 4px var(--bg-page); position: relative; z-index: 1; }
   .sx-rail-icon { margin-top: var(--space-inline); background: var(--bg-accent-subtle); color: var(--fg-accent); }
 

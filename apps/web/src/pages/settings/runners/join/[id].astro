@@ -1,15 +1,17 @@
 ---
 // A computer joining your account with a code (components/runners/JoinComputer.astro): what answered the
 // code, and Add this computer or Not this computer. `?poll=1` is the page's script asking how it stands.
-// Calls: auth's join (1), the press's (1), and who it names (2).
+// Calls: auth's join (1), the press's (1), and who it names (2); once it's added, whether they have an agent yet and whether
+// it has connected (2).
 import JoinComputer from "../../../../components/runners/JoinComputer.astro";
 import BackLink from "../../../../components/BackLink.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { runnersPath } from "../../../../lib/format";
+import { runnersPath, settingsPath } from "../../../../lib/format";
 import { waitingAt } from "../../../../lib/account/waiting";
 import WhoStarts from "../../../../components/runners/WhoStarts.astro";
-import { joinPage } from "../../../../lib/account/join";
+import { connectedNow, joinPage } from "../../../../lib/account/join";
+import { anyAgents } from "../../../../lib/account/agents";
 import { viewerRef } from "../../../../lib/account/read";
 
 const { services, me } = Astro.locals;
@@ -22,11 +24,13 @@ if ("response" in page) return page.response;
 Astro.response.status = page.status;
 // Said beside the yes that adds it.
 const waiting = page.view?.state === "ready" ? await waitingAt(services, viewerRef(services).accountId, Astro.locals.me?.name ?? "") : null;
+const added = page.view?.state === "added" || page.view?.state === "adding";
+const [some, connected] = added ? await Promise.all([anyAgents(services, { id: viewerRef(services).accountId, login: me?.name ?? "" }), connectedNow(services, viewerRef(services).accountId, page.view)]) : [false, null];
 ---
 <SettingsLayout title="Add a computer · Computers" current="runners">
   <BackLink href={runnersPath()} to="Computers" />
   <PageHeader title="Add a computer" />
-  <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" agents="/agents">
+  <JoinComputer view={page.view} connected={connected} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" newAgent={`${settingsPath("agents")}?new=1`} agents={some ? "/agents" : null}>
     <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
   </JoinComputer>
 </SettingsLayout>
