@@ -23,6 +23,8 @@ pub struct Launch {
     pub name: String,
     pub settings: PathBuf,
     pub mcp: PathBuf,
+    /// It begins in a clone whose Claude Code settings are used, so its MCP servers are too (githost#942).
+    pub repositorys: bool,
     /// The environment `claude` runs in, built from nothing.
     pub env: Vec<(String, String)>,
     /// Under Remote Control, named for the agent: `--remote-control <name>` on a start and on
@@ -431,7 +433,7 @@ impl Claude {
             "--mcp-config".into(),
             l.mcp.display().to_string(),
         ];
-        if self.strict_mcp {
+        if self.strict_mcp && !l.repositorys {
             a.push("--strict-mcp-config".into());
         }
         if let Some(src) = &self.setting_sources {
