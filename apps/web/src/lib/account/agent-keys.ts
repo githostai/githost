@@ -93,7 +93,10 @@ export const namedKeys = (
 ): readonly KeyNamed[] => [
   ...(uses.keys ?? []).map((k) => ({
     name: k.name,
-    in: k.repository === null ? null : [k.repository],
+    in:
+      k.account === undefined
+        ? [k.repository ?? "a repository that's gone"]
+        : null,
   })),
   ...(uses.through?.keys ?? []).map((k) => ({
     name: k.name,

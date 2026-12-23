@@ -178,6 +178,7 @@ void test("before a repository is taken away, it says which keys go with it and 
     name,
     number: 1,
     repository,
+    ...(repository === null ? { account: "harbor" } : {}),
     mayTakeAway: true,
     givenBy: null,
     givenAt: 1,
