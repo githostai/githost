@@ -10,7 +10,7 @@
  * githost lets go of the words once a question is over. This page still shows what was asked, and what its reader wrote
  * with a no, until it's left or loaded again: only the tab has them, for the one load that a press takes.
  *
- * @example <AskedHere asked={asked} short="scout" on="studio" about={null} at={null} action="/agents/ines/scout" />
+ * @example <AskedHere asked={asked} short="scout" on="studio" working about={null} at={null} action="/agents/ines/scout" />
  */
 import AskToRun from "./AskToRun.astro";
 import type { Asked } from "../../lib/account/asked-to-run";
@@ -19,6 +19,7 @@ interface Props {
   asked: Asked | null;
   short: string;
   on: string | null;
+  working: boolean;
   about: string | null;
   at: string | null;
   action: string;

@@ -11,7 +11,7 @@
  * taken back here until it's used.
  * AskedHere keeps it the same question while the page is open.
  *
- * @example <AskToRun short="scout" on="studio" ask={ask} away={null} about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
+ * @example <AskToRun short="scout" on="studio" ask={ask} away={null} working about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
  */
 import Button from "../Button.astro";
 import FileName from "../FileName.astro";
@@ -31,6 +31,8 @@ interface Props {
   ask: AskedToRun;
   /** Why an answer given now would reach nobody: there are no buttons then. */
   away: Asked["away"];
+  /** It's in its turn now: what nothing holds hasn't stopped it. */
+  working: boolean;
   /** What it had last read from the person when it asked, in their words; null for nothing to show. */
   about: string | null;
   /** How many more it has open after this one. */
@@ -42,7 +44,7 @@ interface Props {
   /** Where the answer posts. */
   action: string;
 }
-const { short, on, ask, away, about, more, kept, at, action } = Astro.props;
+const { short, on, ask, away, working, about, more, kept, at, action } = Astro.props;
 const there = on ?? "its computer";
 const { stands } = ask;
 const open = stands.kind === "open" || stands.kind === "unreached";
@@ -170,7 +172,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   )}
   {answerable && !asks && (
     <div class="ask-form">
-      {!ask.held && <p class="ask-about">{short} went on with other work. If you allow this, {short} may run exactly this, once, within a day.</p>}
+      {!ask.held && <p class="ask-about">{working ? `${short} goes on with other work meanwhile.` : `${short} has done what it could without this.`} If you allow this, {short} may run exactly this, once, within a day.</p>}
       {ask.saidNo !== null && <p class="ask-note"><Icon name="info" /><span>{ask.saidNo.you ? "You" : "Somebody else who may answer"} said no to this <Time at={ask.saidNo.at} format="day-time" />.</span></p>}
       {!may.allow && (
         <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
