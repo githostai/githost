@@ -143,7 +143,7 @@ githost's Workers trust one another through signed statements, and a few keys se
 
 ## The record of who did it
 
-**Every change to a secret, a saved key or who gets one is in the owner's audit log,** written in the change's own transaction. Database triggers write the entries, so a new route can't forget one, and a change made with nobody named as its author fails. An entry has the secret's name and its version, never its value, sealed or not. So whoever names a secret after something private puts that in the log.
+**Every change to a secret, a saved key or who gets one is in the owner's audit log,** written in the change's own transaction. Database triggers write the entries, so a new route can't forget one, and a change made with nobody named as its author fails. An entry has the secret's name and its version, never its value, sealed or not. So whoever names a secret after something private puts that in the log. A saved key's entry has the key's id alone (`r12.3`), and the copy sent to the owner's log carries the key's name beside it (`key`), so the log still names a key that's gone.
 
 - **A repository's log entries go to its owner's log,** and a transfer's go to both owners'. A repository's Codespaces secrets are deleted when it moves to a new owner, since they were chosen by people who no longer run it.
 - **What stood before recording began has an entry by nobody,** `already-there`.

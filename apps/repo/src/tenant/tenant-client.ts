@@ -284,7 +284,7 @@ async function listTenantAudit(
     readonly why: string | null;
   },
 ): Promise<Audit.Page> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -297,7 +297,16 @@ async function listTenantAudit(
           why: q.why,
         }),
     )
-  ).json<Audit.Page>();
+  ).json<
+    Omit<Audit.Page, "entries"> & {
+      readonly entries: readonly Older<Audit.Listed, "key">[];
+    }
+  >();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  return {
+    ...page,
+    entries: page.entries.map((l) => ({ ...l, key: l.key ?? null })),
+  };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */
@@ -741,14 +750,16 @@ async function tenantAgentKeyUses(
   accountId: number,
   after: number | null = null,
 ): Promise<Reach.AgentKeyUses> {
-  return (
+  const uses = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<Reach.AgentKeyUses>();
+  ).json<Older<Reach.AgentKeyUses, "through">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
+  return { ...uses, through: uses.through ?? null };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
@@ -1487,7 +1498,7 @@ async function tenantAgentRepos(
   ref: Tenant.Ref,
   q: Views.AgentReposQuery,
 ): Promise<Views.AgentReposAnswer> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -1499,7 +1510,24 @@ async function tenantAgentRepos(
           limit: q.limit,
         }),
     )
-  ).json<Views.AgentReposAnswer>();
+  ).json<
+    Omit<Views.AgentReposAnswer, "repos"> & {
+      readonly repos: readonly Older<
+        Views.AgentRepo,
+        "isPublic" | "mayChange"
+      >[];
+    }
+  >();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: the page
+  // doesn't offer Change…, and doesn't say that anyone can still read one that's taken away.
+  return {
+    ...page,
+    repos: page.repos.map((r) => ({
+      ...r,
+      isPublic: r.isPublic ?? false,
+      mayChange: r.mayChange ?? false,
+    })),
+  };
 }
 
 /** `POST /timeline/messages` (repo `timeline`, the Inbox's outbox), at the agents' home. */
@@ -1689,20 +1717,22 @@ async function newestTenantStatus(
   ).json<Status.Newest>();
 }
 
-/** `GET /views/writes` (api `codespaces-start` or auth `repo-stands`, for the agent), at its home: where it may write. */
+/** `GET /views/writes` (api `codespaces-start`, or auth `repo-stands` or `session`, for the agent), at its home: where it may write. */
 async function tenantAgentWrites(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   among: readonly number[],
 ): Promise<Views.Writes> {
-  return (
+  const writes = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/views/writes" + query({ among: among.join(",") }),
     )
-  ).json<Views.Writes>();
+  ).json<Older<Views.Writes, "only">>();
+  // A home on the release before doesn't say, which chooses nothing.
+  return { ...writes, only: writes.only ?? null };
 }
 
 /** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */

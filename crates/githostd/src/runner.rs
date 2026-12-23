@@ -1705,14 +1705,14 @@ fn persons_refusal(why: &str, by: Option<&str>) -> String {
     }
 }
 
-/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
-/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 1 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows, and says what was measured).
 fn room_of(size: &str) -> usize {
     match size {
-        "standard-2" => 3,
-        "standard-3" => 4,
-        "standard-4" => 6,
-        _ => 2,
+        "standard-2" => 6,
+        "standard-3" => 8,
+        "standard-4" => 12,
+        _ => 4,
     }
 }
 
@@ -5761,7 +5761,8 @@ impl Runner {
 
     /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
     /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
+    /// githostd stopped itself isn't waited for at all.
     fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
         let seen = self
             .listed_alive
@@ -5773,7 +5774,7 @@ impl Runner {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -5984,10 +5985,25 @@ impl Runner {
             p += &format!(
                 "\nYour folder, {}, is kept while you sleep; $CLAUDE_JOB_DIR/tmp and other \
                  temporary folders aren't. Keep clones, virtual environments and anything you'll want \
-                 after a wake in your folder: the repositories you were given are cloned there. Build \
+                 after a wake in your folder{}. Build \
                  caches (cargo's registry, pnpm's store, target/, node_modules) aren't kept either, so \
                  the first build after a wake fetches them again, and `--offline` fails until it has.",
-                folder.display()
+                folder.display(),
+                if job.repos.is_empty() {
+                    ""
+                } else {
+                    ": the repositories you were given are cloned there"
+                }
+            );
+        }
+        // Else it takes an empty folder for its code, and reports on that (githost#938). A conversation that goes on
+        // has its folder already.
+        if job.repos.is_empty() && job.kind != "resume" {
+            p += &format!(
+                "\nThis start named no repository, so none was cloned for you, and your folder itself isn't one. If your \
+                 work needs code, githost's `repos` tool lists your repositories, and `git clone {}/<owner>/<name>.git` \
+                 in your folder gets one. If you can't tell which one is meant, ask.",
+                self.cfg.host()
             );
         }
         if let Some(taken) = &job.taken_over {
@@ -9607,8 +9623,10 @@ impl Runner {
             }
         };
         let mut sessions = self.sessions();
-        // The one finished longest gives its place up first.
-        if self.wants_room() {
+        // The one finished longest gives its place up first. Heard of partway through, it waits for the next look,
+        // which has them in order.
+        let room = self.wants_room();
+        if room {
             sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
         }
         for s in sessions {
@@ -9751,7 +9769,7 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
-                            } else if self.wants_room() {
+                            } else if room && self.wants_room() {
                                 secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
@@ -14723,14 +14741,14 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("config.json");
         // First, from its size, and written down where its person can change it.
-        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-3"), 8);
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
-                .contains("\"capacity\": 4")
+                .contains("\"capacity\": 8")
         );
         // The disk keeps it, whatever size the codespace is later.
-        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-1"), 8);
         // Their number counts from the next start.
         std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
         assert_eq!(codespace_capacity(&file, "standard-3"), 7);
@@ -14742,10 +14760,10 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&file, bad).unwrap();
-            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(codespace_capacity(&file, "standard-4"), 12, "{bad}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
         }
-        assert_eq!(room_of(""), 2);
+        assert_eq!(room_of(""), 4);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -339,7 +339,15 @@ export async function personRepoRows(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   const reads = await readableOf(
     s,
@@ -424,6 +432,9 @@ export interface AgentRepoRow {
   readonly role: Tenant.Reach.Role;
   /** Its role there; false: as granted there, its people page says more. */
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /** Whether the viewer changes its role on the repository's Collaborators page. */
+  readonly mayChange: boolean;
 }
 
 /** A token of the agent's as its Credentials card lists it. */
@@ -1343,7 +1354,15 @@ async function profileOf(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   // The session the stop ended, and where its runner kept what it hadn't pushed.
   const ended =

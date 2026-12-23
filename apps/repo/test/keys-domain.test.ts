@@ -48,6 +48,7 @@ import {
   held,
   keysBy,
   keysOf,
+  listedAt,
   makeAgent,
   makeRepo,
   nameOf,
@@ -1278,6 +1279,8 @@ describe("every key an agent has", () => {
     expect((await usesOf(agent)).body).toEqual({
       accounts: [],
       moreAccounts: false,
+      // A person's: no organization's keys to have through a repository.
+      through: null,
       repos: [],
       next: null,
     });
@@ -1503,6 +1506,18 @@ describe("what's written down", () => {
     // The old owner has all of it; the new one, what the transfer ended.
     expect(await copiesAt(OWNER, repoId)).toContainEqual(last);
     expect(await copiesAt(ORG, repoId)).toEqual(log.slice(-2));
+    // Each log says what the key was called, though the key is gone.
+    const { name } = await runInDurableObject(keysOf(repoId), (_o, state) =>
+      state.storage.sql
+        .exec<{ name: string }>(
+          "SELECT name FROM audit_names WHERE kind = 'key'",
+        )
+        .one(),
+    );
+    for (const owner of [OWNER, ORG])
+      expect((await listedAt(owner, repoId)).map((l) => l.key)).toEqual(
+        (await copiesAt(owner, repoId)).map(() => name),
+      );
   });
 
   it("outlives a purge: the owner has every entry before the keys go, and the purge's own say who", async () => {
