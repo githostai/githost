@@ -1,0 +1,200 @@
+// A browser window for somebody who has never seen githost, worked only by its pictures. Whoever builds a page knows where
+// everything is, so they can't see what's hard to find. Somebody new can, and says so (githost/program#489).
+//
+// It's a walk, so it runs on a made-up team or on a deployed githost, signed in and signed out for you:
+//
+//   NEWCOMER=<folder> START=/harbor/host node scripts/look.ts --walk scripts/newcomer.ts
+//   NEWCOMER=<folder> START=/codespaces GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/newcomer.ts
+//
+// It makes two folders in <folder>. `desk` is all the newcomer needs, and all they're told of: `node b.ts <what>`, after
+// which `screen.png` is the window. `trail` is yours: a picture of every step, and steps.txt with when each was taken.
+// WIDTH=390 gives a phone's window. `node b.ts bye` in the desk ends it, and so do 90 minutes.
+//
+//   look · click X Y · double X Y · right X Y · hover X Y · drag X Y X2 Y2 · scroll X Y AMOUNT · type <words> ·
+//   key <Enter, ControlOrMeta+s, …> · wait SECONDS · back · close (this tab)
+//
+// "Somebody new to it" in docs/contributing/checking-pages.md says how to ask one, and what to make of what they say.
+import { randomBytes } from "node:crypto";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import type { Page } from "playwright-core";
+import { env } from "./env.ts";
+import type { Walk } from "./look.ts";
+
+export const minutes = 90;
+
+// tests/ui has its own config, with the DOM lib: imported by a name tsc doesn't follow, as scripts/look.ts does.
+interface Capture {
+  capture: (page: Page) => Promise<Buffer>;
+}
+const captureModule = "../tests/ui/capture.ts";
+
+/** An address without what may be a secret in it, and an error without the request it quotes. */
+const pathOf = (page: Page): string =>
+  URL.canParse(page.url()) ? new URL(page.url()).pathname : "a blank page";
+const firstLine = (e: unknown): string =>
+  String(e)
+    .split("\n", 1)
+    .join("")
+    .replace(/(https?:\/\/[^\s?#"]+)[?#][^\s"]*/g, "$1")
+    .slice(0, 200);
+
+export default async function newcomer({
+  page: first,
+  context,
+  base,
+  check,
+}: Pick<Walk, "page" | "context" | "base" | "check">): Promise<void> {
+  const folder = resolve(env("NEWCOMER") ?? "newcomer");
+  const desk = join(folder, "desk");
+  const trail = join(folder, "trail");
+  mkdirSync(desk, { recursive: true });
+  mkdirSync(trail, { recursive: true });
+  const { capture } = (await import(captureModule)) as Capture;
+  const width = Number(env("WIDTH") ?? "1440");
+
+  let page = first;
+  let asked = "";
+  let steps = 0;
+  const began = Date.now();
+  const watch = (p: Page): void => {
+    p.setDefaultTimeout(15_000);
+    p.on("response", (r) => {
+      if (r.status() === 429) asked = "the site asks for a pause: stop here";
+    });
+  };
+  watch(page);
+  // A link that opens a tab: they go along, as a person would.
+  context.on("page", (p) => {
+    watch(p);
+    page = p;
+  });
+  await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+  await page.goto(base + (env("START") ?? "/"), { waitUntil: "load" });
+
+  const act = async (what: string, a: readonly string[]): Promise<void> => {
+    const [x, y, x2, y2] = a.map(Number);
+    const at = (): [number, number] => {
+      if (x === undefined || y === undefined || Number.isNaN(x + y))
+        throw new Error(`${what} where? Give X and Y`);
+      return [x, y];
+    };
+    switch (what) {
+      case "look":
+        return;
+      case "click":
+        return await page.mouse.click(...at());
+      case "double":
+        return await page.mouse.dblclick(...at());
+      case "right":
+        return await page.mouse.click(...at(), { button: "right" });
+      case "hover":
+        return await page.mouse.move(...at());
+      case "drag":
+        await page.mouse.move(...at());
+        await page.mouse.down();
+        await page.mouse.move(x2 ?? 0, y2 ?? 0, { steps: 8 });
+        return await page.mouse.up();
+      case "scroll":
+        await page.mouse.move(...at());
+        return await page.mouse.wheel(0, x2 ?? 0);
+      case "type":
+        return await page.keyboard.type(a.join(" "), { delay: 35 });
+      case "key":
+        return await page.keyboard.press(a[0] ?? "");
+      case "wait":
+        return await page.waitForTimeout(Math.min(60, x ?? 1) * 1000);
+      case "back":
+        await page.goBack();
+        return;
+      case "close": {
+        const left = context.pages().filter((p) => p !== page);
+        const last = left.at(-1);
+        if (last === undefined) throw new Error("that's the only tab");
+        await page.close();
+        page = last;
+        return await page.bringToFront();
+      }
+      default:
+        throw new Error(`there's no "${what}"`);
+    }
+  };
+
+  const step = async (what: string, a: readonly string[]): Promise<string> => {
+    steps++;
+    let wrong = "";
+    try {
+      if (asked !== "") throw new Error(asked);
+      await act(what, a);
+      // What a press starts has begun to show, as it would to somebody looking up from the mouse.
+      await page.waitForTimeout(what === "look" ? 100 : 900);
+      const picture = await capture(page);
+      writeFileSync(
+        join(trail, `${String(steps).padStart(3, "0")}.png`),
+        picture,
+      );
+      writeFileSync(join(desk, "screen.png"), picture);
+    } catch (e) {
+      wrong = firstLine(e);
+    }
+    const seconds = String(Math.round((Date.now() - began) / 1000));
+    appendFileSync(
+      join(trail, "steps.txt"),
+      `${String(steps).padStart(3, "0")} ${seconds}s ${[what, ...a].join(" ")} | ${pathOf(page)}${wrong === "" ? "" : ` | ${wrong}`}\n`,
+    );
+    return wrong === "" ? `${pathOf(page)}  (picture: screen.png)` : wrong;
+  };
+
+  // The window is signed in, so only who has the desk can work it.
+  const key = randomBytes(16).toString("hex");
+  await new Promise<void>((over) => {
+    let last = Promise.resolve();
+    const server = createServer((q, r) => {
+      if (q.url !== `/${key}`) {
+        r.writeHead(404).end();
+        return;
+      }
+      let body = "";
+      q.on("data", (piece: Buffer) => {
+        body += piece.toString();
+      });
+      q.on("end", () => {
+        const [what = "look", ...a] = JSON.parse(body) as string[];
+        if (what === "bye") {
+          r.end("The window is closed.");
+          server.close();
+          over();
+          return;
+        }
+        // One at a time, in the order they're asked.
+        last = last.then(async () => {
+          r.end(await step(what, a));
+        });
+      });
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const at = server.address();
+      const port = typeof at === "object" && at !== null ? at.port : 0;
+      writeFileSync(
+        join(desk, "window"),
+        `http://127.0.0.1:${String(port)}/${key}`,
+        { mode: 0o600 },
+      );
+      copyFileSync(
+        join(import.meta.dirname, "newcomer-hand.ts"),
+        join(desk, "b.ts"),
+      );
+      void step("look", []).then((said) => {
+        console.log(`the window is open: ${said}`);
+        console.log(`give them ${desk}`);
+      });
+    });
+  });
+  check("the newcomer's window was used", steps > 1, { steps });
+}
