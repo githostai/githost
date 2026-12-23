@@ -3373,6 +3373,19 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  ...(["GET", "DELETE"] as const).map((method) => ({
+    method,
+    route: "/api/v3/agents/:owner/:name/repositories/all",
+    name: "an owner asks for, or takes away, an agent's role on every repository",
+    exact: false,
+    async run() {
+      const w = fakeWorld({ tenant: () => ({ status: 200, body: null }) });
+      await call(w, method, "/api/v3/agents/acceptance/w/repositories/all", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      return w;
+    },
+  })),
   {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/may_start",

@@ -574,3 +574,57 @@ export async function takeRepositoryAway(
   });
   return "done";
 }
+
+/** Agent `login`'s home, and the credential to ask it with: its owner's Tenant holds its role on every repository. */
+const homeOf = async (
+  s: Services,
+  login: string,
+  on: string | null,
+): Promise<{
+  readonly tenant: Tenant.DomainAccess;
+  readonly home: Tenant.Ref;
+  readonly id: number;
+}> => {
+  const agent = await agentNamed(s, login);
+  return {
+    tenant: {
+      TenantDomain: (await s.env()).TenantDomain,
+      token: on ?? undefined,
+    },
+    home: { tenantId: agent.ownerId },
+    id: agent.id,
+  };
+};
+
+/**
+ * Agent `login`'s role on every repository of its owner's, and which agents below it lose what with it
+ * (githost#906), for the question before it's taken away. Null for a viewer who may not take it. In subrequests: its login (1), its home (1).
+ */
+export async function everywhereOf(
+  s: Services,
+  login: string,
+): Promise<Tenant.Reach.LosingAnswer | null> {
+  try {
+    return await s.withSeal(async (on) => {
+      const { tenant, home, id } = await homeOf(s, login, on);
+      s.budget.spend("tenant agents losing");
+      return await Tenant.getLosing(tenant, home, id, null);
+    });
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return null;
+    throw e;
+  }
+}
+
+/** That role taken away, and what it gave the agents below. In subrequests: its login (1), its home (1). */
+export async function takeEverywhereAway(
+  s: Services,
+  login: string,
+): Promise<void> {
+  await s.withSeal(async (on) => {
+    const { tenant, home, id } = await homeOf(s, login, on);
+    s.budget.spend("tenant delete agent all");
+    await Tenant.deleteAgentAll(tenant, home, id);
+  });
+}

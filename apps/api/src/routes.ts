@@ -6690,6 +6690,24 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     summary:
       "{repositories: [\"owner/name\"] or \"all\", role?}: one owner's repositories given to an agent that's made (githost#648), at write unless said, each checked on its owner's side on the caller's seal, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /repositories (1). 200 {login, id, role, not_given}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
   },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The agent's role on every repository of its owner's, and which agents below it lose what if it's taken away (githost#906; ?after=): the owner (1), the agent (1), the owner's Tenant (1), which answers whoever may take it away. {login, id, role, given_at, loses: {agents: [{login, id, role, repositories}], next, complete}}.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/agents/:owner/:name/repositories/all",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "That role taken away, with what it gave the agents below; those on repositories one by one stay: the owner (1), the agent (1), the owner's Tenant (1), which decides who may: the person, an owner of the organization, or an agent above it. 204.",
+  },
 ];
 
 /** A running job's calls home (runner/runner-ops.ts) and a registered runner's (runner-protocol.ts). */

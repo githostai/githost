@@ -955,7 +955,10 @@ describe("a role on every repository, seen and taken away (#906)", () => {
       expect(await role(THIRD, R1), when).toBe(null);
       if (when === "at once") await drain();
     }
-    expect(await losing(await owner(), MAKER)).toBe(null);
+    expect(await losing(await owner(), MAKER)).toMatchObject({
+      role: null,
+      agents: [],
+    });
   });
 
   it("lowered, lowers nobody where the agent has a role of its own", async () => {

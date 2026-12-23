@@ -16,7 +16,8 @@
 // - `POST /api/v3/agents/:owner/:name/revoke` and `/restore`: at the agent's Account object, on the
 //   caller's seal; a restore answers a new token, once.
 // - `GET` and `PUT /api/v3/agents/:owner/:name/may_start`: whether the agent starts agents, and on what, read
-//   and set there too. `POST /api/v3/agents/:owner/:name/repositories`: a role on repositories, given to it.
+//   and set there too. `POST /api/v3/agents/:owner/:name/repositories`: a role on repositories, given to it. `GET` and
+//   `DELETE …/repositories/all`: its role on every one, and who below loses what with it, read and taken away (#906).
 //
 // Subrequests: the caller (CALLER_CALLS), then at most 5 (routes.ts has each).
 import {
@@ -51,6 +52,7 @@ import {
   namedByIds,
   reposByIds,
 } from "@githost/directory/read";
+import * as TenantClient from "@githost/repo/tenant";
 import { simpleUser } from "@githost/github-shapes/users";
 import type { Given } from "@githost/lib/agent-roles";
 import { HttpError } from "@githost/lib/http-error";
@@ -523,14 +525,15 @@ async function agentNamed(
   seal: string,
   owner: string,
   name: string,
-): Promise<Agents.Key> {
+): Promise<Agents.Key & { readonly ownerId: number }> {
   const o = await accountByLogin(call.directory, owner);
   if (o === undefined) throw notFound();
-  return await resolveAgent(
+  const key = await resolveAgent(
     { AccountDomain: call.env.AccountDomain, token: seal },
     { accountId: o.id },
     name,
   );
+  return { ...key, ownerId: o.id };
 }
 
 /**
@@ -624,6 +627,63 @@ async function postAgentRepositories(
         ? notGiven
         : notGiven.map((id) => repositories[ids.indexOf(id)] ?? String(id)),
   });
+}
+
+/**
+ * @route GET /api/v3/agents/:owner/:name/repositories/all
+ * The agent's role on every repository of its owner's, and what taking it away would take from the agents below it
+ * (githost#906): a page of them, `?after=` from `next`. `role` is null, and nobody loses anything, where it has
+ * none. For whoever may take it away, which its owner's Tenant decides.
+ */
+async function getAgentEverywhere(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const caller = await signedIn(call, READ_METER);
+  const agent = await agentNamed(call, caller.seal, owner, name);
+  const all = await TenantClient.getLosing(
+    { TenantDomain: call.env.TenantDomain, token: caller.seal },
+    { tenantId: agent.ownerId },
+    agent.accountId,
+    new URL(call.request.url).searchParams.get("after"),
+  );
+  return json({
+    login: agent.login,
+    id: agent.accountId,
+    role: all.role,
+    given_at: all.givenAt === null ? null : new Date(all.givenAt).toISOString(),
+    loses: {
+      agents: all.agents.map((a) => ({
+        login: a.login,
+        id: a.accountId,
+        role: a.role,
+        repositories: a.repositories,
+      })),
+      next: all.next,
+      complete: all.known,
+    },
+  });
+}
+
+/**
+ * @route DELETE /api/v3/agents/:owner/:name/repositories/all
+ * Its role on every repository of its owner's taken away, and what that gave the agents below it (githost#906). It
+ * keeps the roles it has on repositories one by one. 204, where it had none too.
+ */
+async function deleteAgentEverywhere(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const caller = await signedIn(call);
+  const agent = await agentNamed(call, caller.seal, owner, name);
+  await TenantClient.deleteAgentAll(
+    { TenantDomain: call.env.TenantDomain, token: caller.seal },
+    { tenantId: agent.ownerId },
+    agent.accountId,
+  );
+  return new Response(null, { status: 204 });
 }
 
 /**
@@ -761,6 +821,8 @@ async function postAdopt(
 export {
   deleteAdminUser,
   getAgentStarts,
+  deleteAgentEverywhere,
+  getAgentEverywhere,
   postAgentRepositories,
   putAgentStarts,
   postAdminOrganization,

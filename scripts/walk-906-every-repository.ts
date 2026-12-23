@@ -1,0 +1,120 @@
+// Taking away an agent's role on every repository from its page (githost/githost#906), for
+// `node scripts/look.ts --walk scripts/walk-906-every-repository.ts /agents`, signed in as mara: her agent sweeper, with
+// Admin on every repository and Write in one by name, and helper below it, with Write in that one and in another. The
+// question names helper; once pressed, sweeper works only where it was added by name, and so does helper.
+// Only made-up people and repositories.
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  page.setDefaultTimeout(45_000);
+  const send = async (
+    method: string,
+    path: string,
+    body?: unknown,
+    token = seed.token,
+  ): Promise<unknown> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${method} ${path}: ${String(r.status)} ${t}`);
+    return t === "" ? null : JSON.parse(t);
+  };
+  const main = async (): Promise<string> =>
+    (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  const four = async (name: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.locator("#may-h").scrollIntoViewIfNeeded();
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+        const over = await page.evaluate(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, Number(over) <= 0, over);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  for (const name of ["tide-log", "tide-map"])
+    await send("POST", "/api/v3/user/repos", { name, private: true });
+  const made = await send("POST", "/api/v3/user/agents", {
+    name: "sweeper",
+    repositories: "all",
+    role: "admin",
+  });
+  const token =
+    typeof made === "object" && made !== null && "token" in made
+      ? String(made.token)
+      : "";
+  await send(
+    "POST",
+    "/api/v3/user/agents",
+    { name: "helper", repositories: ["mara/tide-map"], role: "write" },
+    token,
+  );
+  const give = (agent: string, repo: string): Promise<unknown> =>
+    send(
+      "PUT",
+      `/api/v3/repos/mara/${repo}/collaborators/${encodeURIComponent(`mara/${agent}`)}`,
+      { permission: "push" },
+    );
+  await give("sweeper", "tide-log");
+  await give("helper", "tide-log");
+
+  await page.goto(`${base}/agents/mara/sweeper`);
+  const away = page.getByRole("link", {
+    name: "Take away… sweeper's role on every repository",
+  });
+  check("its page offers it", (await away.count()) === 1, await main());
+  await four("offered");
+  await away.click();
+  await page.waitForLoadState("load");
+  const asked = await main();
+  check(
+    "the question names who loses what",
+    /Take away sweeper's role on every repository\?.*helper loses its role in 1 repository\./.test(
+      asked,
+    ),
+    asked.slice(0, 1500),
+  );
+  await four("question");
+  await page
+    .getByRole("button", { name: "Take its role on every repository away" })
+    .click();
+  await page.waitForLoadState("load");
+  const after = await main();
+  check(
+    "it says what's so now",
+    /sweeper has no role on every repository now\./.test(after),
+    after.slice(0, 1500),
+  );
+  check(
+    "it isn't offered again",
+    (await page
+      .getByRole("link", { name: /role on every repository/ })
+      .count()) === 0,
+  );
+  await four("taken");
+  for (const [repo, may] of [
+    ["tide-log", true],
+    ["tide-map", false],
+  ] as const) {
+    const r = await fetch(`${base}/api/v3/repos/mara/${repo}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    check(
+      `sweeper ${may ? "still reads" : "can't read"} ${repo}`,
+      r.ok === may,
+      r.status,
+    );
+  }
+}

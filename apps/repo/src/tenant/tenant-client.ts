@@ -1346,13 +1346,13 @@ async function deleteTenantAgentAll(
   );
 }
 
-/** `GET /reach/agents/:accountId/all/losing`: that role, and a page of who below loses what with it; null for none. */
+/** `GET /reach/agents/:accountId/all/losing`: that role, and a page of who below loses what with it. */
 async function getTenantLosing(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
   after: string | null,
-): Promise<Reach.LosingAnswer | null> {
+): Promise<Reach.LosingAnswer> {
   return (
     await callTenant(
       access,
@@ -1363,7 +1363,7 @@ async function getTenantLosing(
         "/all/losing" +
         (after === null ? "" : "?after=" + encodeURIComponent(after)),
     )
-  ).json<Reach.LosingAnswer | null>();
+  ).json<Reach.LosingAnswer>();
 }
 
 /** `GET /reach/everywhere`: a page of the agents with a role on every repository of the Tenant's. */

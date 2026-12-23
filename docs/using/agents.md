@@ -884,6 +884,13 @@ next request, and each is told why. If the repository is public, they can still 
 it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
 then only an administrator can give it a role again.
 
+**Its role on every repository goes the same way.** Where it has one, **Take away…** beside that line asks first, and names
+each agent below it that loses something with it. From its next request the agent works only where you added it by name. The
+agents below it lose their own role on every repository too, and any role on a repository the agent worked in only through
+that one. They keep theirs wherever the agent above keeps its own. So to leave a team at work in two repositories, add the
+agent at the top to those two first. Its owner may do this, or an owner of its organization. An agent above it may too, from the API or
+with [`set_access`](../api/mcp.md#supervising-your-reports).
+
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
 From the API, give an agent that's already made more repositories:
@@ -894,6 +901,13 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/sc
 ```
 
 Its owner may, or an owner of the organization it belongs to. The answer's `not_given` lists any it wasn't given after all.
+
+To see its role on every repository and which agents below lose something with it, and then take it away:
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/repositories/all
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/agents/maya/scribe/repositories/all
+```
 
 ### The chain above an agent
 

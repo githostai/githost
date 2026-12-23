@@ -2027,13 +2027,14 @@ const setAccess: Tool = {
   name: "set_access",
   title: "Set what an agent may do",
   description:
-    "Set what an agent below you may do. With `repository`, its `role` there: at most your own, and null takes the role away, from every agent it made too. An administrator raises a role it has already, or gives back one that was taken away. Or whether it may start agents and on what: `may_start`, `models` and `max_effort`, within your own; what you leave out stays, and the agents it made keep theirs. You may give both in one call.",
+    'Set what an agent below you may do. With `repository`, its `role` there: at most your own, and null takes the role away, from every agent it made too. An administrator raises a role it has already, or gives back one that was taken away. `repository: "all"` with a null `role` takes away its role on every repository of its owner\'s: it keeps those it was given one by one, and `also_lost` names the agents below it that lost theirs. Or whether it may start agents and on what: `may_start`, `models` and `max_effort`, within your own; what you leave out stays, and the agents it made keep theirs. You may give both in one call.',
   inputSchema: object(
     {
       agent: AGENT,
       repository: {
         type: "string",
-        description: 'The repository its `role` is on, "owner/name".',
+        description:
+          'The repository its `role` is on, "owner/name"; or "all", with a null `role`, for its role on every one.',
       },
       role: {
         type: ["string", "null"],
@@ -2052,7 +2053,8 @@ const setAccess: Tool = {
   annotations: { title: "Set what an agent may do", ...IDEMPOTENT_WRITE },
   purpose: "agents",
   otherPurposes: ["access"],
-  // The directory read for the agent and one for the repository, its role, and what it may start.
+  // The directory read for the agent and one for the repository, its role, and what it may start; or, for "all", who
+  // below loses theirs in place of the repository's.
   bound: 4,
   write: true,
   async handler(a, ctx) {
@@ -2063,8 +2065,14 @@ const setAccess: Tool = {
       return badArguments("role is one of " + ROLES.join(", ") + ", or null");
     const [ownerName, name, more] =
       typeof repository === "string" ? repository.split("/") : [];
+    const everywhere = repository === "all";
+    if (everywhere && role !== null)
+      return badArguments(
+        'with repository "all", role is null: only a person gives a role on every repository',
+      );
     if (
       repository !== undefined &&
+      !everywhere &&
       (ownerName === undefined || name === undefined || more !== undefined)
     )
       return badArguments('repository is "owner/name"');
@@ -2083,7 +2091,44 @@ const setAccess: Tool = {
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const done: string[] = [];
-    if (role !== undefined && ownerName !== undefined && name !== undefined) {
+    let lost: TenantClient.Reach.LosingAnswer | null = null;
+    if (everywhere) {
+      const home = { tenantId: report.owner };
+      const tenant = (token: string) => ({
+        TenantDomain: ctx.bindings.TenantDomain,
+        token,
+      });
+      // Before it's taken: afterward nothing says who had what.
+      lost = await ctx.call(
+        "repo",
+        (token) => TenantClient.getLosing(tenant(token), home, report.id, null),
+        "access",
+      );
+      if (lost.role !== null)
+        await ctx.call(
+          "repo",
+          (token) =>
+            TenantClient.deleteAgentAll(tenant(token), home, report.id),
+          "access",
+        );
+      done.push(
+        lost.role === null
+          ? "it had no role on every repository, so nothing changed"
+          : "took away its role on every repository" +
+              (lost.agents.length === 0
+                ? ""
+                : ", and what " +
+                  lost.agents
+                    .map((l) => l.login ?? String(l.accountId))
+                    .join(", ") +
+                  (lost.next === null ? "" : " and others") +
+                  " had by it"),
+      );
+    } else if (
+      role !== undefined &&
+      ownerName !== undefined &&
+      name !== undefined
+    ) {
       const { repo } = await repoAndLogins(ctx.directory, ownerName, name, []);
       // As its owner's Tenant answers one the caller can't see.
       if (repo === undefined)
@@ -2128,6 +2173,16 @@ const setAccess: Tool = {
       {
         agent: report.login,
         ...(role === undefined ? {} : { repository, role }),
+        ...(lost === null
+          ? {}
+          : {
+              also_lost: lost.agents.map((l) => ({
+                agent: l.login ?? String(l.accountId),
+                role: l.role,
+                repositories: l.repositories,
+              })),
+              also_lost_more: lost.next !== null || !lost.known,
+            }),
         ...(now === null ? {} : startsOut(now)),
       },
       report.login + ": " + done.join(", and ") + ".",

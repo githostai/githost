@@ -35,6 +35,8 @@ export interface RolesRead {
 
 /** What the page shows; null for no section. */
 export interface MayDo {
+  /** Its role on every repository of its owner's; null for none, or where the viewer isn't shown it. */
+  readonly every: Role | null;
   readonly works: MayPart | null;
   /** Whether it makes and starts agents. */
   readonly starts: (MayPart & { readonly may: boolean }) | null;
@@ -163,6 +165,7 @@ export function mayDo(
       ? startsOnWords({ models: starts.models, effortMax: starts.effort })
       : null;
   return {
+    every: roles?.every ?? null,
     works: roles === null ? null : works(roles, owner),
     starts:
       starts === null
@@ -177,4 +180,19 @@ export function mayDo(
             limits: on === null ? [] : [said(on.replace(/\.$/, ""))],
           },
   };
+}
+
+/** What an agent below loses when one above it no longer has a role on every repository: "Write on every repository". */
+export function losesWords(loser: {
+  readonly role: Role | null;
+  readonly repositories: number;
+}): string {
+  const { role, repositories: n } = loser;
+  const own =
+    n === 0
+      ? ""
+      : `its role in ${n >= 100 ? "100 or more repositories" : n === 1 ? "1 repository" : `${String(n)} repositories`}`;
+  if (role === null) return own;
+  const every = `${role.charAt(0).toUpperCase()}${role.slice(1)} on every repository`;
+  return own === "" ? every : `${every}, and ${own}`;
 }

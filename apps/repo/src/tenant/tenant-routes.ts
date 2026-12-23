@@ -1085,7 +1085,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "Before that DELETE, for whoever may make it: {role, givenAt, agents: [{accountId, login, role, repositories}], next, known}, a page (?after=) of the agents below that lose what they have with it, or null where it has none. The directory once, as there.",
+      "Before that DELETE, for whoever may make it: {role, givenAt, agents: [{accountId, login, role, repositories}], next, known}, a page (?after=) of the agents below that lose what they have with it; `role` null where it has none. The directory once, as there.",
     // 50 agents, each a seek in two indexes, its "all of" row, its name, and its rows until 100 go.
     rows: { read: 11_000, written: 0 },
   },

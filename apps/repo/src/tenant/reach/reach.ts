@@ -808,8 +808,9 @@ interface Loser {
 
 /** `GET /reach/agents/:accountId/all/losing`: an agent's "all of" here, and who below loses what with it. */
 interface LosingAnswer {
-  readonly role: Role;
-  readonly givenAt: number;
+  /** Null, as `givenAt`, where it has none: then nobody loses anything. */
+  readonly role: Role | null;
+  readonly givenAt: number | null;
   readonly agents: readonly Loser[];
   /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
   readonly next: string | null;

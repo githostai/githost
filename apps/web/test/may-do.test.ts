@@ -5,6 +5,7 @@ import type { Starts } from "@githost/auth/agents";
 import {
   ADD_ROLES,
   addRole,
+  losesWords,
   MAY_REPOS,
   mayDo,
   nowHas,
@@ -25,6 +26,25 @@ void test("Add a repository… gives write, triage or read, and no other role a 
     nowHas("wren", "read", ["a/b", "a/c", "a/d"]),
     "wren now has Read in a/b, a/c and a/d",
   );
+});
+
+void test("what an agent below loses is its role on every repository, those one by one, or both (#906)", () => {
+  assert.deepEqual(
+    [
+      losesWords({ role: "write", repositories: 0 }),
+      losesWords({ role: null, repositories: 1 }),
+      losesWords({ role: "admin", repositories: 3 }),
+      losesWords({ role: null, repositories: 100 }),
+    ],
+    [
+      "Write on every repository",
+      "its role in 1 repository",
+      "Admin on every repository, and its role in 3 repositories",
+      "its role in 100 or more repositories",
+    ],
+  );
+  assert.equal(mayDo({ ...none, every: "admin" }, null, "ada")?.every, "admin");
+  assert.equal(mayDo(none, null, "ada")?.every, null);
 });
 
 const none: RolesRead = { every: null, rows: [], more: false };

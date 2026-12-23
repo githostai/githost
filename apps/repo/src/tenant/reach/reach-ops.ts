@@ -3127,20 +3127,21 @@ const LOSING_COUNTED = 100;
 
 /**
  * `GET /reach/agents/:accountId/all/losing`: before "all of" is taken from an agent, who below it loses what
- * (removeAgentAll), for whoever may take it (githost#906). Null where it has none. A page looks at LOSING_PAGE
+ * (removeAgentAll), for whoever may take it (githost#906). A page looks at LOSING_PAGE
  * agents and leaves out those that lose nothing, so one can be short, or empty, with more after it.
  */
 async function losing(
   access: Tenant.ContextAccess,
   accountId: number,
   after: string | null,
-): Promise<LosingAnswer | null> {
+): Promise<LosingAnswer> {
   const { context } = access;
   const { sql } = context;
   const path = await allPath(context, accountId);
   requireMayTakeAll(access, accountId, path);
   const all = AccessSetSql.selectAgentAll(sql, accountId);
-  if (all === undefined) return null;
+  if (all === undefined)
+    return { role: null, givenAt: null, agents: [], next: null, known: true };
   const known = AccessSetSql.pathless(sql, 0, 1).length === 0;
   const answer = { role: all.role, givenAt: all.givenAt };
   if (path === null) return { ...answer, agents: [], next: null, known: false };

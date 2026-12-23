@@ -413,6 +413,51 @@ describe("managing an organization's agents", () => {
       expect((await give(wrong)).status, JSON.stringify(wrong)).toBe(422);
   });
 
+  it("says who below loses what with an agent's role on every repository, and takes it away (#906)", async () => {
+    let losing: unknown = {
+      role: "admin",
+      givenAt: 0,
+      agents: [
+        { accountId: 9, login: "acceptance/x", role: null, repositories: 2 },
+      ],
+      next: null,
+      known: true,
+    };
+    const w = fakeWorld({
+      tenant: (s) =>
+        s.method === "DELETE"
+          ? { status: 204, body: null }
+          : { status: 200, body: losing },
+    });
+    const all = (method: string) =>
+      call(w, method, "/api/v3/agents/acceptance/w/repositories/all", {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+    expect((await all("GET")).body).toMatchObject({
+      role: "admin",
+      given_at: "1970-01-01T00:00:00.000Z",
+      loses: {
+        agents: [{ login: "acceptance/x", id: 9, role: null, repositories: 2 }],
+        next: null,
+        complete: true,
+      },
+    });
+    losing = {
+      role: null,
+      givenAt: null,
+      agents: [],
+      next: null,
+      known: true,
+    };
+    expect((await all("GET")).body).toMatchObject({
+      role: null,
+      given_at: null,
+      loses: { agents: [], next: null, complete: true },
+    });
+    expect((await all("DELETE")).status).toBe(204);
+    expect((await all("POST")).status).toBe(405);
+  });
+
   it("goes to auth on a fine-grained token with agents: write, which restores and retires nothing; any other is refused here", async () => {
     const w = fakeWorld();
     const status = async (as: "manager" | "wide", path: string) =>

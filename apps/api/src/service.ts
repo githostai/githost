@@ -714,6 +714,17 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
   )
     return await post(() => PrincipalsOps.postAgentRepositories(call, b, c));
   if (
+    s.length === 5 &&
+    a === "agents" &&
+    b !== undefined &&
+    c !== undefined &&
+    act === "repositories" &&
+    s[4] === "all"
+  )
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteAgentEverywhere(call, b, c)
+      : await get(() => PrincipalsOps.getAgentEverywhere(call, b, c));
+  if (
     s.length === 4 &&
     a === "agents" &&
     b !== undefined &&
