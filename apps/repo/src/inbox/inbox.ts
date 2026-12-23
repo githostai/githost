@@ -575,10 +575,11 @@ interface QuestionAnsweredBody {
 
 /**
  * Whether the plugin that asked hears that there's an answer: `now`, on the wait it has open; `next`, as
- * its next wait opens, which may be any moment; or `nobody`, when it has gone.
+ * its next wait opens, which may be any moment; `nobody`, when it has gone; or `unknown`, where the Inbox restarted and
+ * hasn't heard from it since: it may be either.
  */
 interface QuestionAnsweredAnswer {
-  readonly hears: "now" | "next" | "nobody";
+  readonly hears: "now" | "next" | "nobody" | "unknown";
 }
 
 type ChannelFrame =
