@@ -2063,7 +2063,7 @@ function refuseBringing(why: NotBrought): never {
       return refuse(
         403,
         "writers-cannot-bring",
-        "This organization doesn't let people bring their own agents to its private repositories: ask an administrator to give this one a role",
+        "This organization doesn't let people bring their own agents to its private or internal repositories: ask an administrator to give this one a role",
       );
     case "removed":
       return refuse(
