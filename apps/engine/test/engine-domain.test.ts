@@ -32,6 +32,7 @@ import {
   type GrantScope,
   type Purpose,
   rootsDigest,
+  type TokensRule,
 } from "../src/engine.ts";
 import { scopeDigest } from "../src/grants.ts";
 
@@ -1701,6 +1702,72 @@ void describe("engine clients", () => {
     ]);
     const other = await call("r999999/00000000-0000-4000-8000-000000000001");
     await assertGrantRefused(other);
+    await r2.delete(`tmp/imports/${object}`);
+  });
+
+  void it("answers which githost tokens an import holds: refused and nothing stored, or let in where its importer took a bypass", async () => {
+    const r2 = await mf.getR2Bucket("packs", "githost-engine");
+    // Made up as the test runs: a token's shape, and no real one.
+    const token = `ghp_${"I".repeat(43)}.1.101`;
+    const hash = createHash("sha256").update(token).digest("hex");
+    const repo = join(tmp, "leaky");
+    git(tmp, "init", "-q", "-b", "main", repo);
+    writeFileSync(join(repo, "env.txt"), `GITHOST_TOKEN=${token}\n`);
+    git(repo, "add", "env.txt");
+    git(repo, "commit", "-q", "-m", "settings");
+    const bundle = join(tmp, "leaky.bundle");
+    git(repo, "bundle", "create", bundle, "main");
+    const main = git(repo, "rev-parse", "main");
+    const object = `${REPO}/00000000-0000-4000-8000-000000000589`;
+    await r2.put(`tmp/imports/${object}`, readFileSync(bundle));
+    const scope: GrantScope = { read: [REPO], keys: [], forget: [] };
+    const call = async (key: string, tokens: TokensRule) => {
+      const res = await client("importPack", {
+        grant: await grant("push", scope, REPO),
+        scope,
+        objects: 0,
+        bytes: 0,
+        object,
+        key,
+        tips: [],
+        updates: null,
+        current: [],
+        head: null,
+        pathGrant: null,
+        tokens,
+      });
+      assert.equal(res.status, 200, await res.clone().text());
+      return record(await res.json());
+    };
+    const found = [
+      {
+        account: 101,
+        hash,
+        object: git(repo, "rev-parse", "main:env.txt"),
+        commit: main,
+        path: "env.txt",
+        line: 1,
+      },
+    ];
+    const key = `${REPO}/1700000000589-0000-import.pack`;
+    const refused = await call(key, { allow: [], report: false });
+    assert.equal(refused.stored, false);
+    assert.equal(typeof refused.error, "string");
+    assert.deepEqual(refused.tokens, found);
+    assert.ok(!JSON.stringify(refused).includes("I".repeat(43)));
+    assert.equal(await r2.head(`packs/${key}`), null);
+    // Let in, by a bypass or with push protection off, they're still answered, so they're still ended.
+    for (const [n, rule] of [
+      { allow: [hash], report: false },
+      { allow: [], report: true },
+    ].entries()) {
+      const at = `${REPO}/170000000059${String(n)}-0000-import.pack`;
+      const letIn = await call(at, rule);
+      assert.equal(letIn.error, null);
+      assert.deepEqual(letIn.tokens, found);
+      assert.deepEqual(letIn.refs, [{ ref: "refs/heads/main", oid: main }]);
+      await r2.delete(`packs/${at}`);
+    }
     await r2.delete(`tmp/imports/${object}`);
   });
 

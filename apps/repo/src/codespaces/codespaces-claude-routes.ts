@@ -14,7 +14,7 @@ const CODESPACES_CLAUDE_ROUTES: readonly Route[] = [
     accepts: API,
     subrequests: 0,
     summary:
-      "CodespacesClaude.RuntimeAsk: this level's CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, of those chosen for that agent, as its box: CodespacesClaude.Runtime.",
+      "CodespacesClaude.RuntimeAsk: this level's CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, of those chosen for that agent and for where it works (`at`), as its box: CodespacesClaude.Runtime.",
     // Rows: 1 R / 0 W at either size (codespaces-rows.test.ts), and a quarter more.
     rows: { read: 5, written: 0 },
   },

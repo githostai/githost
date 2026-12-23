@@ -218,5 +218,33 @@ function shownOf(
   };
 }
 
-export { NEXT, looksAgainAt, shownOf, standsOf };
+/** Something written to the agent, as its page's stream has it (profile.ts StreamEntry). */
+interface Written {
+  readonly from: string;
+  readonly text: string;
+  readonly heard: { readonly at: number } | null;
+}
+
+/**
+ * The newest thing `reader` wrote that the agent had read when it asked, so it may be why. One written since, or not
+ * read yet, can't be, and would be a false reason to say yes.
+ */
+function readBefore(
+  notes: readonly Written[],
+  reader: string,
+  askedAt: number,
+): string | null {
+  let last: { at: number; text: string } | null = null;
+  for (const { from, text, heard } of notes)
+    if (
+      from === reader &&
+      heard !== null &&
+      heard.at <= askedAt &&
+      (last === null || heard.at > last.at)
+    )
+      last = { at: heard.at, text };
+  return last === null ? null : last.text;
+}
+
+export { NEXT, looksAgainAt, readBefore, shownOf, standsOf };
 export type { Asked, AskedToRun, AnsweredBy, Stands };

@@ -1357,9 +1357,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "usage")],
     subrequests: 0,
     summary:
-      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. Auth says who may read it, with its budget.",
+      "What an agent used besides model calls, {machineMs, ciSeconds, own, countedSince}: ?over=budget, everyone spending from its budget; ?over=self, itself, out of the budget it spends from. `own` is the part of it that's its own. Its machine's stretch so far is in both. With ?spent_since=, a quarter hour's start in the days kept, `below` is what the agents below it spent since then. Auth says who may read it, with its budget.",
     // Its budget's total and its own, each by key, its running machine by index and, for its own, the agents above it by id.
-    rows: { read: 25, written: 0 },
+    // What those below it spent, and since when that's counted: a row each.
+    rows: { read: 27, written: 0 },
   },
   {
     aspect: "usage",
@@ -2265,10 +2266,11 @@ const TENANT_ROUTES: readonly Route[] = [
       service(["api"], "codespaces-start"),
       service(["auth"], "repo-stands"),
       service(["auth"], "session"),
+      service(["auth"], "codespaces-claude"),
     ],
     subrequests: 0,
     summary:
-      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628); and as it starts with no repository named, which one to clone (githost#938).",
+      "Where the agent the claim is for may write, as its home knows it (?among=<ids>, at most 200): Views.Writes. As it starts without a repository of its goal's, api then asks each repository named, which decides (githost#755). And to auth, as a repository it has a role on is deleted: whether it has another to work in (githost#628); and as it starts with no repository named, which one to clone (githost#938); and as it picks where one starts, which it works in (works-in.ts).",
     rows: { read: 2000, written: 0 },
   },
   {

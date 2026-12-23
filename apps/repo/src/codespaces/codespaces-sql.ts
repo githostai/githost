@@ -613,7 +613,7 @@ function addSelectedAgent(
 
 /** Whether `agentId` uses the secret: it's for all of the person's agents, or given to this one. */
 function usesSecret(sql: SqlStorage, name: string, agentId: number): boolean {
-  return selectBoxFor(sql, name, agentId)?.chosen === true;
+  return selectBoxFor(sql, name, agentId, null)?.chosen === true;
 }
 
 /**
@@ -664,24 +664,41 @@ function selectBox(sql: SqlStorage, name: string): string | undefined {
   return row?.box;
 }
 
-/** One secret's box, where it may go, and whether `agentId` is among the agents it's for (an organization's is for all). */
+/**
+ * One secret's box, where it may go, whether `agentId` is among the agents it's for (an organization's is for all), and
+ * whether it's for every repository (`everywhere`), or for `repo` (`here`), as selectForStart has it.
+ */
 function selectBoxFor(
   sql: SqlStorage,
   name: string,
   agentId: number,
+  repo: { readonly id: number; readonly private: boolean } | null,
 ):
   | {
       readonly box: string;
       readonly place: KeyPlace.Place | null;
       readonly chosen: boolean;
+      readonly everywhere: boolean;
+      readonly here: boolean;
     }
   | undefined {
   const [row] = sql
-    .exec<{ box: string; place: string | null; chosen: number }>(
+    .exec<{
+      box: string;
+      place: string | null;
+      chosen: number;
+      everywhere: number;
+      here: number;
+    }>(
       `SELECT box, place, (s.agents = 'all' OR EXISTS (
-         SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?)) AS chosen
+         SELECT 1 FROM codespaces_agent_givings a WHERE a.name = s.name AND a.agent_id = ?)) AS chosen,
+         s.visibility = 'all' AS everywhere,
+         (s.visibility = 'all' OR (s.visibility = 'private' AND ?) OR (s.visibility = 'selected' AND EXISTS (
+           SELECT 1 FROM codespaces_selected c WHERE c.name = s.name AND c.repo_id = ?))) AS here
        FROM codespaces_secrets s WHERE s.name = ?`,
       agentId,
+      repo?.private === true ? 1 : 0,
+      repo?.id ?? 0,
       name,
     )
     .toArray();
@@ -691,6 +708,8 @@ function selectBoxFor(
         box: row.box,
         place: placeOf(row.place),
         chosen: row.chosen === 1,
+        everywhere: row.everywhere === 1,
+        here: row.here === 1,
       };
 }
 

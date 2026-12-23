@@ -105,6 +105,10 @@ pub struct Ctx<'a> {
     pub digests_until: Option<Instant>,
 }
 
+fn counted<S: serde::Serializer>(files: &[String], s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_u64(files.len() as u64)
+}
+
 /// What happened to one repository.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Kept {
@@ -137,8 +141,9 @@ pub struct Kept {
     /// Why it failed, where somebody can do something about it (auth's codespace.ts CodespaceUnsavedFor).
     #[serde(skip)]
     pub because: Option<&'static str>,
-    /// The files left out for their size, or past the caps, as people read them.
-    #[serde(skip)]
+    /// The files left out for their size, or past the caps, as people read them. An answer says how many, and its
+    /// notes name the first few.
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "counted")]
     pub left_out: Vec<String>,
     /// Where such a clone's remote is, its credentials left out.
     #[serde(skip)]

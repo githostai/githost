@@ -1602,6 +1602,7 @@ const CALLS = {
       sessions: num1(params, "sessions"),
       ledger: num1(params, "ledger"),
       tokens: params.get("tokens") === "1",
+      spentSince: num1(params, "spent_since"),
     });
   },
   "GET /notice": (f: AnyFixture, sent: Sent[]) => {

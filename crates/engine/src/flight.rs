@@ -844,6 +844,16 @@ impl Drop for Counting {
     }
 }
 
+/// What `f` returns, and how far it said it was, as a flight's build on this thread would say it.
+#[cfg(test)]
+pub(crate) fn said_by<T>(f: impl FnOnce() -> T) -> (T, usize) {
+    let counter = Arc::default();
+    let counting = Counting::set(&counter);
+    let out = f();
+    drop(counting);
+    (out, counter.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 #[derive(Default)]
 struct FlightState {
     /// Admitted to the gate: its build has begun. Until then a joiner waits, so a flight turned
