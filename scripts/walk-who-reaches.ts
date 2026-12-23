@@ -63,6 +63,12 @@ export default async function walk(w: Walk): Promise<void> {
     new URL(page.url()).searchParams.get("main") === "1",
     page.url(),
   );
+  check(
+    "and its heading says how many",
+    /^\d+ can push to main$/.test(
+      await page.locator("main #direct-h").innerText(),
+    ),
+  );
   await four("collaborators-main");
   await open("/harbor/host/settings/access");
   await press(/^See them$/);

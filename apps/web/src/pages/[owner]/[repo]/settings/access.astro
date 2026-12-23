@@ -263,7 +263,7 @@ const FEW = 10;
 
     <section aria-labelledby="direct-h" class="set-sec">
       <div class="set-head">
-        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>Who can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
+        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>{view.writers === null ? "Who" : view.writers.ref} can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
         {total !== undefined && total > 0 && !some && <p class="set-count">{total === 1 ? "1 can reach it" : `${String(total)} can reach it`}</p>}
       </div>
       {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
