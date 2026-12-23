@@ -73,11 +73,13 @@ interface Props {
   waits: boolean;
   /** What the start that waits asked, said back so they see it was kept; null where it waits on a message or an assignment. */
   asked: { readonly goal: Goal | null; readonly message: string | null } | null;
+  /** Its organization's owners have heard that it waits. */
+  told: boolean;
   /** The agent's own page. */
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, asked, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, asked, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -140,7 +142,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div role="status" data-sf-now></div>
-    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} />}
+    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
     {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
       <div class="sf-asked">
         <h4>What {short} was asked</h4>
