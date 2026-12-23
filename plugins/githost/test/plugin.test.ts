@@ -557,6 +557,40 @@ void describe("the message", () => {
     ]);
   });
 
+  void test("a quote says when its author is your person, or can't write there, and nothing it doesn't know (githost#415)", () => {
+    const quote = (author: string, from?: string, mentions_you = false) => ({
+      kind: "comment",
+      author,
+      quote: "Hi.",
+      more: false,
+      mentions_you,
+      url: "https://git.example.com/acme/web/issues/12#issuecomment-1",
+      ...(from === undefined ? {} : { from }),
+    });
+    const d = parseDelivery({
+      delivery: {
+        id: "x",
+        lines: [
+          {
+            ...issue(12),
+            said: [
+              quote("maya", "your_person", true),
+              quote("passerby", "cannot_write"),
+              quote("bo", "something newer"),
+            ],
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.deepEqual(render(d).split("\n").slice(2), [
+      "  > maya (your person), naming you: Hi.",
+      "  > passerby (can't write here): Hi.",
+      "  > bo: Hi.",
+    ]);
+  });
+
   void test("one header naming the delivery, then one pointer per subject", () => {
     const text = render({ id: "abc", lines: [line], more: 2 });
     assert.equal(
