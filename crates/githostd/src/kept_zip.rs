@@ -306,7 +306,7 @@ fn loose(login: &str, workdir: &Path, out: &dyn Out) -> Res<Option<Left>> {
 fn note(login: &str, r: &Refused, beside: &Beside) -> String {
     let from = r.url.unwrap_or(r.repo);
     let mut s = format!(
-        "This is what {login} hadn't pushed to {from} when it was retired. githost couldn't save it there:\n\n  {}\n\n",
+        "This is what {login} hadn't pushed to {from} when it was retired. githost couldn't save all of it there:\n\n  {}\n\n",
         r.why
     );
     if !beside.changed.is_empty() {

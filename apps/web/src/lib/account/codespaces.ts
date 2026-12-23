@@ -76,6 +76,8 @@ export interface OwnCodespace {
   readonly saveFailed: boolean;
   /** Clones whose unpushed work githost can't save (a repository they can't push to, a remote elsewhere), by name. */
   readonly unkept: readonly string[];
+  /** Files too large to save with the rest: they're on its disk alone. */
+  readonly left: Codespace.Left | null;
   /** Its disk can't be saved now, so it stays up; null: it can, or it's down. */
   readonly unsaved: MachineUnsaved | null;
 }
@@ -101,6 +103,9 @@ export function onlyHere(c: OwnCodespace): string | null {
       ? "the work githost couldn't save to its repository"
       : "",
     c.unkept.length > 0 ? `what's in ${listed(c.unkept)}` : "",
+    c.left === null
+      ? ""
+      : `${c.left.files === 1 ? "a file" : "files"} too large to save (${Codespace.leftNames(c.left)})`,
   ].filter((p) => p !== "");
   return parts.length === 0 ? null : parts.join(", and ");
 }
@@ -172,6 +177,7 @@ async function shown(
       savedAs:
         c.savedAs === null ? null : c.savedAs.replace(/^refs\/heads\//, ""),
       saveFailed: c.save !== null && c.save.failed !== null,
+      left: c.save?.left ?? null,
       unkept: c.save?.unkept ?? [],
       neverRan:
         c.setup === null &&
