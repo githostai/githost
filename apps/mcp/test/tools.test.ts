@@ -5293,38 +5293,19 @@ describe("the merge tools", () => {
     expect(w.repoCalls().length).toBeLessThanOrEqual((tool?.bound ?? 0) + 1);
   });
 
-  it("cancel_merge turns auto-merge off, or takes the pull out of the merge queue", async () => {
+  it("cancel_merge stops it whichever way it waits: out of the merge queue, and auto-merge off", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const off = await callTool(w, w.accounts.person.token, "cancel_merge", {
       repo: "mona/kiosk",
       number: 7,
-      from: "auto",
     });
     expect(at(off.body, "result", "isError")).toBeUndefined();
     expect(
       w
         .repoCalls()
-        .filter((c) => c.path === "/pulls/7/auto-merge")
-        .map((c) => c.method),
-    ).toEqual(["DELETE"]);
-    const queue = await callTool(w, w.accounts.person.token, "cancel_merge", {
-      repo: "mona/kiosk",
-      number: 7,
-      from: "queue",
-    });
-    expect(at(queue.body, "result", "isError")).toBeUndefined();
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.path === "/pulls/7/queue")
-        .map((c) => c.method),
-    ).toEqual(["DELETE"]);
-    const neither = await callTool(w, w.accounts.person.token, "cancel_merge", {
-      repo: "mona/kiosk",
-      number: 7,
-      from: "everything",
-    });
-    expect(at(neither.body, "result", "isError")).toBe(true);
+        .filter((c) => c.method === "DELETE")
+        .map((c) => c.path),
+    ).toEqual(["/pulls/7/queue", "/pulls/7/auto-merge"]);
   });
 });
 
@@ -8275,6 +8256,7 @@ describe("report_usage", () => {
               input_tokens: 10,
               output_tokens: 20,
               cache_read_input_tokens: 30,
+              long_prompts: { output_tokens: 5, cache_read_input_tokens: 25 },
             },
           ],
         },
@@ -8301,6 +8283,13 @@ describe("report_usage", () => {
               cacheCreation: 0,
               cacheRead: 30,
               cacheCreation1h: 0,
+              long: {
+                input: 0,
+                output: 5,
+                cacheCreation: 0,
+                cacheRead: 25,
+                cacheCreation1h: 0,
+              },
             },
           ],
         },

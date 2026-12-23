@@ -83,6 +83,10 @@ async function ensureSending(storage: DurableObjectStorage): Promise<void> {
     await storage.setAlarm(now);
 }
 
+/** Whether its last try failed. */
+const failing = (sql: SqlStorage): boolean =>
+  ProjectsAuditSql.selectSendFailed(sql) > 0;
+
 /**
  * Send the oldest page of copies: true once every copy has arrived. A failure leaves them waiting,
  * with the next try set by the alarm.
@@ -157,7 +161,9 @@ const projectAuditMigrations: readonly Migration[] = [
 
 export {
   projectAuditMigrations as migrations,
+  RETRY_CAP_MS,
   act,
+  failing,
   creatorAdmin,
   ensureSending,
   sendCopies,

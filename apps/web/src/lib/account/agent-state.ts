@@ -614,7 +614,9 @@ export function agentState(f: AgentStateFacts): AgentState {
           ? restingAt
           : compact.state === "unheard"
             ? null
-            : compact.since,
+            : // At work, since this turn began, where its plugin said: not since its session last came up.
+              ((newest?.id === compact.session ? workingSince(newest) : null) ??
+              compact.since),
       live: true,
       ...(compact.state === "unheard" && compact.since !== null && !out
         ? { unheard: compact.since }

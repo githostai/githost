@@ -58,7 +58,9 @@ type RemovalPart =
   | "projects"
   | "agents"
   | "computers"
-  | "keys";
+  | "keys"
+  | "tenant"
+  | "name";
 
 /** How far a part is. */
 interface RemovalProgress {

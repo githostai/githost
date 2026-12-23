@@ -32,7 +32,6 @@ import {
 } from "./tool.ts";
 
 const MERGE_WHEN = ["now", "auto", "queue"] as const;
-const CANCEL_FROM = ["auto", "queue"] as const;
 const METHODS = ["merge", "squash", "rebase"] as const;
 
 /** A commit id: 40 hex digits (SHA-1) or 64 (SHA-256). */
@@ -223,17 +222,11 @@ const cancelMerge: Tool = {
   name: "cancel_merge",
   title: "Stop a pull request merging",
   description:
-    "Undoes merge_pull_request's waiting: `from: auto` (the default) turns auto-merge off; `from: queue` takes it out of the merge queue (the entries behind it are retested without it). Whoever turned it on or queued it, the author, or anyone who may merge into the base branch. Undoing what isn't on succeeds.",
+    "Undoes merge_pull_request's waiting, whichever way it waits: auto-merge goes off, and it leaves the merge queue (the entries behind it are retested without it). Whoever turned it on or queued it, the author, or anyone who may merge into the base branch. Undoing what isn't on succeeds.",
   inputSchema: object(
     {
       repo: S.repo,
       number: S.number,
-      from: {
-        type: "string",
-        enum: [...CANCEL_FROM],
-        description:
-          "What to take it out of: auto-merge (the default) or the merge queue.",
-      },
     },
     ["repo", "number"],
   ),
@@ -245,29 +238,27 @@ const cancelMerge: Tool = {
     openWorldHint: false,
   },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the disarm or the dequeue.
-  bound: 2,
+  // The directory batch, the dequeue and the disarm.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const r = repoName(a);
     if (typeof r === "string") return badArguments(r);
     const number = positive(a, "number");
     if (typeof number === "string") return badArguments(number);
-    const from =
-      a.from === undefined ? "auto" : CANCEL_FROM.find((f) => f === a.from);
-    if (from === undefined) return badArguments("from must be auto or queue");
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;
     const repoId = names.repo.id;
     await ctx.call("repo", (token) =>
-      from === "queue"
-        ? MergeQueueClient.dequeue(collab(ctx, token), repoId, number)
-        : MergeClient.disableAutoMerge(collab(ctx, token), repoId, number),
+      MergeQueueClient.dequeue(collab(ctx, token), repoId, number),
+    );
+    await ctx.call("repo", (token) =>
+      MergeClient.disableAutoMerge(collab(ctx, token), repoId, number),
     );
     return toolResult(
       false,
       { url: pageOf(ctx, names, number, true) },
-      from === "queue" ? "out of the merge queue" : "auto-merge off",
+      "it won't merge by itself: auto-merge is off, and it's in no merge queue",
     );
   },
 };

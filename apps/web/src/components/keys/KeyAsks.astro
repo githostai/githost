@@ -27,11 +27,12 @@ const { list, asks } = Astro.props;
         {asks.map((a) => (
           <li class="set-row">
             <div class="set-row-main ka-row">
-              <p class="ka-h">{a.agent === undefined ? "An agent that's gone" : <a href={agentPath(a.agent)}>{a.agent}</a>} asks for <code>{a.name}</code></p>
+              <p class="ka-h">{a.agent === undefined ? "An agent that's gone" : <a href={agentPath(a.agent)}>{a.agent}</a>} {a.gone ? "asked" : "asks"} for <code>{a.name}</code></p>
+              {a.gone && a.agent !== undefined && <p class="key-meta">{a.agent} is retired, so nobody is waiting for an answer.</p>}
               {a.why !== "" && <p class="key-about">“{a.why}”</p>}
-              <p class="key-meta">For {a.place.hosts.map((h, i) => <>{i > 0 && ", "}<code>{h}</code></>)}{a.usual !== null && !a.usualHosts && <> <span class="ka-off"><Icon name="alert" />Not {a.usual.service}'s address</span></>}{a.in?.kind === "repository" && <> · Working in {a.in.name}</>} · <Time at={a.askedAt} /></p>
+              <p class="key-meta">For {a.place.hosts.map((h, i) => <>{i > 0 && ", "}<code>{h}</code></>)}{a.usual !== null && !a.usualHosts && <> <span class="ka-off"><Icon name="alert" />Not {a.usual.service}'s address</span></>}{a.in?.kind === "repository" && <> · {a.gone ? "Was working" : "Working"} in {a.in.name}</>} · <Time at={a.askedAt} /></p>
             </div>
-            <div class="set-row-side"><Button size="sm" href={`${list}/asks/${String(a.id)}`} aria-label={`Answer ${a.agent ?? "the agent"}'s ask for ${a.name}`}>Answer…</Button></div>
+            <div class="set-row-side"><Button size="sm" href={`${list}/asks/${String(a.id)}`} aria-label={`${a.gone ? "Open" : "Answer"} ${a.agent ?? "the agent"}'s ask for ${a.name}`}>{a.gone ? "Open" : "Answer…"}</Button></div>
           </li>
         ))}
       </ul>

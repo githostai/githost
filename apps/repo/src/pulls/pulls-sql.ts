@@ -1309,6 +1309,24 @@ function selectLastRequestAt(sql: SqlStorage, number: number): number {
   );
 }
 
+/** Who asked for a review still asked for, at `since` or later. */
+function selectAskersSince(
+  sql: SqlStorage,
+  number: number,
+  since: number,
+): Repo.AccountId[] {
+  return sql
+    .exec<{ by: number }>(
+      "SELECT DISTINCT requested_by AS by FROM pull_reviewers " +
+        "WHERE number = ? AND at >= ? AND requested_by IS NOT NULL LIMIT ?",
+      number,
+      since,
+      Pulls.MAX_REQUESTED,
+    )
+    .toArray()
+    .map((r) => r.by);
+}
+
 /** When this account's review was requested; undefined if it isn't. */
 function selectRequestedAt(
   sql: SqlStorage,
@@ -3374,6 +3392,7 @@ export {
   insertRevision,
   selectLastPushAt,
   selectLastRequestAt,
+  selectAskersSince,
   selectRequestedAt,
   selectReviewers,
   countReviewers,
