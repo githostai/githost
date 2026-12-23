@@ -134,12 +134,15 @@ async function readUses(
   return s
     .withSeal(async (on) => {
       s.budget.spend("tenant agent keys");
-      return Tenant.agentKeyUses(
+      const uses = await Tenant.agentKeyUses(
         { TenantDomain: env.TenantDomain, token: on ?? undefined },
         { tenantId: agent.ownerId },
         agent.id,
         after,
       );
+      // An object still on the version before this one, for minutes at a deploy, doesn't say whose keys it has by name:
+      // left out, rather than told in part. Goes once every object answers them (githost#902).
+      return "accounts" in uses ? uses : null;
     })
     .catch((error: unknown) => {
       if (refused(error)) return null;
