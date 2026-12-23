@@ -6,8 +6,11 @@
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
+import MachineFacts from "../../../../components/runners/MachineFacts.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { answerMachine, readMachine, removeMachine } from "../../../../lib/account/machines";
+import { withAdders } from "../../../../lib/account/runners";
+import { accountPath, agentsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 
 const { services, me } = Astro.locals;
@@ -43,6 +46,7 @@ if (Astro.request.method === "POST") {
 
 const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
+const usedBy = typeof m.usedBy === "number" ? (await withAdders(services, { runners: [], addedBy: new Map() }, [m.usedBy])).nameOf(m.usedBy) : null;
 const note = flash(Astro.url);
 const removing = Astro.url.searchParams.get("confirm") === "remove";
 // What a yes given before the question named it doesn't cover: one button adds it, and nobody is asked again.
@@ -62,6 +66,12 @@ const title = `Keep transcripts from ${m.name} on githost?`;
       </p>
     </header>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
+    <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
+      <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
+      <MachineFacts machine={m} usedBy={usedBy} />
+      <p>An agent of yours worked there in somebody's own Claude Code window. githost can't start anything on it, and it holds no access of its own.</p>
+      <p>If you don't recognize it, somebody may have {usedBy === null ? "an agent's" : `${usedBy}'s`} token. {usedBy === null ? <>Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</> : <>End it under <a href={`${accountPath(usedBy, "Bot")}#credentials`}>its Credentials</a>.</>} Removing the computer here doesn't do that.</p>
+    </section>
 
     <dl class="sheet tr-facts">
       <div>
@@ -172,6 +182,8 @@ const title = `Keep transcripts from ${m.name} on githost?`;
   .tr-head { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); }
   .tr-h { margin: 0; font-size: var(--text-title); overflow-wrap: anywhere; }
   .tr-d { margin: 0; color: var(--fg-muted); }
+  .tr-known > p, .tr-known > h2 { margin: 0; }
+  .tr-known > p + p { margin-top: var(--space-inline); }
   /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
   .tr-facts { margin: var(--gap-section) 0 0; }
   .tr-facts > div { padding: var(--pad-sheet); }

@@ -1,0 +1,23 @@
+---
+/**
+ * What tells one of your computers from another when all you have is its name: when an agent of yours first connected from it, and
+ * when one last worked there, and which. For a computer an agent used in its person's own Claude Code window; one with
+ * githost-runner has RunnerRows. More rows go in the slot.
+ *
+ * @example <MachineFacts machine={{ askedAt: 1765000000000, usedAt: 1765400000000 }} usedBy="ada/builder-1" />
+ */
+import Time from "../Time.astro";
+import { accountPath } from "../../lib/format";
+
+interface Props {
+  machine: { readonly askedAt: number; readonly usedAt?: number | null };
+  /** The agent's `owner/name`; null for one that's gone, or before githost kept which. */
+  usedBy: string | null;
+}
+const { machine, usedBy } = Astro.props;
+---
+<dl class="set-facts ink-links">
+  <div><dt>First used</dt><dd><Time at={machine.askedAt} /></dd></div>
+  {typeof machine.usedAt === "number" && <div><dt>Last used</dt><dd><Time at={machine.usedAt} /> by {usedBy === null ? "an agent that's gone" : <a href={accountPath(usedBy, "Bot")}>{usedBy}</a>}</dd></div>}
+  <slot />
+</dl>

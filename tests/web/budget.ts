@@ -237,12 +237,12 @@ export const CEILINGS: Record<string, number> = {
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the agents that stopped (1) and which goals' repositories the viewer reads (1), plus the shell's 2; a restart is its stop taken off (2) and the start (2), then a redirect (lib/account/start-again.ts)
   "agents/tree.astro": 11, // your organizations (2), whether the viewer has agents of their own (1, when nothing was asked), below one agent its name (1), the team with its newest statuses (1), which of their issues' repositories the viewer reads (1), whom those that wait are waiting on and where, named (2, none when nobody waits), and for an agent its person (1), plus the shell's 2 (lib/account/team.ts readMembers)
-  "orgs/[org]/settings/runners/index.astro": 10, // the org, its runners, whether githost runs containers, plus the shell's (a code adds one write)
+  "orgs/[org]/settings/runners/index.astro": 11, // the org, its runners, whether githost runs containers, who added each (1), plus the shell's (a code adds one write)
   "orgs/[org]/settings/runners/[id].astro": 11, // the org, the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's
-  "settings/runners/index.astro": 8, // the runners, whether githost runs containers, the person's computers, plus the shell's (a code adds one write)
+  "settings/runners/index.astro": 9, // the runners, whether githost runs containers, the person's computers, who added or used each (1), plus the shell's (a code adds one write)
   "settings/runners/join/[id].astro": 10, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
   "orgs/[org]/settings/runners/join/[id].astro": 13, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the org, the join, or a press's one write, who it names (2) and the join as a wrong word left it, plus the shell's
-  "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
+  "settings/runners/computers/[id].astro": 5, // the person's computers, the agent that used it last (1), plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 8, // the runner, who may start agents on it, the repositories whose workflows it runs, plus the shell's (a write redirects before it)
   // Home's rows: its calls declare at most 944 read, within a budget of 1,100 (the wiki's "What the main
   // pages read"; what a merge got done, githost#218, is 44 of them, and picking who leads among 20 an owner,

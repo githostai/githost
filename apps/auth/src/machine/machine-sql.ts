@@ -11,6 +11,7 @@ import migration0007 from "../../migrations/session-machines/0007-mark.sql";
 import migration0008 from "../../migrations/session-machines/0008-old-plugin.sql";
 import migration0009 from "../../migrations/session-machines/0009-pictures.sql";
 import migration0010 from "../../migrations/session-machines/0010-subagents.sql";
+import migration0011 from "../../migrations/session-machines/0011-used.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -63,10 +64,16 @@ const machineMigrations: readonly Migration[] = [
     name: "subagents",
     sql: migration0010,
   },
+  {
+    aspect: "session-machines",
+    version: 11,
+    name: "used",
+    sql: migration0011,
+  },
 ];
 
 const COLUMNS =
-  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt";
+  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt, usedAt, usedBy";
 
 /** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1. */
 type MachineRow = Omit<Machine.Val, "earlier" | "pictures" | "subagents"> & {
@@ -185,10 +192,31 @@ function ensureMachine(
       subagents: false,
       askedAt: now,
       answeredAt: null,
+      usedAt: null,
+      usedBy: null,
     },
     stored: true,
     evicted,
   };
+}
+
+/** An agent of theirs is at work on the machine now: kept once in USED_EVERY, whichever agent it is (1 W then). */
+function setUsed(
+  sql: SqlStorage,
+  accountId: number,
+  machineId: string,
+  agentId: number,
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE MachineAnswer SET usedAt = ?, usedBy = ? " +
+      "WHERE accountId = ? AND machineId = ? AND (usedAt IS NULL OR usedAt <= ?)",
+    now,
+    agentId,
+    accountId,
+    machineId,
+    now - Machine.USED_EVERY,
+  );
 }
 
 /** The machine and its answer go (1 W): one that connects again is a new one, unasked. */
@@ -590,6 +618,7 @@ export {
   selectSessionMachine,
   selectSubagentsGo,
   setAnswer,
+  setUsed,
   setMachineAnswer,
   setPluginOld,
   upsertSessionMachine,

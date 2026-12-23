@@ -1221,6 +1221,9 @@ async function runnerRoutes(
     subagents: false,
     askedAt: 1,
     answeredAt: null,
+    // builder-1 was the last there.
+    usedAt: Date.now() - 21 * 24 * 60 * 60_000,
+    usedBy: 2 ** 40 + 1,
   };
   // One she said yes for before the question named pictures (githost#764), and one before it named
   // subagents (githost#612).
@@ -1233,6 +1236,8 @@ async function runnerRoutes(
     subagents: false,
     askedAt: 1,
     answeredAt: 2,
+    usedAt: null,
+    usedBy: null,
   };
   const studio = {
     ...desktop,

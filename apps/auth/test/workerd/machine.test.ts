@@ -363,6 +363,47 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
   });
 
+  it("says when an agent was last at work there, and which, whatever its person chose for it (githost#916)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const kept = async (): Promise<Machine.Val> => {
+      const r = await call(PERSON, await person(), "GET", "/machines", null);
+      const [machine] = (r.body as Machine.List).machines;
+      if (machine === undefined) throw new Error("no machine kept");
+      return machine;
+    };
+    const past = Date.now() - 2 * Machine.USED_EVERY;
+    const setBack = (at: number) =>
+      runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec("UPDATE MachineAnswer SET usedAt = ?", at);
+      });
+    await begin();
+    const first = await kept();
+    expect(first).toMatchObject({ usedBy: AGENT, usedAt: first.askedAt });
+    // Within USED_EVERY it isn't written again, however often the agent asks.
+    const lately = Date.now() - 1_000;
+    await setBack(lately);
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60");
+    expect((await kept()).usedAt).toBe(lately);
+    await setBack(past);
+    await begin("7b2e9c74-3a4d-4e5f-8ab1-2c3d4e5f6071");
+    expect((await kept()).usedAt).toBeGreaterThan(past);
+    // Nor does choosing on a page count as work there, but work does under a no for that agent alone.
+    await setBack(past);
+    for (const answer of ["githost", "machine"]) {
+      const r = await call(
+        AGENT,
+        await person(),
+        "PUT",
+        "/machine-choices/" + MACHINE.id,
+        { answer },
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect((await kept()).usedAt).toBe(past);
+    }
+    await begin("8c3fad85-4b5e-4f60-9bc2-3d4e5f607182");
+    expect((await kept()).usedAt).toBeGreaterThan(past);
+  });
+
   it("counts an ended conversation resumed there as from when it began", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const first = await begin();
