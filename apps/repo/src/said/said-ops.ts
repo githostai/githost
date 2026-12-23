@@ -255,15 +255,29 @@ async function remove(
   SaidSql.remove(context.sql, ref, said.agentId, removed);
 }
 
-/** `GET /statuses/issues`, once the caller may read them. */
-const issues = (
-  { context: { sql } }: Repo.ContextAccess,
+/** `GET /statuses/issues`, once the caller may read them: with `since`, what landed for the first of them since then. */
+function issues(
+  { context: { sql, entity } }: Repo.ContextAccess,
   numbers: readonly number[],
-): Said.IssueNow[] =>
-  IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
+  since: number | undefined,
+): Said.IssueNow[] {
+  const first = new Set(numbers.slice(0, Said.MAX_LANDED));
+  return IssuesSql.selectTitles(sql, numbers).map(({ number, ...now }) => ({
     issue: { number },
     ...now,
+    ...(since === undefined || now.isPull || !first.has(number)
+      ? {}
+      : {
+          landed: IssuesSql.selectLanded(
+            sql,
+            entity.repoId,
+            number,
+            since,
+            Said.LANDED_LOOK,
+          ),
+        }),
   }));
+}
 
 export {
   get,

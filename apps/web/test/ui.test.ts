@@ -1221,6 +1221,13 @@ void describe("server rendering", () => {
       await (await get("/agents/ada/builder-1")).text(),
       /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
     );
+    // How its machine's setup went, and that its repository chose the size.
+    const builder = await (await get("/agents/ada/builder-1")).text();
+    assert.match(builder, /postCreateCommand failed, so the rest of/);
+    assert.match(
+      builder,
+      /4 vCPU, 12 GiB memory, 20 GB disk, as its repository/,
+    );
     // On its other pages, the state alone: the message is on this one.
     const itsSessions = await (
       await get("/agents/ada/ledger-bot?tab=sessions")
@@ -2199,6 +2206,58 @@ void describe("server rendering", () => {
     assert.notEqual(stop.status, 200);
   });
 
+  void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
+    const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
+    // Home and the Agents page lead to it.
+    for (const from of ["/", "/agents"])
+      assert.match(
+        await (await fetch(`${base}${from}`, { headers })).text(),
+        /href="\/agents\/spend"/,
+        from,
+      );
+    const page = async (q: string) => {
+      const res = await fetch(`${base}/agents/spend${q}`, { headers });
+      assert.equal(res.status, 200, q);
+      return res.text();
+    };
+    const week = await page("?mine=1");
+    assert.match(week, /\$20\.00 <span[^>]*>in the last 7 days, /);
+    // Seven bars, today's last; the agent by name, how much of it all, and the issue it was on.
+    assert.equal(week.match(/class="sd-day/g)?.length, 7);
+    assert.match(week, /href="\/agents\/ada\/ledger-bot"[^>]*>ledger-bot<\/a>/);
+    assert.match(week, /\$12\.00 <span[^>]*>60%<\/span>/);
+    assert.match(
+      week,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
+    );
+    // What came of the money, to judge it by, where there's something.
+    assert.equal(
+      week.match(/1 pull request merged, 12 commits on the default branch/g)
+        ?.length,
+      1,
+    );
+    // What the agents it started spent is said beside its own, once, and not for one that started none.
+    assert.equal(week.match(/and \$5\.00 by agents below it/g)?.length, 1);
+    // One removed since still counts, a goal's words are words, and the rest says it's the rest.
+    assert.match(week, />A deleted agent</);
+    assert.match(week, /Tidy the &lt;docs/);
+    assert.match(
+      week,
+      /Other agents, which spent less each<\/span><span[^>]*>\$3\.00/,
+    );
+    assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
+    assert.match(week, /No goal set/);
+    assert.match(week, /Goal not recorded: /);
+    // Today has no bars; an organization that isn't hers to answer for has no page.
+    const today = await page("?mine=1&days=1");
+    assert.match(today, /today so far/);
+    assert.doesNotMatch(today, /class="sd-day/);
+    assert.equal(
+      (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
+      404,
+    );
+  });
+
   void test("Who started whom: each agent under the one that started it, its words whole, what it's on only where the viewer reads it", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     // The Agents page leads to it.
@@ -2322,7 +2381,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/signin?next=%2Frepos");
     // Your agents' pages under /agents/, beside the agents' public profiles, ask you to sign in too.
-    for (const path of ["/agents/stopped", "/agents/tree"]) {
+    for (const path of ["/agents/spend", "/agents/stopped", "/agents/tree"]) {
       const mine = await fetch(`${base}${path}`, { redirect: "manual" });
       assert.equal(mine.status, 303, path);
       assert.equal(
@@ -3666,6 +3725,28 @@ void describe("server rendering", () => {
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }
+  });
+
+  void test("a file kept in Git LFS that's here is shown, or given to download (githost#601)", async () => {
+    const get = (path: string) =>
+      fetch(`${base}/acceptance/atlas/${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const photo = await (await get("blob?path=assets%2Fphoto.png")).text();
+    assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
+    assert.match(photo, />Download</);
+    assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
+    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    const data = await (await get("blob?path=assets%2Fset.csv")).text();
+    assert.match(data, />Download it</);
+    const picture = await get("raw?path=assets%2Fphoto.png");
+    assert.equal(picture.headers.get("content-type"), "image/png");
+    assert.equal(await picture.text(), "the picture");
+    const missing = await get("raw?path=assets%2Ffilm.md");
+    assert.equal(missing.status, 404);
+    assert.match(await missing.text(), /aren't on githost/);
+    const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
+    assert.match(await pointer.text(), /^version https:/);
   });
 
   void test("a web page runs only in githost's own frame (githost#773)", async () => {
@@ -8271,6 +8352,26 @@ void describe("server rendering", () => {
     assert.match(
       await boxOf("ada/new-hand"),
       /name="answers" value="a5ced00000000001"/,
+    );
+    // Just answered, before the list has heard of it (githost#388): it says so, and never asks her again. One sent before
+    // it asked answers nothing.
+    const sentAt = async (at: number): Promise<string> =>
+      rowOf(
+        await getAs(
+          `/agents?${new URLSearchParams({ sent: "ada/new-hand", sent_at: String(at) })}`,
+          SESSION,
+        ),
+        "/agents/ada/new-hand",
+      );
+    const justSent = await sentAt(Date.now());
+    assert.match(
+      justSent,
+      /You<\/b> <time[^>]*>[^<]*<\/time>\.[\s\S]*?Not read yet\./,
+    );
+    assert.doesNotMatch(justSent, /Waiting for you|Wrote to you|>Answer/);
+    assert.match(
+      await sentAt(Date.parse("2020-01-01")),
+      /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
     );
     const plain = await boxOf("ada/scribe");
     assert.match(plain, /data-write-box/);

@@ -23599,6 +23599,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
                 exhaustedAt: null,
                 own: spent ?? 0,
                 ownSince: null,
+                on: [],
               },
               1,
             );
@@ -23651,6 +23652,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             exhaustedAt: null,
             own: 15_000_000,
             ownSince: null,
+            on: [],
           },
           3,
         );
