@@ -410,15 +410,16 @@ describe("issues: listing", () => {
           T0 + i,
         );
       const sql = access.context.sql;
-      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, 2);
+      const first = IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2);
       const second = IssuesSql.list(
         sql,
         1001,
         { direction: "asc", cursor: first.next ?? "" },
+        T0,
         2,
       );
       const numbered = (skip: number) =>
-        IssuesSql.list(sql, 1001, { direction: "asc" }, 2, skip);
+        IssuesSql.list(sql, 1001, { direction: "asc" }, T0, 2, skip);
       const third = numbered(4);
       return {
         first: first.items.map((i) => i.number),
@@ -427,14 +428,18 @@ describe("issues: listing", () => {
         third: { items: third.items.map((i) => i.number), next: third.next },
         past: numbered(6),
         cursor: second.next,
-        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, 10).items.map(
+        even: IssuesSql.list(sql, 1001, { labels: ["EVEN"] }, T0, 10).items.map(
           (i) => i.number,
         ),
-        assigned: IssuesSql.list(sql, 1001, { assignee: PERSON }, 10).items.map(
-          (i) => i.number,
-        ),
-        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, 10).items
-          .length,
+        assigned: IssuesSql.list(
+          sql,
+          1001,
+          { assignee: PERSON },
+          T0,
+          10,
+        ).items.map((i) => i.number),
+        unassigned: IssuesSql.list(sql, 1001, { assignee: "none" }, T0, 10)
+          .items.length,
       };
     });
     expect(out.first).toEqual([1, 2]);
@@ -975,6 +980,74 @@ describe("issues: the page read", () => {
     expect(out.late).toEqual({ from: 81, items: [], next: null });
   });
 
+  it("says what others wrote since the reader left off, and opens the window's slice at the first of it", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Long" }, mentions: [] },
+        T0,
+      ).number;
+      // Every tenth is the reader's own.
+      for (let i = 1; i <= 100; i++)
+        IssuesOps.commentOn(
+          access,
+          i % 10 === 0 ? owner : person,
+          { number: n, body: "c" + String(i), mentions: [] },
+          T0 + i,
+        );
+      const read = (since: number, who: Issues.Acting | null = owner) => {
+        const page = IssuesOps.readIssuePage(access, who, n, { since });
+        const { middle } = page.timeline;
+        const [first] = middle?.items ?? [];
+        return {
+          fresh: page.fresh,
+          from: middle?.from ?? null,
+          first: first?.kind === "comment" ? first.comment.body : null,
+          items: middle?.items.length ?? null,
+        };
+      };
+      return {
+        folded: read(T0 + 39),
+        inHead: read(T0 + 5),
+        inTail: read(T0 + 90),
+        allRead: read(T0 + 100),
+        ownOnly: read(T0 + 99),
+        stranger: read(T0 + 39, null),
+        asked: IssuesOps.readIssuePage(access, owner, n, {
+          since: T0 + 39,
+          timelineFrom: 60,
+        }).timeline.middle?.from,
+      };
+    });
+    // c40 is the reader's own, so c41 is the first new one: 40 come before it, and the slice stops at the tail.
+    expect(out.folded).toEqual({
+      fresh: { comments: 54, reviews: 0, firstAt: T0 + 41 },
+      from: 40,
+      first: "c41",
+      items: 40,
+    });
+    // New from the head on: the slice follows the head, so nothing new is skipped.
+    expect(out.inHead).toEqual({
+      fresh: { comments: 85, reviews: 0, firstAt: T0 + 6 },
+      from: 20,
+      first: "c21",
+      items: 50,
+    });
+    expect(out.inTail).toEqual({
+      fresh: { comments: 9, reviews: 0, firstAt: T0 + 91 },
+      from: null,
+      first: null,
+      items: null,
+    });
+    const nothing = { fresh: null, from: null, first: null, items: null };
+    expect(out.allRead).toEqual(nothing);
+    expect(out.ownOnly).toEqual(nothing);
+    expect(out.stranger).toEqual(nothing);
+    // Load more still says where its slice starts.
+    expect(out.asked).toBe(60);
+  });
+
   it("holds a window's bodies to a budget, newest first, and a page of /timeline too", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -1427,11 +1500,12 @@ describe("issues: the page read", () => {
         T0 + 1,
       );
       return {
-        all: IssuesSql.list(access.context.sql, 1001, {}, 10).counts,
+        all: IssuesSql.list(access.context.sql, 1001, {}, T0, 10).counts,
         bug: IssuesSql.list(
           access.context.sql,
           1001,
           { labels: ["bug"], state: "closed" },
+          T0,
           10,
         ).counts,
       };

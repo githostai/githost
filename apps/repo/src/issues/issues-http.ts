@@ -313,6 +313,7 @@ function pageParams(url: URL): Issues.PageParams {
         ? undefined
         : (url.searchParams.get("timeline_after") ?? undefined),
     timelineFrom: Parse.queryInt(url, "timeline_from"),
+    since: Parse.queryInt(url, "since"),
   };
 }
 
@@ -375,6 +376,7 @@ async function routeIssues(
           sql,
           repoId,
           query,
+          now,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
         ),

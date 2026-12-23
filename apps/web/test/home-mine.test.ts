@@ -123,3 +123,19 @@ void test("mineAnswer: says nothing waits only when everything was read", () => 
       "Something's waiting for you.",
     );
 });
+
+void test("moveOf: approved, it's ready only once its checks are done", () => {
+  const approved = (checks: Pull["checks"]) =>
+    says(1, { kind: "merger", logins: ["ines"] }, { checks });
+  assert.equal(approved("passing").words, "Ready for you to merge");
+  assert.equal(approved(null).words, "Ready for you to merge");
+  assert.deepEqual(approved("pending"), {
+    words: "Approved, but its checks haven't finished",
+    yours: false,
+  });
+  // Its author looks at what didn't succeed.
+  assert.deepEqual(approved("failing"), {
+    words: "Approved, but a check didn't succeed",
+    yours: true,
+  });
+});

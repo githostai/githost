@@ -57,6 +57,10 @@ async function viewOut(
               issue: goal.issue,
               state: goal.state,
               started: goal.started,
+              heard:
+                goal.heard === null
+                  ? null
+                  : { at: goal.heard.at === null ? null : iso(goal.heard.at) },
               state_at: iso(goal.stateAt),
               set_by: login(goal.setBy),
               set_at: iso(goal.setAt),

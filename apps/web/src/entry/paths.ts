@@ -5,9 +5,9 @@
 
 /** `/<name>.git/…` (acceptance/<name>) or `/<owner>/<name>.git/…`, `.git` optional. */
 const GIT_PATH =
-  /^\/[^/]+(?:\/[^/]+)?\/(?:info\/refs|git-upload-pack|git-receive-pack)$/;
+  /^\/[^/]+(?:\/[^/]+)?\/(?:info\/refs|git-upload-pack|git-receive-pack|info\/lfs\/.+)$/;
 
-/** Whether `path` is git's smart HTTP: the git Worker's, passed through unchanged. */
+/** Whether `path` is git's smart HTTP, or git-lfs's calls beside it: the git Worker's, passed through unchanged. */
 export function isGitPath(path: string): boolean {
   return GIT_PATH.test(path);
 }

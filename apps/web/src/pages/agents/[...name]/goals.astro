@@ -1,0 +1,95 @@
+---
+// The goals an agent has had, under its own header, newest first: what was asked, by whom, and what came of it.
+// For whoever may read its sessions, as its account decides (lib/account/goals-had.ts).
+//
+// Calls: goalsHad's 8 at most, plus the shell's two: 10.
+import AgentHeader from "../../../components/agents/AgentHeader.astro";
+import Time from "../../../components/Time.astro";
+import ProfileLayout from "../../../layouts/ProfileLayout.astro";
+import { headerOf, tabsUnder } from "../../../lib/account/agent-header";
+import { goalsHad } from "../../../lib/account/goals-had";
+import type { GoalHad } from "../../../lib/account/goals-of";
+import { agentPath, goalsPath, issuePath, loginParam, profilePath } from "../../../lib/format";
+import { load } from "../../../lib/page";
+import { refKey } from "../../../lib/status-refs";
+import { readmeHtml } from "@githost/lib/project-markdown";
+
+const name = loginParam(Astro.params.name);
+const { services, me } = Astro.locals;
+const viewer = services.viewerId;
+if (!name.includes("/")) return Astro.rewrite("/404");
+if (me === null || viewer === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname })}`, 303);
+const here = goalsPath(name);
+const asked = Astro.url.searchParams.get("before") ?? "";
+const before = /^\d{1,15}$/.test(asked) ? Number(asked) : null;
+const read = await load(Astro, () => goalsHad(services, name, before, true));
+if (read instanceof Response) return read;
+const { about, goals, nameOf, links, older } = read;
+const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
+const { login, short } = head;
+/** An issue is named only to a viewer who reads its repository; one set as an issue alone goes by that issue's title. */
+const said = (g: GoalHad) => {
+  const ref = g.issue === null ? null : { repo: g.issue.repository, number: g.issue.number };
+  const now = ref === null ? undefined : links.get(refKey(ref));
+  const label = ref === null ? null : `${ref.repo}#${String(ref.number)}`;
+  const own = g.sentence?.trim() ?? "";
+  const bare = own === "" || own === label;
+  return {
+    words: !bare ? own : (now?.title ?? "An issue you can't read"),
+    issue: ref !== null && now !== undefined ? { href: issuePath(ref.repo, ref.number), label } : null,
+  };
+};
+const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken-away": "Taken away, with no goal after it" } as const;
+---
+<ProfileLayout solo login={login} kind="Bot" title={`${short}'s goals`} tabs={tabsUnder(login, "overview")}>
+  <AgentHeader slot="header" {...head} tokens={null} level={2} />
+  <div class="gh">
+    <h1 class="gh-title" id="gh-h">What {short} has been asked to do</h1>
+    {goals.length === 0 ? (
+      <p class="empty">{before !== null ? "Nothing older than this." : `${short} hasn't had a goal yet.`}</p>
+    ) : (
+      <ol class="gh-list" aria-labelledby="gh-h">
+        {goals.map((g) => {
+          const { words, issue } = said(g);
+          return (
+            <li class="gh-item" id={`goal-${String(g.seq)}`}>
+              <h2 class="gh-words">{words}</h2>
+              <p class="gh-meta">
+                <strong class:list={["gh-end", { "is-now": g.ended === null }]}>{g.ended === null ? "Its goal now" : COMES_TO[g.ended]}</strong>
+                {" · "}Set by {g.setBy === viewer ? "you" : <a href={profilePath(nameOf(g.setBy))}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} />
+                {issue !== null && <> · <a href={issue.href}>{issue.label}</a></>}
+              </p>
+              {g.answers.map((a) => (
+                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
+              ))}
+              {g.answers.length === 0 && g.claimedAt !== null && <p class="gh-answer">{short} said it was done <Time at={g.claimedAt} />.{g.ended !== null && " Nobody answered."}</p>}
+              {g.body !== null && g.body.trim() !== "" && (
+                <details class="gh-brief"><summary>Its brief</summary><div class="markdown" set:html={readmeHtml(g.body)} /></details>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    )}
+    <p class="gh-page">
+      {older !== null && <a href={`${here}?${new URLSearchParams({ before: String(older) })}`}>Older goals</a>}
+      {before !== null && <a href={here}>The newest goals</a>}
+      <a href={agentPath(login)}>Back to {short}</a>
+    </p>
+  </div>
+</ProfileLayout>
+<style>
+  .gh { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; max-width: 52rem; }
+  .gh-title { margin: 0; font-size: var(--text-xl); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+  .gh-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .gh-item { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--pad-row); overflow-wrap: anywhere; }
+  .gh-item + .gh-item { border-top: 1px solid var(--border-muted); }
+  .gh-words { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); white-space: pre-line; }
+  .gh-meta, .gh-answer { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .gh-end { font-weight: var(--fw-medium); color: var(--fg-default); }
+  .gh-end.is-now { color: var(--fg-success); }
+  .gh-answer { color: var(--fg-default); }
+  .gh-brief { font-size: var(--text-sm); }
+  .gh-brief .markdown { margin-top: var(--space-inline); }
+  .gh-page { display: flex; flex-wrap: wrap; gap: var(--space-parts); margin: 0; font-size: var(--text-sm); }
+</style>

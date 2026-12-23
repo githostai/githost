@@ -33,7 +33,9 @@ import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -376,6 +378,43 @@ function retiredLeaves(
   AccessSetOps.retired(context, accountId, at);
   // And every other organization's that counts it as a member.
   ViewsOps.retired(context, accountId, Date.now());
+}
+
+/** The most candidates one closed issue sends: one a comment, of the last ones (issue-offers.ts). */
+const MAX_OFFERS = 5;
+/** Past these a comment's words, addresses or picture's description are no offer of ours. */
+const MAX_OFFER_WORDS = 400;
+
+/** What a closed issue's comments offer; undefined for none said, and where it doesn't read. Bounded here too, as it's kept. */
+function offersIn(v: unknown): Outcomes.Offered[] | undefined {
+  if (!Array.isArray(v) || v.length > MAX_OFFERS) return undefined;
+  const out: Outcomes.Offered[] = [];
+  for (const o of v) {
+    if (
+      !isObject(o) ||
+      !isInt(o.authorId) ||
+      !isStr(o.words) ||
+      !isStr(o.href) ||
+      o.words.length > MAX_OFFER_WORDS ||
+      o.href.length > ADDRESS_MAX
+    )
+      return undefined;
+    const { image } = o;
+    const picture =
+      isObject(image) &&
+      isStr(image.src) &&
+      isStr(image.alt) &&
+      image.src.length <= ADDRESS_MAX
+        ? { src: image.src, alt: image.alt.slice(0, MAX_OFFER_WORDS) }
+        : null;
+    out.push({
+      authorId: o.authorId,
+      words: o.words,
+      href: o.href,
+      image: picture,
+    });
+  }
+  return out;
 }
 
 /** One event, or null when it isn't one this version knows how to apply. */
@@ -811,7 +850,16 @@ function parseEvent(v: unknown): StreamEvent | null {
       const added = addedOf(v.added);
       const text = reviewTextOf(v.text);
       if (entry === null || added === null || text === null) return null;
-      return { ...base, type: v.type, entry, added, text };
+      // Offers that don't read are left out: the entry is what matters, and is never refused for them.
+      const offers = offersIn(v.offers);
+      return {
+        ...base,
+        type: v.type,
+        entry,
+        added,
+        text,
+        ...(offers === undefined ? {} : { offers }),
+      };
     }
     case "review/people":
       return isInt(v.repoId) &&
@@ -1395,6 +1443,9 @@ function applyEvent(
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
+      // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
+      if (e.offers !== undefined)
+        OutcomesOps.offered(context, e.entry, e.offers);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":

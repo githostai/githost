@@ -3,6 +3,10 @@
 // and the sidebar (assignees, labels, milestone). Every control shows only to someone who may use
 // it; where one is withheld, a line says why. A pull request's number redirects to its page.
 import Opened from "../../../../components/collab/Opened.astro";
+import LeftOff from "../../../../components/collab/LeftOff.astro";
+import LeftOffLine from "../../../../components/collab/LeftOffLine.astro";
+import { leftOff } from "../../../../lib/inbox/read";
+import { lineBefore } from "../../../../lib/left-off";
 import { blockFrom } from "../../../../lib/account/block-links";
 import { deletableIn } from "../../../../lib/repo/deletable-images";
 import { deletedSaid } from "../../../../lib/comment-images";
@@ -37,6 +41,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { abilities, heardBy, type IssueEvent, kindOf, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
+import { awayFrom } from "../../../../lib/repo/away";
 import type { User } from "../../../../lib/collab";
 import { bodies, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, linkRepoIds, sourcesNow, timelineIds, windowOf } from "../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../lib/repo/collab-writes";
@@ -126,12 +131,14 @@ if (Astro.request.method === "POST") {
 
 const menuQ = menuQuery(Astro.url);
 const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER));
+// How far the viewer got the last time (1), before the conversation: it opens at the first entry after that.
+const since = await leftOff(s, found.repoId, num);
 // The repository (2); the conversation in one read, with the first 100 labels and milestones
 // (…/issues/:n/page, 1); each menu narrowed by what was typed in its filter (…/issues/:n/lists, 1
 // each, only then); then, in parallel, the people it names (1), its bodies as HTML (at most 3), and
 // which other repositories its dependencies, cross-references and links are in the viewer reads (1,
 // only when there are any). Beside the conversation, what agents said they were on that named this issue (1), so
-// the reader meets who is on it in their own words, one step from a status to its issue. At most 11.
+// the reader meets who is on it in their own words, one step from a status to its issue. At most 12, with where the viewer left off (1).
 // Who can be assigned (1, lib/repo/assignable.ts) is asked beside the conversation, for someone whose
 // role here may assign: waiting for its bodies to render would add that read's time to the page.
 const askAssignable = () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees);
@@ -140,7 +147,7 @@ const assigning = viewerCan(repo, "issues:triage") ? askAssignable() : null;
 assigning?.catch(() => undefined);
 const data = await load(Astro, async () => {
   const [page, said] = await Promise.all([
-    onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter })).catch((e: unknown) => {
+    onRepo(s, "repo issue page", (a) => IssuesClient.page(a, found.repoId, num, { timelineAfter, since })).catch((e: unknown) => {
       // Deleted by an admin (githost#551): its own page says so, below.
       if (e instanceof HttpError && e.status === 410) return null;
       throw e;
@@ -218,6 +225,9 @@ const events = held.filter((e): e is IssueEvent => !isCommented(e) && !isReviewe
 const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE_AFTER, f, TIMELINE_CHUNK)), (run) =>
   issueEntries(run.filter(isCommented), run.filter((e): e is IssueEvent => !isCommented(e) && !isReviewed(e))),
 );
+// What's new since the viewer left off, and the entry its line goes above (undefined where an earlier slice was asked for).
+const { fresh } = data.page;
+const lineAt = fresh === null ? undefined : lineBefore(timeline, fresh.firstAt);
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
 // A locked conversation says so itself, in place of the comment box.
 const composes = !(issue.locked && !can.can_comment.ok);
@@ -285,24 +295,25 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
       <div class="conv-col">
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
+          <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} />
           <Comment id="issue-body" user={issue.user} block={blockFrom(me, repo, issue.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} session={issue.session} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
           <ol class="conv-list" data-more-list="timeline">
-            {timeline.map((x) => "more" in x ? (
+            {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
-              <li class="tl-c" {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
+              <li class="tl-c" data-at={it.at} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                 images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
-            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk))}
+            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk)}</>)}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={awayFrom(data.page.issue, data.page.quiet, data.who)} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}
