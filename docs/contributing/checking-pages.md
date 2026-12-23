@@ -15,6 +15,7 @@ run and leaving out the ones at work.
 | Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
 | Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
 | Do that on githost.ai                        | `node scripts/live.ts <file.ts>`                |
+| Try such a walk on a githost served here     | `node scripts/live-here.ts <file.ts>`           |
 | Watch somebody new use it                    | `scripts/newcomer.ts`, below                    |
 | Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
 | Check its layout                             | `pnpm ui:rule --paths /agents`                  |

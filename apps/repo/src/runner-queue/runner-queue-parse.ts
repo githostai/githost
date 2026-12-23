@@ -19,6 +19,7 @@ import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
   type JobDevcontainer,
+  type Stranger,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { causeOfWire } from "@githost/lib/causes";
@@ -52,6 +53,7 @@ import {
   type Goal,
   type JobKind,
   type JobKey,
+  type JobBeginsIn,
   type JobWiki,
   type JobKit,
   type JobResult,
@@ -324,6 +326,21 @@ function devcontainerOf(v: unknown): JobDevcontainer | undefined {
   return typeof d === "string" ? contract("spec." + d) : d;
 }
 
+const isStranger = (v: unknown): v is Stranger =>
+  v === "other" || v === "agent" || v === "fork";
+
+/** The one repository a start clones, which its session begins in. */
+function beginsInOf(v: unknown): JobBeginsIn | undefined {
+  if (v === undefined) return undefined;
+  if (
+    !isObject(v) ||
+    !isText(v.url) ||
+    (v.stranger !== undefined && !isStranger(v.stranger))
+  )
+    return contract("spec.begins_in must be {url, stranger?}");
+  return { url: v.url, stranger: v.stranger };
+}
+
 /** A repository's wiki, beside its code. */
 function wikiOf(v: unknown): JobWiki | undefined {
   if (v === undefined) return undefined;
@@ -443,6 +460,7 @@ function specOf(v: unknown): JobSpec {
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
     wiki: wikiOf(v.wiki),
+    begins_in: beginsInOf(v.begins_in),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,
     key: v.kind === "key" ? jobKeyOf(v.key) : undefined,
     by_id:

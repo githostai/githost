@@ -895,6 +895,57 @@ fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason(
     let _ = std::fs::remove_dir_all(&wd);
 }
 
+/// A repository with a branch and no default one, or with none yet: its clone has no commit checked out and an empty
+/// folder. That's nothing to save, whoever may push there, and a file put in it is.
+#[test]
+fn a_clone_with_no_commit_checked_out_has_only_what_was_put_in_it() {
+    for (none, reads) in [(false, false), (false, true), (true, false), (true, true)] {
+        let fake = Fake::start();
+        fake.agent("alice", "t1");
+        let url = fake.repo("r-unborn");
+        let bare = fake.bare("r-unborn");
+        if none {
+            git(&bare, &["update-ref", "-d", "refs/heads/main"]);
+        } else {
+            git(&bare, &["branch", "-m", "main", "topic"]);
+            git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        }
+        let wd = tmp("wd");
+        let repo = clone(&fake, &url, &wd, "alice", "t1");
+        assert!(!repo.join("README.md").exists());
+        if reads {
+            let mut state = fake.state.0.lock().unwrap();
+            state.read_only.insert("alice".into());
+        }
+        let case = format!("no branch: {none}, only reads: {reads}");
+        let branch = "ended/alice/20261223T200000Z";
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        assert_eq!(
+            (k.result, &k.ref_name, &k.bundle),
+            ("nothing", &None, &None),
+            "{case}: {k:?}"
+        );
+
+        std::fs::write(repo.join("notes.md"), "work\n").unwrap();
+        let k = ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+        if reads {
+            assert_eq!(k.result, "failed", "{case}: {k:?}");
+            let file = wd.join(k.bundle.as_deref().unwrap());
+            let from = file.to_str().unwrap();
+            git(
+                &repo,
+                &["fetch", "-q", from, &format!("refs/heads/{branch}:kept")],
+            );
+            assert_eq!(git(&repo, &["show", "kept:notes.md"]), "work", "{case}");
+        } else {
+            assert_eq!(k.result, "kept", "{case}: {k:?}");
+            let saved = git(&bare, &["show", &format!("{branch}:notes.md")]);
+            assert_eq!(saved, "work", "{case}");
+        }
+        let _ = std::fs::remove_dir_all(&wd);
+    }
+}
+
 /// githost doesn't say which refs it has: its token is refused (401), or githost can't answer (503). A clone with
 /// nothing beyond what it last fetched has nothing to save, and any work in one waits where it is for another try,
 /// with no bundle written and no branch named.
