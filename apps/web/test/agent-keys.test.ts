@@ -66,7 +66,7 @@ void test("each key is a row with its repository, who gave it, when it was last 
   );
   // It has no role in the ledger, so can't use what's there; of the one that's gone, nobody said.
   deepStrictEqual(
-    shown.keys?.map((k) => k.noRole),
+    shown.keys.map((k) => k.noRole),
     [true, true, false],
   );
   strictEqual(shown.next, 13);
