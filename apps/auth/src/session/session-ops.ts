@@ -31,6 +31,7 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { type DeletedWith, lostThere } from "@githost/lib/codespace-deleted";
+import { largerSize } from "@githost/lib/codespace-machines";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -43,6 +44,7 @@ import {
   type ModelChoice,
 } from "@githost/lib/agent-model";
 import {
+  type AgentSize,
   DEFAULT_AGENT_SIZE,
   agentSizesSaid,
   isAgentSize,
@@ -3376,6 +3378,20 @@ function noteMachineRepo(
   });
 }
 
+/** The machine's size, raised to what its repository's setup needs at least, as its runner's queue raises the machine's (#945). */
+function noteMachineSizeAtLeast(
+  context: Account.Context,
+  least: AgentSize,
+): void {
+  const { sql, entity } = context;
+  context.storage.transactionSync(() => {
+    const now = SessionSql.selectMachine(sql, entity.accountId).size;
+    const size = largerSize(now ?? DEFAULT_AGENT_SIZE, least);
+    if (SessionSql.setMachineSize(sql, entity.accountId, size))
+      tellMachine(context, Date.now());
+  });
+}
+
 /** The one repository of this instance a job clones, as `owner/name` (reposOf): none for none, or for several. */
 function onlyRepo(
   repos: RunnerQueue.JobSpec["repos"],
@@ -3510,6 +3526,7 @@ async function withDevcontainer(
     throw error;
   }
   if (read === null) return job;
+  if (read.size !== undefined) noteMachineSizeAtLeast(context, read.size);
   return {
     ...job,
     spec: { ...spec, devcontainer: read.devcontainer },

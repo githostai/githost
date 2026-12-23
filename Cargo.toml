@@ -24,8 +24,12 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
-# The hashes, optimized in test builds too: unoptimized, they're many times slower on a large body.
+# The hashes and zlib, optimized in test builds too: unoptimized, they're many times slower on a large body.
 [profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.sha1dc]
+opt-level = 3
+[profile.dev.package.zlib-rs]
 opt-level = 3
 [profile.dev.package.md-5]
 opt-level = 3
