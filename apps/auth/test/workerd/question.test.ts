@@ -729,10 +729,18 @@ describe("a question asked in a window on a person's own computer", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     return (r.body as { live: number }).live;
   };
-  const allowed = (answer: "githost" | "machine") =>
-    inAgent((c) =>
-      c.sql.exec("UPDATE SessionMachine SET transcripts = ?", answer),
+  /** Its person's answer for the whole computer, given at their own account: nothing tells the agent. */
+  const allowed = async (answer: "githost" | "machine") => {
+    const r = await stubOf("person").fetch(
+      "https://auth/machines/" + machine.id,
+      {
+        method: "PUT",
+        headers: { Authorization: "Bearer " + (await person()) },
+        body: JSON.stringify({ answer }),
+      },
     );
+    expect(r.status).toBe(200);
+  };
 
   it("is taken by that window alone, answered by whose computer it is, and over when the agent goes on in another", async () => {
     await inboxSays("now", "now");
@@ -749,6 +757,12 @@ describe("a question asked in a window on a person's own computer", () => {
       body: { moved: true },
     });
     const id = await asked({ live, noRule: true }, seal);
+    // They say no for the whole computer: the next question stays there, though the agent hasn't been told.
+    await allowed("machine");
+    expect(
+      await asks({ step: "toolu_no", live, noRule: true }, seal),
+    ).toMatchObject({ status: 409, body: { type: "stays-there" } });
+    await allowed("githost");
     await lookIn(31_000);
     expect(await heard()).toEqual([
       { ...WAITS, title: "It wants to run a command on studio" },

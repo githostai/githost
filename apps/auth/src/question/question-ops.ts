@@ -18,6 +18,7 @@ import * as InboxClient from "@githost/repo/inbox";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as Machine from "../machine/machine.ts";
+import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import type * as Session from "../session/session.ts";
@@ -231,7 +232,26 @@ function lookNow(context: Account.Context, now: number): void {
   context.storage.transactionSync(() => wrote(context, now));
 }
 
-/** POST /questions: the agent's Claude Code asks, in the session it's live in. */
+/**
+ * In a window, its person's answer about sharing what's said there, asked now and kept beside the session (at most 2):
+ * they may have said no for the whole computer since it last was, and a question takes what it asks with it.
+ */
+async function askAgain(access: Account.ContextAccess): Promise<void> {
+  const { context } = access;
+  const { entity } = context;
+  const live = liveOf(context);
+  const on =
+    live !== undefined && Machine.onMachine(live.runner)
+      ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
+      : undefined;
+  if (entity.type === "Bot" && on !== undefined)
+    await MachineOps.askPerson(access, entity, on.askedId, {
+      id: on.machineId,
+      name: on.name,
+    });
+}
+
+/** POST /questions: the agent's Claude Code asks, in the session it's live in. In a window, at most 2 calls. */
 async function open(
   access: Account.ContextAccess,
   body: Question.OpenBody,
@@ -244,6 +264,8 @@ async function open(
   const { context } = access;
   const { sql } = context;
   const { accountId } = context.entity;
+  await askAgain(access);
+  // After the calls: where the agent is live, and what its person answered, as they are now.
   const live = liveOf(context);
   if (
     live === undefined ||

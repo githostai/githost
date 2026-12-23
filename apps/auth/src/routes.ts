@@ -1931,7 +1931,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/questions",
     accepts: [principal, service(FRONTS, "questions")],
-    subrequests: 0,
+    // In a window, whether its person still shares what's said there: their membership, and their own object.
+    subrequests: 2,
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
