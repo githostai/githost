@@ -2223,11 +2223,10 @@ void describe("server rendering", () => {
       week,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
+    // What the agents it started spent is said beside its own, once, and not for one that started none.
+    assert.equal(week.match(/and \$5\.00 by agents it started/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.
-    assert.match(
-      week,
-      /An agent that isn&#39;t listed anymore|An agent that isn't listed anymore/,
-    );
+    assert.match(week, />A deleted agent</);
     assert.match(week, /Tidy the &lt;docs/);
     assert.match(
       week,
