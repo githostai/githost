@@ -389,14 +389,18 @@ function setSignedIn(
   signedIn: boolean | null,
 ): void {
   const value = signedIn === null ? null : signedIn ? 1 : 0;
-  sql.exec(
-    "UPDATE Codespace SET signedIn = ?, everSignedIn = max(everSignedIn, coalesce(?, 0)) " +
-      "WHERE id = ? AND signedIn IS NOT ?",
-    value,
-    value,
-    id,
-    value,
-  );
+  const changed = sql
+    .exec(
+      "UPDATE Codespace SET signedIn = ?, everSignedIn = max(everSignedIn, coalesce(?, 0)) " +
+        "WHERE id = ? AND signedIn IS NOT ? RETURNING id",
+      value,
+      value,
+      id,
+      value,
+    )
+    .toArray();
+  // An agent's first start waits for the sign-in, wherever nobody chose its place (githost#870).
+  if (signedIn === true && changed.length > 0) WaitingStartQueue.look(sql);
 }
 
 /** How its setup stands, as its machine said. */

@@ -5965,9 +5965,14 @@ describe("the supervisor tools", () => {
       who: "hubot",
       url: null,
     });
-    // It wrote and didn't say it was asking; it's at work again.
+    // It wrote and didn't say it was asking.
     expect((await waits({})).waiting).toBeNull();
-    expect((await waits({ asks: true }, "working")).waiting).toBeNull();
+    // It asked and works on: both are said.
+    const meanwhile = await waits({ asks: true }, "working");
+    expect(meanwhile.waiting).toMatchObject({ who: "mona", on: "message" });
+    expect(meanwhile.words).toMatch(
+      /is working\. .*It has a question for you, asked .*, and goes on meanwhile\./,
+    );
   });
 
   it("agent says asleep wakes on a message only where it does", async () => {

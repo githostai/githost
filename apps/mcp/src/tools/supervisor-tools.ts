@@ -1305,37 +1305,56 @@ function standsWords(
             : ". It says that's done."
           : "."),
     );
-  if (waiting !== null)
+  if (waiting !== null) {
+    const asked =
+      waiting.since === null
+        ? ""
+        : ", asked " + agoWords(Date.parse(waiting.since));
     said.push(
-      "It's waiting for " +
-        (waiting.who === null
-          ? "somebody's"
-          : waiting.who === ctx.principal.login
-            ? "your"
-            : waiting.who + "'s") +
-        " answer" +
-        (waiting.since === null
-          ? "."
-          : ", and asked " + agoWords(Date.parse(waiting.since)) + "."),
+      live?.usage?.activity === "working"
+        ? "It has a question for " +
+            (waiting.who === null
+              ? "somebody"
+              : waiting.who === ctx.principal.login
+                ? "you"
+                : waiting.who) +
+            asked +
+            ", and goes on meanwhile."
+        : "It's waiting for " +
+            (waiting.who === null
+              ? "somebody's"
+              : waiting.who === ctx.principal.login
+                ? "your"
+                : waiting.who + "'s") +
+            " answer" +
+            (waiting.since === null
+              ? "."
+              : ", and asked " + agoWords(Date.parse(waiting.since)) + "."),
     );
+  }
   return said.join(" ");
 }
 
 /**
  * Whose answer it rests on, by its own word (`send`'s or `comment`'s `asks`, githost#653): the caller's where
- * it asks several. Null when it hasn't said so. A rest is kept while a later turn runs, so one at work says
- * nothing here.
+ * it asks several. Null when it hasn't said so. While it's in a turn, only what it asked since that began: what
+ * it asked before may have been answered in its own window, which githost doesn't hear of.
  */
 function askOf(
   ctx: ToolContext,
   live: Session.List["sessions"][number] | undefined,
   rest: Session.Rest | null,
 ): Ask | null {
-  if (rest === null || live?.usage?.activity === "working") return null;
+  if (rest === null) return null;
+  const since =
+    live?.usage?.activity === "working" ? live.usage.activitySince : 0;
   const asks = rest.what.flatMap(
-    ({ asks, account, answeredAt, on, repoId, thing }) =>
-      asks === true && account !== null && answeredAt === undefined
-        ? [{ account, at: rest.at, on, repoId, thing }]
+    ({ asks, account, answeredAt, on, repoId, thing, at = rest.at }) =>
+      asks === true &&
+      account !== null &&
+      answeredAt === undefined &&
+      at >= since
+        ? [{ account, at, on, repoId, thing }]
         : [],
   );
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
