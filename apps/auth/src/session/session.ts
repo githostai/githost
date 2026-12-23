@@ -103,6 +103,8 @@ interface SessionRestOn {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When it asked, for what it asked: only what's written since answers it. Absent in one kept before each had its own: the rest's `at`. */
+  readonly at?: number | undefined;
   /** When whom it asked wrote back since (session-ops takeAnswers): it waits for them no more. */
   readonly answeredAt?: number | undefined;
 }
