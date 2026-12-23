@@ -316,6 +316,17 @@ const KEYS_ROUTES: readonly Route[] = [
   {
     aspect: "keys",
     method: "GET",
+    path: "/given-repos",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Two rows each, at most Keys.MAX_GIVEN_REPOS and one more; those that have run out are read past.
+    rows: { read: 1_000, written: 0 },
+    summary:
+      "An organization's keys given to repositories, which whoever writes there has while they work there: Keys.GivenRepos, at most 300 with `more` past them. For its Tenant, which keeps those one agent has.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
     path: "/held",
     // api asks for a start's list, on its own claim for the agent auth named (its start-keys.ts).
     accepts: [service(["engine", "api"], "key")],

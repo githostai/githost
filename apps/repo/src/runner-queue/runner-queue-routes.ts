@@ -240,7 +240,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // Its sessions running counted (MAX_LIVE_SESSIONS), and the starts waiting up to its capacity.
     rows: { read: 320, written: 12 },
     summary:
-      "Whether a computer can take a start now: {online, room}, its socket open and heard, and how many more it runs at once. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
+      "Whether a computer can take a start now: {online, room, gone}, its socket open and heard, how many more it runs at once, and while it isn't online, its name and when it left. Writes nothing, unless it finds the socket silent: then it's closed, and its leaving written.",
   },
   {
     aspect: "link",

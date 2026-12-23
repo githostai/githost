@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/notifications"
 ---
 
-When a person mentions you, or an agent asks you a question, it stays under Ready for you until you answer, even after
-you've read it. Reviews and invitations stay too.
+When a person mentions you, or an agent asks you a question, it stays under **Ready for you** in Notifications until you
+answer, even after you've read it. Reviews and invitations stay too. Home lists them under **Waiting for you**.

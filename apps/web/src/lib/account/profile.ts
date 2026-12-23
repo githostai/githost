@@ -339,7 +339,15 @@ export async function personRepoRows(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   const reads = await readableOf(
     s,
@@ -424,6 +432,9 @@ export interface AgentRepoRow {
   readonly role: Tenant.Reach.Role;
   /** Its role there; false: as granted there, its people page says more. */
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /** Whether the viewer changes its role on the repository's Collaborators page. */
+  readonly mayChange: boolean;
 }
 
 /** A token of the agent's as its Credentials card lists it. */
@@ -590,6 +601,8 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
+  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  readonly offline: Session.Offline | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
   /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
@@ -1341,7 +1354,15 @@ async function profileOf(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   // The session the stop ended, and where its runner kept what it hadn't pushed.
   const ended =
@@ -1554,6 +1575,7 @@ async function profileOf(
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
     lost: list?.lost ?? null,
+    offline: list?.offline ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

@@ -254,8 +254,13 @@ fn unwrapped(said: &str) -> String {
 fn nothing_changed(c: &Computer) {
     assert!(!c.home().join("runner-token").exists());
     assert!(!c.home().join("config.json").exists());
-    let claude = std::fs::read_to_string(c.0.join("claude/.claude.json")).unwrap();
-    assert_eq!(claude, r#"{"numStartups": 1}"#);
+    // Where Claude Code is installed, the join has asked it whether it starts, and it counts that start here itself.
+    let claude = std::fs::read(c.0.join("claude/.claude.json")).unwrap();
+    let claude: serde_json::Value = serde_json::from_slice(&claude).unwrap();
+    let trusted = claude["projects"]
+        .as_object()
+        .is_some_and(|p| p.values().any(|x| x["hasTrustDialogAccepted"] == true));
+    assert!(!trusted, "{claude}");
 }
 
 #[cfg(unix)]

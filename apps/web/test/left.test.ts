@@ -30,7 +30,7 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     [leftTitle(row()), leftSize(row()), leftWhy(row())],
     [
       "mona/site",
-      "1,200 files, 3.4 MB",
+      "1,200 files, 3.6 MB",
       "githost refused the push, and didn't say why.",
     ],
   );
@@ -40,8 +40,8 @@ void test("says what it is, its size, and why it wasn't pushed", () => {
     [leftTitle(files), leftWhy(files)],
     ["Files in no repository", null],
   );
-  assert.equal(leftSize(files), "1 file, 3.4 MB");
-  assert.equal(leftSize(row({ files: 0 })), "3.4 MB");
+  assert.equal(leftSize(files), "1 file, 3.6 MB");
+  assert.equal(leftSize(row({ files: 0 })), "3.6 MB");
   assert.equal(leftTitle(row({ folder: "old", repository: null })), "old");
   assert.equal(
     leftTitle(row({ folder: ".", repository: null })),

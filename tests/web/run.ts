@@ -5254,6 +5254,7 @@ jobs:
         "/agents/find",
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
+        "/agents/needs?need=unheard",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -10927,8 +10928,7 @@ export function register(on) {
       const wrong = await b.post(here, { action: "delete", verify: "scratch" });
       expect(
         wrong.status === 303 &&
-          wrong.location!.includes("confirm=delete") &&
-          wrong.location!.includes("failed="),
+          wrong.location!.includes("confirm=delete&typed=scratch#"),
         `wrong name: ${wrong.status} ${wrong.location}`,
       );
       expect(
@@ -11799,7 +11799,7 @@ export function register(on) {
       });
       expect(
         wrong.status === 303 &&
-          wrong.location?.includes("Nothing+was+moved") === true,
+          wrong.location?.includes("to=guild&typed=moving#") === true,
         `a wrong name: ${wrong.status} ${wrong.location}`,
       );
       const moved = await b.post(S, {

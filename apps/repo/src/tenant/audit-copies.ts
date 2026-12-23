@@ -19,19 +19,24 @@ const isNamed = (v: unknown): v is Audit.NamedAccount =>
 const isSignIn = (v: unknown): v is Audit.NamedSignIn =>
   isObject(v) && isStr(v["id"]) && isStr(v["name"]);
 
+/** What a key is called, by its id: only a keys object's copies have one. */
+const isKey = (v: unknown): v is Audit.NamedKey =>
+  isObject(v) && isStr(v["id"]) && isStr(v["name"]);
+
 function parseCopy(v: unknown): Audit.CopiesBody["copies"][number] {
   if (!isObject(v)) return contract("A copy is {seq, entry, names}");
-  const { seq, entry, names, signIn, reason } = v;
+  const { seq, entry, names, signIn, key, reason } = v;
   if (
     !isInt(seq) ||
     !isStr(entry) ||
     !Array.isArray(names) ||
     !names.every(isNamed) ||
     !(signIn === undefined || isSignIn(signIn)) ||
+    !(key === undefined || isKey(key)) ||
     !(reason === undefined || isStr(reason))
   )
     return contract("A copy is {seq, entry, names}");
-  return { seq, entry, names, signIn, reason };
+  return { seq, entry, names, signIn, key, reason };
 }
 
 const forbidden = (message: string): never => {
@@ -93,6 +98,8 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
   countItems(parsed.length);
   // An email of how somebody signs in is looked up and named as an account is.
   countItems(parsed.filter((c) => c.signIn !== undefined).length);
+  // So is a key.
+  countItems(parsed.filter((c) => c.key !== undefined).length);
   context.storage.transactionSync(() => {
     // An agent's wake hangs on these: a saved Claude secret starts those asleep for want of one (githost#744).
     ClaudeSavedOps.hear(context, origin, parsed);
