@@ -1,7 +1,7 @@
 ---
 title: "Go from a comment to the session it was written in"
 date: "2026-12-22"
-order: 14
+order: 16
 added: "2026-12-22T15:44:37Z"
 docs:
   label: "Read its conversation"

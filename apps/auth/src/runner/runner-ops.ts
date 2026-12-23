@@ -58,6 +58,7 @@ import * as Place from "../place/place.ts";
 import * as JoinClient from "../join/join-client.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
@@ -1737,13 +1738,17 @@ async function pickRunner(
   const pick = await pickPlace(access, body, now);
   if (!pick.picked) {
     if (start === undefined) return pick;
-    if (Runner.isNowhere(pick) && context.entity.revokedAt === null)
+    if (Runner.isNowhere(pick) && context.entity.revokedAt === null) {
+      WaitingStartQueue.say(context, true);
       return { ...pick, startWaits: true };
+    }
     WaitingStartSql.end(sql, body.agentId, start.key, start.at);
+    WaitingStartQueue.say(context, false);
     return pick;
   }
   // It starts, whatever asked: everything written to it is in its Inbox.
   WaitingStartSql.end(sql, body.agentId, null, null);
+  WaitingStartQueue.say(context, false);
   const codespace =
     pick.kind === "codespace"
       ? CodespaceSql.selectById(sql, pick.id)

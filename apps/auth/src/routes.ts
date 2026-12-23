@@ -572,7 +572,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "An owner of the organization, as themselves (signed in or on their full-access token), deletes it (its Tenant says who owns it, 1): restorable for 90 days, and from now its login, repositories and pages are found by nobody but its owners' Restore. One act with its audit entry; the directory's copy (1) and the Tenant's `account/deletion` (1) on the request, and again from the queue until each holds. A repeat answers the mark that stands. 403 sign-in-required for a fine-grained token, an agent or a connector; 403 for a member; 404 for anyone else.",
-    rows: { read: 20, written: 12 },
+    // Six messages, and the audit entry (tests/system/org-removed.test.ts: 46 and 30).
+    rows: { read: 60, written: 35 },
   },
   {
     aspect: "deletion",
@@ -1620,11 +1621,21 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "waiting-start",
+    method: "GET",
+    path: "/waiting-starts/told",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 4, written: 0 },
+    summary:
+      "Whether the owners of the organization have heard that agents of its wait for a way to use Claude: {told}, false for a person's, and for an agent the claim acts for that waits for nothing here.",
+  },
+  {
+    aspect: "waiting-start",
     method: "DELETE",
     path: "/waiting-starts/:agentId",
     accepts: [service(["auth"], "session")],
     subrequests: 0,
-    rows: { read: 6, written: 5 },
+    rows: { read: 8, written: 8 },
     summary:
       "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped), as far as it was asked for by `?until`. An assignment that's over leaves its message to be tried. 204.",
   },
@@ -1911,7 +1922,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Every timer it has (50 at most) read, and each said or written; an ordinary turn's end writes none.
     rows: { read: 120, written: 210 },
     summary:
-      "{process, session? | live?, timers: [{id, words, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by the session a runner started it for or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
+      "{process, live?, noRule?, timers: [{id, words?, was?, cron, every, repeats, dueAt}], gone?}: the agent itself, with the timers its Claude Code holds now, by its token's session or its window's generation: from anywhere but its live session, `moved` is true and nothing is kept. On a person's computer or in their codespace they're kept only with `noRule`, that no data rule covers the conversation (409 without). githost keeps them, and says one due while no Claude Code holds it as a message from the agent to itself (timer/look, goal/message). {moved, restore, refused, wakes}: what its Claude Code has lost and should be set again, the ids githost didn't keep, and whether githost can wake it.",
   },
   {
     aspect: "goal",
@@ -2204,7 +2215,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 2,
+    // One more while a start waits: whether its organization's owners have heard.
+    subrequests: 3,
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
     // those kept and those past (SessionPast).
     summary:
