@@ -2188,7 +2188,11 @@ describe("starting", () => {
         incident: "runner-lost:r1:1000",
       }),
     );
-    expect(await lostSaid()).toMatchObject({ computer: "laptop" });
+    // Since the computer left, not since the agent went to rest.
+    expect(await lostSaid()).toMatchObject({
+      computer: "laptop",
+      since: 1_000,
+    });
     const owed = await inAccount(AGENT, (c) =>
       c.sql
         .exec<{ payload: string }>("SELECT payload FROM actor_queue")

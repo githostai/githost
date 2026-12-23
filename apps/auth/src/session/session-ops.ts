@@ -4698,6 +4698,8 @@ async function askMove(
 function lostOf(
   context: Account.Context,
   open: Session.Val | undefined,
+  /** Its computer as its queue answers (offlineOf), which knows when it left: the agent may have slept long before. */
+  offline: Session.Offline | null,
 ): Session.Lost | null {
   const lost = lostAsleep(open);
   const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
@@ -4708,7 +4710,7 @@ function lostOf(
   });
   return {
     computer,
-    since: lost.since,
+    since: offline?.since ?? lost.since,
     movesAt: waits ? movesAt(lost) : null,
   };
 }
@@ -7547,7 +7549,7 @@ async function listSessions(
       CredentialSql.everUsed(context.sql, context.entity.accountId),
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
-    lost: lostOf(context, open),
+    lost: lostOf(context, open, offline),
     offline,
     timer: TimerOps.next(access, open, Date.now()),
     tasks: TranscriptTasks.now(access, open),
