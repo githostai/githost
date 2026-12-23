@@ -224,8 +224,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
-  (`apps/web/src/lib/home/waiting.ts`). A question on an issue is over as soon as the reader's Inbox says so (`over` in `GET /asked`),
-  since the agent's account hears only when the agent takes the answer. Only an agent that's asking is told of again as its turns
+  (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
+  one asked in a message), since the agent's account hears only when the agent takes the answer. What they write under one
+  message answers that one, whatever else they'd read. What they write on the agent's page answers all that it had sent when
+  the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
+  then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
 
