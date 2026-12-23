@@ -11,8 +11,14 @@ export interface Asking {
   /** A branch to make first. */
   readonly branch: string | undefined;
   readonly push: boolean;
-  /** The newest commit the person was shown, where somebody else may commit there too: nothing newer is pushed. */
-  readonly tip?: string | undefined;
+  /** Where the person saw the clone, where an agent works too: nothing is done if it's anywhere else by now. */
+  readonly shown?: Shown | undefined;
+}
+
+/** A branch and its newest commit. */
+export interface Shown {
+  readonly branch: string;
+  readonly tip: string;
 }
 
 export interface Done {
@@ -54,7 +60,7 @@ export async function commit(
       message: a.message,
       push: a.push,
       ...(a.branch === undefined ? {} : { branch: a.branch }),
-      ...(a.tip === undefined ? {} : { tip: a.tip }),
+      ...(a.shown === undefined ? {} : { shown: a.shown }),
     }),
   }).catch(() => null);
   if (res === null) return UNHEARD;
@@ -162,7 +168,7 @@ export function outcome(
       return no(`${made}: this repository has nowhere to push to yet.`);
     case "moved":
       return no(
-        `${made}: another commit was made here since. It's in the list now. Look at it, then push again.`,
+        "Not pushed: this folder has changed since. Look at the list again, then push.",
       );
     case "behind":
       return no(

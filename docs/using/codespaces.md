@@ -156,7 +156,7 @@ its folder, what it's doing as it does it, and its session as a terminal. What y
 next message. A commit you make in its folder is under your name.
 To send it, press **Push** in **Changes**. It goes out as you, with whatever the agent has committed there and not pushed,
 and the button says whose commits those are: "Push 3 commits: 1 of yours, 2 of harbor's". Their files are listed under it,
-to read first. If the agent commits again before you press, nothing goes until you've seen the new list.
+to read first. If the agent commits again or changes branch before you press, nothing goes until you've seen the new list.
 
 Over the box you write to it in is the last thing you wrote to it, and what it answered, with a link to all your
 messages.

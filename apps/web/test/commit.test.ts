@@ -44,11 +44,11 @@ void test("a push from an agent's folder says whose commits go with yours", () =
   assert.equal(whoseCommits([{ by: undefined }], "mara", "harbor"), undefined);
 });
 
-void test("a push stopped by a newer commit says to look again", () => {
+void test("a push from a folder that changed meanwhile says to look again", () => {
   const { text, good } = outcome(
     { commit: null, pushed: false, why: "moved" },
     "b",
   );
   assert.equal(good, false);
-  assert.match(text, /^Not pushed: another commit was made here since/);
+  assert.match(text, /^Not pushed: this folder has changed since/);
 });

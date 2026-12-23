@@ -44,9 +44,9 @@
 //!   `PUT ?path=&tab=&act=remove` lets it go, and so does a `PUT /file` with that `tab`. `GET ?path=&saved=1`: that
 //!   person's last save of the file, with what it was `over`. `x-githost-by` names them. Only of the machine's own
 //!   folder: with `as=` it's 404.
-//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?, tip?}`: commits those
-//!   files as that person, on a new `branch` when it's given, and pushes as them, only while the clone is at `tip` where
-//!   that's given (commit.rs). Answers a JSON object a line:
+//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?, shown?}`: commits those
+//!   files as that person, on a new `branch` when it's given, and pushes as them, only while the clone is where
+//!   `shown`, `{branch, tip}`, says it is (commit.rs). Answers a JSON object a line:
 //!   `{said}` as git prints, then `{done: {commit, pushed, why}}`. In an agent's machine it commits and never pushes
 //!   (`agents-machine`), since git is signed in as the agent there.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
@@ -3430,6 +3430,65 @@ mod tests {
             "rhea 7+rhea@noreply.localhost"
         );
         assert_eq!(put(&format!("path=c&{by}"), r#"{"push":true}"#).0, 409);
+    }
+
+    /// A person's codespace with an agent at work in it, each with a name of their own in their environment.
+    struct Shared(PathBuf);
+    impl Machine for Shared {
+        fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+            Ok(self.0.clone())
+        }
+        fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(vec![
+                ("PATH".into(), std::env::var("PATH").unwrap_or_default()),
+                ("HOME".into(), self.0.display().to_string()),
+                ("WHO".into(), session.unwrap_or("the person").into()),
+            ])
+        }
+        fn asked(&self, _: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+            Some(Ok(serde_json::json!({})))
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_push_from_an_agents_folder_is_its_persons() {
+        let d = tmp("push-as");
+        let sh = |script: &str| {
+            let o = std::process::Command::new("sh")
+                .args(["-ec", script])
+                .current_dir(&d)
+                .output();
+            let o = o.unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        sh("git init -q --bare -b main up.git; git clone -q up.git c 2>/dev/null; cd c; git switch -qc main
+            for h in pre-commit pre-push; do
+              printf '#!/bin/sh\\necho \"$WHO\" > ../%s-by\\n' $h > .git/hooks/$h; chmod +x .git/hooks/$h
+            done; echo a > a");
+        let door = Door::new("k3y", Shared(d.to_path_buf())).unwrap();
+        let port = serve(door, address(false), 0).unwrap();
+        let put = |body: &str| {
+            let head = format!(
+                "PUT /commit?path=c&as=s1&author_name=rhea&author_email=r%40x HTTP/1.1\r\nx-githost-door: k3y\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            String::from_utf8(ask(port, &head, body.as_bytes()).2).unwrap()
+        };
+        let said = put(r#"{"files":["a"],"message":"First"}"#);
+        assert_eq!(sh("cat pre-commit-by"), "s1", "{said}");
+        let said = put(r#"{"push":true}"#);
+        assert!(said.contains(r#""pushed":true"#), "{said}");
+        assert_eq!(sh("cat pre-push-by"), "the person");
+        let says = |port| {
+            let req = "GET /changes?as=s1 HTTP/1.1\r\nx-githost-door: k3y\r\n\r\n";
+            let v: serde_json::Value = serde_json::from_slice(&ask(port, req, b"").2).unwrap();
+            v["pushes"].clone()
+        };
+        assert_eq!(says(port), true);
+        std::fs::create_dir_all(d.join("s1")).unwrap();
+        assert_eq!(says(door_on(&d).1), false, "an agent's own machine");
     }
 
     struct Keeping(PathBuf);

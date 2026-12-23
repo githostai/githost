@@ -48,8 +48,8 @@
 //   with that `tab` does too, once it's kept. `draft?path&saved=1`: the viewer's last save, `{etag, over, text, at}`.
 //   Not on the agent's stream. It counts as being there, being all that says somebody is typing, unless `auto=1`
 //   says it was sent only because somebody else's change came in.
-// - PUT `commit?path=<clone>` with `{files?, message?, branch?, push?, tip?}`: commits those files and no others, as the
-//   viewer, on a new `branch` when it's given, and pushes, only while the clone is at `tip` where that's given. Answers a JSON object a line: `{said}` as git and its hooks
+// - PUT `commit?path=<clone>` with `{files?, message?, branch?, push?, shown?}`: commits those files and no others, as the
+//   viewer, on a new `branch` when it's given, and pushes, only while the clone is where `shown`, `{branch, tip}`, says. Answers a JSON object a line: `{said}` as git and its hooks
 //   print, then `{done:{commit,pushed,why}}`, `why` as crates/githostd/src/commit.rs has it. The commit stays when
 //   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - PUT `clear?retired=<owner/name>&looked=<ms>`, in the viewer's own codespace: deletes the folder that retired agent

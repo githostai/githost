@@ -222,17 +222,19 @@ export function Changes({
           (mine.has(path) || (mine.size === 0 && isPersons(whose)));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
+        /** More than the list has, where there are many. */
+        const count = Math.max(waiting.length, c.unpushed?.commits ?? 0);
         const ask = askToPush !== undefined && (
           <button
             type="button"
             className="btn btn-sm"
             onClick={() =>
               askToPush.ask(
-                `Please push ${waiting.length === 1 ? "the commit" : `the ${String(waiting.length)} commits`} on ${c.branch ?? "your branch"}${c.path === "" ? "" : ` in ${c.path}`}.`,
+                `Please push ${count === 1 ? "the commit" : `the ${String(count)} commits`} on ${c.branch ?? "your branch"}${c.path === "" ? "" : ` in ${c.path}`}.`,
               )
             }
           >
-            Ask {askToPush.short} to push {waiting.length === 1 ? "it" : "them"}
+            Ask {askToPush.short} to push {count === 1 ? "it" : "them"}
           </button>
         );
         return (
@@ -249,15 +251,21 @@ export function Changes({
               clone={c.path}
               branch={c.branch}
               files={going.map((f) => f.path)}
-              waiting={waiting.length}
+              waiting={count}
               pushes={pushes}
               // Theirs to send with their own, in a press of its own that says whose they are.
               together={
-                pushes || !pushesAs || waiting[0] === undefined
+                pushes ||
+                !pushesAs ||
+                waiting[0] === undefined ||
+                c.branch === null
                   ? undefined
                   : {
-                      tip: waiting[0].id,
-                      whose: whoseCommits(waiting, login, short),
+                      shown: { branch: c.branch, tip: waiting[0].id },
+                      whose:
+                        count > waiting.length
+                          ? undefined
+                          : whoseCommits(waiting, login, short),
                     }
               }
               instead={pushes ? undefined : ask}
@@ -284,7 +292,10 @@ export function Changes({
             />
             {waiting.length > 0 && (
               <>
-                <h2>{many(waiting.length, "commit")} not pushed</h2>
+                <h2>{many(count, "commit")} not pushed</h2>
+                {count > waiting.length && (
+                  <p>These are the newest {String(waiting.length)}.</p>
+                )}
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
                     <li key={x.id}>
