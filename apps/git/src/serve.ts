@@ -940,7 +940,7 @@ function isRefusedLine(v: Refused | { rest: Framed }): v is Refused {
 export const MAX_PUSH_BODY = 100_000_000;
 
 /** Why a push was refused for its size, as git prints it ("remote unpack failed: …"). */
-export const PUSH_TOO_LARGE = `this host takes at most ${String(MAX_PUSH_BODY / 1e6)} MB in one push, and nothing was stored. Bring a history this large as an import`;
+export const PUSH_TOO_LARGE = `this host takes at most ${String(MAX_PUSH_BODY / 1e6)} MB in one push, and nothing was stored. If your change is small, run git fetch and push again. If the history really is this large, bring it as an import`;
 
 /** What git prints beside each ref of a push refused for its size. */
 export const PUSH_TOO_LARGE_REF = `push over ${String(MAX_PUSH_BODY / 1e6)} MB`;

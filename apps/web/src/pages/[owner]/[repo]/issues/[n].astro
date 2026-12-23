@@ -275,6 +275,9 @@ const meName = me?.name;
 const assigned = issue.assignees.map((a) => a.login);
 const isMine = !!meName && assigned.includes(meName);
 const open = issue.state === "open";
+// Its assignees that aren't at work: said wherever the page names them as on it.
+const away = awayFrom(data.page.issue, data.page.quiet, data.who);
+const awayWords = new Map(away.map((x) => [x.user.login, x.words]));
 // The agents assigned it that have said nothing here since: the page says whether each has read it (Assigned).
 const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees, events, said: [...data.said.map((x) => ({ login: data.who(x.agentId).login, at: x.at })), ...comments.flatMap((c) => (c.created_at === null ? [] : [{ login: c.user.login, at: ms(c.created_at) }]))] }) : [];
 ---
@@ -288,7 +291,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
       </Fragment>
       {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
           line here, with the rest (labels, what it cost, who's here) a tap away. */}
-      <p slot="facts" class="facts-line issue-facts small">{!(open && isMine) && <span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => u.login === meName ? "you" : sentenceName(u, naming)))}</> : "No one assigned"}</span>}{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
+      <p slot="facts" class="facts-line issue-facts small">{!(open && isMine) && <span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => u.login === meName ? "you" : awayWords.has(u.login) ? `${sentenceName(u, naming)} (${awayWords.get(u.login)})` : sentenceName(u, naming)))}</> : "No one assigned"}</span>}{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
       <Fragment slot="next">
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
@@ -303,7 +306,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
       </Fragment>
       {can.can_edit.ok && <Button slot="acts" size="sm" href={`${here}?edit=1`}>Edit</Button>}
       {me !== null && viewerCan(repo, "issues:write") && <Button slot="acts" size="sm" href={newIssuePath(name)}>New issue</Button>}
-      <OnIt slot="news" said={data.said} who={data.who} repo={name} />
+      <OnIt slot="news" said={data.said} who={data.who} away={away} repo={name} />
     </ItemHead>
 
     <div class="cols">
@@ -331,7 +334,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={awayFrom(data.page.issue, data.page.quiet, data.who)} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}

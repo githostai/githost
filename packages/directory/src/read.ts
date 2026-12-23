@@ -326,7 +326,7 @@ const REPO_COLUMNS =
  * `owner/name`, any case, to a ready repository: the owner by login or an old login, then the
  * name or an old name. One statement, every step indexed. Pending and deleting rows aren't found, nor
  * a deleted one, which is hidden from everyone but its owner, nor any of a deleted organization's:
- * only a site administrator's export asks for those too (`deleted`).
+ * only what a site administrator reads asks for those too (`deleted`).
  */
 export function repoByNameQuery(
   owner: string,
@@ -400,8 +400,8 @@ export async function repoByName(
 }
 
 /**
- * `owner/name` for a site administrator's export alone: a ready repository, or one deleted and still restorable,
- * and which. One batch, one subrequest.
+ * `owner/name` for a site administrator alone, to export it, check it or read what it stores: a ready repository, or
+ * one deleted and still restorable, by itself or with its organization, and which. One batch, one subrequest.
  */
 export async function restorableRepoByName(
   r: Reads,
@@ -2114,7 +2114,8 @@ export interface InstanceRepo {
 }
 
 /**
- * Every repository on the instance, one deleted and still restorable included, by id after `afterId` (exclusive), at most
+ * Every repository on the instance, one deleted and still restorable included, whether by itself or with its
+ * organization (deletedAt is when), by id after `afterId` (exclusive), at most
  * INSTANCE_REPOS_PAGE: an administrator's list. By id, the primary
  * key, so a page is an index range whatever the instance's size; on the primary, so a list misses
  * nothing just made. One subrequest. `next` is the id the next page starts after, if there is one.
@@ -2136,9 +2137,9 @@ export async function instanceRepos(
   > = {
     sql:
       "SELECT r.id AS id, a.login AS owner, r.name AS name, r.created_at AS created_at, " +
-      "CASE r.state WHEN 'deleted' THEN r.at END AS deleted_at " +
+      "COALESCE(CASE r.state WHEN 'deleted' THEN r.at END, a.deleted_at) AS deleted_at " +
       "FROM repos r JOIN accounts a ON a.id = r.owner_id " +
-      "WHERE r.id > ? AND r.state IN ('ready', 'deleted') AND a.deleted_at IS NULL ORDER BY r.id LIMIT ?",
+      "WHERE r.id > ? AND r.state IN ('ready', 'deleted') ORDER BY r.id LIMIT ?",
     params: [afterId, n + 1],
   };
   const [rows] = await primary(r, [page_]);

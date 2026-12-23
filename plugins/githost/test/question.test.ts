@@ -49,14 +49,20 @@ function githost(
   const over: [string, QuestionEnd][] = [];
   const choice = { on };
   const down = { open: 0, take: 0, refuse: false };
+  /** Questions githost still has: the same step asked again answers with the same id. */
+  const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
     goes: async () => (typeof goes === "function" ? goes() : goes),
     isOn: async () => choice.on,
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
+      const same = kept.get(args["step"]);
+      if (same !== undefined) return { moved: false, id: same };
       opened.push(args);
-      return { moved: false, id: `q${String(opened.length)}` };
+      const id = `q${String(opened.length)}`;
+      kept.set(args["step"], id);
+      return { moved: false, id };
     },
     take: async (q) => {
       if (down.take-- > 0) throw new Error("unreachable");
@@ -95,7 +101,7 @@ function githost(
     answers.set(q, { digest: String(opened[n]?.digest), ...a });
     questions.answered();
   };
-  return { questions, opened, over, down, choice, step, answer };
+  return { questions, opened, kept, over, down, choice, step, answer };
 }
 
 /** Whether a wait is still going. */
@@ -314,6 +320,55 @@ void test("githost out of reach is tried again; its no leaves the question to th
   g.down.refuse = true;
   const other = g.step("t2", { command: "y" });
   assert.equal(await waits(other), true);
+  assert.equal(g.opened.length, 1);
+});
+
+void test("a question githost gave up while the computer slept is asked again once it's back", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "pnpm deploy" });
+  await settled();
+  // Out of reach for a moment: the same question still stands.
+  g.questions.back();
+  await settled();
+  assert.equal(g.opened.length, 1);
+  // Out for long: githost ended it, and has the same words as a new one.
+  g.kept.clear();
+  g.questions.back();
+  assert.equal(await waits(held), true);
+  assert.deepEqual(g.opened[1], g.opened[0]);
+  g.answer("q2", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+  g.questions.ran("t1");
+  await settled();
+  assert.deepEqual(g.over, [["q2", "allowed"]]);
+  // Answered here: nothing's asked again.
+  g.kept.clear();
+  g.questions.back();
+  await settled();
+  assert.equal(g.opened.length, 2);
+});
+
+void test("a question asked while githost couldn't be reached gets there once it can", async () => {
+  const g = githost();
+  g.down.open = 6;
+  const held = g.step("t1", { command: "pnpm deploy" });
+  assert.equal(await waits(held), true);
+  assert.equal(g.opened.length, 0);
+  g.down.open = 0;
+  g.questions.back();
+  await settled();
+  g.answer("q1", { allow: true });
+  assert.deepEqual(await held, { behavior: "allow" });
+});
+
+void test("turned off while the computer was away, its words aren't sent again", async () => {
+  const g = githost();
+  const held = g.step("t1", { command: "pnpm deploy" });
+  await settled();
+  g.kept.clear();
+  g.choice.on = false;
+  g.questions.back();
+  assert.equal(await waits(held), true);
   assert.equal(g.opened.length, 1);
 });
 
