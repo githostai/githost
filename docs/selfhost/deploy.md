@@ -355,8 +355,15 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 - **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
   while the front page, clones and sign-in all worked.
 - **The site,** signed out and signed in, and a `git clone`.
-- **The logs,** for errors and refused messages, now and again later: a quiet log says little until someone has used the
-  part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
+- **The logs,** right after, half an hour on and a few hours on, since a quiet log says little until someone has used the
+  part that changed. This says, for each Worker, which version serves, when an earlier one last answered, and its errors
+  since the time you noted:
+
+  ```sh
+  node scripts/selfhost/after.ts --host githost.example.com --prefix <prefix> --since 2026-12-23T16:08:00Z
+  ```
+
+  The logs leave out each request's headers, which hold tokens and cookies. Keep it that way
   (`invocationLogs: false` in `config/worker-config.ts`).
 
 **Pages that are open keep the version they were loaded with** until they're loaded again. So that they go on working, each
