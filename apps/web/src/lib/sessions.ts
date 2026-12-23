@@ -11,6 +11,7 @@ import type {
   RemoteControlCause,
   RemoteControlLink,
 } from "@githost/lib/remote-control";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -149,6 +150,8 @@ export interface AgentSession {
    * `for`, its kind, only for the person who may answer it. Asleep, it's one nobody answered in time.
    */
   asking: { readonly for: string | null; readonly since: number } | null;
+  /** How the setup its repository asks for went on its machine; null for nothing to say. */
+  setup: SessionSetup | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
@@ -258,6 +261,8 @@ export interface Budget {
   unpriced: string[];
   /** Running low, as auth calls it (Budget.View's lowAt), and what an hour of its work costs; null: it isn't, or the page didn't ask. */
   low: { perHour: number } | null;
+  /** What of `spent` was other agents', which spent it from this budget; 0: none, or the page didn't ask. */
+  spentBelow: number;
 }
 
 /**

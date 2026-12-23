@@ -136,6 +136,7 @@ const endedSession: AgentSession = {
   remoteControlUrl: null,
   remoteControlLink: null,
   asking: null,
+  setup: null,
 };
 
 /** That agent as ada sees it. */
@@ -588,6 +589,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     clauses: [],
     since: 1_000,
     asking: null,
+    setup: null,
     asked: null,
     wroteBack: null,
   } as const;
@@ -857,6 +859,7 @@ void test("writing to an agent that has never been at work starts it, and the bo
           exhaustedAt: 5,
           unpriced: [],
           low: null,
+          spentBelow: 0,
         },
       },
     }),

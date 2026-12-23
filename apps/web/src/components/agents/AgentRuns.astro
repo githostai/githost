@@ -1,7 +1,7 @@
 ---
 /**
  * What an agent has running and what it uses, one row each under its goal and role (githost#893): its app, its
- * helpers, the timer it set, its keys, its machine time, and who started it. The header leaves them to this, so the
+ * helpers, the timer it set, its keys, its machine and how that's set up, its machine time, and who started it. The header leaves them to this, so the
  * top of the page says how it's going and what it needs. A row stands only where there's something to say.
  *
  * @example <AgentRuns {...head} app={app} timeUsed={a.timeUsed} />
@@ -12,7 +12,9 @@ import StartedBy from "../sessions/StartedBy.astro";
 import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import type { TimeUsed } from "../../lib/account/time-used";
+import type { AgentSession } from "../../lib/sessions";
 import type { Started } from "../../lib/started";
+import { AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
 import { gist } from "../../lib/feedrows";
 import { agentPath, dayOf, orgPath, profilePath, sessionsPath } from "../../lib/format";
 
@@ -33,11 +35,13 @@ interface Props {
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer: TimerShown | null;
   uses: AgentKeys | null;
+  /** How the setup its repository asks for went on its machine (devcontainer.json); null for nothing to say. */
+  setup: AgentSession["setup"];
   timeUsed: TimeUsed | null;
   revoked: boolean;
   retired: boolean;
 }
-const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, timeUsed, revoked, retired } = Astro.props;
+const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, setup, timeUsed, revoked, retired } = Astro.props;
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const who = (l: string) => (l === viewer ? "you" : l);
 // Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
@@ -58,6 +62,9 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
   {tasks !== null && <div><dt>Helpers</dt><dd><HelpersAtWork tasks={tasks} labeled /></dd></div>}
   {set !== null && <div><dt>{set.more > 0 ? "Next timer" : "Timer"}</dt><dd><Time at={set.at} format={setToday ? "time" : "day-time"} />{set.every !== null && `, ${set.every}`}{set.words !== null && <>: <q>{gist(set.words)}</q></>}{set.more > 0 && ` (${set.more} more ${set.more === 1 ? "timer" : "timers"} set)`}</dd></div>}
   {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.repository !== null && ` in ${k.repository}`}</>)}{moreKeys}. <a href={`${agentPath(login)}#may-keys`}>See {keys.length === 1 && moreKeys === "" ? "it" : "them all"}</a></dd></div>}
+  {setup?.skipped !== undefined && <div><dt>Setup</dt><dd>{setup.skipped} If something its work needs is missing, ask it to put it in. <a href="/docs/using/devcontainer#whose-repositories-its-applied-from">When a setup runs</a></dd></div>}
+  {setup?.failed !== undefined && <div><dt>Setup</dt><dd>{setup.failed}, so the rest of its repository's setup didn't run on this machine. It's been told, and its next machine tries again. <a href="/docs/using/devcontainer#when-a-setup-fails">When a setup fails</a></dd></div>}
+  {setup?.size !== undefined && <div><dt>Machine</dt><dd>{AGENT_SIZE_WORDS[setup.size]}, as its repository asks. <a href="/docs/using/devcontainer#whats-honored">How it's chosen</a></dd></div>}
   {timeUsed !== null && <div><dt>Time used</dt><dd>{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</dd></div>}
   {(newest !== undefined || creator !== null || forWhom !== null || inOrg !== null) && (
     <div>

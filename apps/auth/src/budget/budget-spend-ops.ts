@@ -1342,6 +1342,7 @@ export {
   unreachable,
   closesBefore,
   tellRaised,
+  usedHere,
   usedOf,
   parseUsed,
 };

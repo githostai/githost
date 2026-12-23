@@ -93,6 +93,9 @@ pub struct Devcontainer {
     /// Which command the codespace waits for before it counts as Available.
     #[serde(default = "default_wait_for")]
     pub wait_for: String,
+    /// The size its `hostRequirements` ask for, as githost names its machines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
     /// One plain line per thing not honored, for the creation log.
     #[serde(default)]
     pub notes: Vec<String>,
