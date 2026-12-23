@@ -173,7 +173,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
   );
   assert.equal(
     whenRead({ ...a, asleep: true }, "mara"),
-    "It's resting. This brings it back.",
+    "It's resting. It reads this when it wakes.",
   );
   // Asleep because it asked someone (githost#653): never "done".
   assert.equal(
@@ -192,7 +192,7 @@ void test("the box says when the agent reads it, by what it's doing", () => {
       },
       "mara",
     ),
-    "It's waiting for an answer. This brings it back.",
+    "It's waiting for an answer. It reads this when it wakes.",
   );
   // Retired before it read them, it never will: nothing starts it again, whatever else holds.
   assert.equal(
@@ -667,6 +667,6 @@ void test("a question open in its session waits for whoever may answer it, and a
   // Never words for a start held on a machine, nor one it asked in a message.
   assert.equal(heldAsk(asks, 1), null);
   assert.match(whenRead(open, "ada"), /reads this after that/);
-  // One it fell asleep on is over: a message brings it back.
-  assert.match(whenRead({ ...open, asleep: true }, "ada"), /brings it back/);
+  // One it fell asleep on is over: a message is read when it wakes.
+  assert.match(whenRead({ ...open, asleep: true }, "ada"), /when it wakes/);
 });
