@@ -2033,8 +2033,7 @@ const setAccess: Tool = {
       agent: AGENT,
       repository: {
         type: "string",
-        description:
-          'The repository its `role` is on, "owner/name"; or "all", with a null `role`.',
+        description: 'For `role`: "owner/name", or "all" with null.',
       },
       role: {
         type: ["string", "null"],
