@@ -22,6 +22,7 @@ import * as RecordEvent from "../src/events/record.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RefsActor from "../src/refs/refs-actor.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
@@ -818,6 +819,56 @@ describe("replication: recording", () => {
     ]);
     // An organization's webhooks hear what a repository's own do: every push but saved work's.
     expect(out.filter((e) => e === "repo/hooks")).toHaveLength(5);
+  });
+
+  it("sends what a push was titled on the feed's row alone, and says when every title is to be forgotten", async () => {
+    const ref = "refs/heads/main";
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    const out = await withRepo((access) => {
+      const { sql } = access.context;
+      const push = (old: string, to: string, title?: string): void => {
+        RefsSql.apply(
+          sql,
+          [{ name: ref, old, new: to, title }],
+          { act: actOf(OWNER), reason: "push", session: null },
+          T0,
+          true,
+        );
+        RecordEvent.event(
+          access.context,
+          {
+            type: "refs.pushed",
+            actor: { accountId: AGENT, ownerId: OWNER },
+            subject: { kind: "ref", id: ref },
+            payload: { ref, old, new: to, forced: false },
+          },
+          T0,
+          byOf(sql),
+        );
+      };
+      push("0".repeat(40), a, "Show the tides");
+      push(a, b);
+      RefsActor.forgetTitles(sql, T0);
+      return {
+        sent: inFlight(access).flatMap((v) =>
+          isObject(v) &&
+          (v.type === "feed/event" || v.type === "repo/titles-cleared")
+            ? [[v.type, v.title]]
+            : [],
+        ),
+        events: sql
+          .exec<{ payload: string }>("SELECT payload FROM repo_events")
+          .toArray()
+          .map((r) => r.payload)
+          .join(),
+      };
+    });
+    expect(out.sent).toEqual([
+      ["feed/event", "Show the tides"],
+      ["feed/event", null],
+      ["repo/titles-cleared", undefined],
+    ]);
+    expect(out.events).not.toContain("tides");
   });
 
   it("clears a pack's stray tip when a ref reaches it, but not for a merge queue group's own ref", async () => {

@@ -1246,6 +1246,21 @@ function clearTitles(
   return rows.length < limit ? undefined : rows.at(-1)?.seq;
 }
 
+/** What the ref's newest move was titled, where that move put it at `oid`: one seek of ref_log_ref. */
+function selectTitle(
+  sql: SqlStorage,
+  ref: string,
+  oid: unknown,
+): string | null {
+  const row = sql
+    .exec<{ new: string; title: string | null }>(
+      "SELECT new, title FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
+      ref,
+    )
+    .toArray()[0];
+  return row !== undefined && row.new === oid ? row.title : null;
+}
+
 /** ref_log's last seq: 0 when nothing was ever logged. */
 function selectLogSeq(sql: SqlStorage): number {
   return (
@@ -1604,6 +1619,7 @@ function selectLastMove(
 
 export {
   clearTitles,
+  selectTitle,
   selectForPush,
   forgetKeptRefs as forget,
   selectHeldTips,
