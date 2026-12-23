@@ -1659,10 +1659,10 @@ function Open({
       )}
       {next !== undefined && (
         <p className="mc-note" role="status">
-          <b>{short} has started again,</b> in a new session. Save what you've
-          typed here first, then{" "}
+          <b>{short} has started again.</b> This page still shows the session
+          before. Save what you've typed here, then{" "}
           <a href={placeInCodespace(whose.codespace ?? "", next.login)}>
-            go on beside it
+            go to the new one
           </a>
           .
         </p>
