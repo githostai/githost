@@ -684,7 +684,8 @@ try {
     ok(silent.html.includes("Say what shows it"), "a Done with no why says so");
     const notYet = await answer("not_yet", "Names since 1900 are missing.");
     strictEqual(notYet.status, 303, said(notYet.html));
-    await stands(/is (working|resting|waiting)|Sent to your lead/);
+    // It takes its turn on that before it says it's done again: one begun after Done would rightly read as working.
+    await stands(/is (resting|waiting)/);
     const twice = await rest("POST", `${goal}/claim`, asLead, {
       evidence: [{ kind: "deployment", ref: made.replace("http:", "https:") }],
     });
@@ -692,8 +693,9 @@ try {
     await stands(/says it's done/);
     const done = await answer("done", "I found my grandmother's street.");
     strictEqual(done.status, 303, said(done.html));
-    ok(
-      (await page(started)).html.includes(">Finished<"),
+    strictEqual(
+      unescape(await heading()),
+      "Finished",
       "finished as soon as they say so",
     );
     const finished = (await page(started)).html;
