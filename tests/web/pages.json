@@ -44,6 +44,9 @@
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/reached.ts": [
+    "left off: a conversation opens at the first comment after where its reader got to, and says how many are new"
+  ],
   "-/read/roles.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

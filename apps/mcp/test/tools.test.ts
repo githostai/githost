@@ -1067,6 +1067,7 @@ function issuePage(path: string): Issues.PageRead {
       tailFrom: 1,
       tail: [],
     },
+    fresh: null,
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],

@@ -415,6 +415,7 @@ async function routePulls(
               ? undefined
               : (url.searchParams.get("timeline_after") ?? undefined),
           timelineFrom: Parse.queryInt(url, "timeline_from"),
+          since: Parse.queryInt(url, "since"),
         },
       );
       const placed =
