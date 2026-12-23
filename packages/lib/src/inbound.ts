@@ -120,7 +120,18 @@ interface InboundWakeWrote {
   readonly by: number;
   readonly at: number;
   readonly on: { readonly repoId: number; readonly number: number } | null;
+  /** For a message: the one question it was written under, or up to when it answers what they'd been asked (repo's Inbox Subject). */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
 }
+
+/** What a message says it answers, where it says. */
+const answersIn = (
+  of: Pick<InboundWakeWrote, "answers" | "covers"> | undefined,
+): Pick<InboundWakeWrote, "answers" | "covers"> => ({
+  ...(of?.answers === undefined ? {} : { answers: of.answers }),
+  ...(of?.covers === undefined ? {} : { covers: of.covers }),
+});
 
 /**
  * Something addressed to an agent waits and nothing is taking it. Whoever caused it, the agent's own
@@ -812,6 +823,8 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
       isRecord(w) &&
       isAuthor(w["by"]) &&
       isTime(w["at"]) &&
+      (w["answers"] === undefined || typeof w["answers"] === "string") &&
+      (w["covers"] === undefined || w["covers"] === 0 || isTime(w["covers"])) &&
       (w["on"] === null ||
         (isRecord(w["on"]) &&
           isId(w["on"]["repoId"]) &&
@@ -1633,6 +1646,7 @@ export {
   isWakeAsked,
   isWakeFrom,
   isWakeAlso,
+  answersIn,
   isWakeWrote,
   isWakeQueueMessage,
   isRunnerDiskMessage,

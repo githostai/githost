@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  askedMessage,
   restAsLeft,
   restIds,
+  restMessages,
   restPlaces,
   restRepos,
   restShown,
   restWords,
+  withMessages,
   type RestRead,
 } from "../src/lib/account/rest-words.ts";
 
@@ -333,7 +334,9 @@ void test("a question asked in a message is answered as its reader's Inbox says,
     { id: "question", at: 9_990 },
     { id: "another since", at: 60_000 },
   ];
-  assert.equal(askedMessage(waits, sent, 7), "question");
+  const asked = (r: RestRead, among: typeof sent, reader = 7) =>
+    restMessages(withMessages(r, among, reader), reader);
+  assert.deepEqual(asked(waits, sent), ["question"]);
   // Its time may be its turn's end, long after it asked: still the newest question by then.
   const late = rest({
     at: 50_000,
@@ -342,12 +345,21 @@ void test("a question asked in a message is answered as its reader's Inbox says,
       { on: "message", account: 7, repoId: null, thing: null, asks: true },
     ],
   });
-  assert.equal(askedMessage(late, sent, 7), "question");
+  assert.deepEqual(asked(late, sent), ["question"]);
   // Not this reader's, or none that it could be.
-  assert.equal(askedMessage(waits, sent, 8), undefined);
-  assert.equal(askedMessage(waits, sent.slice(2), 7), undefined);
+  assert.deepEqual(asked(waits, sent, 8), []);
+  assert.deepEqual(asked(waits, sent.slice(2)), []);
   const left = (answeredAt: number | null, reader = 7) =>
-    restWords(restAsLeft(waits, [], reader, answeredAt) ?? waits, who, repo);
+    restWords(
+      restAsLeft(
+        withMessages(waits, sent, reader),
+        [],
+        reader,
+        answeredAt === null ? undefined : new Map([["question", answeredAt]]),
+      ) ?? waits,
+      who,
+      repo,
+    );
   const open = left(null);
   assert.ok(open?.kind === "waiting" && open.asking === "harbor/hooks-lead");
   const answered = left(20_000);
@@ -358,4 +370,39 @@ void test("a question asked in a message is answered as its reader's Inbox says,
   });
   const other = left(20_000, 8);
   assert.ok(other?.kind === "waiting" && other.asking === "harbor/hooks-lead");
+});
+
+void test("each question asked in a message is answered by itself (githost#955)", () => {
+  const ask = (id: string, at: number) => ({
+    on: "message",
+    account: 7,
+    repoId: null,
+    thing: `message/${id}`,
+    asks: true as const,
+    at,
+  });
+  const waits = rest({
+    on: ["message"],
+    what: [ask("first", 10_000), ask("second", 20_000)],
+  });
+  // Each says which it was, so the conversation is looked at for neither.
+  assert.deepEqual(
+    restMessages(withMessages(waits, [{ id: "other", at: 5_000 }], 7), 7),
+    ["first", "second"],
+  );
+  const left = (...answered: readonly string[]) =>
+    restWords(
+      restAsLeft(waits, [], 7, new Map(answered.map((id) => [id, 30_000]))) ??
+        waits,
+      who,
+      repo,
+    );
+  const one = left("first");
+  assert.ok(one?.kind === "waiting" && one.asking === "harbor/hooks-lead");
+  assert.equal(one.asked?.since, 20_000);
+  assert.equal(one.asked.message, "second");
+  assert.equal(one.wroteBack, null);
+  const both = left("first", "second");
+  assert.ok(both?.kind === "waiting" && both.asking === null);
+  assert.deepEqual(both.wroteBack, { login: "harbor/hooks-lead", at: 30_000 });
 });

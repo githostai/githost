@@ -1366,6 +1366,12 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "Product status, the sidebar and the footer");
   await git(ww, "push", "-q", "origin", "HEAD");
+  // And a page an agent left unpublished: on a branch, which the wiki's readers don't see.
+  await git(ww, "checkout", "-qb", "draft");
+  writeFileSync(join(ww, "Draft.md"), "Not published yet.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A draft");
+  await git(ww, "push", "-q", "origin", "draft");
   // These checks name the mq pull requests by number, known once the queue is made: made first when
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
@@ -1420,6 +1426,10 @@ jobs:
     // A wiki's own repository, as somebody with a role in it: its files, and a page an agent left unpublished there.
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
+    [
+      "/acceptance/atlas.wiki/compare/main...draft",
+      ["a wiki takes no pull requests", "How to publish a branch"],
+    ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
     ["/orgs", ["Your organizations"]],
     [

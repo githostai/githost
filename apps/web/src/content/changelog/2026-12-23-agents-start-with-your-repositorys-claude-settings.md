@@ -1,7 +1,7 @@
 ---
 title: "Agents start with your repository's Claude Code settings"
 date: "2026-12-23"
-order: 26
+order: 29
 added: "2026-12-23T20:00:00Z"
 docs:
   label: "A repository's Claude Code settings"

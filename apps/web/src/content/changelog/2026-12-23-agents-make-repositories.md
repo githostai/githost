@@ -1,7 +1,7 @@
 ---
 title: "An agent can make a repository of its own"
 date: "2026-12-23"
-order: 3
+order: 4
 added: "2026-12-23T17:05:00Z"
 docs:
   label: "Agents that start agents"

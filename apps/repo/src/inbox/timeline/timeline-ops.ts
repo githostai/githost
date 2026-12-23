@@ -71,6 +71,9 @@ interface Kept {
   readonly steering: boolean;
   /** Its sender said it can't go on without an answer, or (false) takes back the one it asked for. */
   readonly asks?: boolean | undefined;
+  /** Which of its recipient's questions it answers (threads-ops answersOf). */
+  readonly answers?: string | undefined;
+  readonly covers?: number | undefined;
 }
 
 /**
@@ -118,6 +121,8 @@ function keep(context: Ctx.Context, k: Kept): void {
         accountId: k.to.id,
         direction: "received",
         steering: k.steering,
+        ...(k.answers === undefined ? {} : { answers: k.answers }),
+        ...(k.covers === undefined ? {} : { covers: k.covers }),
       },
     });
     kept = true;

@@ -294,6 +294,12 @@ function takeRow(
   const { sql } = context;
   if (mark.repoId !== 0 && row.repoId !== mark.repoId) return false;
   if (!takes(mark, row.role, row.givenAt)) return false;
+  if (
+    mark.repoId === 0 &&
+    !mark.excepts &&
+    AccessSetSql.sparedByOwn(sql, mark, row.repoId)
+  )
+    return false;
   if (mark.role === null) {
     ReachSql.removeAccess(sql, row.repoId, row.accountId);
     if (keepsOut(sql, mark, row.accountId))
@@ -1414,6 +1420,7 @@ export {
   movedStep,
   pathOf,
   retired,
+  roleAt,
   retiredElsewhere,
   retiredStep,
   step,
