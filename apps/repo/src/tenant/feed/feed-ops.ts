@@ -97,18 +97,20 @@ function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item | null {
   const subject = subjectOf(r);
   if (subject === undefined) return null;
   const payload: unknown = JSON.parse(r.payload);
+  const shown =
+    typeof payload === "object" && payload !== null && !Array.isArray(payload)
+      ? withoutTakenBack(sql, r, Object.fromEntries(Object.entries(payload)))
+      : {};
   return {
     seq: r.seq,
     at: r.at,
     repoId: r.repoId,
     actorId: r.actorId,
     kind: r.kind,
-    payload:
-      typeof payload === "object" && payload !== null && !Array.isArray(payload)
-        ? withoutTakenBack(sql, r, Object.fromEntries(Object.entries(payload)))
-        : {},
+    payload: shown,
     subject,
-    title: r.title,
+    // A push's title goes with its commit's id: words somebody took back.
+    title: r.kind === "refs.pushed" && shown["new"] === null ? null : r.title,
   };
 }
 

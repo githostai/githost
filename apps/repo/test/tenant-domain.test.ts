@@ -14843,6 +14843,106 @@ describe("the feed and reviews, as a reader sees them", () => {
     }
   });
 
+  it("forgets what a repository's pushes were titled, in its feed and at each agent's home, and nothing else's", async () => {
+    const home = tenantName("person");
+    const org = tenantName("org");
+    const now = Date.now();
+    const event = (
+      repoId: number,
+      seq: number,
+      kind: string,
+      title: string,
+    ): Ingest.StreamEvent => ({
+      type: "feed/event",
+      seq,
+      at: now + seq,
+      repoId,
+      actorId: A.agent,
+      actorHome: A.person,
+      kind,
+      payload: { ref: "refs/heads/main", old: ZERO_OID, new: "a".repeat(40) },
+      involved: [],
+      subject: { kind: "ref", id: "refs/heads/main" },
+      title,
+    });
+    // Until nothing is queued: a page of each table a step, and a delivery to each home.
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++)
+        for (const name of [org, home])
+          await runInDurableObject(
+            env.TenantDomain.getByName(name),
+            async (instance: TenantDomain, state: DurableObjectState) => {
+              state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+              await instance.alarm();
+            },
+          );
+    };
+    const titles = async (path: string, name: string): Promise<unknown[]> =>
+      eventsOf(await ok(name, "GET", path, as("person")))
+        .events.map((e) => e.title)
+        .toSorted();
+    const activityAt = "/views/activity?limit=50&accountId=" + String(A.agent);
+    const here = { kind: "repo" as const, id: REPOS.personRepo };
+    // The same rows' seqs in two accounts' feeds: only the one that said so is cleared.
+    await deliver(home, here, [
+      event(REPOS.personRepo, 2, "refs.pushed", "Another repository's"),
+    ]);
+    await deliver(org, orgStream, [
+      event(REPOS.orgRepo, 2, "refs.pushed", "SECRET one"),
+      event(REPOS.orgRepo, 3, "pulls.opened", "A pull request"),
+      event(REPOS.orgRepo, 4, "refs.pushed", "SECRET two"),
+    ]);
+    await settle();
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      "SECRET one",
+      "SECRET two",
+    ]);
+    await deliver(org, orgStream, [
+      {
+        type: "repo/titles-cleared",
+        seq: 5,
+        at: now + 5,
+        repoId: REPOS.orgRepo,
+      },
+      // Pushed after it: its words aren't the removed commit's.
+      event(REPOS.orgRepo, 6, "refs.pushed", "Pushed since"),
+    ]);
+    await settle();
+    expect(await titles("/feed/events", org)).toEqual([
+      "A pull request",
+      "Pushed since",
+      null,
+      null,
+    ]);
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      "Pushed since",
+      null,
+      null,
+    ]);
+    // Nothing of the words is left in any row, the outbox's included.
+    for (const name of [org, home])
+      expect(
+        await runInDurableObject(
+          env.TenantDomain.getByName(name),
+          (_: TenantDomain, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ name: string }>(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('feed_events', 'actor_feed', 'views_out')",
+              )
+              .toArray()
+              .filter((r) =>
+                JSON.stringify(
+                  state.storage.sql.exec(`SELECT * FROM ${r.name}`).toArray(),
+                ).includes("SECRET"),
+              ),
+        ),
+      ).toEqual([]);
+  });
+
   it("replaces a comment's words on the row that posted it, for a stranger and in its agent's activity", async () => {
     const home = tenantName("person");
     const org = tenantName("org");

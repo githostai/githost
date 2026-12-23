@@ -406,7 +406,7 @@ const TITLE_CHARS = 200;
 /** A commit message's first line, as an update keeps it; undefined when that's empty. */
 function titleOf(message: string): string | undefined {
   const line = (message.split("\n", 1)[0] ?? "").trimEnd();
-  return line === "" ? undefined : [...line].slice(0, TITLE_CHARS).join("");
+  return line === "" ? undefined : Array.from(line).slice(0, TITLE_CHARS).join("");
 }
 
 export {
