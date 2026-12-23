@@ -27,6 +27,7 @@ import link0001 from "../../migrations/session-link/0001-link.sql";
 import place0001 from "../../migrations/session-place/0001-githost.sql";
 import retiredWork0001 from "../../migrations/session-retired-work/0001-retired-work.sql";
 import question0001 from "../../migrations/session-question/0001-since.sql";
+import repos0001 from "../../migrations/session-repos/0001-repos.sql";
 import deletedWith0001 from "../../migrations/session-deleted-with/0001-deleted-with.sql";
 import left0001 from "../../migrations/session-left/0001-left.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
@@ -202,6 +203,8 @@ const fromMigrations: readonly Migration[] = [
   },
   // Since when a question its plugin sent waits (githost#841): a column of Session, after session-deleted-with.
   { aspect: "session-question", version: 1, name: "since", sql: question0001 },
+  // Which repositories its start had cloned (githost#237): a column of Session, after session-question.
+  { aspect: "session-repos", version: 1, name: "repos", sql: repos0001 },
 ];
 
 /**
@@ -452,6 +455,39 @@ function isSaving(sql: SqlStorage, accountId: number): boolean {
         accountId,
       )
       .toArray().length > 0
+  );
+}
+
+/** The repositories its start had cloned, `owner/name` each; undefined where it named none. */
+function selectRepos(
+  sql: SqlStorage,
+  ref: Session.Ref,
+): readonly string[] | undefined {
+  const [row] = sql
+    .exec<{ repos: string | null }>(
+      "SELECT repos FROM Session WHERE accountId = ? AND id = ?",
+      ref.accountId,
+      ref.id,
+    )
+    .toArray();
+  if (row === undefined || row.repos === null) return undefined;
+  const repos: unknown = JSON.parse(row.repos);
+  return Array.isArray(repos)
+    ? repos.filter((r) => typeof r === "string")
+    : undefined;
+}
+
+/** Named as it's started, or taken from the session it goes on from. */
+function setRepos(
+  sql: SqlStorage,
+  ref: Session.Ref,
+  repos: readonly string[],
+): void {
+  sql.exec(
+    "UPDATE Session SET repos = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(repos),
+    ref.accountId,
+    ref.id,
   );
 }
 
@@ -2607,6 +2643,8 @@ export {
   isSaving,
   markLeft,
   clearLeft,
+  selectRepos,
+  setRepos,
   selectLastGoal,
   selectLastRan,
   everBegan,

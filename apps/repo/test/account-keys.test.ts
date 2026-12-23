@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
+import { HttpError } from "@githost/lib/http-error";
 import type { Route } from "@githost/lib/route-table";
 import * as KeysClient from "../src/keys/keys-client.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -291,6 +292,60 @@ describe("a person's key", () => {
     expect((await usesOf()).moreAccounts).toBe(false);
     await noted([910_004]);
     expect((await usesOf()).moreAccounts).toBe(true);
+  });
+
+  it("given to a repository, is said of an agent that may write there, to those who may read its page", async () => {
+    const [here, there] = [await makeRepo(ORG), await makeRepo(ORG)];
+    const agent = await makeAgent(here, { ownerId: ORG });
+    const elsewhere = await makeAgent(there, { ownerId: ORG });
+    const { body: key } = await save(ORG, { repoIds: [here] });
+    const throughOf = async (of: Agent, as = person(OWNER), after = "") =>
+      call<Reach.AgentKeyUses>(
+        tenantOf(ORG),
+        await sealOf(as),
+        "GET",
+        "/reach/agent-keys/" + String(of.id) + "/uses" + after,
+      );
+    const { through } = await ok(throughOf(agent));
+    expect(through?.keys).toMatchObject([
+      { number: key.number, name: key.name, at: [{ until: null }] },
+    ]);
+    // By the name a person would write, in one repository alone.
+    expect(through?.keys[0]?.at.map((r) => r.fullName)).toEqual([
+      expect.stringMatching(/^[^/]+\/[^/]+$/),
+    ]);
+    expect(through).toMatchObject({ more: false, mayTakeAway: true });
+    // It writes in another repository, which was given nothing.
+    expect((await ok(throughOf(elsewhere))).through?.keys).toEqual([]);
+    // Once, on the first page; and nobody else is told.
+    expect(
+      (await ok(throughOf(agent, person(OWNER), "?after=1"))).through,
+    ).toBe(null);
+    expect((await throughOf(agent, person(WRITER))).status).toBe(404);
+    // Given to it by name as well, it has it everywhere: said once.
+    await ok(at(ORG, "PUT", usersPath(key, agent), { ownerId: ORG }));
+    await sendAll(ORG);
+    // Where the organization's keys can't say what they gave repositories, as during a deploy, the rest still comes.
+    const old = vi
+      .spyOn(KeysClient, "givenRepos")
+      .mockRejectedValue(
+        new HttpError({ status: 404, type: "not-found", message: "No route" }),
+      );
+    onTestFinished(() => {
+      old.mockRestore();
+    });
+    const partly = await ok(throughOf(agent));
+    old.mockRestore();
+    expect(partly.through).toBe(null);
+    expect(partly.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    const both = await ok(throughOf(agent));
+    expect(both.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    expect(both.through?.keys).toEqual([]);
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await ok(throughOf(agent))).through?.keys).toHaveLength(1);
+    // Taken away from the repository, it's the agent's no more.
+    await ok(at(ORG, "DELETE", reposPath(key, here)));
+    expect((await ok(throughOf(agent))).through?.keys).toEqual([]);
   });
 
   it("saved for nobody says so", async () => {

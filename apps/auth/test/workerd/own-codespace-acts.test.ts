@@ -258,7 +258,7 @@ describe("making codespaces", () => {
         ownerId: ACCOUNTS.person,
         name: c.name,
         displayName: c.displayName,
-        capacity: 3,
+        capacity: 6,
         size: "standard-2",
         idleMinutes: 30,
         start: true,

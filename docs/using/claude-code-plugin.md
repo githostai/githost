@@ -210,7 +210,7 @@ too.
 | In a window you opened yourself                               | Off, until you turn it on there                         |
 | On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
 
-On your own computer, [update `githost-runner`](agents.md#update-githost-runner) first, or the plugin if you installed
+On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
 it yourself. An agent already at work has this from its next session.
 
 Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every

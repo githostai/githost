@@ -88,6 +88,10 @@ const MAX_ACK_TRIES = 5;
 const MAX_BACKOFF_TICKS = 60;
 /** The same while Claude Code isn't connected to githost: a try goes nowhere then, and costs nothing. */
 const CUT_OFF_BACKOFF_TICKS = 4;
+/** The longest between two takes of a runner's session that githost calls asleep. */
+const ASLEEP_BACKOFF_TICKS = 30;
+/** How long githost may call it that before its person hears: its runner says what's running as it reconnects. */
+const ASLEEP_SAID_MS = 2 * 60_000;
 
 // ---- the wire (githost's take_delivery / ack_delivery) ----
 
@@ -3427,8 +3431,17 @@ export class Courier {
   lookAgain: (() => Promise<void>) | undefined;
   /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
   onHeard: (() => Promise<void>) | undefined;
-  /** githost has an answer to a question open here (take_delivery's `answered`), or may have had since it was out of reach. */
+  /** githost has an answer to a question open here (take_delivery's `answered`). */
   onAnswered: (() => void) | undefined;
+  /** githost is in reach again, after a while when it wasn't or this computer slept. */
+  onBack: (() => void) | undefined;
+  /** When githost last answered a take, other than that the agent isn't live here. */
+  private heardAt: number;
+  /** Takes answered `moved` in a row, in a runner's session, and since when. */
+  private asleep = 0;
+  private asleepSince = 0;
+  /** A runner's session that githost had called asleep is running there again (githost#936). */
+  onAwake: (() => void) | undefined;
   private busy = false;
   /** Submissions on their way into the session. */
   private handing = 0;
@@ -3492,6 +3505,7 @@ export class Courier {
     this.port = port;
     this.now = now;
     this.started = now();
+    this.heardAt = this.started;
   }
 
   /** One tick of the loop: settle owed acks, then one long-poll and what it brings. */
@@ -3508,7 +3522,7 @@ export class Courier {
     try {
       await this.settleAcks();
       // Left for another window: what this one saw is still acknowledged, and nothing more is taken.
-      if (this.moved) return;
+      if (this.moved && !this.byRunner()) return;
       // A woken session hears its new goal before anything that waited.
       if (this.goalRefused) return;
       // At session.start githost often isn't connected yet: read again until the session is known,
@@ -3523,22 +3537,29 @@ export class Courier {
       // After a failure it doesn't wait for something to come: that it's answered is news by itself, and the
       // person may just have reconnected (githost#775).
       const answer = await this.port.take(
-        this.failures > 0 ? 0 : WAIT_S,
+        this.failures > 0 || this.asleep > 0 || this.moved ? 0 : WAIT_S,
         this.live,
       );
-      const wasOut = this.failures > 0;
+      // A computer that slept between two takes has failed none of them.
+      const wasOut =
+        this.failures > 0 ||
+        this.asleep > 0 ||
+        this.now() - this.heardAt > OUT_OF_REACH_MS;
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
         this.rechecked = true;
-      if (isMoved(answer)) return this.leave();
+      if (isMoved(answer))
+        return this.byRunner() ? this.calledAsleep() : this.leave();
+      if (this.byRunner()) this.awake();
       // Left while this waited, as a turn's end said: it's the window's the agent is in now.
-      if (this.isLeft()) return;
+      else if (this.isLeft()) return;
+      this.heardAt = this.now();
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
-      // After a failure it asks unprompted: githost may have forgotten by now that somebody answered meanwhile.
-      if (wasOut || (isObj(answer) && answer.answered === true))
-        this.onAnswered?.();
+      // Unprompted: githost may have forgotten by now that somebody answered meanwhile, or given a question up.
+      if (wasOut) this.onBack?.();
+      else if (isObj(answer) && answer.answered === true) this.onAnswered?.();
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
@@ -3967,7 +3988,8 @@ export class Courier {
     )
       try {
         const answer = await this.port.beside(this.live);
-        if (isMoved(answer)) return this.leave();
+        // A runner's session hears it from the next take, which knows what to do about it.
+        if (isMoved(answer)) return this.byRunner() ? undefined : this.leave();
         const d = parseDelivery(answer);
         if (d !== undefined && d !== null) {
           const lines = this.linesOf(d);
@@ -4078,6 +4100,32 @@ export class Courier {
     const asked = this.onLeft?.();
     if (asked === undefined) this.sayLeft(movedText(this.name));
     else void asked.finally(() => this.sayLeft(movedText(this.name)));
+  }
+
+  /** Whether a runner started this session: no window's run was begun here, so its takes name none. */
+  private byRunner(): boolean {
+    return this.live === undefined;
+  }
+
+  /**
+   * githost says that a runner's session isn't live. It calls one asleep whose computer went offline, and hears that
+   * it's running only from the runner, as that reconnects: on a computer that slept, this copy may ask first
+   * (githost#936). So it goes on asking, less and less often. One that really went elsewhere is answered the same each
+   * time, and is given nothing.
+   */
+  private calledAsleep(): void {
+    if (this.asleep++ === 0) this.asleepSince = this.now();
+    this.skip = Math.min(ASLEEP_BACKOFF_TICKS, 2 ** this.asleep);
+    if (this.now() - this.asleepSince >= ASLEEP_SAID_MS) this.leave();
+  }
+
+  /** githost has a runner's session running, whatever it said before. */
+  private awake(): void {
+    const was = this.moved;
+    this.asleep = 0;
+    if (!was) return;
+    this.back(undefined);
+    this.onAwake?.();
   }
 
   /** Tells the person the agent left, unless it's back or they've read so. */
@@ -4365,6 +4413,10 @@ const ANSWERS_SAID = "answers-from-githost-said";
 export const ANSWERS_COMMAND = "githost-answers";
 /** How long `idle` lasts: the hook starts another while the question is open. */
 const IDLE_S = 60;
+/** No take answered for this long: githost may have taken the computer for gone, and ended what it asked. */
+const OUT_OF_REACH_MS = 2 * 60_000;
+/** Tries to ask githost again once it's back: it may not have the session running again yet. */
+const AGAIN_TRIES = 4;
 /** Tries to reach githost with one word of a question, a second further apart each time. */
 const QUESTION_TRIES = 6;
 
@@ -4414,6 +4466,9 @@ interface AskedStep {
   holds: boolean;
   /** It has started: it was allowed. */
   ran: boolean;
+  /** What `open` was sent, once it was, and whether it's being sent now. */
+  sent: Obj | undefined;
+  sending: boolean;
   /** githost's id for its question, and the answer taken from there. */
   question: string | undefined;
   answer: PersonsAnswer | undefined;
@@ -4493,6 +4548,8 @@ export class Questions {
       asks: false,
       holds: false,
       ran: false,
+      sent: undefined,
+      sending: false,
       question: undefined,
       answer: undefined,
       word: false,
@@ -4657,19 +4714,54 @@ export class Questions {
     }
   }
 
-  /** Opened on githost, tried again while it can't be reached and the question stands. */
-  private async tell(step: AskedStep, args: Obj): Promise<void> {
+  /** githost is in reach again: what still waits here is asked there once more. */
+  back(): void {
+    for (const step of this.steps.values()) void this.again(step);
+  }
+
+  /**
+   * The same `open`, after githost was out of reach. githost answers with the same id where the question still stands
+   * or this plugin ended it, and a new one where githost gave it up, or never heard of it. Never sent merely because
+   * githost says that a question is over.
+   */
+  private async again(step: AskedStep): Promise<void> {
+    if (step.sent === undefined || step.answer !== undefined || step.over)
+      return;
+    step.word = true;
+    if (step.sending) return;
+    const stands = (): boolean => !step.over;
+    for (let n = 1; stands() && n <= AGAIN_TRIES; n++) {
+      // Its person may have turned it off since, or said no to sharing.
+      const { rule, shared } = await this.dock.goes();
+      const on = await this.dock.isOn().catch(() => false);
+      const may =
+        rule !== "unknown" &&
+        rule !== "held" &&
+        shared === true &&
+        (on || step.sent["hidden"] === "off");
+      if (may && (await this.tell(step, step.sent))) return;
+      await this.dock.sleep(n * 2000);
+    }
+    if (step.question !== undefined) await this.take(step, step.question);
+  }
+
+  /** Opened on githost, tried again while it can't be reached and the question stands. Whether githost has it. */
+  private async tell(step: AskedStep, args: Obj): Promise<boolean> {
+    step.sent = args;
+    step.sending = true;
     const r = await this.reach(
       () => this.dock.open(args),
       () => step.over,
     );
+    step.sending = false;
     const question = isObj(r) ? str(r, "id") : undefined;
-    if (question === undefined) return;
+    if (question === undefined) return false;
     step.question = question;
     // Settled in the terminal while githost was being told.
     if (step.over)
       await this.close(question, step.ran ? "allowed_there" : "refused_there");
     else if (step.word) await this.take(step, question);
+    return true;
   }
 
   private async take(step: AskedStep, question: string): Promise<void> {
@@ -9578,6 +9670,8 @@ export function register(on: On): void {
       } as const;
       void $.command.register(command).catch(() => undefined);
       c.onAnswered = () => questions?.answered();
+      c.onBack = () => questions?.back();
+      c.onAwake = () => timers?.back();
       c.onLeft = () => {
         timers?.left();
         askedOnLeaving = turning;

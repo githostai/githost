@@ -1739,6 +1739,7 @@ void describe("delivery, against githost's wire", () => {
     };
     await c.tick();
     assert.equal(heard, 1);
+    c.live = 1;
     answer = { moved: true };
     await c.tick();
     assert.equal(c.moved, true);

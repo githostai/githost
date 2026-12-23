@@ -1141,6 +1141,42 @@ describe("jobs", () => {
     expect(await take()).toBeNull();
   });
 
+  it("tells a computer that's back that its agent moved, and a new session where the last one's work was saved (githost#237)", async () => {
+    await buildWorld();
+    const queue = (spec: Record<string, unknown>): Promise<unknown> =>
+      ok(RN1, "POST", "/jobs", session("session"), {
+        spec: { agent, ...spec },
+        agentId: A.agent,
+        ownerId: A.person,
+      });
+    // The job whole, as its runner reads it.
+    const handed = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)),
+        "job",
+      );
+    await queue({ kind: "stop", session: "s-1", moved: true });
+    const stop = await handed();
+    expect(stop).toMatchObject({ kind: "stop", moved: true });
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(stop), "id")) + "/ack",
+      runnerSeal,
+      { ok: true },
+    );
+    const saved = [{ repo: "ann/site", ref: "ended/ann/scout/1" }];
+    await queue({
+      kind: "start",
+      session: "s-2",
+      stopped_on: { session: "s-1", saved, unsaved: true },
+    });
+    expect(await handed()).toMatchObject({
+      kind: "start",
+      stopped_on: { session: "s-1", saved, unsaved: true },
+    });
+  });
+
   it("says a stop its runner failed isn't confirmed", async () => {
     const f = await buildWorld();
     await ok(RN1, "POST", "/jobs", session("session"), {

@@ -190,7 +190,10 @@ yourself, its agents wait for that computer however long it takes, unless you pr
 **An agent that moves** starts as whoever started it before, never as whoever wrote to it. It begins a new conversation
 with its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its
 old session stops on the first computer once that's back within a day, and what it hadn't pushed from its repositories is
-pushed then. With nowhere else to go, it waits for its computer, and a start says so.
+pushed then, to a branch beginning `ended/` that nothing merges by itself. The agent is told which branch, so it can take
+that work up, and so are you: in your notifications, on the agent's page, and where `githost-runner` runs on that
+computer. The new conversation has the repositories the old one was started with. With nowhere else to go, the agent
+waits for its computer, and a start says so.
 
 **You're told when a computer goes offline with agents on it,** without its `githost-runner` being stopped. Stopping it
 yourself tells nobody. Once it has been gone for five minutes, whoever made those agents gets one line in their

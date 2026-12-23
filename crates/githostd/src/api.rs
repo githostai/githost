@@ -69,9 +69,23 @@ pub struct MovedFrom {
     /// `next-start`.
     #[serde(default)]
     pub saves: Option<String>,
+    /// The branches it was saved on as that session ended.
+    #[serde(default)]
+    pub saved: Vec<SavedOn>,
+    /// Some of it couldn't be saved then, and is still in the agent's folder there.
+    #[serde(default)]
+    pub unsaved: bool,
     /// It was a codespace, which was deleted.
     #[serde(default)]
     pub deleted: Option<DeletedWith>,
+}
+
+/// A branch an agent's work was saved on, and the repository it's in.
+#[derive(Deserialize, Clone, Debug)]
+pub struct SavedOn {
+    pub repo: String,
+    #[serde(rename = "ref")]
+    pub branch: String,
 }
 
 /// What went with a deleted codespace (codespace-deleted.ts's DeletedWith, githost#860).
@@ -150,6 +164,9 @@ pub struct Job {
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,
+    /// For `stop`: nobody asked for it. The agent went on somewhere else while this computer was offline (githost#237).
+    #[serde(default)]
+    pub moved: bool,
     #[serde(default)]
     pub repos: Vec<Repo>,
     /// `false` when the goal repository's `.githost/config` turns transcripts off. Absent, the
