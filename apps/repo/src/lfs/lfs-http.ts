@@ -54,7 +54,7 @@ async function routeLfs(
     }
     case "/lfs/verify": {
       const asked = parseVerify(body);
-      return await answered(true, () => LfsOps.verify(access, asked, now));
+      return await answered(true, () => LfsOps.verify(access, asked));
     }
     case "/lfs/read": {
       const { oid } = parseThrough(body);

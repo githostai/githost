@@ -191,7 +191,6 @@ const NOT_ARRIVED =
 async function verify(
   access: Repo.ContextAccess,
   asked: Lfs.Verify,
-  now: number,
 ): Promise<Lfs.Verified> {
   await mayPush(access, asked.ref);
   const { context } = access;
@@ -204,7 +203,8 @@ async function verify(
     return { here: false, message: NOT_ARRIVED };
   const marked = context.storage.transactionSync(
     () =>
-      LfsSql.markHere(context.sql, held, now) ||
+      // The moment it's marked, not the request's: files are handed to forks in the order they came.
+      LfsSql.markHere(context.sql, held, Date.now()) ||
       LfsSql.select(context.sql, asked.oid)?.state === "here",
   );
   return marked ? { here: true } : { here: false, message: NOT_ASKED };

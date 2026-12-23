@@ -16,8 +16,9 @@ CREATE TABLE lfs_objects (
   at INTEGER NOT NULL
 ) WITHOUT ROWID;
 
--- What's expected, the longest waiting first: the clean-up never reads a file that's here.
-CREATE INDEX lfs_objects_expected ON lfs_objects (at, oid) WHERE state = 'expected';
+-- What's expected, the longest waiting first, for the clean-up; and what's here, in the order it came,
+-- for a fork that asks for the files that came since it last did.
+CREATE INDEX lfs_objects_by_state ON lfs_objects (state, at, oid);
 
 -- Files that a push's pointers name and that aren't here: what whoever brought the repository has yet
 -- to bring. A file leaves it as it arrives.
