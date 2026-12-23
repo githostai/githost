@@ -29,6 +29,7 @@ export default async function walk(w: Walk): Promise<void> {
     await send("PUT", `/admin/accounts/${who}`, { token: false });
   await send("PUT", "/admin/orgs/harbor/members/ines", { role: "member" });
   await send("POST", "/v3/orgs/harbor/teams", { name: "gauge" });
+  await send("POST", "/v3/orgs/harbor/teams", { name: "Night watch" });
   const ask = async <T>(query: string): Promise<T> =>
     (await send<{ data: T }>("POST", "/graphql", { query })).data;
   const org = await ask<{ organization: { id: string } }>(
@@ -44,7 +45,9 @@ export default async function walk(w: Walk): Promise<void> {
     (await page.locator("main").innerText()).replaceAll(/\s+/g, " ");
   const role = async (field: string, who: string): Promise<void> => {
     const form = page.locator("form", { has: page.locator(field) });
-    await form.locator(field).fill(who);
+    if (field === "#pja-team")
+      await form.locator(field).selectOption({ label: who });
+    else await form.locator(field).fill(who);
     await form.locator('select[name="role"]').selectOption("read");
     await form.getByRole("button", { name: "Give this role" }).click();
     await page.waitForLoadState("load");
@@ -58,7 +61,21 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await role("#pja-login", "ines");
   await role("#pja-login", "noor");
+  const offered = async (): Promise<string[]> =>
+    page.locator("#pja-team option").allInnerTexts();
+  const before = await offered();
+  check(
+    "the teams are there to choose, by name",
+    before.includes("gauge") && before.includes("Night watch"),
+    before.join(),
+  );
   await role("#pja-team", "gauge");
+  const left = await offered();
+  check(
+    "one with a role isn't offered again",
+    !left.includes("gauge") && left.includes("Night watch"),
+    left.join(),
+  );
   const said = await main();
   check(
     "giving it says it holds nobody back",
@@ -102,4 +119,18 @@ export default async function walk(w: Walk): Promise<void> {
       await shot(`access-${String(width)}-${colorScheme}`, true);
     }
   }
+  // Each team that's left given a role: there's nothing more to choose, and the page says so.
+  for (let n = 0; n < 20; n++) {
+    const [next] = await offered();
+    if (next === undefined) break;
+    await role("#pja-team", next);
+  }
+  const all = await main();
+  check(
+    "with none left it says so, and asks for nothing",
+    all.includes("Every team of harbor has a role here.") &&
+      (await page.locator("#pja-team").count()) === 0,
+    all.slice(-600),
+  );
+  await shot("access-every-team-390-dark", true);
 }

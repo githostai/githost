@@ -1994,6 +1994,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "goal",
     method: "POST",
+    path: "/goal/asked",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
+    path: "/goal/answered",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 0,
+    summary:
+      "{wrote: [{by, at, on: {repoId, number} | null}]}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). Written only where one of them was asked. 204.",
+    rows: { read: 30, written: 12 },
+  },
+  {
+    aspect: "goal",
+    method: "POST",
     path: "/goal/calls",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 3,

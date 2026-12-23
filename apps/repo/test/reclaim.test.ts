@@ -18,6 +18,7 @@ import {
   rootsDigest,
 } from "@githost/engine/contract";
 import * as Queue from "@githost/lib/queue";
+import * as QueueOps from "@githost/lib/queue-ops";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import {
@@ -36,6 +37,7 @@ import * as RefsActor from "../src/refs/refs-actor.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import * as RepoMessages from "../src/repo/repo-messages.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
@@ -3591,5 +3593,205 @@ describe("a pack a rewrite replaced", () => {
       ReclaimOps.askReclaim(c.sql, Date.now());
     });
     expect(await goes(9603, key, GRACE + 1)).toBe(true);
+  });
+});
+
+/**
+ * githost/githost#854: a scan or a rewrite fails after the step that started it has ended, so the
+ * step's own next try has to say since when. Here the queue's own drain runs the steps, on a clock
+ * the test moves, and what it would tell the directory is kept.
+ */
+describe("a reclaim that keeps failing", () => {
+  const MINUTE = 60_000;
+
+  /** The repository's queue on a clock of its own, and the last thing it told the directory. */
+  interface Bench {
+    readonly c: Repo.Context;
+    now: number;
+    told: readonly QueueOps.Stuck[] | undefined;
+    /** Move the clock and run what's due. */
+    readonly drain: (afterMs?: number) => Promise<void>;
+    /** End the running job with `result`, as its report would, and run what's due. */
+    readonly end: (result: unknown) => Promise<void>;
+  }
+
+  async function bench(
+    repoId: number,
+    fn: (b: Bench) => Promise<void>,
+  ): Promise<void> {
+    await inRepo(repoId, async (c) => {
+      c.sql.exec("DELETE FROM actor_queue");
+      const b: Bench = {
+        c,
+        now: Date.now() + MINUTE,
+        told: undefined,
+        drain: async (afterMs = 0) => {
+          b.now += afterMs;
+          await QueueOps.drain<Repo.Context, ReclaimMessage | SwapMessage>(c, {
+            entity: "r" + String(repoId),
+            policies: RepoMessages.policies,
+            now: () => b.now,
+            budgetLeft: () => 100,
+            retryAfter: () => 1_000,
+            receive: async (_access, message) => {
+              if (message.type === "packs/reclaim") await ReclaimOps.reclaim(c);
+              else await JobsOps.swap(c, message);
+            },
+            tellStuck: async (stuck) => {
+              await Promise.resolve();
+              b.told = stuck;
+            },
+          });
+        },
+        end: async (result) => {
+          const [job] = c.sql
+            .exec<{ job_id: string }>(
+              "UPDATE pack_jobs SET state = 'reported', result = ? WHERE state = 'running' RETURNING job_id",
+              JSON.stringify(result),
+            )
+            .toArray();
+          if (job === undefined) throw new Error("no job runs");
+          await JobsOps.swap(c, { type: "packs/swap", jobId: job.job_id });
+          await b.drain();
+        },
+      };
+      vi.spyOn(Date, "now").mockImplementation(() => b.now);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await fn(b);
+      } finally {
+        vi.restoreAllMocks();
+        await c.storage.deleteAlarm();
+      }
+    });
+  }
+
+  const FAILS = { ok: false, error: "out of disk" };
+  const scanned = (key: string, unreachable: number) => ({
+    ok: true,
+    kind: "scan",
+    value: {
+      packs: [
+        {
+          key,
+          bytes: 1000,
+          live: 1000 - unreachable,
+          unreachable,
+          hidden: 0,
+          duplicates: 0,
+        },
+      ],
+      reachable: 1,
+      missing: 0,
+      reach: UNASKED_REACH,
+      reachSha256: "0".repeat(64),
+    },
+  });
+
+  it("is told as stuck half an hour after its first job failed, while the next one runs too, and told over once one ends well", async () => {
+    const started: JobRequest[] = [];
+    const [key] = await repository(9410, 1, started);
+    if (key === undefined) throw new Error("one pack");
+    await bench(9410, async (b) => {
+      ReclaimOps.markReclaim(b.c.sql, b.now);
+      await b.drain();
+      const since = b.now;
+      await b.end(FAILS);
+      for (let i = 0; i < 2; i++) {
+        await b.drain(ReclaimOps.RECLAIM_RETRY_MS);
+        await b.end(FAILS);
+      }
+      expect(b.told).toBe(undefined);
+      await b.drain(ReclaimOps.RECLAIM_RETRY_MS);
+      expect(started.length).toBe(4);
+      const stuck = [
+        expect.objectContaining({
+          type: "packs/reclaim",
+          means: "stored",
+          since,
+        }),
+      ];
+      // The fourth job is running.
+      expect(PacksSql.selectJobRunning(b.c.sql)).toBe(true);
+      expect(b.told).toEqual(stuck);
+      await b.end(scanned(key, 0));
+      expect(b.told).toEqual([]);
+      expect(started.length).toBe(4);
+      expect(queued(b.c.sql, "packs/reclaim")).toBe(0);
+    });
+  });
+
+  it("is told when the engine takes each job and never reports", async () => {
+    const started: JobRequest[] = [];
+    await repository(9411, 1, started);
+    await bench(9411, async (b) => {
+      ReclaimOps.markReclaim(b.c.sql, b.now);
+      await b.drain();
+      await b.drain(JOB_DEADLINE_MS + MINUTE);
+      const since = b.now;
+      await b.drain(ReclaimOps.RECLAIM_RETRY_MS);
+      await b.drain(JOB_DEADLINE_MS + MINUTE);
+      await b.drain(ReclaimOps.RECLAIM_RETRY_MS);
+      expect(started.length).toBe(3);
+      expect(b.told).toEqual([
+        expect.objectContaining({ type: "packs/reclaim", since }),
+      ]);
+    });
+  });
+
+  it("isn't over because scans end well between rewrites that fail", async () => {
+    const started: JobRequest[] = [];
+    const [key] = await repository(9412, 1, started);
+    if (key === undefined) throw new Error("one pack");
+    await bench(9412, async (b) => {
+      ReclaimOps.markReclaim(b.c.sql, b.now);
+      await b.drain();
+      await b.end(scanned(key, 900));
+      expect(started.at(-1)?.job.kind).toBe("rewrite");
+      const since = b.now;
+      await b.end(FAILS);
+      // A pack marked since the last scan: the next step scans.
+      PacksSql.setWork(b.c.sql, "hidden-marked", b.now);
+      await b.drain(ReclaimOps.RECLAIM_RETRY_MS);
+      expect(started.at(-1)?.job.kind).toBe("scan");
+      await b.end(scanned(key, 900));
+      expect(started.at(-1)?.job.kind).toBe("rewrite");
+      await b.end(FAILS);
+      await b.drain(3 * ReclaimOps.RECLAIM_RETRY_MS);
+      expect(b.told).toEqual([
+        expect.objectContaining({ type: "packs/reclaim", since }),
+      ]);
+    });
+  });
+
+  it("isn't a rewrite that branches keep moving under", async () => {
+    const started: JobRequest[] = [];
+    const [key] = await repository(9413, 1, started);
+    if (key === undefined) throw new Error("one pack");
+    await bench(9413, async (b) => {
+      ReclaimOps.markReclaim(b.c.sql, b.now);
+      await b.drain();
+      await b.end(scanned(key, 900));
+      for (let i = 0; i < 40; i++) {
+        const rewrite = rewriteOf(started.at(-1));
+        moveRef(b.c.sql, `refs/heads/t${String(i)}`, oid(100 + i));
+        await b.end({
+          ok: true,
+          kind: "rewrite",
+          value: {
+            key: rewrite.key,
+            objects: 5,
+            bytes: 100,
+            deduplicated: 0,
+            extras: [],
+            kept: null,
+          },
+        });
+        await b.drain(ReclaimOps.RECLAIM_COLLECT_MS);
+      }
+      expect(started.length).toBeGreaterThan(30);
+      expect(b.told).toBe(undefined);
+    });
   });
 });

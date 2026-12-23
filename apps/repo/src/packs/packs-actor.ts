@@ -424,7 +424,8 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     // steps, a seed's on the first and after a deploy that changes the root queries.
     rows: {
       read: 100 + LISTED_MOST + ReclaimOps.SYNC_CURSORS,
-      written: 27 + ReclaimOps.SYNC_CURSORS,
+      // While it's failing, its mark and the step kept waiting are written too (failingSince).
+      written: 35 + ReclaimOps.SYNC_CURSORS,
       each: ReclaimOps.SYNC_ROW,
     },
   },
