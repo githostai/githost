@@ -9,6 +9,7 @@ interface AskedText {
 }
 /** One of the choices an agent gives with a question. */
 interface AskedChoice {
+  /** As it's shown. What the agent is told is the label it gave, by the choice's place: this one may be shorter. */
   readonly label: string;
   readonly explains: string | null;
   /** What it would look like: a sketch or a piece of code, whose line breaks count. */
@@ -114,8 +115,9 @@ function questionOf(v: unknown): AskedQuestion | undefined {
     .map(choiceOf)
     .filter((c): c is AskedChoice => c !== undefined);
   // One that can't be read is left out nowhere: a choice is answered by its place.
-  if (question === null || choices.length !== v.options.length)
-    return undefined;
+  // Two that read alike can't be told apart, by whoever picks or by the agent that's told.
+  const labels = new Set(choices.map((c) => c.label));
+  if (question === null || labels.size !== v.options.length) return undefined;
   return {
     question,
     topic: textOr(v.header),
