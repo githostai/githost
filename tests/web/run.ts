@@ -15537,6 +15537,92 @@ jobs:
           ),
         "op=set didn't set Status",
       );
+      // Its Undo, beside the message, is a paste of what the cell held.
+      const setUndo = /<form[^>]*class="pj-undo"[^>]*>[\s\S]*?<\/form>/.exec(
+        set.html,
+      )?.[0];
+      const undoes = (name: string, value: string) =>
+        setUndo?.includes(`name="${name}" value="${value}"`) === true;
+      expect(
+        undoes("op", "paste") &&
+          undoes("undo", "1") &&
+          undoes("cell", String(sketch)) &&
+          undoes("raw", option("Todo")) &&
+          undoes("was", option("In Progress")),
+        `op=set's Undo doesn't put Status back: ${String(setUndo)}`,
+      );
+      const setBack = await write({
+        op: "paste",
+        undo: "1",
+        field: String(status.id),
+        cell: String(sketch),
+        raw: option("Todo"),
+        was: option("In Progress"),
+        reopen: "",
+        after: "-",
+      });
+      expect(
+        columnOf(setBack.html, "Sketch the onboarding") === "Todo" &&
+          shows(setBack.html, "Put Status back on 1 item."),
+        "op=set's Undo didn't put Status back",
+      );
+      await write({
+        op: "set",
+        item: String(sketch),
+        expect: expectOf(setBack.html, sketch),
+        [`value:${status.id}`]: option("In Progress"),
+      });
+      // With Auto-close issue on, its Undo opens the issue again too (githost/githost#897).
+      const flows = await b.get(`${base}/workflows`);
+      const closer = must(
+        /id="pjw-name-(\d+)">Auto-close issue</.exec(flows.html)?.[1],
+        "the Auto-close issue workflow",
+      );
+      const autoClose = async (on: boolean): Promise<void> => {
+        const r = await b.post(`${base}/workflows`, {
+          workflow: closer,
+          option: option("Done"),
+          filter: "",
+          ...(on ? { enabled: "on" } : {}),
+        });
+        expect(
+          r.status === 303 && (r.location ?? "").includes("done="),
+          `Auto-close issue: ${r.status} ${r.location}`,
+        );
+      };
+      const siteIssue = async (): Promise<string> =>
+        (await api<{ state: string }>("GET", `${S}/issues/${other.number}`))
+          .state;
+      await autoClose(true);
+      const shut = await write({
+        op: "set",
+        item: String(landing),
+        expect: expectOf((await b.get(boardPath)).html, landing),
+        [`value:${status.id}`]: option("Done"),
+      });
+      expect(
+        shows(shut.html, "That closed the issue.") &&
+          (await siteIssue()) === "closed",
+        "setting Status to Done didn't close the issue",
+      );
+      const undoForm = must(
+        /<form[^>]*class="pj-undo"[^>]*>[\s\S]*?<\/form>/.exec(shut.html)?.[0],
+        "Undo beside the words that it closed the issue",
+      );
+      const reopened = await write(
+        Object.fromEntries(
+          [...undoForm.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [
+            m[1] ?? "",
+            m[2] ?? "",
+          ]),
+        ),
+      );
+      expect(
+        shows(reopened.html, "That reopened 1 issue.") &&
+          (await siteIssue()) === "open",
+        "Undo didn't open the issue again",
+      );
+      await autoClose(false);
       // The roadmap: a Target date drawn on the view's roadmap, and moved by the dates popover's
       // post (op=set with the date field's value), each in budget and axe-clean.
       const target = await api<{ id: number }>("POST", `${rest}/fields`, {
