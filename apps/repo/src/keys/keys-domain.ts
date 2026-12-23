@@ -534,6 +534,9 @@ class KeysDomain extends DurableObject<Env> {
           Date.now(),
         );
         return noContent();
+      case "DELETE /asks/:id(\\d+)/agent":
+        KeysOps.askerGone(access, Number(params["id"]), Date.now());
+        return noContent();
       case "GET /asks/:id(\\d+)":
         return json(KeysOps.askAnswer(access, Number(params["id"])));
       case "PUT /keys/:number(\\d+)/users/:agentId(\\d+)/there":

@@ -1,6 +1,6 @@
 // An agent's ask for a key, told (the wiki's Secrets-variables-and-the-instance): to the people who may give it here,
 // as an ask in their Notifications, and, once it's over, to those same people, whose line leaves what's waiting for them,
-// and to an agent that was refused.
+// and to an agent that was refused. An agent that ended before anybody answered hears nothing.
 //
 // Who hears an ask: the people who answer for the agent, then a person who saved a key of that name here, as the
 // directory says now (never the seal's chain, which keeps whoever stood there when it was minted), each only if they
@@ -246,6 +246,8 @@ async function tellOver(
   const agent =
     over.given ||
     agentTold ||
+    // Ended by the agent's own going: there's no agent to tell.
+    over.by === ask.agentId ||
     (await heard("the agent", sayNo(env, scope, ask, over)));
   // Asked before a line's place was kept, it stands until it's read.
   const people = await Promise.all(
