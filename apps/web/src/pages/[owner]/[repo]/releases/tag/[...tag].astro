@@ -103,7 +103,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
           </>
         )}
         {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : r.assets.length === 0 && r.outsideFiles === 0 && <li class="muted">No assets.</li>)}
-        {r.outsideFiles > 0 && copied !== undefined && <li><a href={there} class="icon-text"><Icon name="link-external" />{plural(r.outsideFiles, "file")} on GitHub</a> <span class="muted small">Attached to this release there, and not copied</span></li>}
+        {r.outsideFiles > 0 && copied !== undefined && <li><a href={there} class="icon-text"><Icon name="link-external" />{plural(r.outsideFiles, "file")} on GitHub</a> <span class="muted small">{r.outsideFiles === 1 ? "It wasn't copied here, and goes" : "They weren't copied here, and go"} if the repository on GitHub does. To keep {r.outsideFiles === 1 ? "it" : "them"}, download {r.outsideFiles === 1 ? "it" : "them"} there{writer && ` and add ${r.outsideFiles === 1 ? "it" : "them"} to this release`}.</span></li>}
       </ul>
       {commit && <p class="panel-pad small"><a href={treePath(name, `refs/tags/${r.tag}`)}>Browse the files at {r.tag}</a></p>}
     </section>

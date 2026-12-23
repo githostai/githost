@@ -92,7 +92,7 @@ const MISSED: Readonly<
   "release-files": [
     "file attached to a release",
     "files attached to releases",
-    "They stay on GitHub, and each release here links to its own there.",
+    "They're only on GitHub, and go if the repository there does. Each release here links to its own.",
   ],
   tags: [
     "release without its tag here",

@@ -13,6 +13,8 @@ import { HttpError } from "@githost/lib/http-error";
 const API = "https://api.github.com";
 /** GitHub's most items a page. */
 const PER_PAGE = 100;
+/** Releases a page: each lists every file attached to it, and a hundred of electron's are 15.9 MB. */
+const RELEASES_PER_PAGE = 30;
 /**
  * A page's most bytes. Its text and what's parsed from it are in memory together, in a Worker with 128 MB
  * that other repositories may share. A full page of ky's comments is 0.2 MB, and 100 bodies of GitHub's
@@ -239,7 +241,12 @@ function repositoryOf(text: string): GithubRepository | undefined {
 }
 
 const LISTS: {
-  readonly [L in GithubList]: { readonly path: RegExp; readonly first: string };
+  readonly [L in GithubList]: {
+    readonly path: RegExp;
+    readonly first: string;
+    /** Items a page, where it isn't PER_PAGE. */
+    readonly per?: number;
+  };
 } = {
   // Oldest first, so what's opened meanwhile lands on a page still to come and moves nothing.
   issues: {
@@ -262,17 +269,25 @@ const LISTS: {
   },
   // Newest first: GitHub takes no order for these. One published meanwhile moves the rest along by one, and one
   // read twice comes once.
-  releases: { path: /^releases$/, first: "releases?" },
+  releases: {
+    path: /^releases$/,
+    first: "releases?",
+    per: RELEASES_PER_PAGE,
+  },
   // One pull request's (reviewsPage): GitHub has no list of a repository's.
   reviews: { path: /^pulls\/\d+\/reviews$/, first: "pulls/0/reviews?" },
 };
 
-const address = ({ owner, name }: GithubRepository, rest: string): string =>
-  `${API}/repos/${owner}/${name}/${rest}per_page=${String(PER_PAGE)}`;
+const address = (
+  { owner, name }: GithubRepository,
+  rest: string,
+  per = PER_PAGE,
+): string => `${API}/repos/${owner}/${name}/${rest}per_page=${String(per)}`;
 
 /** A list's first page. */
 function firstPage(repository: GithubRepository, list: GithubList): string {
-  return address(repository, LISTS[list].first);
+  const { first, per } = LISTS[list];
+  return address(repository, first, per);
 }
 
 /** The first page of pull request `number`'s reviews. */

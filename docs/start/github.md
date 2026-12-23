@@ -56,7 +56,8 @@ pull requests and releases, with their reviews, comments, labels and milestones.
   has to finish them. None is ever shown as closed.
 - **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
   Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
-  the release's page links to them there. Drafts don't come.
+  the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
+  to the release here. Drafts don't come.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
   comments on lines were resolved, so none of them is marked. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
