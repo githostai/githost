@@ -737,7 +737,7 @@ function apply(
       JobsOps.noteInsert(sql, now);
       PacksActor.enqueueSettle(context, receive);
     }
-    const merged: Pulls.Merged = {
+    const merged: PullsSql.MergedHere = {
       at: now,
       by: as.acting.actor,
       oid: made.oid,

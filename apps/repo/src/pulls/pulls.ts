@@ -176,7 +176,8 @@ const headMissing = (
 
 interface PullMerged {
   readonly at: Repo.Millis;
-  readonly by: Repo.Actor;
+  /** Somebody on GitHub, where it was merged there before it was copied here. */
+  readonly by: Repo.Author;
   readonly oid: Repo.Oid;
   readonly method: PullMergedMethod;
 }
@@ -434,7 +435,7 @@ interface ReviewRef extends Repo.Ref {
 
 interface ReviewVal extends ReviewRef, Repo.Versioned {
   readonly pull: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly state: ReviewState;
   readonly body: string;
@@ -509,7 +510,7 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly commentId: number;
   readonly pull: number;
   readonly reviewId: number | null;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly authorRelation: Issues.AuthorRelation;
   readonly body: string;
   readonly path: string;

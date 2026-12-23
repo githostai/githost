@@ -16,6 +16,7 @@ import * as CommitsOps from "../commits/commits-ops.ts";
 import type * as Commits from "../commits/commits.ts";
 import * as GitPropose from "../git/git-propose.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import { accountOf } from "../issues/outside.ts";
 import { actingOf } from "../repo/acting.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -152,7 +153,7 @@ async function applySuggestions(
       path: c.path,
       lines,
       applied: c.applied,
-      author: c.author.accountId,
+      author: accountOf(c.author).accountId,
       // Where it is at the head, or null: to ask.
       place:
         c.line === null || c.commitOid !== head || c.applied === head
