@@ -2587,6 +2587,51 @@ describe("starting", () => {
     });
   });
 
+  it("the computer an agent was moved off is back, and its save left files out: both hear that those are only there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    await wakeCheck({});
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: "ended/mona/scout/1",
+            sha: "0".repeat(40),
+            result: null,
+            notes: ["2 file(s) left out"],
+            leftOut: 2,
+          },
+          {
+            repo: "docs",
+            ref: null,
+            sha: null,
+            result: "nothing",
+            notes: [],
+            leftOut: 1,
+          },
+        ],
+      }),
+    );
+    const told = async (to: number, kind: string): Promise<unknown> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .map((s) => s.body)
+        .filter((b) => String(field(b, "event")).startsWith(kind + ":"))
+        .at(-1);
+    expect(field(await told(AGENT, "left-work"), "subject", "title")).toContain(
+      "in mona/site. 3 files couldn't be saved, and are only in your folder there",
+    );
+    const said = await told(ACCOUNTS.person, "moved-saved");
+    expect(said).toMatchObject({ settled: false });
+    expect(field(said, "subject", "title")).toContain(
+      "in mona/site. 3 files couldn't be saved, and are only in its folder there",
+    );
+  });
+
   it("the computer an agent was moved off is back with nothing to save: its person's line about the move is done", async () => {
     await world();
     const lost = await lostOnLaptop();

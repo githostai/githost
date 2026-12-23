@@ -42,6 +42,25 @@ const boxOf = (v: unknown, what: string): string =>
     ? v
     : contract(what + ": a sealed box");
 
+function atOf(v: unknown): CodespacesClaude.RuntimeAt {
+  if (v === "anywhere" || v === "unsaid") return v;
+  const repo: unknown = Reflect.get(Object(v), "repo");
+  if (repo === null) return { repo };
+  const id: unknown = Reflect.get(Object(repo), "id");
+  const isPrivate: unknown = Reflect.get(Object(repo), "private");
+  return isId(id) && typeof isPrivate === "boolean"
+    ? { repo: { id, private: isPrivate } }
+    : contract("at: anywhere, unsaid or {repo: {id, private} | null}");
+}
+
+const runtimeAskOf = (
+  b: Record<string, unknown>,
+): CodespacesClaude.RuntimeAsk => ({
+  agentId: idOf(b["agentId"], "agentId"),
+  // An auth or api deployed before this Worker doesn't say. Required, once both do.
+  at: b["at"] === undefined ? "anywhere" : atOf(b["at"]),
+});
+
 function holdOf(b: Record<string, unknown>): CodespacesClaude.LoginHold {
   const put = b["put"];
   return {
@@ -93,13 +112,9 @@ async function answer(
   const b = await readObject(request);
   switch (route.path) {
     case "/codespaces/claude/kept":
-      return json(
-        CodespacesClaudeOps.kept(context, idOf(b["agentId"], "agentId")),
-      );
+      return json(CodespacesClaudeOps.kept(context, runtimeAskOf(b)));
     case "/codespaces/claude/runtime":
-      return json(
-        CodespacesClaudeOps.runtime(context, idOf(b["agentId"], "agentId")),
-      );
+      return json(CodespacesClaudeOps.runtime(context, runtimeAskOf(b)));
     case "/codespaces/claude/login/holder":
       return json(CodespacesClaudeOps.holder(context, now));
     case "/codespaces/claude/login/ask":

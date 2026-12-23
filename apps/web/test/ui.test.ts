@@ -3822,6 +3822,11 @@ void describe("server rendering", () => {
       assert.match(page, /This file.{1,6}s contents aren.{1,6}t on githost/);
       assert.match(page, /4\.2 MB · Git LFS/);
       assert.match(page, />Raw pointer</);
+      // How to send it: a clone made to bring a repository here has only pointers until it fetches the files.
+      assert.match(
+        page,
+        /git lfs fetch --all\ngit lfs push --all http\S+\/acceptance\/atlas\.git</,
+      );
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }

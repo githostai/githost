@@ -376,6 +376,47 @@ describe("the audit copies the Tenant hears it from", () => {
     expect(told()).toEqual([]);
   });
 
+  it("are an organization's, too, when it reaches more repositories", async () => {
+    const before = {
+      names: [{ id: A.person, name: "mona" }],
+      seq: 1,
+    };
+    const org = env.TenantDomain.getByName("t" + String(A.org));
+    await ok(org, "POST", "/", await service("auth", "construct", null), {
+      tenantId: A.org,
+      kind: "Organization",
+      firstOwner: A.person,
+    });
+    const heard = async (over: Partial<Audit.Entry>, n: number) => {
+      sent = [];
+      const { entry } = copy({ on: { kind: "account", id: A.org }, ...over });
+      await ok(
+        org,
+        "POST",
+        "/audit/copies",
+        await service("repo", "audit", null),
+        {
+          origin: "s" + String(A.org),
+          copies: [{ ...before, seq: n, entry }],
+        },
+      );
+      await drain(org);
+      return sent.flat().length > 0;
+    };
+    const changed = (from: string, to: string): Partial<Audit.Entry> => ({
+      before: state({ visibility: from }),
+      after: state({ visibility: to }),
+    });
+    const use = { name: LOGIN, for: "codespaces" };
+    const repository = { kind: "repository", id: 9_000 } as const;
+    expect(await heard(changed("selected", "all"), 1)).toBe(true);
+    expect(await heard(changed("selected", "private"), 2)).toBe(true);
+    const added = { what: "secret-use", who: repository } as const;
+    expect(await heard({ ...added, after: use }, 3)).toBe(true);
+    expect(await heard(changed("all", "selected"), 4)).toBe(false);
+    expect(await heard({ ...added, before: use, after: null }, 5)).toBe(false);
+  });
+
   it("reaches their owner though no agent is asleep: one that never ran waits there (githost#870)", async () => {
     // Given to an agent that has no session.
     await keep([given(FIRST + 9)]);

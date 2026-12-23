@@ -275,17 +275,20 @@ function answered(
 
 /** `POST /subjects/judged`'s body. */
 function judgedOf(body: Readonly<Record<string, unknown>>): Inbox.JudgedBody {
-  const { repoId, number, from, at, done, gone } = body;
+  const { repoId, number, from, at, done, gone, closed } = body;
   if (
     !(isInt(repoId) || repoId === null) ||
     !(isInt(number) || number === null) ||
     !isInt(from) ||
     !isInt(at) ||
     typeof done !== "boolean" ||
-    (gone !== undefined && gone !== true)
+    (gone !== undefined && gone !== true) ||
+    (closed !== undefined && closed !== true)
   )
-    return contract("judged takes {repoId, number, from, at, done, gone?}");
-  return { repoId, number, from, at, done, gone };
+    return contract(
+      "judged takes {repoId, number, from, at, done, gone?, closed?}",
+    );
+  return { repoId, number, from, at, done, gone, closed };
 }
 
 /** Messages about one agent's goals looked through when its goal is called, the newest first: one claim, seldom two. */
@@ -297,7 +300,7 @@ const GOAL_MESSAGES = 10;
  */
 function judged(
   context: Ctx.Context,
-  { repoId, number, from, at, done, gone }: Inbox.JudgedBody,
+  { repoId, number, from, at, done, gone, closed }: Inbox.JudgedBody,
   now: number,
 ): void {
   // A goal may name a pull request by its number, as an issue's: one number is only ever one of them.
@@ -320,7 +323,7 @@ function judged(
       SlotsOps.judgedElsewhere(
         context,
         String(repoId) + "|" + type + "|" + String(number),
-        { from, at, done, gone: gone === true },
+        { from, at, done, gone: gone === true, closed: closed === true },
         now,
       );
   });

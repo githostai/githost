@@ -4,7 +4,8 @@
  * where one is needed. While it runs: what has come. Stopped: why, and the way to go on. After: what came, then
  * what didn't and why. Whoever may read the repository sees how it went; only its administrators begin or stop it.
  *
- * Subrequests: the repository (3), whose view says how the copy stands, then who began it (1). A form's post is 1 more.
+ * Subrequests: the repository (3), whose view says how the copy stands, then who began it (1) and the pull requests
+ * still open on GitHub (1). A form's post is 1 more.
  */
 import Button from "../../../components/Button.astro";
 import ErrorState from "../../../components/ErrorState.astro";
@@ -19,7 +20,7 @@ import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { githubImportPath, repoIssuesPath, repoPullsPath, repoParam, repoPath } from "../../../lib/format";
-import { startImport, stopImport } from "../../../lib/repo/github-import";
+import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
 import { cameWords, count, missedWords, moreElsewhere, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -56,9 +57,9 @@ const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [un
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 // A copy made before pull requests came can go on for them.
 const lacksPulls = copied?.state === "done" && copied.pulls !== true;
-const elsewhere = copied?.elsewhere ?? [];
+const elsewhere = (copied?.missed["open-pull-requests"] ?? 0) > 0 ? await stillOpenThere(s, found) : [];
 const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacksPulls);
-const more = copied === undefined ? 0 : moreElsewhere(copied);
+const more = copied === undefined ? 0 : moreElsewhere({ missed: copied.missed, elsewhere });
 const title = copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
 const has = (found.view.openIssues ?? 0) > 0;
 ---

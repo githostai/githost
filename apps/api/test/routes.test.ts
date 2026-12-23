@@ -4516,7 +4516,8 @@ const CASES: readonly Case[] = [
   })),
   ...(
     [
-      ["POST", "/api/runner/claude", undefined, true],
+      // Its bound is an organization's, whose credential is for some repositories (container-calls.test.ts counts it).
+      ["POST", "/api/runner/claude", undefined, false],
       ["POST", "/api/runner/claude/used", undefined, true],
       ["POST", "/api/runner/ended", undefined, true],
       ["POST", "/api/runner/ran", undefined, true],
@@ -6860,7 +6861,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/ci/take": 2,
       "GET /api/runner/codespace": 3,
       "GET /api/runner/door/:id": 2,
-      "POST /api/runner/claude": 2,
+      "POST /api/runner/claude": 14,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
       "POST /api/runner/secrets": 52,

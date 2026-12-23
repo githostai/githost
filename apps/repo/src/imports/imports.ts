@@ -125,6 +125,8 @@ interface ImportCommit {
   readonly current: readonly (readonly [string, string])[];
   readonly refs: readonly { readonly ref: string; readonly oid: string }[];
   readonly outcome: ReceiveOutcome;
+  /** `owner/name` as the import was asked for: where its refusal says a token can be let in. */
+  readonly repoPath: string;
 }
 
 /** One update's result, as the REST answer gives it. */
@@ -138,7 +140,10 @@ interface ImportResult {
 /** What RepoDomain's commit answers: what the REST answer gives, and whether the import is finished with. */
 interface ImportCommitted {
   readonly results: readonly ImportResult[];
-  /** What git would have printed after a push of the same: what the pusher should know, a sentence each. */
+  /**
+   * What git would have printed after a push of the same, a line each: where the
+   * credentials that refused it are, or how many files are kept in Git LFS.
+   */
   readonly messages: readonly string[];
   readonly unpack: string;
   readonly done: boolean;
