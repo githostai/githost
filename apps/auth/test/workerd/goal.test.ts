@@ -882,6 +882,34 @@ describe("an agent's goal", () => {
     expect(String(ids[0]) <= goalMessageId(AGENT, at)).toBe(true);
   });
 
+  it("retired while it says its goal is done, what its person was told of it is read (githost#730)", async () => {
+    const judged = async () => {
+      await runDurableObjectAlarm(stubOf("agent"));
+      return (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((s) => s.path.endsWith("/subjects/judged"))
+        .map((s) => s.body);
+    };
+    await set({ ...WORDS, issue: { repository: "mona/done-here", number: 7 } });
+    await claim();
+    expect(await judged()).toEqual([]);
+    expect((await call("person", "POST", "/retire", {})).status).toBe(202);
+    // Not the issue's words: those are still theirs to read.
+    expect(await judged()).toMatchObject([
+      { repoId: null, number: null, from: AGENT, done: false },
+    ]);
+  });
+
+  it("retired with a goal it's still working on, nothing of the goal's is read", async () => {
+    await set();
+    expect((await call("person", "POST", "/retire", {})).status).toBe(202);
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).filter(
+        (s) => s.path.endsWith("/subjects/judged"),
+      ),
+    ).toEqual([]);
+  });
+
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {
     const [a, b, gone] = [2 ** 40 + 1, 2 ** 40 + 2, 2 ** 40 + 3];
     const chain = [a, b, 11];
