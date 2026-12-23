@@ -223,6 +223,7 @@ describe("its computers and its agents' containers", () => {
         remoteControlLink: null,
         ran: null,
         asking: null,
+        setup: null,
         incident: null,
         work: null,
         deleted: null,
