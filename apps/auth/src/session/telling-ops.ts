@@ -273,17 +273,15 @@ function lostFold(
 }
 
 /**
- * Whose a computer is, where that's a person: undefined for an organization's, which only the organization's own
- * agents run on. An agent on its owner's computer is on a person's where that owner is the person it answers to.
+ * Whose computer the agent runs on, where that's a person: undefined for an organization's. A computer runs only its
+ * own owner's agents, so it's the agent's owner, a person where that's who the agent answers to.
  */
 function computersPerson(
   context: Account.Context,
   agent: Account.BotDef,
-  runnerOwnerId: number,
 ): number | undefined {
-  return runnerOwnerId !== agent.ownerId ||
-    SessionOps.personOf(context, agent) === agent.ownerId
-    ? runnerOwnerId
+  return SessionOps.personOf(context, agent) === agent.ownerId
+    ? agent.ownerId
     : undefined;
 }
 
@@ -295,14 +293,14 @@ function computersPerson(
 function oweLost(
   context: Account.Context,
   agent: Account.BotDef,
-  session: Pick<Session.Val, "id" | "runner" | "runnerOwnerId">,
+  session: Pick<Session.Val, "id" | "runner">,
   lost: { readonly computer: string; readonly fold: Fold },
   now: number,
 ): void {
   const title =
     lost.computer + " went offline. " + agent.login + " goes on when it's back";
   oweMaker(context, agent, session.id, title, "lost", now, lost.fold);
-  const person = computersPerson(context, agent, session.runnerOwnerId);
+  const person = computersPerson(context, agent);
   if (
     person === undefined ||
     person === AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId

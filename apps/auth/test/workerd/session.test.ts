@@ -2265,6 +2265,7 @@ describe("starting", () => {
   });
 
   it("its maker hears its computer went offline only where that cut something off (githost#944)", async () => {
+    const lead = AGENT + 1;
     for (const [activity, waits, tells] of [
       ["working", null, true],
       ["idle", null, false],
@@ -2276,11 +2277,16 @@ describe("starting", () => {
       await move(moveOf(id, 1, "running"));
       await inAccount(AGENT, (c) => {
         const now = Date.now();
-        // On another person's computer: they hear too.
+        // Another agent made it, on the person's own computer: they hear too.
+        c.sql.exec(
+          "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ?",
+          lead,
+          JSON.stringify([lead, ACCOUNTS.person]),
+          AGENT,
+        );
         c.sql
           .exec(
-            "UPDATE Session SET runnerOwnerId = ?, activity = ?, activityWaits = ?, activitySince = ?, activityAt = ? WHERE id = ? RETURNING id",
-            ACCOUNTS.stranger,
+            "UPDATE Session SET activity = ?, activityWaits = ?, activitySince = ?, activityAt = ? WHERE id = ? RETURNING id",
             activity,
             waits,
             now,
@@ -2304,8 +2310,8 @@ describe("starting", () => {
       expect(owed, activity + String(waits)).toEqual(
         tells
           ? [
+              [lead, title],
               [ACCOUNTS.person, title],
-              [ACCOUNTS.stranger, title],
             ]
           : [],
       );
@@ -7318,27 +7324,41 @@ describe("a computer that went offline with agents on it, to its person", () => 
         createdBy: ACCOUNTS.person,
       });
     });
-    const linked = await call(
-      ACCOUNTS.person,
-      await serviceSeal("auth", "runner-queue/moved", { for: ACCOUNTS.person }),
-      "POST",
-      "/runner/link",
-      {
-        kind: "runner/link",
-        ownerId: ACCOUNTS.person,
-        runner: "cs1",
-        online: false,
-        at: 10,
-        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
-      },
-    );
-    expect(linked.status).toBe(204);
-    expect(
+    const link = async (online: boolean, at: number) =>
+      await call(
+        ACCOUNTS.person,
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/link",
+        {
+          kind: "runner/link",
+          ownerId: ACCOUNTS.person,
+          runner: "cs1",
+          online,
+          at,
+          stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+        },
+      );
+    expect((await link(false, 10)).status).toBe(204);
+    const told = async (): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
         .filter((m) => m.path === "/deliver")
-        .map((m) => JSON.stringify(m.body))
-        .filter((b) => b.includes("computer-offline:cs1:10")),
-    ).toEqual([]);
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("computer-offline:cs1:10"));
+    expect(await told()).toEqual([]);
+    // Back, it settles the line an earlier version may have sent them.
+    expect((await link(true, 20)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        settled: true,
+        subject: {
+          title: "harbor is back online",
+          url: "/settings/runners/cs1",
+        },
+      },
+    ]);
   });
 
   it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {
