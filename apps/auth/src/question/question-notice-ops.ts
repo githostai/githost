@@ -136,7 +136,11 @@ async function tell(
       { context, rid: crypto.randomUUID() },
       agent,
       person,
-      { title, url: agentPage(agent.login) },
+      // The question itself while there is one: on a phone the page's header fills most of the first screen.
+      {
+        title,
+        url: agentPage(agent.login) + (notice.over ? "" : "#question"),
+      },
       kind,
       at,
       { incident: "question:" + String(agent.accountId) },
