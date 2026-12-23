@@ -1,6 +1,6 @@
 // The agents aspect's Workers Queue consumer (backend-queue): githost-member-left, what repo's Tenant
 // tells Account when a member leaves an organization or an owner becomes a member (lib's Inbound; repo
-// never calls auth). Per
+// tells auth by queue). Per
 // message the organization's Account starts its walk (POST /agents/member-left or /agents/owner-demoted, 1 call), which
 // ends the tokens the member made for its agents on its own queue. A lost message would leave them working, so a
 // failed one is tried for days (session-queue.ts's Kept).

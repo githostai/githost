@@ -248,7 +248,7 @@ function spend(
 function home(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
-  month: readonly number[] | null,
+  month: readonly number[],
   since: number,
   now: number,
 ): Listing.Home {
@@ -258,7 +258,7 @@ function home(
   const { period, usedMicros } = MachineTimeOps.state(sql, rates, now);
   return {
     spend: spend(access, bounds, now),
-    month: month === null ? [] : SpentOps.teamDays(access.context.sql, month),
+    month: SpentOps.teamDays(access.context.sql, month),
     done: OutcomesOps.done(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
     machines: { period, usedMicros },

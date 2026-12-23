@@ -1902,10 +1902,9 @@ async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Waiting.Waiting> {
-  const answer = await (
+  return (
     await callTenant(access, ref, "GET", "/waiting")
-  ).json<Older<Waiting.Waiting, "questions">>();
-  return { ...answer, questions: answer.questions ?? [] };
+  ).json<Waiting.Waiting>();
 }
 
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */
@@ -2400,7 +2399,7 @@ async function tenantHome(
   month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  const home = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -2412,10 +2411,7 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Older<Listing.Home, "month">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it. Nothing
-  // used is said as nothing.
-  return { ...home, month: home.month ?? [] };
+  ).json<Listing.Home>();
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2591,38 +2587,14 @@ async function tenantViewSources(
   ).json<Views.SourcesAnswer>();
 }
 
-type OlderStanding = Omit<
-  Needs.Answer["standings"][number],
-  "agents" | "groups"
-> & {
-  readonly agents: readonly Older<
-    Needs.Agent,
-    "working" | "startedBy" | "on" | "message"
-  >[];
-  readonly groups: readonly Older<Needs.Group, "runner">[];
-};
-
 /** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
 async function tenantViewNeeds(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Needs.Answer> {
-  const { standings } = await (
+  return (
     await callTenant(access, ref, "GET", "/views/needs")
-  ).json<{ readonly standings: readonly OlderStanding[] }>();
-  return {
-    standings: standings.map((s) => ({
-      ...s,
-      agents: s.agents.map((a) => ({
-        ...a,
-        working: a.working ?? null,
-        startedBy: a.startedBy ?? null,
-        on: a.on ?? null,
-        message: a.message ?? null,
-      })),
-      groups: s.groups.map((g) => ({ ...g, runner: g.runner ?? null })),
-    })),
-  };
+  ).json<Needs.Answer>();
 }
 
 /** `PUT /views/sources/:sourceId` (a principal). */

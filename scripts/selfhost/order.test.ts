@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Role, WorkerSpec } from "../../config/workers.ts";
 import { DEPLOYED } from "../../config/workers.ts";
-import { afterFirst, against, deployOrder, first } from "./order.ts";
+import { against, deployOrder, uploads } from "./order.ts";
 
 /** A real Worker's spec with its bindings replaced. */
 function spec(role: Role, binds: WorkerSpec["binds"]): WorkerSpec {
@@ -49,30 +49,51 @@ void describe("deployOrder", () => {
   });
 });
 
-void describe("first", () => {
-  void it("has hooks up first without the edge only when api isn't live, and they're in the deploy", () => {
-    assert.deepEqual(against(), [{ role: "hooks", to: "api" }]);
-    const all = deployOrder();
-    assert.deepEqual(
-      first(all, () => false),
-      ["hooks"],
-    );
-    assert.deepEqual(
-      first(all, (r) => r === "api"),
-      [],
-    );
-    assert.deepEqual(
-      first(["web"], () => false),
-      [],
-    );
+void describe("uploads", () => {
+  const order = deployOrder();
+
+  void it("on a fresh instance, binds only what's already up, at every upload, and ends with every Worker whole", () => {
+    const up = new Set<Role>();
+    const whole = new Map<Role, boolean>();
+    for (const { role, without } of uploads(order, () => false)) {
+      for (const e of DEPLOYED.find((w) => w.role === role)?.binds ?? [])
+        if (
+          (e.mode ?? "production") === "production" &&
+          !(without && e.against === true)
+        )
+          assert.ok(up.has(e.to), `${role} binds ${e.to}, which isn't up`);
+      up.add(role);
+      whole.set(role, !without);
+    }
+    assert.deepEqual([...whole.keys()].toSorted(), order.toSorted());
+    assert.ok([...whole.values()].every(Boolean));
   });
 
-  void it("after their first upload, uploads it again with the edge once api is up", () => {
-    const order = deployOrder();
-    const again = afterFirst(order, ["hooks"]);
-    assert.equal(again.length, order.length);
-    for (const role of ["hooks"] as const)
-      assert.ok(again.indexOf(role) > again.indexOf("api"), role);
-    assert.deepEqual(afterFirst(order, []), order);
+  void it("puts hooks and repo up twice there, and once where api and auth are live", () => {
+    assert.deepEqual(against(), [
+      { role: "repo", to: "auth" },
+      { role: "hooks", to: "api" },
+    ]);
+    const twice = (isLive: (role: Role) => boolean): Role[] =>
+      uploads(order, isLive)
+        .filter((u) => u.without)
+        .map((u) => u.role)
+        .toSorted();
+    assert.deepEqual(
+      twice(() => false),
+      ["hooks", "repo"],
+    );
+    assert.deepEqual(
+      twice((r) => r === "api"),
+      ["repo"],
+    );
+    assert.deepEqual(
+      uploads(order, () => true),
+      order.map((role) => ({ role, without: false })),
+    );
+    assert.deepEqual(
+      uploads(["web"], () => false),
+      [{ role: "web", without: false }],
+    );
   });
 });

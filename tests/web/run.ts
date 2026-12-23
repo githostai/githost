@@ -5265,6 +5265,7 @@ jobs:
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
         "/agents/needs?need=unheard",
+        "/agents/restarted?agent=ada/ada-bot",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -18999,6 +19000,7 @@ export function register(on) {
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/codespaces/downloads?of=1", 404);
       await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(

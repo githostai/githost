@@ -33,6 +33,9 @@ const HIDDEN: Readonly<Record<Question.Hidden, string>> = {
   masked: "Part of it looks like a secret, and was kept back.",
   long: "It's too long to send whole.",
   off: "Answering from githost is off in that window.",
+  rule: "githost isn't shown what it asks: a data rule covers the Claude account there.",
+  unsaid:
+    "githost isn't shown what it asks: Claude Code there didn't say whether a data rule covers it.",
 };
 
 /** One of the agent's own questions, with the choices it gives. */
