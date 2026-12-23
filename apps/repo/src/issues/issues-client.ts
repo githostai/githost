@@ -187,6 +187,7 @@ async function readIssuePage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          since: params.since ?? null,
         }),
     )
   ).json<Issues.PageRead>();

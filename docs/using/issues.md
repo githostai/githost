@@ -137,6 +137,17 @@ checked and takes it out of those left unchecked, up to five changes at once. **
 Project, opens all of that Project's fields for it, such as its dates, priority or estimate, to see and
 change together.
 
+## Come back to a long one
+
+When you come back to an issue or a pull request, a line above its description says how much others have written since
+you left off, such as "14 new comments since you left off". Press it to go to the first of them, even on an issue too
+long to show whole.
+
+Where you left off is how far down you got, on any of your devices. If you open an issue and leave from the top, what you
+didn't get to is still new the next time. So it is when a notification takes you to the last comment, until you've been
+to the line where the new ones start. On a pull request, a new reply on a line of code is counted too, and marked **New**
+in its thread.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed
