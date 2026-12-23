@@ -5701,7 +5701,8 @@ impl Runner {
 
     /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
     /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
+    /// githostd stopped itself isn't waited for at all.
     fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
         let seen = self
             .listed_alive
@@ -5713,7 +5714,7 @@ impl Runner {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
