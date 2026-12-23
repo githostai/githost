@@ -4803,6 +4803,16 @@ function fakeIssues(s: Sent): Answer | undefined {
         next: "1",
       } satisfies Repo.Page<Issues.CommentVal>,
     };
+  if (/^\/issues\/comments\/\d+\/pin$/.test(s.path))
+    return s.method === "PUT"
+      ? {
+          status: 200,
+          body: {
+            ...comment,
+            pin: { at: comment.createdAt, by: comment.author.accountId },
+          },
+        }
+      : { status: 204, body: null };
   if (/^\/issues\/comments\/\d+$/.test(s.path))
     return s.method === "DELETE"
       ? { status: 204, body: null }

@@ -1914,6 +1914,18 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     undefined,
   ],
   [
+    "PUT",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
+    undefined,
+  ],
+  [
+    "DELETE",
+    R_ + "/issues/comments/:comment_id/pin",
+    PIN_ + "/issues/comments/1/pin",
+    undefined,
+  ],
+  [
     "GET",
     R_ + "/issues/comments/:comment_id/reactions",
     PIN_ + "/issues/comments/1/reactions",
@@ -6624,6 +6636,10 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.editComment,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id":
         CALLER + Issues.BOUNDS.deleteComment,
+      "PUT /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.pinComment,
+      "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/pin":
+        CALLER + Issues.BOUNDS.unpinComment,
       "GET /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions":
         CALLER + Issues.BOUNDS.listReactions,
       "DELETE /api/v3/repos/:owner/:repo/issues/comments/:comment_id/reactions/:reaction_id":
