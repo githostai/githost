@@ -87,6 +87,13 @@ export default async function walk(w: Walk): Promise<void> {
     /None of the 2 agents used on it can do anything anymore.*Any agents they made were revoked too\..*What somebody else did with them before that stays/,
   );
   await four("both-revoked");
+  await main
+    .getByRole("link", { name: "See what it did (harbor/release-notes-old)" })
+    .click();
+  await page.waitForURL(
+    /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old/,
+  );
+  await four("what-it-did");
 
   await open("/orgs/harbor/settings/runners");
   await says("the organization's says who added it", /Added .{3,30} by you/);
