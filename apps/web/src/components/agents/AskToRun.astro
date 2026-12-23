@@ -63,7 +63,7 @@ const ID = `ask-${ask.id}`;
       <p class="ask-meta">
         {open && <>Asked <Time at={ask.since} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{by.you ? "You" : "Somebody else who may answer"} {stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
-        {stands.kind === "elsewhere" && <><Time at={stands.at} format="words" />{stands.late && ". The answer given here came after, and changed nothing."}</>}
+        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}
         {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
         {stands.kind === "unknown" && `${short} took the answer, and ${there} has said nothing since.`}
@@ -128,7 +128,7 @@ const ID = `ask-${ask.id}`;
 </section>
 <style>
   .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
-  .ask-note code { overflow-wrap: anywhere; }
+  .ask-note code { white-space: nowrap; }
   .ask-head { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--pad-sheet); }
   .ask-mark { flex: none; color: var(--fg-muted); translate: 0 0.15em; }
   .ask-mark.is-open { color: var(--fg-attention); }

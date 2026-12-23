@@ -2,6 +2,8 @@
 // overrides, isolates and marks) written as their code, "\u202E", so `evil\u202Egpj.exe` can't pass
 // as `evilexe.jpg`. For names githost didn't choose, such as a file an agent changed.
 
+import { codeOf, isUnseen } from "@githost/lib/unseen";
+
 /** C0 and C1 controls, DEL, and every bidi control: marks, embeddings, overrides and isolates. */
 const hidden = (c: number): boolean =>
   c <= 0x1f ||
@@ -15,27 +17,11 @@ const hidden = (c: number): boolean =>
 /** Text, or a hidden character written as its code. */
 type NamePart = { readonly text: string } | { readonly code: string };
 
-const codeOf = (c: number): string => {
-  const hex = c.toString(16).toUpperCase();
-  return c > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
-};
-
-/**
- * What a command or a file's new words can hold unseen: controls and formatting, characters that take no room,
- * spaces a shell doesn't split at, and the blank braille cell. Tabs and line ends show as themselves. Wider than
- * a name's: whoever allows a command acts on it, so an emoji with a code beside it is the side to err on.
- */
-const unseen =
-  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Co}\p{Cn}\u{2800}]|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}/u;
-const unseenInText = (c: number): boolean =>
-  c !== 0x09 && c !== 0x0a && unseen.test(String.fromCodePoint(c));
-
 /** `name` as parts, each hidden character its own. */
 const visibleParts = (name: string): NamePart[] => partsOf(name, hidden);
 
-/** The same for text somebody is about to allow, such as a command. */
-const visibleTextParts = (text: string): NamePart[] =>
-  partsOf(text, unseenInText);
+/** The same for text somebody is about to allow, such as a command: more is hidden there than in a name (@githost/lib/unseen). */
+const visibleTextParts = (text: string): NamePart[] => partsOf(text, isUnseen);
 
 function partsOf(name: string, hides: (c: number) => boolean): NamePart[] {
   const parts: NamePart[] = [];

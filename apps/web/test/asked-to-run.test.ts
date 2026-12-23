@@ -1,0 +1,137 @@
+// Which question an agent's page shows, and what it says became of one (src/lib/account/asked-to-run.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type * as Question from "@githost/auth/question";
+import { looksAgainAt, shownOf } from "../src/lib/account/asked-to-run.ts";
+
+const ME = 101;
+const NOW = 1_000_000_000;
+const me = { id: ME, tried: false };
+
+const open = (
+  id: string,
+  more: Partial<Question.View> = {},
+): Question.View => ({
+  id,
+  tool: "Bash",
+  input: '{"command":"ls"}',
+  digest: `d-${id}`,
+  hidden: null,
+  reason: null,
+  folder: null,
+  helper: null,
+  askedAt: NOW - 60_000,
+  answer: null,
+  answeredBy: null,
+  through: null,
+  answeredAt: null,
+  takenAt: null,
+  missedAt: null,
+  ended: null,
+  endedAt: null,
+  state: "open",
+  can: ["yes", "no"],
+  ...more,
+});
+const over = (
+  id: string,
+  ended: Question.Ended,
+  more: Partial<Question.View> = {},
+): Question.View =>
+  open(id, {
+    state: "over",
+    ended,
+    endedAt: NOW - 1_000,
+    input: null,
+    digest: null,
+    can: [],
+    ...more,
+  });
+const list = (
+  waiting: readonly Question.View[],
+  ended: readonly Question.View[] = [],
+): Question.List => ({ open: waiting, ended, there: true });
+
+void test("the oldest that waits is shown, and how many wait after it", () => {
+  const shown = shownOf(list([open("a"), open("b")]), null, me, NOW);
+  assert.equal(shown?.ask.id, "a");
+  assert.equal(shown.more, 1);
+  assert.deepEqual(shown.ask.may, { allow: true, refuse: true });
+});
+
+void test("the one the address names stays, answered or not, while another waits", () => {
+  const b = shownOf(list([open("a"), open("b")]), "b", me, NOW);
+  assert.equal(b?.ask.id, "b");
+  assert.equal(b.more, 1);
+  const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
+  const a = shownOf(list([open("b")], [longAgo]), "a", me, NOW);
+  assert.equal(a?.ask.id, "a");
+  assert.equal(a.more, 1);
+});
+
+void test("a settled one goes after a while, with nothing else waiting, and is never shown unnamed", () => {
+  const longAgo = over("a", "allowed", { endedAt: NOW - 3_600_000 });
+  assert.equal(shownOf(list([], [longAgo]), "a", me, NOW), null);
+  assert.equal(shownOf(list([], [over("a", "allowed")]), null, me, NOW), null);
+});
+
+void test("allowed is said only once the step started, by whom and through what", () => {
+  const stands = (q: Question.View) =>
+    shownOf(q.state === "over" ? list([], [q]) : list([q]), q.id, me, NOW)?.ask
+      .stands;
+  const given = {
+    answer: "yes",
+    answeredBy: ME,
+    answeredAt: NOW - 5_000,
+    can: [],
+  } as const;
+  assert.deepEqual(stands(open("a", { ...given, state: "sending" })), {
+    kind: "sending",
+    got: false,
+    at: NOW - 5_000,
+  });
+  assert.deepEqual(stands(open("a", { ...given, state: "taken" })), {
+    kind: "sending",
+    got: true,
+    at: NOW - 5_000,
+  });
+  assert.deepEqual(
+    stands(
+      over("a", "allowed", {
+        ...given,
+        through: { kind: "token", id: "t1", name: "laptop-gh" },
+      }),
+    ),
+    {
+      kind: "allowed",
+      at: NOW - 1_000,
+      by: { you: true, through: "with the token laptop-gh" },
+    },
+  );
+  assert.equal(stands(open("a", { state: "missed" }))?.kind, "unreached");
+  assert.equal(stands(over("a", "not_run"))?.kind, "not-run");
+  assert.equal(stands(over("a", "only_there"))?.kind, "only-there");
+  assert.equal(stands(over("a", "left"))?.kind, "gone");
+  assert.equal(stands(over("a", "unknown"))?.kind, "unknown");
+});
+
+void test("an answer that came after the terminal's is said to have changed nothing", () => {
+  const late = (tried: boolean, q: Question.View) => {
+    const stands = shownOf(list([], [q]), "a", { id: ME, tried }, NOW)?.ask
+      .stands;
+    return stands?.kind === "elsewhere" ? stands.late : undefined;
+  };
+  assert.equal(late(false, over("a", "allowed_there")), false);
+  assert.equal(late(true, over("a", "allowed_there")), true);
+  assert.equal(
+    late(false, over("a", "refused_there", { answer: "yes" })),
+    true,
+  );
+});
+
+void test("with an answer on its way the page looks again soon, then less often", () => {
+  const sent = (at: number) => ({ kind: "sending", got: false, at }) as const;
+  assert.equal(looksAgainAt(sent(NOW), NOW), NOW + 2_000);
+  assert.equal(looksAgainAt(sent(NOW - 80_000), NOW), NOW + 20_000);
+  assert.equal(looksAgainAt({ kind: "open" }, NOW), null);
+});
