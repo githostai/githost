@@ -4048,6 +4048,63 @@ fn a_wake_on_another_machine_goes_on_in_the_clone_and_brings_its_history() {
     assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "6");
 }
 
+/// githost#970: a session that slept, and whose machine went, before its clones were finished. The next wake makes them
+/// and says so; one it has had isn't made again once it's deleted.
+#[test]
+fn a_wake_makes_the_clones_its_session_slept_before() {
+    let fake = Fake::start();
+    fake.agent("wren", "x");
+    let (slow, quick) = (fake.repo("slow"), fake.repo("quick"));
+    let c = Contained::start(&fake, &home());
+    struct Release<'a>(&'a Fake);
+    impl Drop for Release<'_> {
+        fn drop(&mut self) {
+            self.0.release("slow");
+        }
+    }
+    fake.hold("slow");
+    let release = Release(&fake);
+    let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
+    fake.push_job(
+        json!({ "id": "b1", "kind": "start", "agent": agent, "session": "s-wren",
+        "repos": [{ "url": slow }, { "url": quick }] }),
+    );
+    let a = ack_of(&fake, "b1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let folder = c.folder("wren");
+    let there = |f: &Path| {
+        let until = Instant::now() + Duration::from_secs(60);
+        while !f.exists() {
+            assert!(Instant::now() < until, "{} never came", f.display());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    there(&folder.join("quick/README.md"));
+    fake.wait_held(60);
+    std::fs::remove_dir_all(folder.join("quick")).unwrap();
+    fake.wait_call(60, |c| {
+        c.1 == "/api/runner/sessions/s-wren/state" && c.2["state"] == "asleep"
+    });
+    // The note of a clone that can't be made would count as a file only its folder has, at its end.
+    assert!(!folder.join("slow.clone-failed").exists());
+    let person = c.sleeps();
+    drop(release);
+    std::fs::create_dir_all(&person).unwrap();
+
+    fake.push_job(json!({ "id": "b2", "kind": "wake", "agent": agent, "session": "s-wren", "by": "owner", "message": "Go on." }));
+    let c = Contained::start(&fake, &person);
+    let a = ack_of(&fake, "b2", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    there(&c.folder("wren").join("slow/README.md"));
+    let told = std::fs::read_to_string(person.join(".claude/fake/roster.json")).unwrap();
+    let mut starts = told.rsplit("is cloning these for you now");
+    let again = starts.next().unwrap();
+    assert_eq!(starts.count(), 2, "{told}");
+    assert!(again.contains(&format!("{slow} into")), "{again}");
+    assert!(!again.contains(&format!("{quick} into")), "{again}");
+    assert!(!c.folder("wren").join("quick").exists());
+}
+
 /// githost#973: a wake on another machine goes on in the clone before its large history is back. A machine that goes then
 /// leaves all of it saved, and a stop waits for it.
 #[test]
