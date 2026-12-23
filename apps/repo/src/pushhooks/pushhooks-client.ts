@@ -2,7 +2,7 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Listing, ModSecretGrant, Trial } from "./pushhooks.ts";
+import type { Listing, ModSecretGrant, PastTrial, Trial } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
 async function listPushHooks(
@@ -60,10 +60,10 @@ async function tryMod(
   access: CollabAccess,
   repoId: number,
   body: unknown,
-): Promise<Trial> {
-  return (
-    await callRepo(access, repoId, "POST", "/push-hooks/try", body)
-  ).json<Trial>();
+): Promise<Trial | PastTrial> {
+  return (await callRepo(access, repoId, "POST", "/push-hooks/try", body)).json<
+    Trial | PastTrial
+  >();
 }
 
 /** `GET /push-hooks/secrets`: what the mods may send, and where; never a value. */

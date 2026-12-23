@@ -959,34 +959,39 @@ describe("pulls: reviews", () => {
         );
         return waits();
       };
+      const replies = (at: number) => {
+        IssuesOps.commentOn(
+          access,
+          agent,
+          { number: n, body: "Yes.", mentions: [] },
+          PullsOps.turnAt(access, n, at),
+        );
+        PullsOps.refreshWaiting(access, n);
+        return waits();
+      };
       return {
         commented: says(owner, T0 + 5),
         asked: asks([OTHER], [], T0 + 6),
+        // The author answers what they asked, though somebody else's review is awaited too.
+        first: replies(T0 + 7),
         // Said again since: it's the author's to answer, and theirs to look at after that.
-        again: says(owner, T0 + 7),
-        answered: (() => {
-          IssuesOps.commentOn(
-            access,
-            agent,
-            { number: n, body: "Yes.", mentions: [] },
-            PullsOps.turnAt(access, n, T0 + 8),
-          );
-          PullsOps.refreshWaiting(access, n);
-          return waits();
-        })(),
+        again: says(owner, T0 + 8),
+        answered: replies(T0 + 9),
         // A team is somebody too, though it's no account.
-        team: asks([], [7], T0 + 9),
+        team: asks([], [7], T0 + 10),
       };
     });
     const author = { kind: "author", accounts: [AGENT] };
+    const both = {
+      kind: "reviewers",
+      accounts: [OWNER, OTHER].sort((a, b) => a - b),
+    };
     expect(out).toEqual({
       commented: author,
       asked: { kind: "reviewers", accounts: [OTHER] },
+      first: both,
       again: author,
-      answered: {
-        kind: "reviewers",
-        accounts: [OWNER, OTHER].sort((a, b) => a - b),
-      },
+      answered: both,
       team: { kind: "reviewers", accounts: [OTHER] },
     });
   });
