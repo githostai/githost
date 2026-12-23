@@ -579,18 +579,22 @@ describe("an agent that makes a repository", () => {
     const outsider: Principal = { ...person, id: 4412, login: "outsider" };
     const roleless = agent(2 ** 40 + 4413, PERSON, [PERSON]);
     await addAgent(roleless.id, PERSON, null);
+    // A person's agent may make a private one there whatever it was given (githost#883), and is told then what
+    // holds the name: a public one is what this one may not make.
+    const kindFor = (who: Principal): string =>
+      who === roleless ? "public" : "private";
     const ways = [
       (who: Principal, ownerId: number, name: string) =>
         make(who, "/repos", {
           owner: { id: ownerId },
           name,
-          visibility: "private",
+          visibility: kindFor(who),
         }),
       (who: Principal, ownerId: number, name: string) =>
         make(who, "/repos", {
           owner: { id: ownerId },
           name,
-          visibility: "private",
+          visibility: kindFor(who),
           template: {
             id: starter.repoId,
             name: "maker/starter",
@@ -617,7 +621,7 @@ describe("an agent that makes a repository", () => {
       }
     // Whoever may create there is told what holds the name.
     const mayMake = { owner: { id: PERSON }, visibility: "private" };
-    for (const who of [person, scout]) {
+    for (const who of [person, scout, roleless]) {
       expect(
         await make(who, "/repos", { ...mayMake, name: "said-taken" }),
       ).toMatchObject({ status: 422 });
