@@ -18359,6 +18359,7 @@ jobs:
       // The routes a page's links, forms and islands ask for, which no page visit does.
       await asked(`${atlas}/archive/main.zip`, 200);
       await asked(`${atlas}/compare/main...main`, 301);
+      await asked(`${atlas}/settings/collaborators`, 301);
       await asked(`${atlas}/raw?path=README.md`, 200);
       // A web page's own window, and what its frame loads: each sends any other file to its page, and so does a web
       // page this version hasn't, once it's been looked for.

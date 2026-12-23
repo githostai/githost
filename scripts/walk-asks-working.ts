@@ -110,7 +110,17 @@ export default async function walk(w: Walk): Promise<void> {
     name: "tides",
     auto_init: true,
   });
-  check("a repository for it", repo.status === 201, repo.status);
+  const given = await call(
+    "PUT",
+    "/api/v3/repos/mara/tides/collaborators/mara%2Ftidewater",
+    seed.token,
+    { permission: "push" },
+  );
+  check(
+    "a repository for it",
+    repo.status === 201 && given.status < 300,
+    given.body,
+  );
   const issue = await call(
     "POST",
     "/api/v3/repos/mara/tides/issues",
@@ -130,7 +140,9 @@ export default async function walk(w: Walk): Promise<void> {
   await ask(
     "@mara Should the tables use feet or meters? I recommend meters. I'm going on with the harbors meanwhile.",
   );
-  const WAITS = /tidewater Waiting for you|tidewater is waiting for you/;
+  // Said of it alone, or with the others: "Waiting for you: a, b, and tidewater."
+  const WAITS =
+    /tidewater (?:\(agent\) )?Waiting for you|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
   const says = async (
