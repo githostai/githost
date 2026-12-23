@@ -1539,6 +1539,21 @@ interface LastMove {
   readonly old: Repo.Oid;
 }
 
+/** `ref`'s last `limit` moves, the newest first: when, and where it went. */
+function selectMoves(
+  sql: SqlStorage,
+  ref: string,
+  limit: number,
+): { readonly at: number; readonly new: Repo.Oid }[] {
+  return sql
+    .exec<{ at: number; new: string }>(
+      "SELECT at, new FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?",
+      ref,
+      limit,
+    )
+    .toArray();
+}
+
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
 function selectLastMove(
   sql: SqlStorage,
@@ -1591,6 +1606,7 @@ export {
   SHOWN_ROOTS,
   PUBLIC_ROOTS,
   KEPT_ROOTS,
+  selectMoves,
   selectKeptAt,
   selectRefsAt,
   countKept,

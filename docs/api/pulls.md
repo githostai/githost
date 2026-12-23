@@ -444,7 +444,7 @@ another open pull request into.
 `update_pull_request`, or on the pull request's page. Marking one ready lets an auto-merge it was waiting for go ahead. Converting it to a
 draft turns auto-merge off and takes it out of the merge queue.
 
-**A new base** dismisses every approval: each was given to what the pull request changed on the old one,
+**A new base** given here dismisses every approval: each was given to what the pull request changed on the old one,
 so ask for a new review. Change requests stand. The pull request leaves the merge queue, and
 auto-merge turns off unless whoever changed the base is its enabler. The base it already has changes
 nothing. Its author, assignees and subscribers are told (`state_change`).
@@ -454,17 +454,25 @@ branch:
 
 - The branch was the head of a merged pull request, with nothing pushed to it since: it moves to the branch
   that one merged into, as GitHub moves it. Where that was merged and deleted too, it follows on to the first
-  still there. It's a new base in every way above, so its approvals are dismissed and auto-merge turns off
-  unless its enabler deleted the branch. Its timeline has
-  `automatic_base_change_succeeded`, with `from`, `to` and the merged `pull_request`.
+  still there. It leaves the merge queue. Its approvals and auto-merge stay if merging it there makes exactly the change it made
+  before, however the one below was merged. Otherwise the approvals are dismissed, and auto-merge turns off unless its enabler
+  deleted the branch. Its timeline has `automatic_base_change_succeeded`, with `from`, `to`, the merged
+  `pull_request`, and what became of its `approvals`, when it had any:
+  - `kept`: it's the same change. An approval from somebody whose token is held to other branches is still
+    dismissed.
+  - `different`: merging it there would change something else too, such as bringing back what the new base has since undone.
+  - `unknown`: that couldn't be told. It conflicts there, it's too large to compare (over 3,000 files, or 32 MB of files
+    both sides changed), its commits are in a fork, or its base had moved more than 50 times since the approval.
+  - `limited`: it's the same change, but nobody who approved it may approve into that branch.
 - Otherwise it closes, and so does one that couldn't be opened into the new base (it has nothing to add
   there, or the same head already has a pull request into it). Its timeline has `base_ref_deleted`, with
   the branch as `from`, and then `closed`.
 
 A branch that comes back reopens nothing. Reopening a pull request whose base is still gone is a `422`:
 push the branch again first. With `delete_branch_on_merge`, a merge deletes its head branch though other
-pull requests are into it, and they move the same way, so merging the bottom of a stack dismisses the
-approvals on the one above it and can turn off its auto-merge. A branch another open pull request comes
+pull requests are into it, and they move the same way. After a squash or a
+rebase, the ones above still list the merged one's commits and show its changes until they're rebased, though merging
+them brings only their own. A branch another open pull request comes
 from isn't deleted by a merge, since that would close it.
 
 **When its branch is deleted,** an open pull request closes a moment later, as whoever deleted the branch,

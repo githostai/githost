@@ -51,6 +51,8 @@ interface MergeComputeMessage {
 interface MergeBaseMessage {
   readonly type: "merge/base";
   readonly baseRef: string;
+  /** How often the engine has failed to compare a deleted base's (merge-base-gone.ts); absent for none. */
+  readonly tries?: number;
 }
 
 interface MergeAutoMessage {
@@ -313,7 +315,7 @@ async function receiveMergeMessage(
       }
       return;
     case "merge/base":
-      return walkStep(access, message.baseRef, Date.now());
+      return walkStep(access, message.baseRef, Date.now(), message.tries);
     case "merge/head-gone":
       return MergeHeadGone.headGone(access, message, Date.now());
     case "merge/auto":
@@ -349,16 +351,18 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
   "merge/base": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with no call.",
+    why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with one engine call (same-change) when one of them has approvals or auto-merge to keep.",
     cost: 1,
-    rows: { read: 700, written: 420 },
+    // Most for a deleted base's page of five, two approvals and auto-merge on each: 858 read and 138 written where they
+    // stay, 1,243 and 276 where they go, measured.
+    rows: { read: 1_400, written: 420 },
   },
   "merge/head-gone": {
     kind: "must-not-be-lost",
     ifStuck: "unfinished",
     why: "A deleted branch's open pull requests, closed a page a step: lost, they'd stay open and could still merge, though whoever deleted the branch dropped the work. For a fork's branch, one call asks the fork whether it's still gone.",
     cost: 1,
-    // A page closed costs what one closed by its base's deletion does (merge/base).
+    // A page closed costs what one closed by its base's deletion does (merge-base-gone.ts).
     rows: { read: 700, written: 420 },
   },
   "merge/auto": {
