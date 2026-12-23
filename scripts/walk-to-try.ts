@@ -97,7 +97,7 @@ export default async function walk(w: Walk): Promise<void> {
   };
 
   await page.setViewportSize({ width: 1440, height: 1200 });
-  const tries = page.locator('section[aria-labelledby="try-h"]');
+  const tries = page.getByRole("region", { name: "Ready to try" });
   const words = async (path: string): Promise<string> => {
     await page.goto(base + path);
     return (await tries.count()) === 0
@@ -143,10 +143,16 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const picShown = Number(
     await page.evaluate(
-      `(async () => { const img = document.querySelector('section[aria-labelledby="try-h"] img'); await img.decode(); return img.naturalWidth; })()`,
+      `(async () => { const img = document.querySelector('section[aria-labelledby="try-beside-h"] img'); await img.decode(); return img.naturalWidth; })()`,
     ),
   );
   check("with its picture", picShown === 800, picShown);
+  const top = (await tries.boundingBox())?.y;
+  check(
+    "on the first screen of a wide window",
+    top !== undefined && top < 800,
+    top,
+  );
   const four = async (name: string): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {

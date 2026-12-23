@@ -3,18 +3,23 @@
  * What the reader's agents finished that they can use now, on Home (githost/githost#716): the one part of Home that
  * gives them something. The sentence leads, then its picture, then the button that opens it; who made it comes last, small.
  *
- * @example <ToTry items={home.toTry} />
+ * Home has it twice and shows one: under what waits for the reader where the page is one column, and at the top of the
+ * second column where there are two. Moving one by CSS would leave the keyboard and a screen reader in the other's order.
+ *
+ * @example <ToTry items={home.toTry} place="under" />
  */
 import { agentShown, accountPath } from "../../lib/format";
 import type { ToTry } from "../../lib/home/to-try";
 import Time from "../Time.astro";
 interface Props {
   items: readonly ToTry[];
+  place: "under" | "beside";
 }
-const { items } = Astro.props;
+const { items, place } = Astro.props;
+const heading = place === "under" ? "try-h" : "try-beside-h";
 ---
-<section class="tt" aria-labelledby="try-h">
-  <div class="sec-head"><h2 id="try-h">Ready to try</h2></div>
+<section class:list={["tt", place]} aria-labelledby={heading}>
+  <div class="sec-head"><h2 id={heading}>Ready to try</h2></div>
   <ul class:list={["sheet", "tt-list", `n${items.length}`]}>
     {items.map((t) => (
       <li class="tt-one" data-live-key={t.href}>
@@ -30,6 +35,9 @@ const { items } = Astro.props;
 </section>
 <style>
   .tt { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .tt.beside { display: none; }
+  /* Home's own width for two columns (pages/index.astro). */
+  @media (min-width: 64rem) { .tt.under { display: none; } .tt.beside { display: flex; } }
   .tt-one { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-parts); padding: var(--pad-sheet); min-width: 0; }
   .tt-one + .tt-one { border-top: 1px solid var(--border-muted); }
   .tt-main { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
@@ -37,5 +45,5 @@ const { items } = Astro.props;
   .tt-main p { margin: 0; }
   /* The top of the picture, where a page says what it is; the whole of it is a press away. */
   .tt-pic img { display: block; width: 7rem; height: 5.25rem; object-fit: cover; object-position: top; border: 1px solid var(--border-muted); border-radius: var(--radius-control); }
-  @media (min-width: 48rem) { .tt-pic img { width: 10rem; height: 7.5rem; } }
+  @media (min-width: 48rem) { .tt.under .tt-pic img { width: 10rem; height: 7.5rem; } }
 </style>

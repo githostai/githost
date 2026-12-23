@@ -237,7 +237,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       {(home.waitingUnread || waiting.length > 0) && <Waiting rows={waiting} more={home.waitingMore} unread={home.waitingUnread} />}
       </div>
       {/* Somebody who has stopped for them comes before something to enjoy; that comes before the agents at work. */}
-      {home.toTry.length > 0 && <ToTry items={home.toTry} />}
+      {home.toTry.length > 0 && <ToTry items={home.toTry} place="under" />}
 
       {mine !== null ? null : home.orders === UNREAD || (home.agentsUnread && orders.length === 0) ? (
         <section aria-labelledby="order-none" class="hm-sec">
@@ -324,6 +324,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
 
       </div>
       <div class="hm-col">
+      {/* Where there's room for two columns it leads this one, on the first screen however much waits beside it. */}
+      {home.toTry.length > 0 && <ToTry items={home.toTry} place="beside" />}
       {mine !== null && mine !== UNREAD && !reposLead && <MyRepos repos={mine.repos} more={mine.moreRepos} />}
       {home.done.length > 0 && (
         <section aria-labelledby="done-h" class="hm-sec">
