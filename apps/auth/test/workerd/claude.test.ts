@@ -446,6 +446,14 @@ describe("a start's pick", () => {
         },
       },
     ]);
+    // What the codespaces API and the lists say its machine is (#945).
+    expect(
+      await runInDurableObject(stubOf("agent"), (_instance, state) =>
+        state.storage.sql
+          .exec("SELECT machineSize FROM SessionState")
+          .toArray(),
+      ),
+    ).toEqual([{ machineSize: "standard-3" }]);
     // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
