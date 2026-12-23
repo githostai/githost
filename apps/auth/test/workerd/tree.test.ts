@@ -190,6 +190,42 @@ describe("revoking and restoring an agent", () => {
     expect(twice.status).toBe(409);
   });
 
+  it("shows a restored agent's new token though its home can't be reached, since it's shown only once", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const { id } = await makeAgent("builder");
+    await call(agentStub(id), "person", "POST", "/revoke");
+    const home = env.TenantDomain.getByName("t" + String(ACCOUNTS.person));
+    const fails = (on: boolean) =>
+      runInDurableObject(home, (_instance, state) => {
+        void state.storage.put("deliverFails", on);
+      });
+    await fails(true);
+    const restored = await call(agentStub(id), "person", "POST", "/restore");
+    await fails(false);
+    expect(restored.status).toBe(200);
+    const fresh = field(restored.body, "token", "token");
+    if (typeof fresh !== "string") throw new Error("no token");
+    expect(await verifies(id, fresh)).toBe(true);
+    // Its home hears from the queue.
+    for (let i = 0; i < 8; i++)
+      if (!(await runDurableObjectAlarm(agentStub(id)))) break;
+    const last = (await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person)))
+      .filter((sent) => sent.path === "/replication/deliver")
+      .flatMap((sent) => {
+        const events: unknown = field(sent.body, "events");
+        return Array.isArray(events)
+          ? events.map((e: unknown): unknown => e)
+          : [];
+      })
+      .filter(
+        (e) =>
+          field(e, "type") === "account/standing" &&
+          field(e, "accountId") === id,
+      )
+      .at(-1);
+    expect(field(last, "state")).toBe("live");
+  });
+
   it("refuses a stranger, and a restore of a person", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const { id } = await makeAgent("builder");
