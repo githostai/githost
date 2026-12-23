@@ -244,7 +244,10 @@ export default async function walk(w: Walk): Promise<void> {
     await page.waitForLoadState("load");
     await page.locator('button[value="add-repos"]').click();
     await page.waitForLoadState("load");
-    await saysSoon("she adds it to kit again", /harbor\/trials Writes/);
+    await saysSoon(
+      "she adds it to kit again",
+      /harbor\/trials Write Take away/,
+    );
 
     // 6. She adds the same repository to another agent of hers, to read alone (githost#894): she has no
     // Collaborators page there.
@@ -275,11 +278,17 @@ export default async function walk(w: Walk): Promise<void> {
     await page.locator("#add-repo-1").fill("harbor/trials");
     await page.locator('button[value="add-repos"]').click();
     await page.waitForLoadState("load");
-    await saysSoon("tern reads there, and no more", /harbor\/trials Reads/);
+    await saysSoon(
+      "tern reads there, and no more",
+      /harbor\/trials Read Take away/,
+    );
     await page.goto(`${base}/agents/ines/tern?add=1`);
     await page.locator("#add-repo-1").fill("harbor/trials");
     await page.locator('button[value="add-repos"]').click();
     await page.waitForLoadState("load");
-    await saysSoon("named again, its role changes", /harbor\/trials Writes/);
+    await saysSoon(
+      "named again, its role changes",
+      /harbor\/trials Write Take away/,
+    );
   }
 }
