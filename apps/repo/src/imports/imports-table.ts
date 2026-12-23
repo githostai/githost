@@ -2,7 +2,7 @@
 // the caller's seal, and RepoDomain's, which RepoService forwards to (imports-service.ts,
 // imports-http.ts).
 import { service, type Route } from "@githost/lib/route-table";
-import { MAX_NAMED } from "../lfs/lfs.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 
 const API = [service(["api"], "imports")];
 

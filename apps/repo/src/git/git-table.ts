@@ -3,7 +3,7 @@
 // fetch or push.
 import { COVER_UNFOLLOWED, FOLLOW_SUBREQUESTS } from "@githost/engine/flights";
 import { service, type Route } from "@githost/lib/route-table";
-import { MAX_NAMED } from "../lfs/lfs.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { LISTED_MOST, MAX_MERGE } from "../packs/jobs-table.ts";
 
 const GIT_FOLLOW = service(["repo"], "git-follow");

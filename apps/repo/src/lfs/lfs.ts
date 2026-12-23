@@ -7,6 +7,7 @@
 // one that's `here` is ever read, or taken as sent already.
 import type { Refused } from "../packs/packs.ts";
 import type * as Repo from "../repo/repo.ts";
+import { MAX_BATCH, MAX_NAMED } from "./lfs-routes.ts";
 
 type LfsState = "expected" | "here";
 
@@ -102,12 +103,6 @@ type LfsBatchTold =
   | { readonly files: readonly LfsTold[]; readonly most: number }
   | { readonly overLimit: string }
   | Refused;
-
-/** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
-const MAX_BATCH = 500;
-
-/** The most missing files one push names (crates/engine lfs.rs MAX_NAMED). */
-const MAX_NAMED = 10_000;
 
 /** The most one file may be, sent straight to R2: what R2 takes in one request, rounded down. */
 const MAX_BYTES = 5_000_000_000;

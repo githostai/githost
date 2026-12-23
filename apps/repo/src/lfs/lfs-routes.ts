@@ -3,7 +3,12 @@
 // who git's own requests are (git-service.ts): the claims, the refusals and what a missing repository
 // answers are the same, so git-lfs can learn nothing here that git couldn't.
 import { service, type Route } from "@githost/lib/route-table";
-import { MAX_BATCH } from "./lfs.ts";
+
+/** The most files one batch may name; past it, 413, on which git-lfs asks for fewer (it asks for 100). */
+const MAX_BATCH = 500;
+
+/** The most missing files one push names (crates/engine lfs.rs MAX_NAMED). */
+const MAX_NAMED = 10_000;
 
 const FETCH = service(["git"], "fetch");
 const PUSH = service(["git"], "push");
@@ -105,4 +110,4 @@ const LFS_SERVICE_ROUTES: readonly Route[] = [
   },
 ];
 
-export { LFS_ROUTES, LFS_SERVICE_ROUTES };
+export { LFS_ROUTES, LFS_SERVICE_ROUTES, MAX_BATCH, MAX_NAMED };
