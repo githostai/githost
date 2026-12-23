@@ -1085,14 +1085,6 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.wakeSession(access, ref);
   },
-  "POST /session/undo": (
-    f: Fixture<Session.UndoBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return SessionClient.undoSessionStart(access, ref, f.body);
-  },
   "GET /session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
