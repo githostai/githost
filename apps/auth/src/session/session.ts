@@ -2040,6 +2040,8 @@ interface SessionOwed {
   readonly session: string;
   /** The line it shares with other agents of the same cause; absent, it's the agent's own. */
   readonly fold?: SessionFold | undefined;
+  /** A disk's: there's room again, so it's over. */
+  readonly room?: true | undefined;
   /** It has been said. */
   readonly sent: boolean;
   /** `to` may have a line of the agent's own, to be settled once it's over. */

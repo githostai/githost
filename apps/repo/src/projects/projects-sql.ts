@@ -22,6 +22,7 @@ import migration0033 from "../../migrations/projects/0033-deleted-items.sql";
 import migration0034 from "../../migrations/projects/0034-listing.sql";
 import migration0035 from "../../migrations/projects/0035-deletion.sql";
 import migration0036 from "../../migrations/projects/0036-deleted-fields.sql";
+import migration0037 from "../../migrations/projects/0037-maker.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -94,6 +95,7 @@ const projectsMigrations: readonly Migration[] = [
     name: "deleted-fields",
     sql: migration0036,
   },
+  { aspect: "projects", version: 37, name: "maker", sql: migration0037 },
 ];
 
 // ---- the Project ----

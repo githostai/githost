@@ -29,8 +29,8 @@ another.
 `POST /api/v3/repos/<owner>/<repo>/pulls` `{"title", "head", "base"}`. Pushing the branch again
 updates it.
 
-Either way, a new revision returns it to review and dismisses earlier approvals, unless the base's
-rule keeps them.
+Either way, a new revision returns it to review. Earlier approvals stay, marked as being of an earlier commit, unless the
+base's rule has a new push take them back.
 
 ![A pull request from a branch](../shots/pull-branch.webp)
 

@@ -177,7 +177,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     <section class="set-sec" aria-labelledby="lands-h">
       <div class="set-head"><h2 id="lands-h">How a change gets in</h2></div>
       <div class="set-sheet">
-      <form method="post" action={here} data-own-save>
+      <form method="post" action={here}>
         <div class="set-body stack">
           <div class="field">
             <label for="lands">A change lands by</label>
@@ -233,7 +233,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           </div>
         </div>
         <div class="set-foot">
-          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" variant="primary" name="action" value="lands">{own ? "Save" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -246,7 +245,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <p class="set-count">{rows.length === 0 ? "None" : rows.length === 1 ? "1 check" : `${rows.length} checks`}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here} data-own-save>
+      <form method="post" action={here}>
         {rows.length === 0 ? (
           <p class="set-empty"><Icon name="shield-lock" /> No required checks. A pull request can land whatever its checks say.</p>
         ) : (
@@ -269,7 +268,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <label class="rq-strict"><input type="checkbox" name="strict" checked={strict} /> The branch must be up to date before it merges, so checks run on what will merge</label>
         </div>
         <div class="set-foot">
-          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="save">{own ? "Save checks" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -297,7 +295,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <p class="set-count">{enforceAdmins ? (others === 0 ? "Nobody" : `${others}`) : others === 0 ? "Administrators" : `Administrators and ${others} more`}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here} data-own-save>
+      <form method="post" action={here}>
         <div class="set-body">
           <div class="mq-toggle">
             <BoxWas name="enforceAdmins" on={enforceAdmins} />
@@ -306,7 +304,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           </div>
         </div>
         <div class="set-foot">
-          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="admins">{own ? "Save" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -358,7 +355,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <p class="set-count">{queue.on ? "On" : "Off"}</p>
       </div>
       <div class="set-sheet">
-      <form method="post" action={here} class="mq-form" data-own-save>
+      <form method="post" action={here} class="mq-form">
         <div class="set-body stack">
           <div class="mq-toggle">
             <BoxWas name="queue" on={queue.on} />
@@ -382,7 +379,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           </fieldset>
         </div>
         <div class="set-foot">
-          <p class="unsaved" role="alert" data-unsaved></p>
           <Button type="submit" name="action" value="queue">{own ? "Save queue" : "Protect " + pattern}</Button>
         </div>
       </form>
@@ -408,33 +404,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     )}
   </div>
 </SettingsLayout>
-<script>
-  // Each part saves by itself, and pressing a button loads the page again: changes in another part would be lost
-  // without a word. So the first press stops at them and says so; the same press again goes on.
-  const parts = [...document.querySelectorAll<HTMLFormElement>("form[data-own-save]")];
-  const changed = (form: HTMLFormElement): boolean =>
-    [...form.elements].some((e) =>
-      e instanceof HTMLSelectElement
-        ? [...e.options].some((o) => o.selected !== o.defaultSelected)
-        : e instanceof HTMLInputElement && e.type !== "hidden" && (e.type === "checkbox" ? e.checked !== e.defaultChecked : e.value !== e.defaultValue),
-    );
-  let warned: EventTarget | null = null;
-  document.addEventListener(
-    "submit",
-    (e) => {
-      const left = parts.find((form) => form !== e.target && changed(form));
-      const note = left?.querySelector<HTMLElement>("[data-unsaved]");
-      if (left === undefined || note === null || note === undefined || warned === e.target) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      warned = e.target;
-      for (const other of document.querySelectorAll("[data-unsaved]")) other.textContent = "";
-      note.textContent = "Your changes here aren't saved. Save them first, or they're lost.";
-      left.querySelector<HTMLElement>(".set-foot button")?.focus();
-    },
-    true,
-  );
-</script>
 <style>
   .rq-row {
     display: grid;
@@ -491,8 +460,6 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   /* A new subject in the same form: apart from what's above it, and close to its own boxes. */
   .push-h { margin: var(--gap-section) 0 0; font-size: var(--text-body); }
   .push-h + .mq-toggle { margin-top: var(--space-parts); }
-  .unsaved { flex: 1 1 auto; margin: 0; font-size: var(--text-sm); color: var(--fg-danger); }
-  .unsaved:empty { display: none; }
   .rq-addline select { flex: 1 1 auto; min-width: 0; }
   .rq-strict {
     display: flex;

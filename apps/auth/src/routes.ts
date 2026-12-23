@@ -1998,7 +1998,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+      "{what: [{on, account, repoId, thing}], asks, at}: the agent itself, as it asks somebody with its turn going on, or (`asks` false) takes that back: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2446,7 +2446,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
     rows: { read: 10, written: 0 },
     summary:
-      "The agent's container's disk dropped past a mark (githost-session-moved's runner/disk): the agent is told (1), and whoever made it (1).",
+      "What the agent's container's disk came to (githost-session-moved's runner/disk). Filling: the agent is told (1). Full, or still low a while later: whoever made it (1). Room again: that's taken back.",
   },
   {
     aspect: "session",

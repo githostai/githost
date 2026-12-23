@@ -353,12 +353,18 @@ interface InboundSessionMovedMessage {
 const NOT_RENEWED = "not renewed: its renewal didn't start";
 
 /**
- * A container's disk has dropped past a mark (RunnerQueue's disk-ops.ts): told once on the way down
- * past each, so a disk that fills is heard about while there's room to act. Account tells the agent and
- * whoever made it.
+ * What a container's disk came to (RunnerQueue's disk-ops.ts), each said once:
+ * - `low`: it dropped past a mark. The agent hears, while there's room to act.
+ * - `still-low`: the agent has had its time to make room. Whoever made it hears.
+ * - `full`: next to nothing is left. Both hear.
+ * - `room`: there's clearly room again, so what whoever made it was told is over.
  */
+const DISK_SAYS = ["low", "still-low", "full", "room"] as const;
+type DiskSays = (typeof DISK_SAYS)[number];
+
 interface InboundRunnerDiskMessage {
   readonly kind: "runner/disk";
+  readonly says: DiskSays;
   readonly agentId: number;
   readonly runner: string;
   /** Bytes free to githostd in the agent's home, as it last reported. */
@@ -1142,6 +1148,7 @@ function isRunnerDiskMessage(v: unknown): v is InboundRunnerDiskMessage {
   return (
     isRecord(v) &&
     v["kind"] === "runner/disk" &&
+    DISK_SAYS.some((says) => says === v["says"]) &&
     isId(v["agentId"]) &&
     typeof v["runner"] === "string" &&
     isBytes(v["free"]) &&

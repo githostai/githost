@@ -9,7 +9,7 @@ import { isBuiltinBot } from "@githost/directory/read";
 import type * as Events from "../events/events.ts";
 import * as Words from "../events/words.ts";
 import { actorRef } from "../inbox/actor-ref.ts";
-import type * as Inbox from "../inbox/inbox.ts";
+import * as Inbox from "../inbox/inbox.ts";
 import { APPROVAL, wroteKey, type Facets } from "../inbox/inbox-json.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -101,6 +101,9 @@ function awaits(event: Events.Val, id: string): NotifyChange {
 
 /** What someone writes on an issue or pull request answers whoever waited on them there. */
 const ANSWERED: NotifyChange = facet("answer", "", "");
+
+/** The agent that wrote takes back what it had asked there (githost#886): nobody waits, where the question is its own. */
+const TAKEN_BACK: NotifyChange = facet("answer", "", Inbox.TAKEN_BACK);
 
 /** Whether `event` is somebody's own words there: a comment, a line's, or a review. */
 const isWriting = (type: Events.Type): boolean =>
@@ -403,6 +406,7 @@ function stateFor(
 export type { NotifyChange as Change };
 export {
   ANSWERED,
+  TAKEN_BACK,
   UNCHANGED,
   approvalChange,
   approvalsOver,

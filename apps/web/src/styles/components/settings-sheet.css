@@ -154,6 +154,13 @@
   font-size: var(--text-meta);
   color: var(--fg-muted);
 }
+/* A part with changes, where another part's button was pressed (lib/unsaved-parts.ts). */
+.set-unsaved {
+  flex: 1 1 16rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-danger);
+}
 /* A row's identity: a 32px mark (IdentityMark, or .set-icon for a team, token or rule) beside its
    name (.set-name, ink, underlined on hover) and kind (.set-kind); the head's count (.set-count);
    a sheet with nothing in it yet (.set-empty). */
