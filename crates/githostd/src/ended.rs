@@ -904,7 +904,9 @@ fn keep_inner(
             let why = format!("githost won't take a push to {url} from here ({why})");
             k.elsewhere = keeping;
             let fetched = fetched(&repo);
-            if fetched.is_empty() && !keeping && !ctx.agents_own {
+            // With no commit in it either, as a clone of an empty repository, whatever is in its folder is new.
+            let bare = repo.head_id().is_err() && no_refs(&repo);
+            if fetched.is_empty() && !bare && !keeping && !ctx.agents_own {
                 k.result = "skipped";
                 return Err(format!(
                     "{why}: its work there is left on disk, for a person to save"
@@ -1339,7 +1341,12 @@ impl<'a> Work<'a> {
         let head = self.head.map(|h| now(&h, &plan));
         let head_tree = head.and_then(|h| plan.tree_of(&h));
         let tree = build_tree(&self.snap, "", without, &mut plan)?;
-        let dirty = Some(tree) != head_tree;
+        // With no commit checked out, as in a clone of a repository with no default branch yet, an empty folder is no
+        // change: there's no tree to compare it with, and nothing in it to save.
+        let dirty = match head {
+            Some(_) => Some(tree) != head_tree,
+            None => tree != ObjectId::empty_tree(gix::hash::Kind::Sha1),
+        };
         let of = |tips: &[(String, ObjectId)], plan: &Plan| -> Vec<(String, ObjectId)> {
             tips.iter()
                 .map(|(n, t)| (n.clone(), now(t, plan)))
@@ -1624,6 +1631,12 @@ fn one_try<N>(
         .note(to.git_dir);
     }
     Ok(target)
+}
+
+/// Whether the clone holds no ref at all: no branch, tag or stash, its own or fetched. One that can't be read does.
+fn no_refs(repo: &gix::Repository) -> bool {
+    repo.references()
+        .is_ok_and(|refs| refs.all().is_ok_and(|mut all| all.next().is_none()))
 }
 
 /// The branches the clone last fetched, whichever remote they came from.

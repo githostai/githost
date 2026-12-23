@@ -17,6 +17,7 @@ import {
   namedPathOf,
   withheld,
   type DevcontainerStart,
+  type RunsUnasked,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
@@ -81,7 +82,7 @@ async function folderAt(
 }
 
 /**
- * GET /starts/devcontainer?path=: what a codespace's start takes from the repository's devcontainer.json,
+ * GET /starts/unasked?path=: what a codespace's start takes from the repository's devcontainer.json,
  * at the default branch's tip; null when it has none (or no commits). `path` names one, as `gh codespace
  * create --devcontainer-path` does: 422 when it isn't where Codespaces looks, or isn't there. `at`: that
  * commit, in place of the tip.
@@ -141,17 +142,17 @@ async function devcontainer(
  * the start with the starter's own claims.
  *
  * Applied only where the agent's owner accepted everyone the file came from (StartsFrom.stranger); anywhere else
- * it's withheld, with a note that says whose it is (lib's withheld).
+ * it's withheld, with a note that says whose it is (lib's withheld). Whose the repository's files are is said with or
+ * without one: its Claude Code settings are used by the same rule (githost/githost#942).
  */
-async function devcontainerFor(
+async function runsUnasked(
   access: Repo.ContextAccess,
   agent: Repo.Actor,
   chain: readonly number[],
   asked: string | null,
-): Promise<DevcontainerStart | null> {
+): Promise<RunsUnasked> {
   await canNow(access, agent, "contents:read", {}, chain);
   const start = await devcontainer(access, agent.accountId, asked);
-  if (start === null) return null;
   const { context } = access;
   const { tenantId, repoId, madeBy } = context.entity;
   const why = await StartsFrom.stranger(
@@ -173,7 +174,10 @@ async function devcontainerFor(
       hasMember: (orgId, id) => context.ports.tenant.hasMember(orgId, id),
     },
   );
-  return why === null ? start : withheld(start, why);
+  return {
+    devcontainer: start === null || why === null ? start : withheld(start, why),
+    stranger: why,
+  };
 }
 
 /**
@@ -196,4 +200,4 @@ async function setup(
   return await devcontainer(access, forId, asked, commit);
 }
 
-export { devcontainer, devcontainerFor, setup };
+export { devcontainer, runsUnasked, setup };
