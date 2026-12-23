@@ -2471,7 +2471,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 0,
     summary:
-      "At the owner: the computer an agent's live session is on (RunnerPlacement, which pick counts), or that it's on none, from the agent's own queue (session/listed) as that changes. An older generation changes nothing.",
+      "At the owner: the runner an agent's live session is on, its container on githost included (RunnerPlacement, which pick counts), or that it's on none, from the agent's own queue (session/listed) as that changes. An older generation changes nothing.",
     rows: { read: 10, written: 6 },
   },
   {

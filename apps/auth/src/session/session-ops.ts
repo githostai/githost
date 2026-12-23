@@ -661,7 +661,7 @@ function recompact(
   const computer =
     open === undefined || next.state === "none" || next.state === "stopping"
       ? null
-      : computerOf(open);
+      : runnerOf(open);
   const ends = tellEnds(context, next);
   const row = SessionSql.ensureState(sql, accountId);
   // Nothing told yet: its home has heard of no run, as for an agent just made.
@@ -885,13 +885,12 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
 }
 
 /**
- * The computer a live session is on, whose load its owner counts by it (RunnerPlacement); null when none
- * is live, or it's on no registered computer: in githost's own container, or a person's own session.
+ * The runner a live session is on, for its owner (RunnerPlacement): a computer or codespace, whose load is counted by
+ * it, or its container on githost, beside which the agents it starts begin (githost#870). Null when none is live, or
+ * it's in a person's own Claude Code.
  */
-function computerOf(session: Session.Val | undefined): string | null {
-  return session === undefined ||
-    session.place === "githost" ||
-    Machine.onMachine(session.runner)
+function runnerOf(session: Session.Val | undefined): string | null {
+  return session === undefined || Machine.onMachine(session.runner)
     ? null
     : session.runner;
 }
@@ -10174,7 +10173,7 @@ const isFinalRefusal = (error: unknown): boolean =>
 
 /**
  * The session/listed message, at the agent: tell its owner its compact state and the computer its live
- * session is on (computerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
+ * session is on (runnerOf), as they stand when this runs (1), for the owner's RunnerPlacement alone: its
  * state for the owner's lists is the home Tenant's (account/run, account/spend, account/standing). Must
  * not be lost: the listed mark stays set until the owner has the generation
  * this told, so a push that fails stays pending. The mark clears only when the PUT landed (or was
@@ -10207,7 +10206,7 @@ async function tellListed(
     agentId: agent.accountId,
     generation: row.listedGeneration,
     compact: compactNow(context),
-    runner: computerOf(live),
+    runner: runnerOf(live),
   };
   let told: boolean;
   try {
