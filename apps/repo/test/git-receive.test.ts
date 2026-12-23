@@ -3061,11 +3061,13 @@ describe("RepoService POST /git/receive", () => {
       LfsSql.expect(s, file, key, { accountId: 1, ownerId: null }, 1);
       LfsSql.markHere(s, { ...file, key }, 1);
     });
-    expect(
-      await said({ files: 1, bytes: 5_000, named: [[one, 40_000_000]] }, A, B),
-    ).toContain(
-      "1 file is kept in Git LFS, and its contents didn't come (5 kB).",
+    expect(await said(many, A, B)).toContain(
+      "11 files are kept in Git LFS, and their contents didn't come (8.0 MB).",
     );
+    const sent = { files: 1, bytes: 40_000_000 };
+    expect(
+      await said({ ...sent, named: [[one, 40_000_000]] }, B, D),
+    ).not.toContain("LFS");
     expect(await missing()).toEqual({
       files: 1,
       bytes: 8_000_000,
@@ -3075,7 +3077,7 @@ describe("RepoService POST /git/receive", () => {
     const never: [string, number][] = [["3".repeat(64), 1]];
     expect(await said({ ...many, named: never }, A, C)).not.toContain("LFS");
     expect((await missing()).files).toBe(1);
-    expect(await said(undefined, B, C)).not.toContain("LFS");
+    expect(await said(undefined, D, C)).not.toContain("LFS");
   });
 
   it("marks a pack that holds a refused ref's commits, so no fetch streams it, until a ref reaches them", async () => {
@@ -6474,7 +6476,7 @@ describe("RepoService /imports", () => {
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
       messages: [
         "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
-        "githost doesn't store files kept in Git LFS. They're still wherever they were stored before.",
+        "From a clone that has them, git lfs push --all <remote> sends them here.",
       ],
     });
     expect(calls).toHaveLength(1);

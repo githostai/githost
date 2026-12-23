@@ -26,10 +26,5 @@ function lfsPointer(text: string): LfsPointer | undefined {
     : { oid, size };
 }
 
-/** What git-lfs prints when it asks githost for contents, or to take some. */
-const LFS_NOT_KEPT =
-  "githost doesn't store files kept in Git LFS. To push everything else, use git push --no-verify. " +
-  "To clone with pointers in their place, set GIT_LFS_SKIP_SMUDGE=1.";
-
 export type { LfsPointer };
-export { LFS_NOT_KEPT, MAX_POINTER, lfsPointer };
+export { MAX_POINTER, lfsPointer };

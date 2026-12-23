@@ -21,6 +21,7 @@ import * as LfsCopy from "../src/lfs/lfs-copy.ts";
 import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import type * as Lfs from "../src/lfs/lfs.ts";
 import { EXPECTED_MS, MAX_BATCH, MAX_LENT } from "../src/lfs/lfs.ts";
+import { pointerBlob } from "../src/lfs/lfs-use.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import type { GitAccess, Refused } from "../src/packs/packs.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -409,6 +410,203 @@ describe("files kept in Git LFS", () => {
     await expect(LfsClient.verify(web, open.name, file)).rejects.toMatchObject({
       status: 403,
     });
+  });
+
+  it("removes a file for good for an administrator alone, and says so to whoever asks for it", async () => {
+    const w = await repo();
+    const [file, other] = [await push(w, "a secret"), await push(w, "kept")];
+    const access = async (who: number) => ({
+      RepoDomain: env.RepoDomain,
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: person(who),
+      }),
+    });
+    const remove = async (who: number) =>
+      LfsClient.remove(await access(who), w.repoId, file.oid, false);
+    await expect(remove(WRITER)).rejects.toMatchObject({ status: 403 });
+    expect(await text(w, file)).toBe("a secret");
+    await remove(OWNER);
+    const told = await download(w, READER, [file, other]);
+    expect(said(told)).toEqual(["missing", "here"]);
+    const first = "files" in told ? told.files[0] : undefined;
+    expect(first?.is === "missing" && first.removed !== undefined).toBe(true);
+    await expect(
+      LfsClient.read(await as(READER, "fetch"), w.name, file),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await stored(w)).toBe(other.bytes);
+    expect(await inside(w, ({ sql }) => recounted(sql))).toBe(other.bytes);
+    expect(await inside(w, ({ sql }) => LfsSql.countMissing(sql).files)).toBe(
+      1,
+    );
+    await expect(remove(OWNER)).rejects.toMatchObject({ status: 404 });
+    // Its bytes go once no address signed for it works, and the other's stay.
+    await later(w, EXPECTED_MS + 60_000);
+    expect(await keysIn(w)).toHaveLength(1);
+    // Whoever still has it may send it again.
+    expect(said(await upload(w, WRITER, [file]))).toEqual(["wanted"]);
+    // Who removed it, for those who may write.
+    const { removed } = {
+      removed: undefined,
+      ...(await LfsClient.stand(await access(WRITER), w.repoId, file.oid)),
+    };
+    expect(removed).toMatchObject({ by: { accountId: OWNER } });
+    await expect(
+      LfsClient.stand(await access(READER), w.repoId, file.oid),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("says first where the default branch uses a file, and removes it for whoever was told", async () => {
+    const w = await repo();
+    const file = await push(w, "in every clone");
+    const access = {
+      RepoDomain: env.RepoDomain,
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: person(OWNER),
+      }),
+    };
+    const remove = (inUse: boolean) =>
+      LfsClient.remove(access, w.repoId, file.oid, inUse);
+    const stands = () => LfsClient.stand(access, w.repoId, file.oid);
+    expect(await stands()).toEqual({
+      here: true,
+      use: { files: 0, paths: [] },
+    });
+
+    const tip = "c0".repeat(20);
+    await inside(w, ({ sql }) => {
+      sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/heads/main', ?)",
+        tip,
+      );
+    });
+    const blob = await pointerBlob(file);
+    const asked: unknown[] = [];
+    let answer: { readonly paths: readonly string[]; readonly whole: boolean };
+    await runInDurableObject(w.stub, (instance: RepoDomain) => {
+      const { ports } = instance;
+      if (ports === undefined) throw new Error("no ports");
+      instance.ports = {
+        ...ports,
+        engine: {
+          ...ports.engine,
+          code: async <T>(_grant: unknown, action: string, params: unknown) => {
+            asked.push([action, params]);
+            return {
+              ok: true,
+              value: {
+                entries: [
+                  // What an engine that doesn't know `blob` would list too.
+                  { path: "README.md", type: "blob", oid: tip },
+                  ...answer.paths.map((path) => ({
+                    path,
+                    type: "blob",
+                    oid: blob,
+                  })),
+                ],
+                truncated: !answer.whole,
+              } as T,
+            };
+          },
+        },
+      };
+    });
+    answer = { paths: ["a.mov", "b/a.mov"], whole: true };
+    await expect(remove(false)).rejects.toMatchObject({
+      status: 409,
+      type: "lfs-in-use",
+      message: expect.stringMatching(
+        /^main uses this file, as a\.mov and 1 more\. /,
+      ) as string,
+    });
+    // The blob git-lfs's pointer to it is, as `git hash-object` names it.
+    expect(asked).toEqual([
+      [
+        "tree",
+        {
+          commit: tip,
+          path: "",
+          recursive: true,
+          blob,
+        },
+      ],
+    ]);
+    expect(
+      await pointerBlob({ oid: "4d7a2146".repeat(8), bytes: 12_345 }),
+    ).toBe("77ac14e76906133fea140fadb42d12060ff47448");
+    // Not found is an answer only from the whole tree.
+    answer = { paths: [], whole: false };
+    await expect(remove(false)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(
+        /couldn't tell whether main uses/,
+      ) as string,
+    });
+    expect(await text(w, file)).toBe("in every clone");
+    answer = { paths: ["a.mov"], whole: true };
+    await remove(true);
+    expect(said(await download(w, READER, [file]))).toEqual(["missing"]);
+  });
+
+  it("keeps a removed file removed, whatever a fork that still has it opens or merges, until it's sent", async () => {
+    const [base, fork] = [await repo(), await repo()];
+    await inNetwork(base, base);
+    await inNetwork(base, fork);
+    const secret = await push(base, "a secret in both");
+    await push(fork, "a secret in both");
+    const lone = await push(fork, "brought by the pull request");
+    const access = {
+      RepoDomain: env.RepoDomain,
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: person(OWNER),
+      }),
+    };
+    const note = (pull: number | null) =>
+      inside(base, (context) => {
+        context.storage.transactionSync(() => {
+          LfsBorrow.note(
+            context.sql,
+            { named: [secret, lone].map((f) => [f.oid, f.bytes] as const) },
+            { repoId: fork.repoId, pull },
+          );
+        });
+      });
+    const stands = async () =>
+      said(await download(base, READER, [secret, lone]));
+    // One pull request open before it's removed, another after.
+    await note(7);
+    await later(base, 0);
+    expect(await stands()).toEqual(["here", "here"]);
+    await LfsClient.remove(access, base.repoId, secret.oid, true);
+    await later(base, 0);
+    await note(8);
+    await later(base, 0);
+    expect(await stands()).toEqual(["missing", "here"]);
+    for (const pull of [7, 8]) {
+      await inside(base, (context) => {
+        context.storage.transactionSync(() => {
+          LfsBorrow.merged(context.sql, pull);
+        });
+      });
+      await later(base, 0);
+    }
+    await inside(base, ({ sql }) => LfsBorrow.follow(sql, fork.repoId));
+    await later(base, 0);
+    expect(await stands()).toEqual(["missing", "here"]);
+    expect(await stored(base)).toBe(lone.bytes);
+    // Sent by somebody who may push, it's here again, and forks may have it.
+    await push(base, "a secret in both");
+    expect(await stands()).toEqual(["here", "here"]);
+    const newer = await repo();
+    await inNetwork(base, newer);
+    await inside(newer, ({ sql }) => LfsBorrow.follow(sql, base.repoId));
+    await later(newer, 0);
+    expect(said(await download(newer, READER, [secret]))).toEqual(["here"]);
   });
 
   it("refuses whoever git would, in git's words", async () => {

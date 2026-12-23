@@ -40,7 +40,8 @@ interface CacheScope {
 /**
  * The engine's code answers' version. Bump it with any change to what the engine answers for the
  * same params (a field, a renderer, a highlighter): values under the old one are never read again.
- * A missed bump heals in TTL_S, the most a value lives.
+ * The engine's test kept_answers.rs fails when one changed and this didn't. A bump missed for a read it
+ * doesn't ask heals in TTL_S, the most a value lives.
  */
 const CODE_CACHE_VERSION = 4;
 /** A value's life: a day, so a forgotten bump or a stale epoch can't outlive it. */

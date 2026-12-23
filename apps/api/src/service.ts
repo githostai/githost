@@ -1565,6 +1565,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       tail[1] === "removed"
     )
       return await get(() => ReposOps.getArchivedRemovals(call, b, c));
+    if (tail.length === 3 && tail[0] === "lfs" && tail[1] === "files") {
+      if (routing.request.method !== "DELETE") return notAllowed();
+      return await ReposOps.deleteLfsFile(call, b, c, tail[2] ?? "");
+    }
     if (tail[0] === "archived-refs" && tail[1] === "removals") {
       const id = tail[2];
       if (tail.length === 2) {

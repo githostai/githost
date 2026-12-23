@@ -2059,6 +2059,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/lfs/files/:oid",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove the contents of a file kept in Git LFS, named by its SHA-256, for good, by the repository's administrator, recorded with who: rest removeLfsFile (≤2). 204; 404 for one that isn't here; 409 naming where the default branch uses it, unless ?in_use=true.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/archived-refs/removals/:id/confirm",
     accepts: [raw],
