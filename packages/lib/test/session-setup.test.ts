@@ -7,9 +7,21 @@ void test("a setup's outcome keeps what it says, cut to a few sentences, and not
     sessionSetupOf({ skipped: "x".repeat(900), failed: "", size: "huge" }),
     { skipped: "x".repeat(500) },
   );
-  const said = { failed: "postCreateCommand failed", size: "standard-4" };
+  const said = {
+    failed: "postCreateCommand failed",
+    size: "standard-4",
+    getting: true,
+    settings: "This repository's Claude Code settings aren't used.",
+  };
   deepStrictEqual(sessionSetupOf({ ...said, phase: "created" }), said);
-  for (const none of [undefined, null, "failed", {}, { failed: 7 }])
+  for (const none of [
+    undefined,
+    null,
+    "failed",
+    {},
+    { failed: 7 },
+    { getting: false },
+  ])
     strictEqual(sessionSetupOf(none), undefined);
 });
 

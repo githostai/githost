@@ -130,15 +130,20 @@ async function routeStarts(
       ),
     );
   }
-  if (route.path === "/starts/devcontainer") {
+  // The second is what auth's last release asks, for the minutes it runs beside this one. It goes in 61.
+  if (
+    route.path === "/starts/unasked" ||
+    route.path === "/starts/devcontainer"
+  ) {
     const agent = startingAgentOf(access, url);
+    const unasked = await StartsDevcontainer.runsUnasked(
+      access,
+      agent.actor,
+      agent.chain,
+      url.searchParams.get("path"),
+    );
     return json(
-      await StartsDevcontainer.devcontainerFor(
-        access,
-        agent.actor,
-        agent.chain,
-        url.searchParams.get("path"),
-      ),
+      route.path === "/starts/unasked" ? unasked : unasked.devcontainer,
     );
   }
   if (route.path === "/starts/wiki") {

@@ -42,6 +42,7 @@ const row = (
   held: null,
   stop: null,
   incident: null,
+  offline: null,
   spend: null,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   machine: null,

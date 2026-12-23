@@ -8,8 +8,8 @@ import {
   moreWords,
   needSaid,
   troublesOf,
-  usualOf,
 } from "../src/lib/home/answer.ts";
+import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
@@ -511,6 +511,27 @@ void test("there's no usual day until seven whole ones are counted", () => {
   // A few cents is never three times anything worth saying.
   const cents = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
   assert.equal(usualOf(spend(cents, 0.4))?.high, false);
+});
+
+void test("the usual day is said in the same words on Home and on Spend", () => {
+  const says = (today: number) => {
+    const even = [4.6, 4.6, 4.6, 4.6, 4.6, 4.6, 4.6];
+    const usual = usualOf(spend(even, today, "2026-11-01T00:00:00Z"));
+    return usual === null ? null : usualWords(usual);
+  };
+  assert.equal(says(14), "Three times the usual, about $4.60 a day");
+  // 5.9 times isn't "five times" to somebody who sees both amounts.
+  assert.equal(says(27), "Nearly six times the usual, about $4.60 a day");
+  assert.equal(says(5), "A usual day is about $4.60");
+  const of = { usd: 80.4, times: 3.5, high: true, since: "2026-12-21" };
+  assert.equal(
+    usualWords(of),
+    "Three times the usual, about $80 a day. High since Dec 21",
+  );
+  assert.equal(
+    usualWords({ ...of, times: 0.2, high: false }),
+    "High since Dec 21. A usual day was about $80",
+  );
 });
 
 const failing = (

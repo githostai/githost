@@ -121,6 +121,7 @@ const run = (over: Partial<Ingest.AccountRunEvent> = {}): Said => ({
   waits: true,
   goal: null,
   stopped: null,
+  offline: null,
   ...over,
 });
 const stoppedBy = (
