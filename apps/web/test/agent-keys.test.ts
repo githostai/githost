@@ -1,6 +1,6 @@
 // What an agent's page shows of what it may use (src/lib/account/agent-keys.ts): its keys by repository, each with
 // its own page to change it on, and whether it holds the owner's claude.ai sign-in; a refused part left out.
-import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import { shownOf } from "../src/lib/account/agent-keys.ts";
 
@@ -20,6 +20,8 @@ const given = (name: string, number: number, lastUsedAt: number | null) => ({
 void test("each key is a row with its repository, who gave it, when it was last used, and its own page", () => {
   const shown = shownOf(
     {
+      accounts: [],
+      moreAccounts: false,
       repos: [
         {
           repoId: 12,
@@ -63,6 +65,56 @@ void test("each key is a row with its repository, who gave it, when it was last 
   strictEqual(shown.claudeLogin, null);
 });
 
+void test("a key given by name is first, and its page is linked for whoever may open it", () => {
+  const shown = shownOf(
+    {
+      accounts: [
+        {
+          accountId: 5,
+          login: "rhea",
+          type: "User",
+          mayTakeAway: true,
+          keys: [given("MINE", 2, null)],
+        },
+        {
+          accountId: 9,
+          login: "harbor",
+          type: "Organization",
+          mayTakeAway: false,
+          keys: [given("SHARED", 4, 3_000)],
+        },
+      ],
+      repos: [
+        {
+          repoId: 12,
+          fullName: "rhea/ledger",
+          mayTakeAway: true,
+          keys: [given("A_TOKEN", 7, null)],
+        },
+      ],
+      moreAccounts: true,
+      next: null,
+    },
+    null,
+    AGENT,
+  );
+  deepStrictEqual(
+    shown.keys?.map((k) => [k.name, k.account, k.at, k.href, k.mayTakeAway]),
+    [
+      ["MINE", "rhea", { accountId: 5 }, "/settings/keys/2", true],
+      ["SHARED", "harbor", { accountId: 9 }, null, false],
+      [
+        "A_TOKEN",
+        undefined,
+        { repoId: 12 },
+        "/rhea/ledger/settings/keys/7",
+        true,
+      ],
+    ],
+  );
+  ok(shown.moreAccounts, "more accounts than were asked may have given it one");
+});
+
 void test("the sign-in is shown where it's kept: held by this agent until when, or not held by it", () => {
   const mine = shownOf(
     null,
@@ -72,6 +124,7 @@ void test("the sign-in is shown where it's kept: held by this agent until when, 
   deepStrictEqual(mine, {
     keys: null,
     next: null,
+    moreAccounts: false,
     claudeLogin: { holds: true, until: 9_000 },
   });
   deepStrictEqual(

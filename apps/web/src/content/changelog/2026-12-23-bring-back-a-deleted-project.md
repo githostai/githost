@@ -1,7 +1,7 @@
 ---
 title: "Bring back a deleted Project, or a field"
 date: "2026-12-23"
-order: 5
+order: 7
 added: "2026-12-23T06:08:42Z"
 docs:
   label: "Delete a Project"
