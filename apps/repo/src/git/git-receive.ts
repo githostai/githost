@@ -33,6 +33,7 @@ import type {
   GrantScope,
   Command as EngineCommand,
   TokensFound,
+  TokensRule,
 } from "@githost/engine/contract";
 import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
@@ -301,10 +302,29 @@ async function startReceive(
 async function leakedSent(
   access: Repo.ContextAccess,
   o: ReceiveCommit["outcome"],
+  what: "a push" | "an import",
 ): Promise<boolean> {
   return o.kind !== "received" || o.tokens.length === 0
     ? true
-    : await Leaked.send(access, o.tokens, "a push", o.error !== null);
+    : await Leaked.send(access, o.tokens, what, o.error !== null);
+}
+
+/**
+ * The engine's rule for the githost tokens in what `subject` sends: those they took a bypass for don't refuse
+ * it, and with the repository's push protection off none does. Any found are revoked all the same.
+ */
+function tokensRule(
+  context: Repo.Context,
+  subject: ReturnType<typeof subjectOf>,
+  now: number,
+): Pick<TokensRule, "allow" | "report"> {
+  return {
+    allow:
+      subject.accountId === null
+        ? []
+        : SecretScanningSql.allowedFor(context.sql, subject.accountId, now),
+    report: !context.entity.settings.secretScanningPushProtection,
+  };
 }
 
 /** A ref's status when push protection declines its push: GitHub's words, for a githost token. */
@@ -578,18 +598,7 @@ async function openReceive(
         pathGrant: engineScopes(paths.scopes),
         // Push protection, for githost's own tokens and other services' keys: those this pusher took a bypass for
         // don't refuse it, and with the repository's push protection off none does (githost's are still revoked).
-        tokens: {
-          allow:
-            subject.accountId === null
-              ? []
-              : SecretScanningSql.allowedFor(
-                  context.sql,
-                  subject.accountId,
-                  now,
-                ),
-          report: !repo.settings.secretScanningPushProtection,
-          outside: true,
-        },
+        tokens: { ...tokensRule(context, subject, now), outside: true },
       },
       refused,
       bypass,
@@ -759,7 +768,7 @@ async function commitChecked(
 ): Promise<Report> {
   const { context } = access;
   const o = req.outcome;
-  const sent = await leakedSent(access, o);
+  const sent = await leakedSent(access, o, "a push");
   const before = PushHooksSql.selectRegistration(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
@@ -950,7 +959,8 @@ function applyReceive(
         "ok",
         [],
         tokensWords(
-          req.commands[0]?.ref ?? "this push",
+          [...req.commands, ...req.refused].find((c) => c.ref !== "")?.ref ??
+            "this push",
           placed.map(({ type, token, placeholder }) => ({
             type,
             token,
@@ -1714,6 +1724,7 @@ export {
   applyReceive,
   commitReceive,
   leakedSent,
+  tokensRule,
   MAX_PUSH_BYTES,
   MAX_REF_UPDATES,
   pushReservation,

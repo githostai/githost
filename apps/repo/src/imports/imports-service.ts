@@ -33,7 +33,7 @@ import {
   MAX_PARTS,
   PART,
   type ImportFinished,
-  type ImportResult,
+  type ImportCommitted,
   type PartTarget,
 } from "./imports.ts";
 
@@ -118,7 +118,7 @@ async function routeImportsService(
     return notFound();
   }
   if (what === "complete" && isPathEnd(afterWhat) && request.method === "POST")
-    return await complete(routing, id, engine, call);
+    return await complete(routing, id, owner + "/" + name, engine, call);
   return notFound();
 }
 
@@ -168,6 +168,7 @@ async function putPart(
 async function complete(
   routing: Routing<Env>,
   id: string,
+  repoPath: string,
   engine: EnginePort,
   call: <T>(path: string, body: unknown, receive?: string) => Promise<T>,
 ): Promise<Response> {
@@ -205,11 +206,7 @@ async function complete(
     { EngineDomain: env.EngineDomain },
     finished.engine,
   );
-  const committed = await call<{
-    results: ImportResult[];
-    unpack: string;
-    done: boolean;
-  }>(
+  const committed = await call<ImportCommitted>(
     `${id}/commit`,
     {
       receive: finished.receive,
@@ -223,6 +220,7 @@ async function complete(
       current: finished.engine.current,
       refs: answer.refs,
       outcome: outcomeOf({ kind: "received", ...answer }),
+      repoPath,
     },
     finished.receive,
   );
@@ -231,7 +229,7 @@ async function complete(
   if (committed.unpack !== "ok")
     return json({ error: `import rejected: ${committed.unpack}` }, 422);
   return json(
-    { results: committed.results },
+    { results: committed.results, messages: committed.messages },
     committed.results.every((r) => r.error === null) ? 200 : 409,
   );
 }

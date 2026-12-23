@@ -37,6 +37,7 @@ import {
   refCheck,
   REVIEWS_NOT_YET,
   roleOnce,
+  tokensRule,
 } from "../git/git-receive.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
@@ -69,6 +70,7 @@ import {
   partsOf,
   type Asked,
   type ImportCommit,
+  type ImportCommitted,
   type ImportFinish,
   type ImportFinished,
   type ImportResult,
@@ -362,6 +364,8 @@ async function finish(
       key,
       tips: [...req.tips],
       ...checks,
+      // githost's own tokens refuse it as they do a push, under the same bypass. Another service's key doesn't.
+      tokens: tokensRule(context, subjectOf(access), now),
     },
   };
 }
@@ -415,7 +419,7 @@ async function commit(
   access: Repo.ContextAccess,
   id: string,
   req: ImportCommit,
-): Promise<{ results: ImportResult[]; unpack: string; done: boolean }> {
+): Promise<ImportCommitted> {
   requireService(opened(access), API_IMPORTS);
   const once = roleOnce(access);
   const answer = await can(once, "contents:write");
@@ -462,7 +466,7 @@ async function commit(
   // All or nothing: a refusal refuses the rest, and the receive ends with nothing applied (its
   // pack goes to collection), as a push's atomic start does before the engine.
   const all = refused.length === 0;
-  const told = await leakedSent(access, req.outcome);
+  const told = await leakedSent(access, req.outcome, "an import");
   const report: Report = applyReceive(
     access,
     {
@@ -490,7 +494,7 @@ async function commit(
       session: null,
       // An import's refs/for refs are refused at its start: nothing proposes.
       propose: { title: null, description: null, topic: null },
-      repoPath: null,
+      repoPath: req.repoPath,
       staged: false,
     },
     told,
@@ -520,7 +524,12 @@ async function commit(
     if (row !== undefined)
       ReleasesActor.enqueueDelete(access.context, [row.objectKey], Date.now());
   });
-  return { results, unpack: report.unpack, done };
+  return {
+    results,
+    ...(report.messages === undefined ? {} : { messages: report.messages }),
+    unpack: report.unpack,
+    done,
+  };
 }
 
 /**

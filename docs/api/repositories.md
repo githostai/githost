@@ -110,7 +110,9 @@ updates go through the same rules, compare-and-swap and ref log as a push, credi
   `old`, a branch pointing at something other than a commit). Without `updates`, a bundle's own
   refs are the updates, and `old` defaults to the ref's current value. Imports update refs directly:
   for review, push to `refs/for/*` instead. A pack the engine rejects (missing objects, say) is
-  `422 import rejected: …`, and nothing is kept.
+  `422 import rejected: …`, and nothing is kept. An import that holds a githost token is refused
+  as a push is, and a live token is revoked: `messages` says where each one is, and where you can
+  allow it. Then `complete` the same import again.
 
 Each request makes a fixed number of subrequests, whatever the size; completing makes about 7.
 An upload never completed is aborted a day after its start, and its size stops counting then. An
