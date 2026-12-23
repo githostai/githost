@@ -155,7 +155,7 @@ void test("an answer that came after the terminal's is said to have changed noth
 });
 
 void test("with an answer on its way the page looks again soon, then less often", () => {
-  const next = (q: Question.View, there: boolean, offline = false) => {
+  const next = (q: Question.View, there: boolean | null, offline = false) => {
     const asked = shownOf({ ...list([q]), there }, null, me, offline, NOW);
     assert.ok(asked !== null);
     return looksAgainAt(asked, NOW);
@@ -167,7 +167,9 @@ void test("with an answer on its way the page looks again soon, then less often"
   assert.equal(next(open("a"), true), null);
   // Nobody there to take an answer: it looks until somebody is.
   assert.equal(next(open("a"), false), NOW + 15_000);
-  assert.equal(next(open("a"), true, true), NOW + 15_000);
+  assert.equal(next(open("a"), null, true), NOW + 15_000);
+  // Its computer reads as not connected, and something there waits for the answer all the same.
+  assert.equal(next(open("a"), true, true), null);
   // Only just asked, it's about to listen.
   assert.equal(next(open("a", { askedAt: NOW - 200 }), false), NOW + 1_000);
 });

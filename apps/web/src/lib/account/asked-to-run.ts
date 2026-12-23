@@ -174,7 +174,7 @@ function shownOf(
   list: Question.List,
   named: string | null,
   viewer: { readonly id: number | null; readonly tried: boolean },
-  /** The agent's computer isn't connected, as the page's own list of them says: known sooner than `there`. */
+  /** The agent's computer isn't connected, as the page's own list of them says. A wait open just now (`there`) wins. */
   offline: boolean,
   now: number,
 ): Asked | null {
@@ -207,7 +207,14 @@ function shownOf(
       stands: standsOf(q, viewer.id, tried),
     },
     more: list.open.filter((o) => o !== q).length,
-    away: offline ? "offline" : list.there === false ? "unheard" : null,
+    away:
+      list.there === true
+        ? null
+        : offline
+          ? "offline"
+          : list.there === false
+            ? "unheard"
+            : null,
   };
 }
 
