@@ -73,6 +73,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "tenant",
     method: "GET",
+    path: "/removal",
+    accepts: [service(["auth", "repo"], "org-removed")],
+    subrequests: 0,
+    summary:
+      "For an organization's removal for good: {deletion: {at, until} | null, repos}, its deletion mark, which a repository checks before it goes, and the first 8 by id of the repositories still listed here.",
+    rows: { read: 20, written: 0 },
+  },
+  {
+    aspect: "tenant",
+    method: "GET",
     path: "/",
     accepts: [principal, service(["auth", "repo"], "tenant")],
     subrequests: 1,

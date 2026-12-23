@@ -1,0 +1,292 @@
+// A deleted organization removed for good once nobody can restore it (githost/githost#862, deletion-end.ts): the
+// job in its Account, and its parts. What a repository does when it's told is repo's own (forks-with-parent.test.ts).
+import { reads } from "@githost/directory/d1";
+import { env, runInDurableObject } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as Account from "../../src/account/account.ts";
+import * as DeletionEnd from "../../src/deletion/deletion-end.ts";
+import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import { construct, makeWorld, sentTo } from "./replay.ts";
+import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
+
+const org = ACCOUNTS.org;
+const DELETED = 1_000;
+const OVER = 2_000;
+const HOUR = 3600_000;
+const PART = "repositories";
+/** The first repository made here; the directory hands ids out from it. */
+let ids: number[];
+
+const inOrg = <T>(
+  run: (context: Account.Context) => T | Promise<T>,
+): Promise<T> =>
+  runInDurableObject(
+    env.AccountDomain.getByName(Account.objectName({ accountId: org })),
+    async (instance) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      return await run(context);
+    },
+  );
+
+const mark = (at = DELETED, until = OVER): Promise<unknown> =>
+  inOrg((c) =>
+    DeletionSql.insertMark(c.sql, org, {
+      at,
+      byId: ACCOUNTS.person,
+      byLogin: "mona",
+      until,
+    }),
+  );
+
+/** Repositories the organization pays for, one row each, as the directory keeps them. */
+async function listed(
+  rows: readonly {
+    readonly owner?: number;
+    readonly tenant?: number;
+    readonly state?: string;
+    readonly wikiOf?: number;
+  }[],
+): Promise<number[]> {
+  const made: number[] = [];
+  for (const [i, r] of rows.entries()) {
+    const name = `r${String(i)}-${String(Math.random()).slice(2)}`;
+    const row = await env.directory
+      .prepare(
+        "INSERT INTO repos (owner_id, name, name_lc, created_at, state, at, wiki_of) VALUES (?, ?, ?, 1, ?, 1, ?) RETURNING id",
+      )
+      .bind(r.owner ?? org, name, name, r.state ?? "ready", r.wikiOf ?? null)
+      .first<{ id: number }>();
+    if (row === null) throw new Error("no row");
+    await env.directory
+      .prepare("INSERT INTO repo_tenants (id, tenant) VALUES (?, ?)")
+      .bind(row.id, r.tenant ?? org)
+      .run();
+    made.push(row.id);
+  }
+  return made;
+}
+
+/** What object `name` answers `asked` from now on. */
+const answers = (
+  namespace: DurableObjectNamespace,
+  name: string,
+  asked: string,
+  body: unknown,
+  status = 200,
+): Promise<void> =>
+  runInDurableObject(namespace.getByName(name), async (_i, state) => {
+    // In order, one a call: more than any test makes.
+    await state.storage.put(
+      "answers:" + asked,
+      Array.from({ length: 20 }, () => ({ status, body })),
+    );
+  });
+
+const tenantLists = (repos: readonly number[]): Promise<void> =>
+  answers(env.TenantDomain, "t" + String(org), "GET /removal", {
+    deletion: { at: DELETED, until: OVER },
+    repos,
+  });
+const repoAnswers = (
+  id: number,
+  answer: "going" | "not-its" | 404 | 503,
+): Promise<void> =>
+  typeof answer === "number"
+    ? answers(
+        env.RepoDomain,
+        "r" + String(id),
+        "POST /org-removed",
+        { type: "x", message: "x" },
+        answer,
+      )
+    : answers(env.RepoDomain, "r" + String(id), "POST /org-removed", {
+        answer,
+      });
+
+/** How often each repository was told to go. */
+const told = async (): Promise<number[]> =>
+  Promise.all(
+    ids.map(
+      async (id) =>
+        (await sentTo(env.RepoDomain, "r" + String(id))).filter(
+          (s) => s.path === "/org-removed",
+        ).length,
+    ),
+  );
+const gone = (id: number): Promise<unknown> =>
+  env.directory.batch([
+    env.directory.prepare("DELETE FROM repo_tenants WHERE id = ?").bind(id),
+    env.directory.prepare("DELETE FROM repos WHERE id = ?").bind(id),
+  ]);
+const queued = (): Promise<{ scheduled: number; failing: boolean }[]> =>
+  inOrg((c) =>
+    c.sql
+      .exec<{ scheduled: number; failing: number | null }>(
+        "SELECT scheduled, failing FROM actor_queue WHERE type = 'deletion/part'",
+      )
+      .toArray()
+      .map((m) => ({ scheduled: m.scheduled, failing: m.failing !== null })),
+  );
+const step = async (now = OVER): Promise<void> => {
+  await inOrg((c) => {
+    c.sql.exec("DELETE FROM actor_queue WHERE type = 'deletion/part'");
+  });
+  await inOrg((c) => DeletionEnd.step(c, PART, now));
+};
+const progress = () => inOrg((c) => DeletionSql.selectPart(c.sql, PART));
+
+beforeEach(async () => {
+  await makeWorld(AGENTS_FIXTURES.create);
+  expect((await construct("org")).status).toBe(201);
+  ids = [];
+  // The world's own repository, and any an earlier test left.
+  await env.directory
+    .prepare("DELETE FROM repo_tenants WHERE tenant = ?")
+    .bind(org)
+    .run();
+  await tenantLists([]);
+});
+
+describe("the job", () => {
+  it("does nothing early, for one restored since, or for an earlier deletion than the one that stands", async () => {
+    const begin = (at: number, now: number): Promise<void> =>
+      inOrg((c) => {
+        DeletionEnd.end(c, at, now);
+      });
+    await begin(DELETED, OVER);
+    expect(await progress()).toBeUndefined();
+    await mark();
+    await begin(DELETED, OVER - 1);
+    await begin(DELETED - 1, OVER);
+    expect(await progress()).toBeUndefined();
+    await begin(DELETED, OVER);
+    expect(await progress()).toMatchObject({ after: 0, doneAt: null });
+    expect(await queued()).toEqual([{ scheduled: OVER, failing: false }]);
+    // Again, it changes nothing.
+    await begin(DELETED, OVER);
+    expect(await queued()).toHaveLength(1);
+  });
+
+  it("stops where the mark isn't there any more, or has time left", async () => {
+    ids = await listed([{}]);
+    await mark(DELETED, OVER + HOUR);
+    await inOrg((c) => DeletionSql.beginPart(c.sql, PART, OVER));
+    await step(OVER);
+    expect(await told()).toEqual([0]);
+  });
+});
+
+describe("its repositories", () => {
+  beforeEach(async () => {
+    await mark();
+    await inOrg((c) => {
+      DeletionEnd.end(c, DELETED, OVER);
+    });
+  });
+
+  it("are each told, its agents' too and in any state, a page at a time, until none is listed", async () => {
+    const wiki = await listed([{ wikiOf: 1 }, { tenant: ACCOUNTS.person }]);
+    const page = DeletionEnd.PAGE;
+    ids = await listed(
+      Array.from({ length: page + 2 }, (_, i) => ({
+        owner: i === 1 ? 2 ** 30 + 9 : org,
+        state: i === 2 ? "deleted" : i === 3 ? "deleting" : "ready",
+      })),
+    );
+    for (const id of ids) await repoAnswers(id, "going");
+    await step();
+    expect(await told()).toEqual(ids.map((_, i) => (i < page ? 1 : 0)));
+    await step();
+    expect(await told()).toEqual(ids.map(() => 1));
+    // Through the list: it looks again once they've had time to purge themselves.
+    await step();
+    expect(await progress()).toMatchObject({ after: 0, rounds: 1 });
+    const [next] = await queued();
+    expect(next?.failing).toBe(false);
+    expect(next?.scheduled).toBeGreaterThanOrEqual(OVER + 15 * 60_000);
+    for (const id of ids) await gone(id);
+    await step(OVER + HOUR);
+    expect(await progress()).toMatchObject({ doneAt: OVER + HOUR });
+    expect(await queued()).toEqual([]);
+    // Nothing of anybody else's was told, nor a wiki, which goes with its repository.
+    for (const id of wiki)
+      expect(await sentTo(env.RepoDomain, "r" + String(id))).toEqual([]);
+    // Done, it does nothing more.
+    await step(OVER + 2 * HOUR);
+    expect(await queued()).toEqual([]);
+  });
+
+  it("hold up no other when one can't be reached or says it isn't the organization's, and that's heard of", async () => {
+    ids = await listed([{}, {}, {}, {}]);
+    const answer = ["going", 503, "not-its", 404] as const;
+    for (const [i, id] of ids.entries())
+      await repoAnswers(id, answer[i] ?? "going");
+    await step();
+    expect(await told()).toEqual([1, 1, 1, 1]);
+    expect(await queued()).toMatchObject([{ failing: true }]);
+    // The next time through, each still listed is told again.
+    await step();
+    await step(OVER + HOUR);
+    expect(await told()).toEqual([2, 2, 2, 2]);
+    expect(await progress()).toMatchObject({ doneAt: null });
+  });
+
+  it("aren't over while its Tenant lists one the directory has lost, and that one is told", async () => {
+    ids = [987_001];
+    await repoAnswers(987_001, "going");
+    await tenantLists(ids);
+    await step();
+    expect(await told()).toEqual([1]);
+    expect(await progress()).toMatchObject({ doneAt: null, rounds: 1 });
+    await tenantLists([]);
+    await step(OVER + HOUR);
+    expect(await progress()).toMatchObject({ doneAt: OVER + HOUR });
+  });
+
+  it("are heard of when its Tenant goes on listing one that's gone", async () => {
+    ids = [987_002];
+    await repoAnswers(987_002, 404);
+    await tenantLists(ids);
+    await step();
+    expect(await progress()).toMatchObject({ doneAt: null });
+    expect(await queued()).toMatchObject([{ failing: true }]);
+  });
+
+  it("look again when the Tenant can't answer, and never take that for none", async () => {
+    await answers(
+      env.TenantDomain,
+      "t" + String(org),
+      "GET /removal",
+      { type: "x", message: "x" },
+      503,
+    );
+    await step();
+    expect(await progress()).toMatchObject({ doneAt: null, rounds: 1 });
+    expect(await queued()).toMatchObject([{ failing: true }]);
+  });
+
+  it("take no more rows or calls than declared", async () => {
+    ids = await listed(Array.from({ length: DeletionEnd.PAGE }, () => ({})));
+    for (const id of ids) await repoAnswers(id, "going");
+    expectWithin(
+      "deletion/part",
+      await inOrg((c) =>
+        spentBy(c, (context) => DeletionEnd.step(context, PART, OVER)),
+      ),
+    );
+    await inOrg((c) =>
+      callsWithin("deletion/part", c, (context) =>
+        DeletionEnd.step(context, PART, OVER),
+      ),
+    );
+  });
+});

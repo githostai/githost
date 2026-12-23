@@ -454,6 +454,8 @@ function remove(
   act: Acts.Id,
   until: number,
   now: number,
+  /** False: they hear in the same act that it's gone for good, and nothing of a window. */
+  forksHear = true,
 ): void {
   const { repoId, name } = context.entity;
   const lastSeq = RecordEvent.event(
@@ -471,7 +473,8 @@ function remove(
   // Its pulls into other repositories show their head as deleted (forks/head-gone).
   ForksOps.tellBases(context, by, lastSeq, false);
   // And its private forks go with it.
-  ForksOps.tellForks(context, { stands: "deleted", seq: lastSeq, until });
+  if (forksHear)
+    ForksOps.tellForks(context, { stands: "deleted", seq: lastSeq, until });
   enterWindow(
     context,
     { byId: by?.accountId ?? null, lastSeq, restorableUntil: until },
@@ -821,6 +824,45 @@ async function purgeRepo(
 }
 
 /**
+ * POST /org-removed: the organization that pays for this repository is removed for good (githost/githost#862).
+ * It goes too, whatever its state, its purge begun in the act that deletes it where it's live. It takes nobody's
+ * word that it may: `mark` is what its own Tenant says of the organization now, and unless that's the deletion
+ * asked about, with its time over, this is refused as a fault. "not-its": another account pays for it.
+ *
+ * Its private forks hear only that it's gone for good. One that went with the organization goes too, and one
+ * that never heard it was deleted stays (forks-with-parent.ts fateOf).
+ */
+function goWithOrg(
+  context: Repo.Context,
+  removed: Repo.OrgRemoved,
+  mark: { readonly at: number; readonly until: number } | null,
+  now: number,
+): Repo.OrgRemovedAnswer {
+  if (context.entity.tenantId !== removed.org) return { answer: "not-its" };
+  if (mark === null || mark.at !== removed.at || now < mark.until) {
+    console.error(
+      `org-removed: r${String(context.entity.repoId)} stays: its Tenant doesn't say that organization ${String(removed.org)}, deleted at ${String(removed.at)}, is over`,
+    );
+    return conflict("the organization's time to be restored isn't over");
+  }
+  return AuditActs.byNobody(
+    context,
+    { now, from: { act: null, why: "organization-over" } },
+    () => {
+      const current = RepoSql.select(context.sql);
+      if (current === undefined) return { answer: "not-its" };
+      context.entity = current;
+      if (current.state === "live") {
+        if (current.visibility === "public") enqueueBeaconPurge(context, now);
+        remove(context, null, Acts.NOBODY, now, now, false);
+      }
+      beginPurge(context, null, now);
+      return { answer: "going" };
+    },
+  );
+}
+
+/**
  * POST /transfer. When the payer changes, the new payer reserves first (a refusal changes nothing).
  * Then the directory moves the row (its name under the new owner; "taken" or "stale" changes nothing
  * here, and a held reservation lapses at its TTL), and one transaction moves the owner. `repo/transfer`
@@ -1145,6 +1187,7 @@ function enqueueTransfer(
 export type { ConstructContext };
 export {
   goWithParent,
+  goWithOrg,
   makeLive,
   moveWindow,
   settled,
