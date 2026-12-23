@@ -83,7 +83,7 @@ const there: AgentThere = {
 
 void test("the row says who waits for its person first, also in a codespace that's asleep", () => {
   const how = (a: Partial<AgentThere>, up = true) =>
-    howItIs({ ...there, ...a }, up, false);
+    howItIs({ ...there, ...a }, up);
   for (const up of [true, false])
     assert.deepEqual(how({ doing: "asks", state: "asleep" }, up), {
       words: "Waiting for you",
@@ -108,15 +108,15 @@ void test("the row says who waits for its person first, also in a codespace that
 
 void test("in its own place its machine's word on whether it's in a turn goes first", () => {
   // Its row hears of a turn's end late, and of its question at once.
-  assert.deepEqual(howHere(false, "asked", false), {
+  assert.deepEqual(howHere(false, "asked"), {
     words: "Waiting for you",
     yours: true,
   });
-  assert.equal(howHere(false, "working", false).words, "resting");
-  assert.equal(howHere(true, "resting", false).words, "working");
-  assert.equal(howHere(true, "asked", false).words, "working");
-  assert.equal(howHere(undefined, "asks", false).yours, true);
-  assert.equal(howHere(undefined, undefined, false).words, "awake");
+  assert.equal(howHere(false, "working").words, "resting");
+  assert.equal(howHere(true, "resting").words, "working");
+  assert.equal(howHere(true, "asked").words, "working");
+  assert.equal(howHere(undefined, "asks").yours, true);
+  assert.equal(howHere(undefined, undefined).words, "awake");
 });
 
 void test("what it asked goes with it to its place, with where to answer", () => {
@@ -174,22 +174,5 @@ void test("what it asked goes with it to its place, with where to answer", () =>
   assert.equal(
     questionTo({ ...resting, asks: asks("session") }, none, ADA.id),
     null,
-  );
-});
-
-void test("one between turns with a command still going says so, in the row and in its place", () => {
-  const between = { ...there, state: "awake", doing: "resting" } as const;
-  assert.equal(howItIs(between, true, true).words, "running a command");
-  assert.equal(howItIs(between, true, false).words, "resting");
-  assert.equal(howHere(false, "resting", true).words, "running a command");
-  // At work, asking or asleep, that is what's said.
-  assert.equal(howHere(true, "resting", true).words, "working");
-  assert.equal(
-    howItIs({ ...between, doing: "asks" }, true, true).words,
-    "Waiting for you",
-  );
-  assert.equal(
-    howItIs({ ...between, state: "asleep" }, true, true).words,
-    "asleep",
   );
 });

@@ -177,12 +177,7 @@ const isDown = (whose: Whose, r: MachineRefusal): boolean =>
   r.kind === "asleep" || (whose.agent === undefined && r.kind === "not-yours");
 
 /** How an agent is said to be while its session runs. */
-const AT_WORK: ReadonlySet<string> = new Set([
-  "awake",
-  "working",
-  "resting",
-  "running a command",
-]);
+const AT_WORK: ReadonlySet<string> = new Set(["awake", "working", "resting"]);
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
 interface Opened {
@@ -1470,7 +1465,6 @@ function Open({
   const onMemory = useCallback((next: MachineMemory | null): void => {
     setMemory((had) => stillLittle(had, next));
   }, []);
-  const [running, setRunning] = useState<readonly string[]>([]);
   const following = useFollowing({
     whose,
     login,
@@ -1479,7 +1473,6 @@ function Open({
     // Its session ended under this page: the box stays, with what's typed in it, since a message is the agent's.
     to: whose.agent ?? itself?.login ?? over?.login,
     restarted: next !== undefined,
-    running: itself !== undefined && running.includes(itself.login),
     trouble: trouble !== null || up.kind === "offline",
     about: itself?.doing,
     question: itself?.question ?? undefined,
@@ -1500,9 +1493,7 @@ function Open({
    * it; then as its machine says, or as githost knew it until the machine has said.
    */
   const known =
-    itself === undefined
-      ? undefined
-      : howItIs(itself, up.kind === "up", running.includes(itself.login));
+    itself === undefined ? undefined : howItIs(itself, up.kind === "up");
   const how = trouble ?? following.how ?? known?.words ?? "";
   const waitsForYou =
     trouble === null &&
@@ -1604,7 +1595,6 @@ function Open({
             agents={here.agents}
             except={next?.session ?? whose.as}
             up={up.kind === "up"}
-            running={running}
           />
         )}
       </div>
@@ -1812,7 +1802,6 @@ function Open({
           asking={following.asking}
           onSession={setAtSession}
           onMemory={onMemory}
-          onRunning={setRunning}
           starts={starts}
         />
         {following.words}

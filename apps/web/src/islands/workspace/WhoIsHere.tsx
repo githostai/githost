@@ -72,8 +72,6 @@ export function WhoIsHere(props: {
   agents: readonly AgentThere[];
   /** Whether the codespace runs: nobody is awake in one that doesn't, whatever was last heard. */
   up: boolean;
-  /** Those with a command still going between their turns, by login. */
-  running: readonly string[];
   /** In an agent's place, its session: the others are listed. */
   except?: string | undefined;
 }): ReactNode {
@@ -88,11 +86,7 @@ export function WhoIsHere(props: {
       }
     >
       {listed.map((a) => {
-        const { words, yours } = howItIs(
-          a,
-          props.up,
-          props.running.includes(a.login),
-        );
+        const { words, yours } = howItIs(a, props.up);
         return (
           <li key={a.session}>
             <a

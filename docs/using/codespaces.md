@@ -158,8 +158,7 @@ next message. A commit you make in its folder is under your name, and goes out w
 Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
 answer, as on Home. Open its place: what it asked is there beside its files, over the box to write your answer in. If it
 asked on an issue or a pull request, a link takes you to the comment. One that asked and is still working says that
-instead. **Running a command** means its turn is over and something it started still goes on, such as a long test run. It
-goes on by itself when that ends, and keeps its place among the agents there until then.
+instead.
 
 If an agent is restarted while its place is open, a message you've begun to it is kept, and is in the box in its new
 session too.

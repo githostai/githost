@@ -143,7 +143,6 @@ interface Props {
   /** Whether the agent's session is what's in front. */
   onSession: (inFront: boolean) => void;
   onMemory: (memory: MachineMemory | null) => void;
-  onRunning: (agents: readonly string[]) => void;
   /** How many times it has come back, or gone to another machine: its terminals went with it each time. */
   starts: number;
   /** The person opened or typed in something themselves. */
@@ -244,7 +243,6 @@ export default function Workspace({
   asking,
   onSession,
   onMemory,
-  onRunning,
   starts,
   onTheirOwn,
   following = false,
@@ -1517,7 +1515,6 @@ export default function Workspace({
                     hides={narrow() ? undefined : app?.port}
                     onStarted={setAppStarted}
                     onMemory={onMemory}
-                    onRunning={onRunning}
                     onShow={
                       showsApps
                         ? (next, stays) => {
