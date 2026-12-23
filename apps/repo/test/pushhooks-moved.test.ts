@@ -55,14 +55,18 @@ async function moved(
   );
 }
 
-const registered = (sql: SqlStorage, bundle: string | null): void => {
+const registered = (
+  sql: SqlStorage,
+  bundle: string | null,
+  landing: string | null = bundle === null ? null : "{}",
+): void => {
   sql.exec(
     "INSERT INTO push_hook_registration (id, tree, bundle, hooks, permissions, act, landing, at, code) VALUES (1, ?, ?, ?, ?, 3, ?, 5, ?)",
     "a".repeat(40),
     bundle,
     JSON.stringify(bundle === null ? [] : [OLD_HOOK]),
     bundle === null ? null : JSON.stringify(CARRIED.permissions),
-    bundle === null ? null : "{}",
+    landing,
     bundle === null ? null : "export function register(on) {}",
   );
 };
@@ -172,6 +176,23 @@ describe("a repository's one register.ts, carried over", () => {
     );
   });
 
+  it("goes on where nothing says how it landed", async () => {
+    await moved(
+      "moved-unlanded",
+      (sql) => {
+        registered(sql, BLOB, null);
+      },
+      (sql) => {
+        expect(PushHooksSql.selectMods(sql)).toEqual([CARRIED]);
+        expect(PushHooksSql.selectLanding(sql, "register.ts")).toMatchObject({
+          ref: "",
+          new: "",
+          pull: null,
+        });
+      },
+    );
+  });
+
   it("is no mod where .githost/ had no register.ts", async () => {
     await moved(
       "moved-none",
@@ -210,13 +231,15 @@ describe("a repository's one register.ts, carried over", () => {
       );
     // A push of .githost/config alone leaves it as it was, beside a mod that's new.
     const kept = { ...CARRIED, code: null };
-    expect(await push({ register: "same" })).toMatchObject({
+    expect(
+      await push({ register: { oid: BLOB, changed: false } }),
+    ).toMatchObject({
       write: { mods: [kept] },
       loaded: 0,
     });
     expect(
       await push({
-        register: "same",
+        register: { oid: BLOB, changed: false },
         mods: [{ name: "triage.ts", oid: "d".repeat(40), source: "x" }],
       }),
     ).toMatchObject({
@@ -226,14 +249,91 @@ describe("a repository's one register.ts, carried over", () => {
       loaded: 1,
     });
     expect(asked).toHaveLength(1);
-    expect(await push({ register: "changed" })).toContain(
-      "git mv .githost/register.ts .githost/mods/register.ts",
-    );
+    // As the merge queue and a new default branch ask, of a branch as if it had just been made.
+    expect(
+      await push({ register: { oid: BLOB, changed: true } }),
+    ).toMatchObject({ write: { mods: [kept] }, loaded: 0 });
+    expect(
+      await push({ register: { oid: "e".repeat(40), changed: true } }),
+    ).toContain("git mv .githost/register.ts .githost/mods/register.ts");
+    // Copied, not moved: the old one would run on once the new one is deleted.
+    for (const name of ["register.ts", "greet.ts"])
+      expect(
+        await push({
+          register: { oid: BLOB, changed: false },
+          mods: [{ name, oid: BLOB, source: "x" }],
+        }),
+      ).toContain(
+        `still here beside .githost/mods/${name}: delete the old one`,
+      );
     // Deleted, it ends; moved as it was, it's the same mod.
     expect(await push({})).toMatchObject({ write: { mods: [] } });
     expect(
       await push({ mods: [{ name: "register.ts", oid: BLOB, source: "x" }] }),
     ).toMatchObject({ write: { mods: [kept] }, loaded: 0 });
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe("how many mods", () => {
+  it("lets a repository have 30, of which 8 judge pushes, however many land at once", async () => {
+    const JUDGES: RegisteredHook = { ...REST, event: "pre-receive" };
+    const land = (
+      had: number,
+      judging: number,
+      fresh: number,
+      hook = REST,
+    ): Promise<unknown> => {
+      const current: Mod[] = Array.from({ length: had }, (_, i) => ({
+        file: `m${String(i)}.ts`,
+        bundle: BLOB,
+        hooks: [
+          {
+            ...(i < judging ? JUDGES : REST),
+            name: `m${String(i)}/greet`,
+          },
+        ],
+        permissions: null,
+      }));
+      return PushHooksJudge.register(
+        {
+          key: "k",
+          now: 0,
+          hooks: {
+            fetch: () =>
+              Promise.resolve(
+                Response.json(
+                  Array.from({ length: fresh }, () => ({
+                    ran: true,
+                    ms: 1,
+                    result: { hooks: [hook] },
+                  })),
+                ),
+              ),
+          },
+        },
+        {
+          ref: "refs/heads/main",
+          tree: "c".repeat(40),
+          outside: true,
+          mods: [
+            ...current.map((m) => ({ name: m.file, oid: BLOB })),
+            ...Array.from({ length: fresh }, (_, i) => ({
+              name: `new${String(i)}.ts`,
+              oid: "d".repeat(40),
+              source: "x",
+            })),
+          ],
+        },
+        current,
+        { count: 0, limit: 100, resets: 1 },
+      );
+    };
+    expect(await land(22, 8, 8)).toMatchObject({ loaded: 8 });
+    expect(await land(23, 0, 8)).toContain("make 31 mods, and 30 is the most");
+    expect(await land(0, 0, 30)).toMatchObject({ loaded: 30 });
+    expect(await land(8, 8, 1, JUDGES)).toContain(
+      "make 9 mods with a pre-receive hook",
+    );
   });
 });

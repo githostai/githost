@@ -5,7 +5,7 @@
 //
 // Subrequests: none when nothing matches; one /pre-receive when a mod's hook matches, whichever mods' they are;
 // one /register when the update brings new mods. Fixed, whatever the push carries. The hooks Worker runs each
-// file in a sandbox of its own, MODS_MAX at most.
+// file in a sandbox of its own, JUDGES_MAX at most, and registers any number in as many.
 import {
   register as leafRegister,
   judge as leafJudge,
@@ -15,6 +15,7 @@ import { HOOKS_WALL_MS, type HooksAnswer } from "@githost/hooks/contract";
 import {
   hookId,
   isModFile,
+  JUDGES_MAX,
   MODS_DIR,
   MODS_MAX,
   nameIn,
@@ -295,21 +296,27 @@ async function register(
     return "githost is being updated, and couldn't read the mods: push again in a minute";
   if (g.config !== undefined && "error" in g.config)
     return `.githost/config: ${g.config.error}`;
-  if (g.register === "changed")
+  const old = g.register;
+  // Both would be one mod twice, or one that runs on once the other is deleted.
+  const twin =
+    old === undefined
+      ? undefined
+      : g.mods.find((m) => m.name === OLD_FILE || m.oid === old.oid);
+  if (twin !== undefined)
+    return `.githost/${OLD_FILE} is still here beside ${MODS_DIR}/${twin.name}: delete the old one, as with git rm .githost/${OLD_FILE}`;
+  // Not moved yet: what the deploy carried over goes on, until the file moves or is deleted. Known by its blob, as
+  // a branch about to be the default one, or a merge queue's group, is read as if it had just been made.
+  const kept = current.find(
+    (m) => m.file === OLD_FILE && m.bundle === old?.oid,
+  );
+  if (old?.changed === true && kept === undefined)
     return `mods are in ${MODS_DIR}/ now, each in a file of its own, and .githost/${OLD_FILE} isn't read anymore: move it there, as with git mv .githost/${OLD_FILE} ${MODS_DIR}/${OLD_FILE}`;
   const warnings = (g.config?.warnings ?? []).map(
     (w) => `.githost/config: ${w}`,
   );
   const mods: ModWrite[] = [];
   const fresh: { file: string; bundle: string; code: string }[] = [];
-  // Not moved yet: what the deploy carried over goes on, until the file moves or is deleted.
-  const old = current.find((m) => m.file === OLD_FILE);
-  if (
-    g.register === "same" &&
-    old !== undefined &&
-    !g.mods.some((m) => m.name === OLD_FILE)
-  )
-    mods.push({ ...old, code: null });
+  if (kept !== undefined) mods.push({ ...kept, code: null });
   // With the one not moved yet, which is a mod as they are.
   const count = mods.length + g.mods.length;
   if (count > MODS_MAX)
@@ -346,6 +353,11 @@ async function register(
     }
   }
   mods.sort((a, b) => (a.file < b.file ? -1 : 1));
+  const judging = mods.filter((m) =>
+    m.hooks.some((h) => h.event === "pre-receive"),
+  );
+  if (judging.length > JUDGES_MAX)
+    return `this would make ${String(judging.length)} mods with a pre-receive hook (${judging.map((m) => m.file).join(", ")}), and ${String(JUDGES_MAX)} is the most: put some of those hooks in one file`;
   const over = tooMany(mods);
   if (over !== null) return over;
   return { write: { ref: g.ref, mods }, warnings, loaded: fresh.length };
@@ -419,6 +431,20 @@ const refusalLine = (
 
 /** The most of a refusal's first line its `ng` reason carries. */
 const REASON_MAX = 100;
+
+/** The most hooks a refusal names; the record of runs has them all. */
+const NAMED = 3;
+
+/** The hooks of one mod a push ran, for a refusal about all of them at once: they're run in one call, so any of them may be why. */
+function named(names: readonly string[]): string {
+  if (names.length === 1) return `the hook ${names[0] ?? ""}`;
+  const more = names.length - NAMED;
+  const shown =
+    more > 0
+      ? `${names.slice(0, NAMED).join(", ")} and ${String(more)} more`
+      : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+  return `the hooks ${shown}`;
+}
 
 /**
  * The refusal's first line, bounded: git prints the `ng` reason on the `! [remote rejected]` line,
@@ -627,21 +653,35 @@ async function judge(x: JudgeInput): Promise<Verdict> {
     );
     return refs.length === 0 ? [] : [{ mod, refs }];
   });
-  const answers = await leafJudge(x.leaf.hooks, {
-    key: x.leaf.key,
-    mods: asked.map(({ mod, refs }) => ({
-      file: mod.file,
-      bundle: mod.bundle,
-      // Without its code a file can't run, which refuses: no mod is passed over.
-      code: x.codes[mod.file] ?? "",
-      input: { pusher: x.pusher, refs },
-    })),
+  const sent = asked.flatMap(({ mod, refs }) => {
+    const code = x.codes[mod.file];
+    return code === undefined
+      ? []
+      : [
+          {
+            file: mod.file,
+            bundle: mod.bundle,
+            code,
+            input: { pusher: x.pusher, refs },
+          },
+        ];
   });
-  for (const [k, { mod, refs }] of asked.entries()) {
-    const answer = answers[k] ?? {
+  const answers =
+    sent.length === 0
+      ? []
+      : await leafJudge(x.leaf.hooks, { key: x.leaf.key, mods: sent });
+  const answerOf = new Map(
+    sent.flatMap(({ file }, k) => {
+      const a = answers[k];
+      return a === undefined ? [] : [[file, a] as const];
+    }),
+  );
+  for (const { mod, refs } of asked) {
+    // One whose code is missing, or that wasn't answered for, refuses: no mod is passed over.
+    const answer = answerOf.get(mod.file) ?? {
       ran: false,
       why: "threw",
-      message: "it wasn't answered for",
+      message: "couldn't be run",
       ms: 0,
     };
     for (const r of refs) {
@@ -665,7 +705,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             ),
           );
         refuse(r.ref, {
-          refuse: `its hooks ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
+          refuse: `${named(hooks.map(({ h }) => nameIn(h.name)))} ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
           by: mod.file,
         });
         continue;

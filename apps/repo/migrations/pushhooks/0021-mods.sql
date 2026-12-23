@@ -28,9 +28,9 @@ INSERT INTO push_hook_mods (file, bundle, hooks, permissions, act, landing, at, 
   SELECT 'register.ts', bundle,
     (SELECT json_group_array(json_remove(json_set(h.value, '$.name', 'register/' || json_extract(h.value, '$.name')), '$.module'))
        FROM json_each(r.hooks) h),
-    permissions, act, landing, at, code
+    permissions, act, COALESCE(landing, '{"ref":"","old":"","new":"","pull":null}'), at, code
   FROM push_hook_registration r
-  WHERE bundle IS NOT NULL AND code IS NOT NULL AND landing IS NOT NULL;
+  WHERE bundle IS NOT NULL AND code IS NOT NULL;
 
 DROP TABLE push_hook_registration;
 

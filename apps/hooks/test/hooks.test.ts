@@ -211,6 +211,46 @@ void describe("with hooks on", () => {
     ok(names[2]?.includes("broken") === true, JSON.stringify(names));
   });
 
+  void it("registers more than eight at once, each answering for itself, and none left in what runs", async () => {
+    const mods = Array.from({ length: 30 }, (_, i) => ({
+      file: `m${String(i)}.ts`,
+      bundle: `b30-${String(i)}`,
+      code:
+        i === 5
+          ? `throw new Error("broken");`
+          : `export function register(on) { on("push", { name: "h${String(i)}" }, () => {}); }`,
+    }));
+    const { status, answer } = await ask(mf, "/register", { key: "r30", mods });
+    strictEqual(status, 200);
+    deepStrictEqual(
+      (answer as HooksAnswer[]).map((a) => {
+        ok(a.ran, JSON.stringify(a));
+        const { hooks, error } = a.result as {
+          hooks?: { name: string }[];
+          error?: string;
+        };
+        return hooks?.[0]?.name ?? String(error).includes("broken");
+      }),
+      mods.map((_, i) => (i === 5 ? true : `h${String(i)}`)),
+    );
+  });
+
+  void it("takes the one mod a repository had, as repo asked before there were several", async () => {
+    const one = {
+      key: "r9",
+      bundle: "b9",
+      code: `export function register(on) { on("pre-receive", function no() { return { refuse: "no" }; }); }`,
+    };
+    const made = await ask(mf, "/register", one);
+    strictEqual(made.status, 200);
+    ok((made.answer as HooksAnswer).ran, JSON.stringify(made));
+    const judged = await ask(mf, "/pre-receive", { ...one, input: pushInput });
+    ok(
+      JSON.stringify(judged.answer).includes('"by":"no"'),
+      JSON.stringify(judged),
+    );
+  });
+
   void it("reacts to an issue: what the hook asks for comes back, and nothing of the others'", async () => {
     const { status, answer } = await post(mf, "/event", {
       key: "r4",
