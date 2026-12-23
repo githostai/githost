@@ -28,6 +28,7 @@ import listingAsks0003 from "../../../migrations/listing-asks/0003-answered.sql"
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
+import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -212,6 +213,13 @@ const listingMigrations: readonly Migration[] = [
     name: "offline",
     sql: listingOffline0001,
   },
+  // Between turns, what it waits on: one more column, an aspect of its own.
+  {
+    aspect: "listing-rests",
+    version: 1,
+    name: "rests",
+    sql: listingRests0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -267,7 +275,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -297,6 +305,7 @@ type Row = {
   readonly runSince: number | null;
   readonly runSession: string | null;
   readonly runResting: number | null;
+  readonly runRests: string | null;
   readonly runCause: string | null;
   readonly runLast: string | null;
   readonly runAsks: number | null;
@@ -640,6 +649,9 @@ function fromRow(r: Row): Listing.Row {
       session: r.runSession,
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
+      ...(state === "running" && r.runResting !== null && r.runRests !== null
+        ? { rests: Listing.restsOf(JSON.parse(r.runRests)) }
+        : {}),
       cause: isCause(r.runCause) ? r.runCause : null,
       last: state === "none" ? r.runLast : null,
     },
@@ -1078,6 +1090,10 @@ function setRun(
         run_since: run.since,
         run_session: run.session,
         run_resting: run.resting,
+        run_rests:
+          run.resting === null || run.rests === undefined
+            ? null
+            : JSON.stringify(run.rests),
         run_cause: run.cause,
         run_last: run.last,
         run_asks: asks.account,
