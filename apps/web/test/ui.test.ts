@@ -10238,6 +10238,26 @@ void describe("server rendering", () => {
       /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
     );
     assert.match(going, />and 1 more</);
+    // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
+    const tell = (body: string, id: string) =>
+      fetch(base + at(9), {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({ body, sent_id: id }),
+      });
+    assert.match(going, /<form[^>]*>[^]*name="sent_id"[^]*data-keep="tell:/);
+    const once = crypto.randomUUID();
+    for (const press of [1, 2]) {
+      const told = await tell("Add owls", once);
+      assert.deepEqual(
+        [press, told.status, told.headers.get("location")],
+        [press, 303, `${at(9)}?done=said`],
+      );
+    }
+    const other = await tell("Add herons", once);
+    assert.equal(other.status, 422);
+    assert.match(await other.text(), /Your lead didn(?:'|&#39;)t get this/);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);
