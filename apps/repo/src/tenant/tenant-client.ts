@@ -14,7 +14,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -300,18 +300,14 @@ async function listTenantAudit(
           why: q.why,
         }),
     )
-  ).json<
-    Omit<Audit.Page, "entries"> & {
-      readonly entries: readonly Older<Audit.Listed, "key">[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without the key's name, and
-  // everybody's entries whoever was asked for: another's mustn't pass for theirs.
+  ).json<Audit.Page>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers with everybody's entries,
+  // whoever was asked for: another's mustn't pass for theirs.
   return {
     ...page,
-    entries: page.entries
-      .filter((l) => q.by === null || l.entry.by?.id === q.by)
-      .map((l) => ({ ...l, key: l.key ?? null })),
+    entries: page.entries.filter(
+      (l) => q.by === null || l.entry.by?.id === q.by,
+    ),
   };
 }
 
@@ -1452,7 +1448,7 @@ async function tenantAgentRepos(
   ref: Tenant.Ref,
   q: Views.AgentReposQuery,
 ): Promise<Views.AgentReposAnswer> {
-  const page = await (
+  return (
     await callTenant(
       access,
       ref,
@@ -1464,24 +1460,7 @@ async function tenantAgentRepos(
           limit: q.limit,
         }),
     )
-  ).json<
-    Omit<Views.AgentReposAnswer, "repos"> & {
-      readonly repos: readonly Older<
-        Views.AgentRepo,
-        "isPublic" | "mayChange"
-      >[];
-    }
-  >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: the page
-  // doesn't offer Change…, and doesn't say that anyone can still read one that's taken away.
-  return {
-    ...page,
-    repos: page.repos.map((r) => ({
-      ...r,
-      isPublic: r.isPublic ?? false,
-      mayChange: r.mayChange ?? false,
-    })),
-  };
+  ).json<Views.AgentReposAnswer>();
 }
 
 /** `POST /timeline/messages` (repo `timeline`, the Inbox's outbox), at the agents' home. */
@@ -2281,18 +2260,8 @@ async function tenantSpent(
       readonly agents: readonly Older<Spent.Agent, "lastAt">[];
     }
   >();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
-  // was asked for: not read, rather than told as that day's.
-  if (
-    of !== undefined &&
-    [...spent.agents, ...spent.goals].some((s) => s.days.length !== 1)
-  )
-    throw new HttpError({
-      status: 503,
-      type: "unavailable",
-      message: "One day's spend can't be read yet; try again shortly",
-    });
-  // Nor does it count the agents, or say when each last spent: nobody said.
+  // For a few minutes after a deploy, a Tenant still on the version before this doesn't count the agents, or say when
+  // each last spent: nobody said.
   return {
     ...spent,
     agentsCount: spent.agentsCount ?? null,

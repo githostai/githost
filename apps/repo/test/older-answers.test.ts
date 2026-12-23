@@ -31,18 +31,6 @@ describe("a Tenant on the version before", () => {
     expect(await home(answer)).toEqual({ ...answer, month: [] });
   });
 
-  it("doesn't know what an audited key is called", async () => {
-    const page = await TenantClient.auditLog(
-      tenant({ entries: [{ seq: 2 }, { seq: 1, key: "CI" }], next: null }),
-      { tenantId: 1 },
-      { before: null, limit: 30, by: null, what: null, why: null },
-    );
-    expect(page.entries).toEqual([
-      { seq: 2, key: null },
-      { seq: 1, key: "CI" },
-    ]);
-  });
-
   it("answers everybody's entries when asked for one agent's, and only that agent's are shown", async () => {
     const of = (seq: number, by: unknown) => ({
       seq,
@@ -69,38 +57,23 @@ describe("a Tenant on the version before", () => {
     expect(await read(said)).toEqual(said);
   });
 
-  it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
-    const read = (repos: readonly unknown[]) =>
-      TenantClient.agentRepos(
-        tenant({ every: null, repos, next: null }),
-        { tenantId: 1 },
-        { accountId: 2, after: null, limit: 30 },
-      );
-    const said = { repoId: 2, isPublic: true, mayChange: true };
-    expect((await read([{ repoId: 1 }, said])).repos).toEqual([
-      { repoId: 1, isPublic: false, mayChange: false },
-      said,
-    ]);
-  });
-
-  it("isn't read for one day's spend, which it answers for every day", async () => {
-    const answer = (days: readonly number[]) => ({
+  it("hasn't said how many agents spent, or when each last did", async () => {
+    const answer = {
       team: { microUsd: 3, days: [1, 2] },
       since: 1,
-      agents: [{ accountId: 2, microUsd: 3, days, below: 0, on: [] }],
+      agents: [{ accountId: 2, microUsd: 3, days: [1, 2], below: 0, on: [] }],
       goals: [],
-    });
-    const read = (days: readonly number[], of?: number) =>
-      TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
-    await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
-    // Nor does it say how many agents spent, or when each last did.
-    const filled = (days: readonly number[]) => ({
-      ...answer(days),
-      agents: answer(days).agents.map((a) => ({ ...a, lastAt: null })),
+    };
+    const read = await TenantClient.spent(
+      tenant(answer),
+      { tenantId: 1 },
+      [0, 1, 2],
+    );
+    expect(read).toEqual({
+      ...answer,
+      agents: answer.agents.map((a) => ({ ...a, lastAt: null })),
       agentsCount: null,
     });
-    expect(await read([2], 1)).toEqual(filled([2]));
-    expect(await read([1, 2])).toEqual(filled([1, 2]));
   });
 
   it("keeps what this version sends", async () => {
