@@ -130,6 +130,16 @@ void test("an Older taken out once the release sends its field is nothing to men
   assert.deepEqual(between([types, older], [types, GET]).added, []);
 });
 
+void test("so is one whose field is a key of a Record", () => {
+  const types = `export interface Thing { can: Record<"edit" | "pin", boolean> }`;
+  const older = `type Then = Omit<A.Thing, "can"> & { can: Older<A.Thing["can"], "pin"> };
+export async function get() { return (await ask()).json<Then>(); }`;
+  assert.deepEqual(between([types, older], [types, GET]).added, []);
+  // One the release doesn't have is still named.
+  const before = `export interface Thing { can: Record<"edit", boolean> }`;
+  assert.deepEqual(names(between([before, GET], [types, GET]).added), ["pin"]);
+});
+
 void test("a field that's gone is named while the release still reads it", () => {
   const found = between(
     [`export interface Thing { id: number; size: number }`, GET],
