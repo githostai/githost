@@ -343,7 +343,7 @@ async function listedOf(
       Listing.isHeld({ ...row, creatorLeft });
     return {
       ...row,
-      run: unavailable ? Listing.RUN_WITHHELD : row.run,
+      run: Listing.runTo(row.run, told, unavailable),
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.

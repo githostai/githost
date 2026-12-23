@@ -3790,6 +3790,16 @@ describe("the owner's listing row", () => {
       return await row(A.member);
     };
     expect(await row(A.member)).toMatchObject({ unavailable: false });
+    // Between turns: a member reads that it rests, and only the owner what it waits on (githost#981).
+    const rests = { on: ["review"], until: null, started: null };
+    const resting = await held(
+      "run_state = 'running', run_resting = 5, run_rests = '" +
+        JSON.stringify(rests) +
+        "'",
+    );
+    expect(resting.run).toMatchObject({ state: "running", resting: 5 });
+    expect(resting.run).not.toHaveProperty("rests");
+    expect((await row(A.person)).run).toMatchObject({ resting: 5, rests });
     const spent = await held(
       "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
     );
