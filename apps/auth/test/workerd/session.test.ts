@@ -8496,13 +8496,19 @@ describe("the wake check", () => {
       await inAccount(AGENT, (c) => {
         const live = SessionSql.selectLive(c.sql, AGENT);
         if (live === undefined) throw new Error("no session");
-        SessionSql.setActivity(c.sql, live, { state, at }, at, null);
+        SessionSql.setActivity(
+          c.sql,
+          live,
+          { state, at, call: false },
+          at,
+          null,
+        );
         SessionOps.activityMoved(c, live, state, at);
       });
     const post = async (path: string, body: object) => {
       const answer = await call(
         AGENT,
-        await principalSeal("agent"),
+        await principalSeal("agent", "session"),
         "POST",
         path,
         body,
@@ -8584,11 +8590,17 @@ describe("the wake check", () => {
     for (const path of ["/goal/asked", "/goal/answered"])
       expect(
         (
-          await call(AGENT, await principalSeal("person"), "POST", path, {
-            what: [on(12)],
-            at: now,
-            wrote: [],
-          })
+          await call(
+            AGENT,
+            await principalSeal("person", "session"),
+            "POST",
+            path,
+            {
+              what: [on(12)],
+              at: now,
+              wrote: [],
+            },
+          )
         ).status,
       ).toBeGreaterThanOrEqual(400);
   });
