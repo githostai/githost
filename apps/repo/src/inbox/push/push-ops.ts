@@ -11,7 +11,8 @@
 // caught by the next drain's guards).
 // Cut off, the drain runs again and sends what's left. Only the push that was on its way may go twice,
 // and the second replaces the first on the device without alerting again: they share a Topic and a tag.
-import type * as Queue from "@githost/lib/queue";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import { HttpError } from "@githost/lib/http-error";
 import {
   isInt,
@@ -28,7 +29,8 @@ import {
 } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import type { Settled } from "../slots/slots-ops.ts";
-import { pushOf, summaryOf, testPush } from "./push-copy.ts";
+import * as ThreadsSql from "../threads/threads-sql.ts";
+import { noticePush, pushOf, summaryOf, testPush } from "./push-copy.ts";
 import { pushServiceAllowed } from "./push-service.ts";
 import * as PushSql from "./push-sql.ts";
 import { quietUntil, zoneKnown } from "./quiet.ts";
@@ -38,6 +40,17 @@ import { PUSH_TTL } from "./webpush.ts";
 interface DrainMessage {
   readonly type: "push/drain";
   readonly bit: number;
+}
+
+/** push/notice: an account notice for its reader's devices, as it was when it came. */
+interface NoticeMessage {
+  readonly type: "push/notice";
+  /** Its line's, which its one place on a device goes by too. */
+  readonly key: string;
+  readonly title: string;
+  readonly body: string;
+  readonly url: string;
+  readonly at: number;
 }
 
 const drainMessage = (bit: number): DrainMessage => ({
@@ -71,6 +84,18 @@ const drainPolicy: Queue.TypePolicy = {
   rows: { read: 2_600, written: 600 },
 };
 
+const noticePolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  ifStuck: "untold",
+  why:
+    "Work stands still until this notice's reader does something, and they may be nowhere near githost: lost, only " +
+    "the page says so. A repeat writes the same rows, and one whose line was read or settled since writes nothing.",
+  cost: 0,
+  // The line, and each of MAX_DEVICES with the QUEUE_PER_DEVICE pushes its share is trimmed to: measured with every
+  // share full.
+  rows: { read: 1_615, written: 44 },
+};
+
 const unprocessable = (type: string, message: string): never => {
   throw new HttpError({ status: 422, type, message });
 };
@@ -95,17 +120,33 @@ function queuePushes(
   now: number,
 ): void {
   if (fired.length === 0) return;
+  queueEach(
+    context,
+    fired.map((s) => ({ repoId: s.repo?.repoId ?? null, push: pushOf(s) })),
+    now,
+  );
+}
+
+/** Queue each for each device, and arm the drain. */
+function queueEach(
+  context: Pick<Ctx.Context, "sql">,
+  pushes: readonly {
+    readonly repoId: number | null;
+    readonly push: Ctx.Push;
+  }[],
+  now: number,
+): void {
   const sql = context.sql;
   let earliest = Infinity;
   for (const d of PushSql.listDevices(sql)) {
     const due = quietUntil(d.device.quiet, now) ?? now;
     earliest = Math.min(earliest, due);
-    for (const s of fired)
+    for (const { repoId, push } of pushes)
       PushSql.queuePush(
         sql,
         d.device.deviceId,
-        s.repo?.repoId ?? null,
-        pushOf(s),
+        repoId,
+        push,
         due,
         due + PUSH_TTL * 1000,
       );
@@ -118,6 +159,50 @@ function queuePushes(
       SETTLED_BIT,
       drainMessage(SETTLED_BIT),
     );
+}
+
+/**
+ * An account notice was folded into its line: queued for each device, where it asks for that. Behind the queue: a
+ * device's share is trimmed as it's written, which is more than a delivery's rows. In the delivery's transaction.
+ */
+function pushNotice(
+  context: Ctx.Context,
+  d: Pick<Inbox.Delivery, "subject" | "at" | "push" | "quiet">,
+  key: string,
+): void {
+  if (d.push === undefined || d.quiet === true) return;
+  QueueSql.enqueue<NoticeMessage>(
+    context.sql,
+    {
+      type: "push/notice",
+      key,
+      title: d.push,
+      body: d.subject.title,
+      url: d.subject.url,
+      at: d.at,
+    },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
+/** push/notice: queued for each device, unless the line was read, settled or said something newer meanwhile. */
+function queueNotice(
+  {
+    context,
+  }: {
+    readonly context: Pick<Ctx.Context, "sql" | "storage" | "ports">;
+  },
+  { key, title, body, url, at }: NoticeMessage,
+): Promise<void> {
+  const now = context.ports.now();
+  context.storage.transactionSync(() => {
+    const line = ThreadsSql.selectStanding(context.sql, key);
+    if (line === undefined || line.updatedAt !== at) return;
+    const { threadId } = line;
+    const push = noticePush({ key, title, body, url, threadId, at });
+    queueEach(context, [{ repoId: null, push }], now);
+  });
+  return Promise.resolve();
 }
 
 /** A settled line's words were edited or deleted: its waiting pushes say what it says now. */
@@ -448,14 +533,17 @@ function viewing(
     );
 }
 
-export type { DrainMessage };
+export type { DrainMessage, NoticeMessage };
 export {
   devicePatchOf,
   devicePutOf,
   drain,
   drainPolicy,
+  noticePolicy,
   patchDevice,
+  pushNotice as notice,
   putDevice,
+  queueNotice,
   queuePushes as queue,
   rewritePushes as rewrite,
   testDevice,
