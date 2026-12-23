@@ -144,8 +144,11 @@ export interface Wait {
  * What it asked, by what holds it: its own start, a question open in its session, or an answer. Never that it asked
  * something where it only waits for their computer (githost#388).
  */
-function askedOf(ask: LedAgent["ask"]): Pick<Wait, "says" | "act" | "at"> {
-  const held = ask === null ? null : heldAsk(ask, ask.id);
+function askedOf({
+  ask,
+  asleep,
+}: Pick<LedAgent, "ask" | "asleep">): Pick<Wait, "says" | "act" | "at"> {
+  const held = ask === null ? null : heldAsk({ asks: ask, asleep }, ask.id);
   if (held !== null)
     return {
       says: `is ${held.head.replace(/^W/, "w")}`,
@@ -173,7 +176,10 @@ function askedOf(ask: LedAgent["ask"]): Pick<Wait, "says" | "act" | "at"> {
  * goes on by itself needs nobody.
  */
 export function waitOf(
-  a: Pick<LedAgent, "asksYou" | "saysDone" | "stopped" | "goal" | "ask">,
+  a: Pick<
+    LedAgent,
+    "asksYou" | "saysDone" | "stopped" | "goal" | "ask" | "asleep"
+  >,
 ): Wait | null {
   if (a.stopped !== null)
     return a.stopped.chosen || a.stopped.until !== null
@@ -190,7 +196,7 @@ export function waitOf(
         };
   const since = waitsSince(a);
   if (since === null) return null;
-  if (a.asksYou !== null) return { kind: "question", since, ...askedOf(a.ask) };
+  if (a.asksYou !== null) return { kind: "question", since, ...askedOf(a) };
   return {
     kind: "done",
     since,

@@ -228,7 +228,7 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
   if (a.asksYou === null) return itsPage("goal");
   const { ask } = a;
   if (ask === null) return itsPage(null);
-  const held = heldAsk(ask, ask.id);
+  const held = heldAsk({ asks: ask, asleep: a.asleep }, ask.id);
   if (held !== null) return { ...row, ...heldRow(held, a.login) };
   if (isQuestion(ask))
     return {
@@ -259,9 +259,12 @@ function needsRow(
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
   if (answeredInMessage(a, from.answered) !== null) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
-  const ask = from.led.find((l) => l.login === login)?.ask ?? null;
+  const led = from.led.find((l) => l.login === login);
+  const ask = led?.ask ?? null;
   const held =
-    ask === null || ask.machine === null ? null : heldAsk(ask, from.self);
+    led === undefined || ask === null || ask.machine === null
+      ? null
+      : heldAsk({ asks: ask, asleep: led.asleep }, from.self);
   return {
     key: login,
     who: login,

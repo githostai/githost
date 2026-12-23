@@ -297,7 +297,15 @@ export function headerOf(
     gone || halt !== null || personLeft
       ? null
       : (heldOf(live, newest, runners, viewer.login) ??
-        askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
+        // Its computer went offline without a word: `lost` says so, and whether it moves elsewhere.
+        (a.lost !== null && a.machineHeld?.reason === "offline"
+          ? null
+          : askedOf(
+              live,
+              a.machineHeld,
+              viewer.id,
+              a.chain.at(-1) ?? a.creator,
+            )));
   // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
   // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
   const shown: AgentState =
@@ -581,7 +589,9 @@ export function waitsFor(
   if (h.held !== null)
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
-      : `${h.short} reads this once it starts.`;
+      : h.held.offOn !== undefined
+        ? `${h.short} reads this once ${h.held.offOn} is back.`
+        : `${h.short} reads this once it starts.`;
   if (h.state.went !== undefined)
     return `${h.short} reads this once it's started again.`;
   if (h.state.windowEnded === true)
@@ -662,6 +672,8 @@ export interface HeldShown {
   readonly limited?: true | undefined;
   /** The viewer's own codespace it waits in, which is locked: pressing for it puts it back as it was. */
   readonly putBack?: MachineNamed | undefined;
+  /** It's asleep on this computer, which is off, and goes on there: what's sent is read once it's back. */
+  readonly offOn?: string | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -770,6 +782,7 @@ export function askedOf(
     name: machine?.displayName ?? null,
     person,
     mine,
+    asleep: live.state === "asleep",
   });
   if (machine === null) return { words, yours: false, didnt: false };
   const name = machine.displayName;
@@ -778,6 +791,9 @@ export function askedOf(
     // Room is nobody's to give, and a setup ends by itself.
     yours: mine && !asksNobody(held.reason),
     didnt: false,
+    ...(held.reason === "offline" && live.state === "asleep"
+      ? { offOn: name }
+      : {}),
     ...(held.reason === "limit" ? { limited: true } : {}),
     ...(mine && held.reason === "locked" ? { putBack: machine } : {}),
     ...(held.on === "codespace" && !asksNobody(held.reason)
