@@ -161,6 +161,13 @@ export default async function walk(w: Walk): Promise<void> {
       .getByRole("link", { name: /role on every repository/ })
       .count()) === 0,
   );
+  check(
+    "and its key there is said not to work",
+    /MAPS_KEY in mara\/tide-map It can't use this one: it has no role there now\./.test(
+      after,
+    ),
+    after.slice(0, 1500),
+  );
   await four("taken");
   for (const [repo, may] of [
     ["tide-log", true],

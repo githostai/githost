@@ -255,7 +255,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       await page.goto(`${rules}/main`);
       await page.fill("#skip-login", "walk-58-nobody-has-this");
       await page.locator('button[value="skip-account"]').click();
-      await page.getByText("Couldn't save.").waitFor();
+      await page.locator("#skip-login-why").waitFor();
       check(
         "a refused save says why, by name, and keeps what was typed",
         (await words()).includes("walk-58-nobody-has-this") &&

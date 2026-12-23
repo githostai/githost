@@ -77,7 +77,7 @@ interface Committed {
       }
     | undefined;
   /**
-   * Asked for with `starts`: where it put a register.ts in place whose hooks start named agents, a line for each start that
+   * Asked for with `starts`: where it put mods in place whose hooks start named agents, a line for each start that
    * would be refused now, as a push's `remote:` lines say it (pushhooks-startable.ts): absent when none.
    */
   readonly starts?: readonly string[] | undefined;

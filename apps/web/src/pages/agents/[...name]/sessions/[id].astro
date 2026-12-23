@@ -23,6 +23,7 @@ import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from ".
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
+import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
@@ -290,6 +291,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             );
           })}
         </ul>}
+        {s.kept !== null && s.kept.some((k) => k.result === null && k.ref !== null && k.repository !== null && isWikiRepo(k.repository)) && <p class="ss-publish">Readers of the wiki don't see its changes until they're published. <a href={PUBLISH_GUIDE}>How to publish them</a></p>}
       </section>
     )}
     <details class="ss-details">
@@ -376,7 +378,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
-  .ss-went { margin: 0; font-size: var(--text-sm); }
+  .ss-went, .ss-publish { margin: 0; font-size: var(--text-sm); }
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }

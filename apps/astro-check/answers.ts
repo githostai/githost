@@ -89,7 +89,38 @@ const ON_PURPOSE: readonly {
   /** The file it's declared in. */
   readonly declared: string;
   readonly why: string;
-}[] = [];
+}[] = [
+  {
+    field: "file",
+    declared: "apps/hooks/src/contract.ts",
+    why: "the hooks Worker fills in the one file's name for a run that an older repository began (githost#573)",
+  },
+  {
+    field: "registration",
+    declared: "apps/repo/src/pushhooks/pushhooks.ts",
+    why: "git's older service would judge a push in a form this version's repository can't take: the push is refused, and nothing goes in unjudged (githost#573)",
+  },
+  {
+    field: "code",
+    declared: "apps/repo/src/pushhooks/pushhooks.ts",
+    why: "git's older service would judge a push in a form this version's repository can't take: the push is refused, and nothing goes in unjudged (githost#573)",
+  },
+  {
+    field: "tree",
+    declared: "apps/hooks/src/types.ts",
+    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
+  },
+  {
+    field: "module",
+    declared: "apps/hooks/src/types.ts",
+    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
+  },
+  {
+    field: "permissions",
+    declared: "apps/hooks/src/types.ts",
+    why: "an older web's Mods page, and REST's list of mods, fail until the web is updated, and nothing is changed by it (githost#573)",
+  },
+];
 
 const GROUPS = ["apps", "packages"];
 const LEFT_OUT = new Set(["node_modules", "test", "dist"]);

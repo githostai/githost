@@ -209,7 +209,7 @@ async function start(
       type: newest.limited ? "github-limit" : "github-down",
       message: newest.limited
         ? token === ""
-          ? "GitHub answers only a few requests an hour without a token, and they're used up. Give a GitHub token, or try again in an hour."
+          ? "Without a token, GitHub answers 60 requests an hour from one address, and they're used up, perhaps by others who share githost's. Give a GitHub token: for a public repository, one with no permissions is enough."
           : "This token has used up what GitHub answers in an hour. Try again later."
         : "GitHub can't be reached just now. Try again in a minute.",
     });

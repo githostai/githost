@@ -35,6 +35,7 @@ import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql
 import migration0039 from "../../../migrations/reach/0039-left-members.sql";
 import migration0040 from "../../../migrations/reach/0040-agents-own-repositories.sql";
 import migration0041 from "../../../migrations/reach/0041-taken-off-by.sql";
+import migration0042 from "../../../migrations/reach/0042-repo-keys.sql";
 import accessSet0005 from "../../../migrations/access-set/0005-audit-taken-off.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
@@ -158,6 +159,7 @@ const reachMigrations: readonly Migration[] = [
     name: "taken-off-by",
     sql: migration0041,
   },
+  { aspect: "reach", version: 42, name: "repo-keys", sql: migration0042 },
   {
     aspect: "access-set",
     version: 5,
@@ -3268,6 +3270,44 @@ function deleteMadeRepo(sql: SqlStorage, repoId: number): void {
     .toArray();
 }
 
+/** How many keys are saved in a repository, as its keys object said; none, and it has no row. */
+function putRepoKeys(sql: SqlStorage, { repoId, keys }: Reach.RepoKeys): void {
+  if (keys === 0) deleteRepoKeys(sql, repoId);
+  else
+    sql
+      .exec(
+        "INSERT INTO repo_keys (repo_id, keys) VALUES (?, ?) ON CONFLICT (repo_id) DO UPDATE SET keys = excluded.keys " +
+          "RETURNING repo_id",
+        repoId,
+        keys,
+      )
+      .toArray();
+}
+
+/** `repoId` left this home (purged, or moved away): its keys went with it. */
+function deleteRepoKeys(sql: SqlStorage, repoId: number): void {
+  sql
+    .exec("DELETE FROM repo_keys WHERE repo_id = ? RETURNING repo_id", repoId)
+    .toArray();
+}
+
+/**
+ * The repositories listed here that keep keys of their own, by name; of `limit` of them, should there be more. A
+ * deleted one isn't listed, so isn't among them.
+ */
+function selectReposWithKeys(
+  sql: SqlStorage,
+  limit: number,
+): readonly Reach.RepoKeys[] {
+  return sql
+    .exec<{ readonly repoId: number; readonly keys: number }>(
+      "SELECT repoId, keys FROM (SELECT r.repo_id AS repoId, r.name_lc AS name, k.keys FROM repo_keys k " +
+        "CROSS JOIN repos r ON r.repo_id = k.repo_id LIMIT ?) ORDER BY name, repoId",
+      limit,
+    )
+    .toArray();
+}
+
 /** The agent is gone for good, so it's never given a key again: nobody is above it on its account. */
 function deleteAgentKeys(sql: SqlStorage, agentId: number): void {
   for (const table of ["agent_keys", "agent_key_accounts", "agent_key_names"])
@@ -3571,6 +3611,9 @@ export type {
 export {
   MAX_BROUGHT,
   deleteMadeRepo,
+  deleteRepoKeys,
+  putRepoKeys,
+  selectReposWithKeys,
   countMade,
   dropUnmade,
   endMadeRepos,

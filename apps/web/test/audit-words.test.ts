@@ -507,6 +507,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
         ...ORBIT,
         what: "mods",
         before: {
+          name: "triage.ts",
           file: "f1",
           permissions: { contents: "read" },
           declared: false,
@@ -515,6 +516,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
           pull: null,
         },
         after: {
+          name: "triage.ts",
           file: "f2",
           permissions: { contents: "write" },
           declared: true,
@@ -526,7 +528,7 @@ void test("a repository's mods say who landed them, by which commit, and what th
       { repository: "orbit" },
     ),
   );
-  strictEqual(r.sentence, "mona changed the mods in geo/orbit");
+  strictEqual(r.sentence, "mona changed the mod triage.ts in geo/orbit");
   deepStrictEqual(r.changes, [
     {
       name: "Mods may",
