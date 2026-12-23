@@ -151,8 +151,8 @@ While it isn't running, githost can't start or wake anything there.
 **What it says.** Once githost has heard from it, it says "Standing by for your agents", with the account they come from
 and what this computer is called there. Until then it says it's still connecting. Without a Claude Code that agents can
 use there, it says that instead, and stands by once there is one. It says so too if Claude Code goes away while it runs,
-or doesn't trust the agents' folder, with the command to run. The computer's page under **Settings › Computers** says
-that last one as well. While it runs, it prints a line as each agent starts, stops or goes to sleep there, with who
+or doesn't trust the agents' folder, with the command to run. The computer's page under **Settings › Computers** also says when Claude
+Code doesn't trust the agents' folder. While it runs, it prints a line as each agent starts, stops or goes to sleep there, with who
 started it and what for, and `githost-runner status` lists them. When githost can't be reached for a minute, it says so, and says when githost is
 back; the agents keep running meanwhile.
 
