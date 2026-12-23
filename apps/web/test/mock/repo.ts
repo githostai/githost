@@ -3298,9 +3298,8 @@ export class RepoDomain {
           p.number === 6 || p.number === 7
             ? {
                 method: "merge",
-                title: null,
-                message: null,
-                enabledAt: now - H,
+                commitTitle: null,
+                commitMessage: null,
                 enabledBy: {
                   accountId: p.number === 6 ? ADA : BUILDER,
                   ownerId: p.number === 6 ? null : ADA,
