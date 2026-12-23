@@ -59,7 +59,7 @@ const same = taken !== null && !taken.transferred && held.saved.at <= taken.at;
   {several && taking === "everyone" && <TakeFromAll here={here} name={held.name} from={[...(everyAgent.length > 0 ? [plural(everyAgent.length, "agent")] : []), ...held.repositories.map((r) => `any agent working in ${place(r)}`)]} {...beforeTakingAll(has.agents, now)} />}
   <div class="set-sheet">
     {has.nobody && (taken !== null
-      ? <div class="kh-nobody"><KeyTakenFrom taken={taken}><Icon name="alert" /> <b>Nobody has it.</b></KeyTakenFrom>{same && <p class="kh-next">If it may have leaked, end it at the service it's for, and replace it here before an agent has it again.</p>}</div>
+      ? <div class="kh-nobody"><KeyTakenFrom taken={taken}>{taken.transferred && <><Icon name="alert" /> </>}<b>Nobody has it.</b></KeyTakenFrom>{same && <p class="kh-next">If it may have leaked, end it at the service it's for, and replace it here before an agent has it again.</p>}</div>
       : <p class="kh-nobody"><Icon name="alert" /> <b>Nobody has it.</b> {held.repositories.length > 0 ? "Nobody can use it in the repository it was given to." : has.had.length === 0 ? "Give it to an agent to put it to use." : ""}</p>)}
     {(has.agents.length > 0 || held.repositories.length > 0) && (
       <ul class="set-rows" aria-labelledby="who-h">

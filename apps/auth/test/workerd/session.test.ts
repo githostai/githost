@@ -9170,6 +9170,44 @@ describe("the wake check", () => {
     expect(await told()).toMatchObject({ asksThing: "issue/13" });
     await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
     expect(await told()).toMatchObject({ asks: null });
+    // Asked in messages, each is answered by itself (githost#955): the one written under, or those a page showed by then.
+    const asked = async (id: string, at: number, asks = true) =>
+      post("/goal/asked", {
+        what: [
+          {
+            on: "message",
+            account: ACCOUNTS.person,
+            repoId: null,
+            thing: asks ? "message/" + id : null,
+          },
+        ],
+        asks,
+        at,
+      });
+    const wrote = async (at: number, about: object = {}) =>
+      post("/goal/answered", {
+        wrote: [{ by: ACCOUNTS.person, at, on: null, ...about }],
+        goalAt: null,
+      });
+    const said = async (): Promise<unknown> =>
+      ((await rest()) as Session.Rest).what
+        .filter((w) => w.on === "message" && w.answeredAt === undefined)
+        .map((w) => w.thing);
+    await asked("a1", now - 110);
+    await asked("a2", now - 100);
+    await wrote(now - 90, { answers: "a2" });
+    expect(await said()).toEqual(["message/a1"]);
+    await asked("a3", now - 80);
+    await wrote(now - 70, { covers: now - 85 });
+    expect(await said()).toEqual(["message/a3"]);
+    await wrote(now - 60, { covers: 0 });
+    expect(await said()).toEqual(["message/a3"]);
+    await wrote(now - 50);
+    expect(await said()).toEqual([]);
+    await asked("a4", now - 40);
+    await asked("a5", now - 30);
+    await asked("", now - 20, false);
+    expect(await said()).toEqual([]);
     // Nobody else says any of this for it.
     for (const path of ["/goal/asked", "/goal/answered"])
       expect(

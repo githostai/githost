@@ -17,6 +17,17 @@ export function placeOf(href: string):
     : { owner, name, number: Number(number) };
 }
 
+const MESSAGE = "message/";
+
+/** Where a question asked in a message was asked: that message, by its id. */
+export const messageAsked = (id: string): string => MESSAGE + id;
+
+/** The message a question was asked in, by its id. Undefined for anywhere else. */
+export const messageAskedIn = (on: string): string | undefined =>
+  on.startsWith(MESSAGE) && on.length > MESSAGE.length
+    ? on.slice(MESSAGE.length)
+    : undefined;
+
 /**
  * How long a page takes the reader's word that a question is closed. The agent's account says so as soon as the agent
  * takes the message, and within about a minute where nothing takes it.
@@ -25,6 +36,8 @@ const FRESH = 180_000;
 
 /** The one question, in the address: whose, where it was asked, and when it was closed. */
 const keyOf = (login: string, on: string | null): string => {
+  if (on !== null && messageAskedIn(on) !== undefined)
+    return `${login.toLowerCase()} ${on}`;
   const at = on === null ? undefined : placeOf(on);
   return (
     login.toLowerCase() +

@@ -5,6 +5,8 @@ import {
   afterClose,
   justClosed,
   justClosedOne,
+  messageAsked,
+  messageAskedIn,
   placeOf,
 } from "../src/lib/account/closed-question.ts";
 
@@ -69,4 +71,23 @@ void test("a message's question is the agent's alone, and one that wasn't closed
   );
   assert.equal(justClosed(failed, "mara/ebb", null, null, AT), false);
   assert.equal(failed.searchParams.get("done"), null);
+});
+
+void test("one of two questions asked in messages is closed, and the other is still offered (githost#955)", () => {
+  const url = new URL(
+    afterClose(
+      "/",
+      { done: "Closed." },
+      { login: "mara/ebb", on: messageAsked("m1") },
+      AT,
+    ),
+    "http://page",
+  );
+  assert.equal(justClosed(url, "mara/ebb", messageAsked("m1"), null, AT), true);
+  assert.equal(
+    justClosed(url, "mara/ebb", messageAsked("m2"), null, AT),
+    false,
+  );
+  assert.equal(messageAskedIn(messageAsked("m1")), "m1");
+  assert.equal(messageAskedIn(ON), undefined);
 });

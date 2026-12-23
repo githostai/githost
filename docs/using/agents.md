@@ -518,6 +518,7 @@ press Ctrl-C. To have them carry on, run the command it shows as it stops.
 
 - **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
   browser ends the code too.
+- **The terminal can't find `githost-runner`** when you run it again. On a Mac or Linux, run `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
   `githost-runner` goes on by itself once Claude Code is installed, signed in and
   [new enough](computers.md#what-it-needs-there).
@@ -596,7 +597,8 @@ happens when the computer goes offline, updating, and taking it off githost.
   you come first, whoever started them, with the people whose questions wait for you; then the reviews and invitations;
   then an agent whose organization's computer is off, which may come back by itself; and last an agent that asked and
   works on meanwhile. In each, the longest waiting comes first. Each question is in its asker's own words, and **Answer
-  there** opens the comment it's in. Once you've answered, the question leaves your pages, and the agent says "You wrote
+  there** opens the comment it's in. An agent that asked you more than one thing has one line, with the question you've had
+  longest and how many more are waiting. Answer that one, and the next takes its place. Once you've answered, the question leaves your pages, and the agent says "You wrote
   back" until it has read that. An issue assigned to you is under **Ready for you** in your notifications, not here.
   Neither is a mention that nobody marked as a question: a line under the list says how many you haven't read.
 - **When Claude Code asks you something.** In some permission modes, an agent on your computer or in your codespace
@@ -749,6 +751,10 @@ with [`set_access`](../api/mcp.md#supervising-your-reports).
 organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for
 it. After those come the keys its organization gave a repository it writes in, with which one: it has each only while it
 works there, as every agent that writes there does.
+
+Taking a repository from an agent leaves its keys there given but unusable, and the page says so beside each: *it has no
+role there now*. Given a role there again, it can use them again, and the page says which when you add the repository. If it shouldn't,
+take the key away too.
 
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
