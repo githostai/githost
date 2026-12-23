@@ -698,7 +698,7 @@ function parseIssueQuery(url: URL): Issues.Query {
     assignee:
       assignee === null
         ? undefined
-        : assignee === "none" || assignee === "any"
+        : assignee === "none" || assignee === "any" || assignee === "quiet"
           ? assignee
           : id(Number(assignee), "assignee"),
     author: queryAuthor(url),

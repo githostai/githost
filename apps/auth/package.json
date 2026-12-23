@@ -25,6 +25,8 @@
     "./page-client": "./src/page/page-client.ts",
     "./goal": "./src/goal/goal.ts",
     "./goal-client": "./src/goal/goal-client.ts",
+    "./question": "./src/question/question.ts",
+    "./question-client": "./src/question/question-client.ts",
     "./timer-client": "./src/timer/timer-client.ts",
     "./stop-client": "./src/stop/stop-client.ts",
     "./stop-walk": "./src/stop/stop-walk.ts",

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./acted": "./src/acted/acted.ts",
     "./code-client": "./src/code/code-client.ts",
     "./ci": "./src/ci/ci.ts",
     "./ci-client": "./src/ci/ci-client.ts",
