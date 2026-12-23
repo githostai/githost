@@ -273,6 +273,22 @@ const INBOX_FIXTURES = {
     answer: { hears: "nobody" },
     match: ["hears"],
   } satisfies Fixture<Inbox.QuestionAnsweredBody, Inbox.QuestionAnsweredAnswer>,
+  aPersonAllowsWhatTheAgentAsked: {
+    name: "auth says what a person pressed, as their message",
+    method: "POST",
+    route: "/person-said",
+    path: "/person-said",
+    object: inbox("agent"),
+    caller: { kind: "service", iss: "auth", purpose: "person-said", for: null },
+    body: {
+      id: "5c8d15a04e8d25ff3c7aa",
+      by: { id: ACCOUNTS.person, login: "mona" },
+      text: "Allowed, once, until tomorrow: `make deploy`.",
+    },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Inbox.PersonSaid, null>,
   aBudgetCoversTheAgent: {
     name: "the wake consumer lets in what people outside asked for",
     method: "POST",

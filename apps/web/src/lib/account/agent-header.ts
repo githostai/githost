@@ -312,7 +312,15 @@ export function headerOf(
     gone || halt !== null || personLeft
       ? null
       : (heldOf(live, newest, runners, viewer.login) ??
-        askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator));
+        // Its computer went offline without a word: `lost` says so, and whether it moves elsewhere.
+        (a.lost !== null && a.machineHeld?.reason === "offline"
+          ? null
+          : askedOf(
+              live,
+              a.machineHeld,
+              viewer.id,
+              a.chain.at(-1) ?? a.creator,
+            )));
   // Stopped (githost#146) is the agent's own state, whatever its machine is doing: "Stopped by <who> ·
   // <when>", and nothing else, until it's started again; revoked or retired since, that's what it is.
   const shown: AgentState =
@@ -600,6 +608,8 @@ export function waitsFor(
     | "wroteBack"
   >,
   canMove = true,
+  /** Where its first words start it (where.ts startsWhere); null where the page doesn't know. */
+  startsOn: string | null = null,
 ): string | null {
   if (h.personLeft)
     return `${h.short} reads this once somebody has taken ${h.short} over and started it.`;
@@ -613,13 +623,15 @@ export function waitsFor(
       return `${needsAWay(h.short)} Send this, and ${h.short} starts by itself once that's set up.`;
     return h.budget?.exhausted === true
       ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
-      : `${h.short} hasn't started yet. Sending this starts it.`;
+      : `${h.short} hasn't started yet. Sending this starts it${startsOn === null ? "" : ` ${startsOn}`}.`;
   }
   // A start held for a machine: on no step yet, and it reads what's sent as it starts.
   if (h.held !== null)
     return h.held.didnt
       ? `${h.short} reads this when it's started again.`
-      : `${h.short} reads this once it starts.`;
+      : h.held.offOn !== undefined
+        ? `${h.short} reads this once ${h.held.offOn} is back.`
+        : `${h.short} reads this once it starts.`;
   if (h.state.went !== undefined)
     return `${h.short} reads this once it's started again.`;
   if (h.state.windowEnded === true)
@@ -704,6 +716,8 @@ export interface HeldShown {
   readonly limited?: true | undefined;
   /** The viewer's own codespace it waits in, which is locked: pressing for it puts it back as it was. */
   readonly putBack?: MachineNamed | undefined;
+  /** It's asleep on this computer, which is off, and goes on there: what's sent is read once it's back. */
+  readonly offOn?: string | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -820,6 +834,7 @@ export function askedOf(
     name: machine?.displayName ?? null,
     person,
     mine,
+    asleep: live.state === "asleep",
   });
   const nobodys = asksNobody(held.reason);
   // An organization's computer waits for nobody in particular, so for nobody by name.
@@ -833,6 +848,9 @@ export function askedOf(
     who,
     nobodys,
     didnt: false,
+    ...(held.reason === "offline" && live.state === "asleep"
+      ? { offOn: name }
+      : {}),
     ...(held.reason === "limit" ? { limited: true } : {}),
     ...(mine && held.reason === "locked" ? { putBack: machine } : {}),
     ...(held.on === "codespace" && !asksNobody(held.reason)

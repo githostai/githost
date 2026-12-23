@@ -1,0 +1,13 @@
+---
+/**
+ * Words githost wrote as plain text, with each address of its own pages a link (lib/own-links.ts): why a job never
+ * started, and where its limit is raised.
+ *
+ * @example <OwnLinks text={job.ended.why} />
+ */
+import { ownLinks } from "../lib/own-links";
+interface Props {
+  text: string;
+}
+---
+{ownLinks(Astro.props.text, Astro.url.origin).map((p) => (p.href === undefined ? p.text : <a href={p.href}>{p.text}</a>))}
