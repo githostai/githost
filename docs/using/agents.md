@@ -484,7 +484,7 @@ sign in. What your agents use counts against that Claude account.
 
 3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then type `y` and press Enter. What you're saying yes to:
 
-   - Agents work as you on that computer, so [they can reach what you can](computers.md#limit-what-they-can-reach), such as your files and keys. They run commands
+   - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
    - What your agents do and read there is kept on githost, unless
      [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
