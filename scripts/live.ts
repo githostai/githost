@@ -252,7 +252,14 @@ async function main(): Promise<void> {
     }
     const context = await browser.newContext({
       ...(line === undefined ? {} : { proxy: { server: line.server } }),
-      viewport: { width: 1440, height: 900 },
+      // LOOK_PHONE=1: a phone's window, worked by touch, as scripts/look.ts has it.
+      ...(env("LOOK_PHONE") === "1"
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : { viewport: { width: 1440, height: 900 } }),
       colorScheme: "light",
       deviceScaleFactor: 1,
       timezoneId: env("LOOK_ZONE") ?? "America/Chicago",
