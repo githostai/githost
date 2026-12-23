@@ -7772,6 +7772,38 @@ void describe("server rendering", () => {
     assert.match(page, /id="write-text"/);
   });
 
+  void test("a goal says whether the agent has read it, and leads to the ones it had before", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const page = await get("/agents/ada/builder-1");
+    assert.match(page, /builder-1 read this goal <time/);
+    assert.match(
+      page,
+      /href="\/agents\/ada\/builder-1\/goals"[^>]*>The goals it had before</,
+    );
+    const had = await get("/agents/ada/builder-1/goals");
+    assert.match(had, /<h1 [^>]*>What builder-1 has been asked to do<\/h1>/);
+    assert.deepEqual(
+      [...had.matchAll(/<h2 class="gh-words"[^>]*>([^<]+)</g)].map((m) =>
+        m[1]?.replaceAll("&#39;", "'"),
+      ),
+      [
+        "Atlas's index loads in under a second",
+        "Atlas's search answers while you type",
+        "Atlas prints one region to a page",
+      ],
+    );
+    assert.match(had, /Its goal now/);
+    assert.match(had, /Another goal took its place/);
+    assert.match(had, /You called it done <time/);
+    assert.match(had, /You said not yet <time/);
+    assert.doesNotMatch(had, /Older goals/);
+  });
+
   void test("a session's page reads the agent's Account: the session, the ones it renewed, its runner, its tail", async () => {
     const get = (path: string) =>
       fetch(`${base}${path}`, {

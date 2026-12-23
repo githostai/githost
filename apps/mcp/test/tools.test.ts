@@ -637,6 +637,7 @@ function goalAnswer(s: Sent): Goal.Read & Pick<Goal.SetView, "hears"> {
             version: 2,
             claim: null,
             started: true,
+            heard: null,
           },
     lastCall: null,
     met: null,
