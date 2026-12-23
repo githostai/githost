@@ -2,6 +2,7 @@
 // (docs/contributing/mods.md, "How a hook runs"). It is shipped as source: `sandboxRuntime.toString()`, so the
 // function must be self-contained: no imports, nothing from outside its body (types are erased).
 // It never throws across the call: every hook's throw is caught here and returned as a run.
+import type { Dollar } from "./mods.ts";
 import {
   EVENTS,
   type DoorAnswer,
@@ -546,7 +547,8 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
             headers: got.headers,
           });
         },
-      };
+        // What whoever writes a hook is told `$` is.
+      } satisfies Dollar;
       const e = freeze(seen);
       const t = Date.now();
       try {
