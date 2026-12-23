@@ -225,7 +225,7 @@ function withNewKeys(file: string): void {
  * The different errors a serve's requests ended in, a few of them: times, ids and counts aside, many lines say one
  * thing. Not a request's own line, nor what a serve says as it starts, before its engine is up.
  */
-function errorsIn(label: string): string[] {
+function errorsIn(label: string, most = ERRORS_SHOWN): string[] {
   const file = join(work, `serve-${label}.log`);
   if (!existsSync(file)) return ["(no log)"];
   const seen = new Map<string, string>();
@@ -237,9 +237,7 @@ function errorsIn(label: string): string[] {
       const kind = line.replace(/\d+|[0-9a-f]{16,}/g, "#").slice(0, 200);
       if (!seen.has(kind)) seen.set(kind, line.slice(0, 600));
     }
-  return seen.size === 0
-    ? ["(no error)"]
-    : [...seen.values()].slice(0, ERRORS_SHOWN);
+  return seen.size === 0 ? ["(no error)"] : [...seen.values()].slice(0, most);
 }
 
 const here = instances({ work, root, log, acceptance: TOKEN });
@@ -391,6 +389,7 @@ async function main(): Promise<void> {
             base: mid.base,
             admin: before.admin,
             adminSession: before.adminSession,
+            workers: label === "partway" ? "older" : "newer",
           }),
         );
         written = await read(`snap-${label}-on`);
@@ -411,6 +410,14 @@ async function main(): Promise<void> {
       return [];
     });
     served.push(label, `${label}-whole`);
+    // A page that leaves out what it couldn't read opens all the same, and only its log says why.
+    await part("nothing its Workers logged is a fault of their code", () =>
+      Promise.resolve(
+        errorsIn(label, Infinity).filter((l) =>
+          /\b(?:Type|Range|Reference)Error\b/.test(l),
+        ),
+      ),
+    );
     if (failures.length > failed)
       failures.push(
         `what its Workers logged:\n  ${errorsIn(label).join("\n  ")}`,
@@ -445,6 +452,7 @@ async function main(): Promise<void> {
         base: after.base,
         admin: before.admin,
         adminSession: before.adminSession,
+        workers: "newer",
       }),
     );
     check("used on, it takes new work", [

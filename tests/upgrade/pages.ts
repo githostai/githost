@@ -24,10 +24,13 @@ export async function opens({
   base,
   admin,
   adminSession,
+  workers,
 }: {
   readonly base: string;
   readonly admin: string;
   readonly adminSession: string;
+  /** Whose web, API and MCP answer: the older version's haven't got what's new, so a path they don't know is no fault. */
+  readonly workers: "older" | "newer";
 }): Promise<string[]> {
   const problems: string[] = [];
   const ask = async (
@@ -46,7 +49,11 @@ export async function opens({
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await r.text();
-    if (!r.ok)
+    const unknown =
+      workers === "older" && (r.status === 404 || r.status === 301);
+    // "Try again shortly" is an honest answer from a read none of whose objects have switched yet.
+    const waits = r.status === 503 && text.includes("try again shortly");
+    if (!r.ok && !unknown && !waits)
       problems.push(
         `${method} ${path} -> ${String(r.status)} ${r.headers.get("location") ?? ""} ${text
           .replace(/<(style|script)[\s\S]*?<\/\1>|<[^>]+>/g, " ")
@@ -87,9 +94,9 @@ export async function opens({
     "/agents/spend",
     "/agents/stopped",
     "/agents/tree",
-    `/${AGENT}`,
+    `/agents/${AGENT}`,
     `/agents/${AGENT}/goals`,
-    `/${ORG_AGENT}`,
+    `/agents/${ORG_AGENT}`,
     "/notifications",
     "/settings/agents",
     "/settings/codespaces",
@@ -99,7 +106,7 @@ export async function opens({
     `/${ORG}`,
     `/orgs/${ORG}/people`,
     `/orgs/${ORG}/settings/keys`,
-    board,
+    `${board}/views/1`,
     `${board}/settings`,
     `/${REPO}`,
     `/${REPO}/commits`,
@@ -125,7 +132,7 @@ export async function opens({
     "/api/v3/user/spend",
     `${agent}/goal`,
     `${agent}/goal/history`,
-    `${agent}/reach`,
+    `${agent}/reach?repo=${encodeURIComponent(REPO)}`,
     `${agent}/sessions`,
   ])
     await rest("GET", path);
@@ -164,9 +171,11 @@ export async function opens({
     const { refused, text } = await tool(name, args);
     if (refused) problems.push(`MCP ${name}: ${text}`);
   }
-  problems.push(
-    ...(await deletesAField(tool, { owner: ORG, number: project })),
-  );
+  // The older version deletes a field for good, and says so.
+  if (workers === "newer")
+    problems.push(
+      ...(await deletesAField(tool, { owner: ORG, number: project })),
+    );
   return problems;
 }
 
