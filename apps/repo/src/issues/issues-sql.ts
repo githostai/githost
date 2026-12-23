@@ -21,7 +21,8 @@ import migration0032 from "../../migrations/issues/0032-asks.sql";
 import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import migration0034 from "../../migrations/issues/0034-acts.sql";
 import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
-import migration0036 from "../../migrations/issues/0036-outside.sql";
+import migration0036 from "../../migrations/issues/0036-pinned.sql";
+import migration0037 from "../../migrations/issues/0037-outside.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -63,7 +64,8 @@ const issuesMigrations: readonly Migration[] = [
     name: "comments-changed",
     sql: migration0035,
   },
-  { aspect: "issues", version: 36, name: "outside", sql: migration0036 },
+  { aspect: "issues", version: 36, name: "pinned", sql: migration0036 },
+  { aspect: "issues", version: 37, name: "outside", sql: migration0037 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -194,12 +196,14 @@ type CommentRow = {
   readonly version: number;
   readonly reach: string | null;
   readonly act: number | null;
+  readonly pinnedAt: number | null;
+  readonly pinnedBy: number | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach, act";
+  "deleted_at AS deletedAt, version, reach, act, pinned_at AS pinnedAt, pinned_by AS pinnedBy";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -335,6 +339,9 @@ function fromCommentRow(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     version: String(row.version),
+    ...(row.pinnedAt === null || row.pinnedBy === null
+      ? {}
+      : { pin: { at: row.pinnedAt, by: row.pinnedBy } }),
     ...reachField(row.reach),
     ...(row.act === null ? {} : { act: row.act }),
   };
@@ -3010,7 +3017,96 @@ function updateCommentBody(
     .toArray();
 }
 
-/** Tombstone a comment (by whom, when), or bring it back (`at` null). */
+/** Pin a comment (`by`, at `at`), or unpin it (null). Its words and its version stay. */
+function setPin(
+  sql: SqlStorage,
+  commentId: number,
+  pin: Issues.CommentPin | null,
+): void {
+  sql
+    .exec(
+      "UPDATE issue_comments SET pinned_at = ?, pinned_by = ? WHERE comment_id = ? RETURNING comment_id",
+      pin?.at ?? null,
+      pin?.by ?? null,
+      commentId,
+    )
+    .toArray();
+}
+
+/** How many comments are pinned on an issue. */
+function countPinned(sql: SqlStorage, number: number): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM issue_comments WHERE number = ? AND pinned_at IS NOT NULL",
+      number,
+    )
+    .one().n;
+}
+
+/**
+ * An issue's pinned comments, oldest first, of a timeline of `total` items. A deleted one isn't pinned
+ * (markCommentDeleted). Each one's place is counted from the next one's, so together they walk the timeline once.
+ */
+function selectPinned(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  total: number,
+): Issues.Pinned[] {
+  const keys = sql
+    .exec<{ id: number; at: number }>(
+      "SELECT comment_id AS id, created_at AS at FROM issue_comments " +
+        "WHERE number = ? AND pinned_at IS NOT NULL ORDER BY created_at, comment_id LIMIT ?",
+      number,
+      Issues.MAX_PINNED,
+    )
+    .toArray();
+  let offset = total;
+  let until: { readonly id: number; readonly at: number } = {
+    id: Number.MAX_SAFE_INTEGER,
+    at: Number.MAX_SAFE_INTEGER,
+  };
+  return keys.reduceRight<Issues.Pinned[]>((later, key) => {
+    offset -= countBetween(sql, number, key, until);
+    until = key;
+    const comment = selectComment(sql, repoId, key.id);
+    return comment === undefined
+      ? later
+      : [
+          {
+            comment,
+            before: timelineCursor(
+              { kind: "comment", id: key.id - 1, at: key.at },
+              offset,
+            ),
+          },
+          ...later,
+        ];
+  }, []);
+}
+
+/** How many of an issue's timeline items are from comment `from` up to comment `until`, which isn't counted. */
+function countBetween(
+  sql: SqlStorage,
+  number: number,
+  from: { readonly id: number; readonly at: number },
+  until: { readonly id: number; readonly at: number },
+): number {
+  // At one time comments sort before events, so the events at `from`'s time are in, and those at `until`'s aren't.
+  return sql
+    .exec<{ n: number }>(
+      "SELECT (SELECT COUNT(*) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (created_at, comment_id) >= (?2, ?3) AND (created_at, comment_id) < (?4, ?5)) + " +
+        "(SELECT COUNT(*) FROM issue_events WHERE number = ?1 AND at >= ?2 AND at < ?4) AS n",
+      number,
+      from.at,
+      from.id,
+      until.at,
+      until.id,
+    )
+    .one().n;
+}
+
+/** Tombstone a comment (by whom, when), or bring it back (`at` null). One deleted comes off the top, and comes back unpinned. */
 function markCommentDeleted(
   sql: SqlStorage,
   commentId: number,
@@ -3019,7 +3115,7 @@ function markCommentDeleted(
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET deleted_at = ?, deleted_by = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET deleted_at = ?, deleted_by = ?, version = version + 1, pinned_at = NULL, pinned_by = NULL WHERE comment_id = ? RETURNING comment_id",
       at,
       by,
       commentId,
@@ -5292,6 +5388,9 @@ export {
   selectLastComments,
   updateCommentBody,
   markCommentDeleted,
+  setPin,
+  countPinned,
+  selectPinned,
   purgeComments,
   purgeReactions,
   selectLastCommentAt,

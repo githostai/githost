@@ -72,6 +72,8 @@
     "./images": "./src/images/images.ts",
     "./images-client": "./src/images/images-client.ts",
     "./images-service-client": "./src/images/images-service-client.ts",
+    "./lfs": "./src/lfs/lfs.ts",
+    "./lfs-client": "./src/lfs/lfs-client.ts",
     "./releases": "./src/releases/releases.ts",
     "./releases-client": "./src/releases/releases-client.ts",
     "./releases-service-client": "./src/releases/releases-service-client.ts",

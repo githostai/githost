@@ -5,6 +5,8 @@
 import Opened from "../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../components/collab/LeftOffLine.astro";
+import Pinned from "../../../../components/collab/Pinned.astro";
+import { pinnedRows } from "../../../../lib/pinned";
 import { leftOff } from "../../../../lib/inbox/read";
 import { lineBefore } from "../../../../lib/left-off";
 import { blockFrom } from "../../../../lib/account/block-links";
@@ -44,7 +46,8 @@ import { assignable } from "../../../../lib/repo/assignable";
 import { awayFrom } from "../../../../lib/repo/away";
 import type { User } from "../../../../lib/collab";
 import { bodyBy } from "@githost/rest/bodies";
-import { bodies, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, linkRepoIds, sourcesNow, timelineIds, windowOf } from "../../../../lib/repo/collab";
+import { authorIds } from "@githost/github-shapes/people";
+import { bodies, commentOf, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, linkRepoIds, sourcesNow, timelineIds, windowOf } from "../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../lib/repo/page";
 import * as IssuesClient from "@githost/repo/issues-client";
@@ -164,8 +167,11 @@ const data = await load(Astro, async () => {
     const [byLabel, byOther] = await Promise.all([narrowed(menuQ.labels), menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones)]);
     const byMilestone = menuQ.milestones === menuQ.labels ? byLabel : byOther;
     const comments = [...page.timeline.head, ...(page.timeline.middle?.items ?? []), ...page.timeline.tail].flatMap((t) => (t.kind === "comment" ? [t.comment] : []));
+    // A pinned comment the timeline has folded away is drawn too, at the top.
+    const inTimeline = new Set(comments.map((c) => c.commentId));
+    comments.push(...page.pinned.map((p) => p.comment).filter((c) => !inTimeline.has(c.commentId)));
     const [who, html, readable, sources, deletable] = await Promise.all([
-      named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...said.map((x) => x.agentId)]),
+      named(s, [...issueIds(page.issue), ...timelineIds(page.timeline), ...page.pinned.flatMap((p) => authorIds(p.comment.author)), ...said.map((x) => x.agentId)]),
       bodies(s, place, [bodyBy(page.issue.author, page.issue.body), ...comments.map((c) => bodyBy(c.author, c.body))]),
       readableNames(s, [...new Set([...dependencyRepoIds(page.dependencies), ...linkRepoIds(page.timeline, found.repoId)])]),
       sourcesNow(s, page.timeline, found.repoId),
@@ -222,6 +228,14 @@ const msNames = new Map(milestones.items.map((m) => [m.number, m.title]));
 // (who took part, linked pull requests) comes from the entries it holds.
 const held = windowEntries(win);
 const comments = held.filter(isCommented);
+// What's pinned to the top (Pinned), each linking to its place: on this page, or on the page that draws it.
+const pins = pinnedRows(
+  data.page.pinned,
+  (c) => commentOf(c, data.who, data.html.get(c.commentId), []),
+  new Set(comments.map((c) => c.id)),
+  (cursor) => withParam(Astro.url, TIMELINE_AFTER, cursor),
+);
+const pinnedIds = new Set(pins.map((p) => p.c.id));
 const events = held.filter((e): e is IssueEvent => !isCommented(e) && !isReviewed(e));
 const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE_AFTER, f, TIMELINE_CHUNK)), (run) =>
   issueEntries(run.filter(isCommented), run.filter((e): e is IssueEvent => !isCommented(e) && !isReviewed(e))),
@@ -248,7 +262,7 @@ const deleteImage = Astro.url.searchParams.get("delete-image");
 // The pull requests that named this issue, newest first (lib/linked.ts).
 const pulls = linkedPulls(name, events);
 // Whom each agent here acts for, from its account (agent_owner on what it wrote).
-const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user)]);
+const owners = ownersOf(undefined, [issue.user, ...comments.map((c) => c.user), ...pins.map((p) => p.c.user)]);
 // The one to name first: by whoever the issue is assigned to (that's who's on it), else the newest.
 const byAssignee = (p: { by: { login: string } | null }) => Number(issue.assignees.some((u) => u.login === p.by?.login));
 pulls.sort((a, b) => byAssignee(b) - byAssignee(a));
@@ -297,18 +311,20 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         <section aria-labelledby="conv-h" class="conv" id="comments">
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           {issue.user.outside !== undefined && found.view.copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{found.view.copied.repository} on GitHub</a> <Time at={found.view.copied.startedAt} />.</p>}
-          <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} />
+          <LeftOff repoId={found.repoId} number={num} at={readAt} news={fresh === null ? undefined : { ...fresh, lines: 0 }} href={lineAt === undefined ? `${here}#left-off` : undefined} pinned={pins.length} />
           <Comment id="issue-body" user={issue.user} block={blockFrom(me, repo, issue.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(issue.user.login)} via={issue.via ?? undefined} session={issue.session} at={issue.created_at} verb="opened this" body={issue.body} html={bodyHtml} reactions={issue.reactions} target={`issue:${issue.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${issue.number}/body`, here) } : undefined} />
+          <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline">
             {timeline.map((x, i) => <>{i === lineAt && <LeftOffLine />}{"more" in x ? (
               <MoreRow list="timeline" n={x.more.n} noun={["item", "items"]} href={x.more.href} kind={x.more.kind} tone="rail" />
             ) : ((it, chunk) => it.k === "comment" ? (
               <li class="tl-c" data-at={it.at} {...chunkAttrs(chunk)}><Comment id={`issuecomment-${it.c.id}`} reach={it.c.reach} heard={heardBy(it.c, Astro.locals.me?.name ?? null)} user={it.c.user} block={blockFrom(me, repo, it.c.user.login)} forWhom={owners.get(it.c.user.login)} via={it.c.via ?? undefined} session={it.c.session} at={it.c.created_at} edited={it.c.created_at !== null && ms(it.c.updated_at) > ms(it.c.created_at) ? it.c.updated_at : null} body={it.c.body} html={it.c.body_html}
                 images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined}
+                  pinned={it.c.pinned} pinning={data.page.viewer.can.pin.allowed ? { action: here, entry: String(it.c.id) } : undefined}
                   actions={mayChange(it.c.user.login) ? { edit: `${here}?edit-comment=${it.c.id}#issuecomment-${it.c.id}`, remove: `${here}?delete-comment=${it.c.id}#issuecomment-${it.c.id}-delete`, history: historyPath(name, `comment/${it.c.id}`, here) } : undefined}
                 editing={mayChange(it.c.user.login) && editComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}` } : undefined}
                 deleting={mayChange(it.c.user.login) && deleteComment === String(it.c.id) ? { action: here, entry: String(it.c.id), cancel: `${here}#issuecomment-${it.c.id}`, consequence: "It's gone for everyone, with its reactions." } : undefined} reactions={it.c.reactions} target={`comment:${it.c.id}`} canReact={can.can_comment.ok} isAuthor={isAuthor(it.c.user.login)} /></li>
-            ) : it.k === "event" ? <EventRow repo={name} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk)}</>)}
+            ) : it.k === "event" ? <EventRow repo={name} pinned={pinnedIds} e={it.e} milestones={msNames} chunk={chunk} history={it.e.event === "renamed" ? (can.can_edit.ok ? historyPath(name, `issue/${issue.number}/title`, here) : undefined) : it.e.comment !== undefined && mayChange(it.e.comment.author.login) ? historyPath(name, `comment/${it.e.comment.id}`, here) : undefined}>{asked.filter((x) => x.event?.id === it.e.id).map((x) => <Assigned agent={x.login} shown={agentNamed(x.login, undefined, naming.where, naming.me).shown} at={x.event?.at} repo={name} number={issue.number} />)}</EventRow> : null)(x.it, x.chunk)}</>)}
           </ol>
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />

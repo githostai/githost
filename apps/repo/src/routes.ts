@@ -58,6 +58,7 @@ import {
   RELEASES_ROUTES,
   RELEASES_SERVICE_ROUTES,
 } from "./releases/releases-routes.ts";
+import { LFS_ROUTES, LFS_SERVICE_ROUTES } from "./lfs/lfs-routes.ts";
 import {
   IMAGES_ROUTES,
   IMAGES_SERVICE_ROUTES,
@@ -103,6 +104,7 @@ const OBJECT_ROUTES: Readonly<Record<string, readonly Route[]>> = {
     ...OBJECTS_ROUTES,
     ...RELEASES_ROUTES,
     ...IMAGES_ROUTES,
+    ...LFS_ROUTES,
     ...DEPLOYMENTS_ROUTES,
     ...WATCHES_ROUTES,
     ...SUBSCRIPTIONS_ROUTES,
@@ -137,6 +139,7 @@ const SERVICE_ROUTES: readonly Route[] = [
   ...REPO_SERVICE_ROUTES,
   ...RELEASES_SERVICE_ROUTES,
   ...IMAGES_SERVICE_ROUTES,
+  ...LFS_SERVICE_ROUTES,
   ...COMMITS_SERVICE_ROUTES,
   ...GIT_SERVICE_ROUTES,
   ...IMPORTS_SERVICE_ROUTES,

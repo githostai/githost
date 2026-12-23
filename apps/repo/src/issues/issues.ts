@@ -483,6 +483,15 @@ interface MentionHeard {
   } | null;
 }
 
+/** Who pinned a comment to the top of its conversation, and when. */
+interface CommentPin {
+  readonly at: Repo.Millis;
+  readonly by: Repo.AccountId;
+}
+
+/** The most comments pinned on one issue or pull request: what's pinned is read whole, on every visit. */
+const MAX_PINNED = 10;
+
 /** An agent a comment asked to look now, as its reads show it. */
 interface ReachMark {
   readonly accountId: Repo.AccountId;
@@ -494,6 +503,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis | null;
+  /** Absent unless it's pinned. */
+  readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
   readonly reach?: readonly ReachMark[];
   /**
@@ -797,6 +808,12 @@ type IssueEventData =
       readonly commentAuthor: Repo.AccountId;
     }
   | {
+      /** A comment was pinned to the top of the conversation, or taken down from there (githost/githost#901). */
+      readonly event: "comment_pinned" | "comment_unpinned";
+      readonly comment: number;
+      readonly commentAuthor: Repo.AccountId;
+    }
+  | {
       /** A prior version was restored from the history (undo). */
       readonly event: "restored";
       readonly thing: string;
@@ -950,6 +967,7 @@ type IssueViewerAction =
   | "close"
   | "triage"
   | "lock"
+  | "pin"
   | "react";
 
 interface IssueAllowance {
@@ -990,12 +1008,20 @@ interface IssuePicker<T> {
 }
 
 /** GET /issues/:n/page: everything the issue page reads, in one call. */
+/** A pinned comment, and the timeline cursor just before it: a page opened there shows it in its place. */
+interface IssuePinned {
+  readonly comment: CommentVal;
+  readonly before: string;
+}
+
 interface IssuePageRead {
   readonly issue: IssueVal;
   readonly viewer: IssueViewer;
   readonly timeline: IssueTimelineWindow;
   /** What's new since `since`; null when nothing is, or it wasn't asked. */
   readonly fresh: IssueFresh | null;
+  /** Its pinned comments, oldest first: at most MAX_PINNED. */
+  readonly pinned: readonly IssuePinned[];
   /** The label and milestone pickers (assignee candidates are the Tenant's collaborators). */
   readonly labels: IssuePicker<LabelVal>;
   readonly milestones: IssuePicker<MilestoneVal>;
@@ -1400,6 +1426,7 @@ export type {
   CommentRef,
   CommentDef,
   CommentVal,
+  CommentPin,
   LabelRef,
   LabelDef,
   LabelVal,
@@ -1425,6 +1452,7 @@ export type {
   IssueViewer as Viewer,
   IssuePicker as Picker,
   IssueFresh as Fresh,
+  IssuePinned as Pinned,
   IssuePageRead as PageRead,
   IssueLists as Lists,
   IssuePageParams as PageParams,
@@ -1458,6 +1486,7 @@ export {
   NO_DEPENDENCIES,
   MAX_TITLE,
   FRESH_MOST,
+  MAX_PINNED,
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,

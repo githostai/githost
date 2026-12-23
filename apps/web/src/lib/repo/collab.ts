@@ -770,6 +770,7 @@ export function commentOf(
     updated_at: writtenAt(c.updatedAt ?? c.createdAt),
     reactions: reactionsOf(c.reactions, mine),
     event: "commented",
+    ...(c.pin === undefined ? {} : { pinned: true }),
     ...(c.reach === undefined || c.reach.length === 0
       ? {}
       : {
@@ -887,6 +888,8 @@ export function eventOf(
     case "renamed":
       return { ...base, rename: { from: d.from, to: d.to } };
     case "comment_deleted":
+    case "comment_pinned":
+    case "comment_unpinned":
       return {
         ...base,
         comment: { id: d.comment, author: who(d.commentAuthor) },
