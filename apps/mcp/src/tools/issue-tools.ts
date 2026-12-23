@@ -7,7 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
-import { TAKEN_BACK, ASKS_PURPOSE, tellAsked } from "./asks-kit.ts";
+import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
 import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,
@@ -1811,9 +1811,7 @@ const comment: Tool = {
         again.words +
         gone.words +
         waiting.words +
-        (asks === false && (mentioned.mentions ?? []).length > 0
-          ? TAKEN_BACK
-          : ""),
+        standsWords(ctx, asks, mentioned.mentions ?? []),
     );
   },
 };
