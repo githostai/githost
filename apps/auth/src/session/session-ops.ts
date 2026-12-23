@@ -127,6 +127,9 @@ import * as TellingOps from "./telling-ops.ts";
 import * as OnMachineOps from "./on-machine-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
+import type * as WaitingStart from "../waiting-start/waiting-start.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
+import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as SessionSql from "./session-sql.ts";
 import * as ShellRelay from "./shell-relay.ts";
 
@@ -2192,6 +2195,8 @@ async function startAs(
     readonly first?: string | undefined;
     /** It renews a session only while that sleeps: come up meanwhile, it keeps its turn. */
     readonly asleep?: boolean | undefined;
+    /** What asked for it, which waits at its owner when there's nowhere for it to run (githost#870). */
+    readonly start?: WaitingStart.Start | undefined;
   },
   cause: Session.Cause | null,
   now: number,
@@ -2323,6 +2328,7 @@ async function startAs(
     // Begun afresh for whoever pressed Start: a place chosen for it isn't passed over either. A wake that begins it
     // afresh has no choice of theirs to go by, and goes on where it is.
     stays: was.asleep === true && pressed && body.runner === null,
+    start: was.start,
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -3420,6 +3426,18 @@ async function startByAssign(
     why: entity.login + " is already running, and hears the assignment",
   };
   const live = SessionSql.selectLive(sql, entity.accountId);
+  const over = await assignOver(access, m, live);
+  if (over !== undefined) {
+    WaitingStartQueue.end(context, m.key);
+    if (over.tell && entity.type === "Bot")
+      await tellNotAssigned(access, entity, m, over.why, false, now);
+    return SessionSql.insertModStart(
+      sql,
+      entity.accountId,
+      { key: m.key, session: null, why: over.why },
+      now,
+    );
+  }
   if (live !== undefined)
     return SessionSql.insertModStart(
       sql,
@@ -3448,38 +3466,64 @@ async function startByAssign(
     )
       throw error;
     // Started meanwhile by someone else: it hears the assignment like any running agent.
-    if (error.type === "busy")
+    if (error.type === "busy") {
+      WaitingStartQueue.end(context, m.key);
       return SessionSql.insertModStart(sql, entity.accountId, running, now);
+    }
     const why = assignWhy(error, entity.login);
+    if (error instanceof StartWaits) {
+      // Not kept as this assignment's answer: it has none yet. Said once, the first time.
+      if (
+        entity.type === "Bot" &&
+        m.waited === undefined &&
+        SessionSql.selectLive(sql, entity.accountId) === undefined
+      )
+        await TellingOps.tellNotStarted(
+          access,
+          entity,
+          m.by.id,
+          {
+            title: waitsLine(entity.login, issueName(m), why),
+            url: issueUrl(m),
+          },
+          false,
+          now,
+        );
+      return { key: m.key, session: null, why };
+    }
+    WaitingStartQueue.end(context, m.key);
     answer = { key: m.key, session: null, why };
-    if (entity.type === "Bot") {
-      const line = {
-        title:
-          entity.login +
-          " wasn't started on " +
-          m.repo.name +
-          "#" +
-          String(m.issue) +
-          ": " +
-          why,
-        url:
-          "/" +
-          m.repo.name +
-          (m.pull ? "/pull/" : "/issues/") +
-          String(m.issue),
-      };
-      await TellingOps.tellNotStarted(
+    if (entity.type === "Bot")
+      await tellNotAssigned(
         access,
         entity,
-        m.by.id,
-        line,
+        m,
+        why,
         error.type === NOT_THEIRS || error.type === "revoked",
         now,
       );
-    }
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
+
+/** Whether `m` waited at an owner the agent no longer has: a key saved there starts nobody else's agent. */
+const waitedElsewhere = (
+  { entity }: Account.Context,
+  { waited }: WaitingStart.Start,
+): boolean =>
+  waited !== undefined &&
+  (entity.type !== "Bot" || entity.ownerId !== waited.ownerId);
+
+/** A start refused for want of anywhere to run, with what asked for it waiting at the agent's owner (githost#870). */
+class StartWaits extends HttpError {}
+
+/** Told whoever asked, as their start begins to wait. `why` is a clause (assignWhy). */
+const waitsLine = (login: string, on: string, why: string): string =>
+  login +
+  " hasn't started on " +
+  on +
+  " yet, and starts by itself once it can: " +
+  why;
 
 /** Why a message doesn't start this agent as one that has never been at work; undefined when it may. */
 function begunAlready(
@@ -3519,11 +3563,12 @@ async function startByMessage(
   const { sql, entity } = context;
   const had = SessionSql.selectModStart(sql, entity.accountId, m.key);
   if (had !== undefined) return had;
-  const left = (why: string): Session.ModStart => ({
-    key: m.key,
-    session: null,
-    why,
-  });
+  const left = (why: string): Session.ModStart => {
+    // What waited is over, if this did.
+    WaitingStartQueue.end(context, m.key);
+    return { key: m.key, session: null, why };
+  };
+  if (waitedElsewhere(context, m)) return left("it has another owner now");
   // Not kept: what makes it so doesn't change back, but for a session that's open, and then the message is older
   // than its end.
   const begun = begunAlready(context, m);
@@ -3558,7 +3603,7 @@ async function startByMessage(
         resume: false,
       },
       // A person's message is their act; an agent's is not, as with an assignment.
-      { budget, limit, asked: m.by.kind !== "agent" },
+      { budget, limit, asked: m.by.kind !== "agent", start: m },
       null,
       now,
       undefined,
@@ -3577,6 +3622,26 @@ async function startByMessage(
     // Started meanwhile by someone else: that session reads the message.
     if (error.type === "busy") return left("a session is open");
     const why = assignWhy(error, entity.login);
+    if (error instanceof StartWaits) {
+      // A way to run may have arrived as this was refused, and started it already.
+      const begunSince = begunAlready(context, m);
+      if (begunSince !== undefined) return left(begunSince);
+      // Not kept as this message's answer: it has none yet. Said once, the first time.
+      if (entity.type === "Bot" && m.waited === undefined)
+        await TellingOps.tellNotStarted(
+          access,
+          entity,
+          m.by.id,
+          {
+            title: waitsLine(entity.login, "your message", why),
+            url: agentPage(entity.login),
+          },
+          false,
+          now,
+        );
+      return { key: m.key, session: null, why };
+    }
+    // Over, if it waited: said to whoever wrote, below.
     answer = left(why);
     if (entity.type === "Bot")
       await TellingOps.tellNotStarted(
@@ -3664,6 +3729,68 @@ async function startByProgram(
   return { session: id };
 }
 
+const issueName = (m: Inbound.AssignStartMessage): string =>
+  m.repo.name + "#" + String(m.issue);
+
+const issueUrl = (m: Inbound.AssignStartMessage): string =>
+  "/" + m.repo.name + (m.pull ? "/pull/" : "/issues/") + String(m.issue);
+
+/** Tell the assigner why nothing was started. `once`: whatever else stands about it. */
+async function tellNotAssigned(
+  access: Account.ContextAccess,
+  agent: Account.BotDef,
+  m: Inbound.AssignStartMessage,
+  why: string,
+  once: boolean,
+  now: number,
+): Promise<void> {
+  await TellingOps.tellNotStarted(
+    access,
+    agent,
+    m.by.id,
+    {
+      title: agent.login + " wasn't started on " + issueName(m) + ": " + why,
+      url: issueUrl(m),
+    },
+    once,
+    now,
+  );
+}
+
+/**
+ * Why an assignment that waited for somewhere to run starts nothing now (1 call): the agent has another owner, or
+ * the issue was closed or given to somebody else meanwhile, which its assigner hears. Undefined for one that didn't
+ * wait, and for one that still stands.
+ */
+async function assignOver(
+  access: Account.ContextAccess,
+  m: Inbound.AssignStartMessage,
+  live: Session.Val | undefined,
+): Promise<{ readonly why: string; readonly tell: boolean } | undefined> {
+  const { context } = access;
+  if (m.waited === undefined || live !== undefined) return undefined;
+  if (waitedElsewhere(context, m))
+    return { why: "it has another owner now", tell: false };
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "session",
+    aud: ["repo"],
+    acting: { for: context.entity.accountId },
+    rid: access.rid,
+  });
+  const stands = await IssuesClient.stillAssigned(
+    { RepoDomain: context.env.RepoDomain, token },
+    m.repo.repoId,
+    m.issue,
+  );
+  return stands
+    ? undefined
+    : {
+        why: "it was closed, or given to somebody else, before there was somewhere to run",
+        tell: true,
+      };
+}
+
 /**
  * An assignment's start, as the assigner (StopOps.standingsOf, as a mod's lander is judged; an agent
  * that may start agents), with the issue as its goal. A stopped conversation is resumed,
@@ -3723,7 +3850,7 @@ async function assignStart(
     by,
     body,
     // An issue a person assigned is their act; an agent's assigning is not.
-    { budget, limit, asked: m.by.kind !== "agent" },
+    { budget, limit, asked: m.by.kind !== "agent", start: m },
     cause,
     now,
     undefined,
@@ -4398,6 +4525,8 @@ async function pickRunner(
     readonly leaves?: boolean;
     /** It's asleep at `runner` and the start named nowhere: only while the place chosen for it still allows that. */
     readonly stays?: boolean;
+    /** What asked for the start, to wait at the owner when there's nowhere. */
+    readonly start?: WaitingStart.Start | undefined;
   },
 ): Promise<{
   readonly id: string;
@@ -4433,8 +4562,14 @@ async function pickRunner(
   if (!picked.picked) {
     if (picked.why === "live")
       throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
-    throw PickRefused.refused(picked, agent.login, by.login, runner);
+    const refused = PickRefused.refused(picked, agent.login, by.login, runner);
+    if (picked.startWaits !== true || ask.start === undefined) throw refused;
+    WaitingStartSql.putHere(context.sql, ask.start);
+    const { status, type, message } = refused;
+    throw new StartWaits({ status, type, message });
   }
+  // Its owner has forgotten what waited, as it found this place.
+  WaitingStartSql.endHere(context.sql, null);
   const { id, container, stoppedIn } = picked;
   const at = { id, container, stoppedIn };
   // On another computer than its conversation's, which is offline, or back on githost, its computer
@@ -6958,6 +7093,7 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     timer: TimerOps.next(access, open, Date.now()),
+    waitsToStart: WaitingStartSql.selectHere(context.sql)[0]?.at ?? null,
     next,
   };
 }
@@ -7317,6 +7453,13 @@ async function claudeSaved(
   requireActingFor(access, context.entity.accountId);
   if (body.agentId !== context.entity.accountId)
     throw invalid("agentId: this agent's");
+  // At whoever keeps the secret: their agents that have nowhere to run yet (githost#870).
+  if (context.entity.type !== "Bot") {
+    context.storage.transactionSync(() => {
+      WaitingStartQueue.look(context.sql);
+    });
+    return;
+  }
   const waits = (): Session.Val | undefined => {
     const live = SessionSql.selectLive(context.sql, body.agentId);
     return live !== undefined &&

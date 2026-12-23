@@ -2238,6 +2238,43 @@ describe("an agent's start puts its 👀 on the issue", () => {
   });
 });
 
+describe("an assignment that waited for somewhere to run", () => {
+  it("still stands while the issue is open and the agent's, as auth asks for that agent alone", async () => {
+    const AGENT = AGENT_IDS + 7;
+    const { stub } = await repo("private", fakes(new Map([[AGENT, "write"]])));
+    const made = await call(stub, OWNER, "POST", "/issues", {
+      title: "Do it",
+      assignees: [AGENT],
+    });
+    expect(made.status).toBe(201);
+    const path = "/issues/" + String((made.body as { number: number }).number);
+    const stands = async (agent: number, at = path): Promise<unknown> => {
+      const res = await stub.fetch("https://repo" + at + "/still-assigned", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: { kind: "service", purpose: "session", for: agent },
+            })),
+        },
+      });
+      return res.status === 200 ? await res.json() : res.status;
+    };
+    expect(await stands(AGENT)).toEqual({ stands: true });
+    expect(await stands(AGENT + 1)).toEqual({ stands: false });
+    expect(await stands(AGENT, "/issues/9999")).toEqual({ stands: false });
+    expect(
+      (await call(stub, OWNER, "GET", path + "/still-assigned")).status,
+    ).toBeGreaterThanOrEqual(401);
+    await call(stub, OWNER, "PATCH", path, { state: "closed" });
+    expect(await stands(AGENT)).toEqual({ stands: false });
+    await call(stub, OWNER, "PATCH", path, { state: "open", assignees: [] });
+    expect(await stands(AGENT)).toEqual({ stands: false });
+  });
+});
+
 describe("a program's start, for the person who pressed it", () => {
   const starts =
     (stub: DurableObjectStub<RepoDomain>) =>

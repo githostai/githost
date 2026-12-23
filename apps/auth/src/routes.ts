@@ -1597,6 +1597,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
+    aspect: "waiting-start",
+    method: "GET",
+    path: "/waiting-starts",
+    accepts: [principal],
+    subrequests: 1,
+    // Read whole to put the longest waiting first: two rows an agent at most, and only those that wait.
+    rows: { read: 400, written: 0 },
+    summary:
+      "The owner's agents that somebody wrote to or assigned an issue while they had nowhere to run, and that start by themselves once there's a key, a computer or a codespace (githost#870): {total, starts: [{agentId, login, by, at, on}]}, at most 20, the longest waiting first; `on` is the issue, null for a message. To whoever may add a computer here (whichMembers, 1).",
+  },
+  {
+    aspect: "waiting-start",
+    method: "DELETE",
+    path: "/waiting-starts/:agentId",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 6, written: 5 },
+    summary:
+      "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped). An assignment that's over leaves its message to be tried. 204.",
+  },
+  {
     aspect: "session-apps",
     method: "GET",
     path: "/session/apps",
@@ -1737,10 +1758,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 1,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`). With `start`, the message or assignment that asked, a refusal for want of anywhere to run keeps it here (`startWaits`) until there is, and it's tried again (waiting-start).",
     // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
     // asks it to come up and stand by: its state, its ask and the queue's message.
-    rows: { read: 40, written: 6 },
+    rows: { read: 42, written: 8 },
   },
   {
     aspect: "session",
@@ -2253,9 +2274,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "assign-start")],
     // Whether the organization's people may (1), the assigner's limits (1), the budget above it (≤ 7),
     // the goal's repository's keeping (2), the owner's runner pick (1), the runner's queue (1) and the
-    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). A resumed role's guide is
-    // read from the session's own queue.
-    subrequests: 14,
+    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). One that waited for somewhere to run asks
+    // first whether the issue is still the agent's (1). A resumed role's guide is read from the session's own queue.
+    subrequests: 15,
     // Measured at 111 and 29 for a start that goes through (assign-start.test.ts).
     rows: { read: 180, written: 50 },
     summary:

@@ -209,7 +209,7 @@ async function pickRunner(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Runner.PickBody,
-): Promise<Runner.Pick> {
+): Promise<Runner.Picked> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -217,7 +217,7 @@ async function pickRunner(
     "/runners/pick",
     { json: body },
   );
-  return response.json<Runner.Pick>();
+  return response.json<Runner.Picked>();
 }
 
 export {
