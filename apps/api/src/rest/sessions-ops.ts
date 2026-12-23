@@ -318,6 +318,8 @@ function sessionOut(
     remote_control_url: s.state === "running" ? s.remoteControlUrl : null,
     // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
     remote_control_link: linkOut(s.remoteControlLink),
+    // How the setup its repository asks for went on its machine: null for nothing to say.
+    setup: s.setup,
     // What it runs on, in its harness's own words, and where each came from.
     model: s.model,
     effort: s.effort,

@@ -7,6 +7,10 @@ import {
   type SessionAsking,
   sessionAskingOfRow,
 } from "@githost/lib/session-asking";
+import {
+  type SessionSetup,
+  sessionSetupOfRow,
+} from "@githost/lib/session-setup";
 import type * as Audit from "@githost/lib/audit";
 import * as Started from "./started.ts";
 import {
@@ -295,6 +299,8 @@ interface SessionView {
    * withLink). Asleep, it's what nobody had answered as it fell asleep, gone once it's woken.
    */
   readonly asking: SessionAskingSeen | null;
+  /** How the setup its repository asks for went on its machine (devcontainer.json); null for nothing to say. */
+  readonly setup: SessionSetup | null;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -1474,6 +1480,7 @@ type SessionRow = {
   readonly remoteControlUrl: string | null;
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
+  readonly setup: string | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
@@ -1720,6 +1727,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
         : (remoteControlLinkOf(JSON.parse(row.remoteControlLink)) ?? null),
     link: row.remoteControlUrl,
     asking: row.state === "ended" ? null : sessionAskingOfRow(row.asking),
+    setup: row.state === "ended" ? null : sessionSetupOfRow(row.setup),
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1829,6 +1837,7 @@ function viewOfSession(session: SessionVal): SessionView {
       session.asking === null
         ? null
         : { for: null, since: session.asking.since },
+    setup: session.setup,
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,

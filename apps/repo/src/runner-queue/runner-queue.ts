@@ -16,6 +16,7 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -688,6 +689,8 @@ interface Report {
     readonly ran?: RanOn | undefined;
     /** The question Claude Code has open in it, or had when it went to sleep with nobody having answered. */
     readonly asking?: SessionAsking | undefined;
+    /** How its machine's setup went, where there's something to say. */
+    readonly setup?: SessionSetup | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */

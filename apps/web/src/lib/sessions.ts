@@ -11,6 +11,7 @@ import type {
   RemoteControlCause,
   RemoteControlLink,
 } from "@githost/lib/remote-control";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -144,6 +145,8 @@ export interface AgentSession {
    * `for`, its kind, only for the person who may answer it. Asleep, it's one nobody answered in time.
    */
   asking: { readonly for: string | null; readonly since: number } | null;
+  /** How the setup its repository asks for went on its machine; null for nothing to say. */
+  setup: SessionSetup | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
