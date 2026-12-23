@@ -13666,7 +13666,10 @@ describe("an agent's machine (program#394)", () => {
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(moveOf(id, 2, "asleep"));
-    const refused = (code: string): Promise<void> =>
+    const refused = (
+      code: string,
+      until: number | null = Date.UTC(2027, 0, 1),
+    ): Promise<void> =>
       runInDurableObject(
         env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
         async (_i, state) => {
@@ -13680,7 +13683,7 @@ describe("an agent's machine (program#394)", () => {
               used: 21,
               included: 20,
               refusedAt: 20,
-              until: Date.UTC(2027, 0, 1),
+              until,
               page: "https://githost.test/settings/billing",
             },
           });
@@ -13732,6 +13735,12 @@ describe("an agent's machine (program#394)", () => {
         message:
           "mona's cloud machines have reached their limit for the month, so none starts until January 1 (UTC), or until the limit is raised",
       });
+    // At $0 it's still reached as the month turns, so no day is named (#974).
+    await refused("machine_time_limit", null);
+    expect(await said(await seal("agent"))).toMatchObject({
+      message:
+        "mona's cloud machines have reached their limit for the month, so none starts until the limit is raised",
+    });
     // A plan's minutes are said whole.
     await refused("ci_minutes_limit");
     expect(await said(await seal("agent"))).toMatchObject({
