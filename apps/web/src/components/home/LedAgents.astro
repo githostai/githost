@@ -102,15 +102,15 @@ const groups = [here.filter((r) => !isGoing(r)), here.filter(isGoing), rows.filt
           <div class="hl-asked" data-live-key="asked">
             <p class="ink-links">{r.asked.held !== null ? <>{r.asked.held.line}</> : r.asked.question !== null ? <>{r.asked.question}</> : r.asked.at !== null ? <>Asked you on <a href={r.asked.at}>{r.asked.on}</a> <Time at={r.asked.since} format="words" />{r.asked.words !== null ? <>: <q>{askShown(r.asked.words)}</q></> : "."}</> : r.asked.message ? <><a href={accountPath(r.login, "agent")}>Wrote to you</a> <Time at={r.asked.since} format="words" />.</> : <>Asked you in a comment <Time at={r.asked.since} format="words" />.</>}</p>
             {r.asked.held !== null ? r.asked.held.at !== null && <a class="btn btn-sm" data-live-key="open" href={r.asked.held.at.href}>{r.asked.held.at.label}<span class="sr-only"> for {r.shown}</span></a>
-              : r.asked.at !== null ? <QuestionActs login={r.login} shown={r.shown} on={r.asked.at}><a class="btn btn-sm" data-live-key={r.asked.at} href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a></QuestionActs>
-              : r.asked.message ? <QuestionActs login={r.login} shown={r.shown} on={null}><a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}#write-text`}>Answer<span class="sr-only"> {r.shown}</span></a></QuestionActs>
+              : r.asked.at !== null ? <QuestionActs login={r.login} shown={r.shown} on={r.asked.at} since={r.asked.since}><a class="btn btn-sm" data-live-key={r.asked.at} href={r.asked.at}>Answer there<span class="sr-only"> {r.shown}, on {r.asked.on}</span></a></QuestionActs>
+              : r.asked.message ? <QuestionActs login={r.login} shown={r.shown} on={null} since={r.asked.since}><a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}#write-text`}>Answer<span class="sr-only"> {r.shown}</span></a></QuestionActs>
               : <a class="btn btn-sm" data-live-key="answer" href={`${accountPath(r.login, "agent")}${r.asked.question !== null && !r.asleep ? "" : "#write-text"}`}>{r.asked.question !== null ? "Answer" : "See what it asked"}<span class="sr-only"> {r.shown}</span></a>}
           </div>
         )}
         {r.question !== undefined && (
           <div class="hl-asked" data-live-key="question">
             <p class="ink-links">Asked you on <a href={r.question.href}>{r.question.title}</a>.</p>
-            <QuestionActs login={r.login} shown={r.shown} on={r.question.href}><a class="btn btn-sm" data-live-key={r.question.href} href={r.question.href}>Answer there<span class="sr-only"> {r.shown}, on {r.question.title}</span></a></QuestionActs>
+            <QuestionActs login={r.login} shown={r.shown} on={r.question.href} since={null}><a class="btn btn-sm" data-live-key={r.question.href} href={r.question.href}>Answer there<span class="sr-only"> {r.shown}, on {r.question.title}</span></a></QuestionActs>
           </div>
         )}
         {waits(r) === "done" && (

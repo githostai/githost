@@ -191,11 +191,11 @@ const asksLine = asksNow ?? (restAsks !== null && restAsks.asked.kind === "menti
 /** The question the viewer may close without answering (githost#886), and the page it's on; undefined where there's none. */
 const closes = (() => {
   const mine = asksNow?.login === viewer ? asksNow : restAsks;
-  return mine === null ? undefined : mine.asked.kind === "message" ? { on: null } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href } : undefined;
+  return mine === null ? undefined : mine.asked.kind === "message" ? { on: null, since: mine.since } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href, since: mine.since } : undefined;
 })();
 const askedOn = closes === undefined ? null : closes.on;
 /** They've just closed it: nothing to answer, though its account hasn't heard yet. */
-const closedNow = closes !== undefined && justClosed(Astro.url, login, closes.on, Date.now());
+const closedNow = closes !== undefined && justClosed(Astro.url, login, closes.on, closes.since, Date.now());
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
 const answers = !closedNow && (asksNow?.login === viewer ? answerAt !== null : state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep));
 // All it asks of the viewer is a key: that's answered on the ask's own page, and never by writing to it.

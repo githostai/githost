@@ -406,14 +406,20 @@ export default async function walk(w: Walk): Promise<void> {
     ["the second", other],
   ] as const) {
     let heard: unknown = null;
+    const took: unknown[] = [];
     for (let i = 0; i < 6 && heard === null; i++) {
       const r = await on.host.mcp.call("githost", "take_delivery", {
         wait: 10,
       });
       if (JSON.stringify(r).includes(`closed your question ${onIssue}`))
         heard = r.structuredContent;
+      took.push(r.structuredContent);
     }
-    check(`Done: ${who} hears`, heard !== null, heard);
+    const inbox = await on.host.mcp.call("githost", "notifications", {});
+    check(`Done: ${who} hears`, heard !== null, {
+      took,
+      inbox: inbox.structuredContent,
+    });
   }
   await says("Done: Home has neither", "/", WAITS, true);
   await says(

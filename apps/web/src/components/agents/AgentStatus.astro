@@ -210,16 +210,16 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {inboxAsk !== undefined && (
       <div class="sr-asked">
         <p class="ink-links">Asked you on <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
-        <QuestionActs login={a.login} shown={shown} on={inboxAsk.href}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>
+        <QuestionActs login={a.login} shown={shown} on={inboxAsk.href} since={null}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>
       </div>
     )}
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
-        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={null}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
+        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={null} since={a.asks.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
           : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
-        {askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
+        {askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
       </div>
     )}
     {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}
