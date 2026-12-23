@@ -121,6 +121,12 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const start = form.getByRole("button", { name: /^Start/ });
   check("Start can be pressed already", await start.isEnabled());
+  const hint = await form.locator("[data-sf-spend]").innerText();
+  check(
+    "the budget says nobody is billed by a way that isn't set up",
+    !hint.includes("bills"),
+    hint,
+  );
   await shots("ways");
 
   await page.goto(`${base}/agents/ines/tide-reader`);
