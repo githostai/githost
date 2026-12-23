@@ -52,7 +52,7 @@ const ran = ended && s.endedAt !== null && state !== "failed" ? span(new Date(s.
       {ended ? (
         <span><span class:list={{ "session-failed": state === "failed" }}>{endedWords(s, renewedBy, viewer)}</span>{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</span>
       ) : (
-        <><StateLabel kind="session" state={refused ? "failed" : state} size="sm" /><span>since <Time at={state === "exhausted" && budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : s.since} /></span></>
+        <><StateLabel kind="session" state={refused ? "failed" : state} label={refused ? "Failed" : undefined} size="sm" /><span>since <Time at={refused && s.refused !== null ? s.refused.at : state === "exhausted" && budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : s.since} /></span></>
       )}
       {ran !== "" && <span>ran {ran}</span>}
       <span>on {ranOn(s, runner ?? null)}{s.overflowed !== null && <>, {overflowWords(s.overflowed, s.place !== "githost")}</>}{beside && ", beside the agent that started it"}</span>
