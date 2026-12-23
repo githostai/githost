@@ -68,6 +68,8 @@ allowing more requests, for anyone but whoever saved the key. Taking requests aw
 
 On the key's page, under **Who has it** (**Who may use it** for a repository's), **Give it to an agent** or **Let an
 agent use it** asks which agent and, if you like, a date its use ends.
+Once you've taken a key from everyone, its page offers **Replace it** first: if the key may have leaked, end it at the
+service it's for and replace it before an agent has it again.
 For a repository's key, the agent must have access to the repository first; the page links to
 [giving it access](access.md). The agent finds the stand-in in its environment by the key's name:
 in the commands it runs from then on if it's working, and otherwise from its next start. A

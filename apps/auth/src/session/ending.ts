@@ -540,6 +540,11 @@ interface EndingFacts {
   readonly wakeAgainAt: number | null;
   /** Its budget is spent. */
   readonly exhausted: boolean;
+  /** Running, and Claude refused its last turn (Session.View.failedTurn); left out or null for no such thing. */
+  readonly failedTurn?:
+    | { readonly cause: Cause; readonly why: string }
+    | null
+    | undefined;
   /** It waits for a place among its owner's agents running at once (Session.View.queued). */
   readonly queued?: boolean | undefined;
   /** Who ended it (or started the session that renewed it), by login; null when none. */
@@ -622,8 +627,8 @@ function refusalInWords(text: string): Cause {
 }
 
 /**
- * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
- * against it). Ended: by its cause. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
+ * Why a session isn't working, or null while it is (starting, running with its last turn answered, or asleep with
+ * nothing against it). Ended: by its cause. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
  * `waitsUntil`, held by its account's limit for the month, which `now` is in, or refused a wake
  * (`wakeRefused`), which githost may be going to try again (`wakeAgainAt`).
  */
@@ -645,6 +650,17 @@ function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
     return ending("budget", null, "", null, false, f.state === "asleep");
   if (f.queued === true && (f.state === "starting" || f.state === "asleep"))
     return ending("no-place", null, "", null, true, f.state === "asleep");
+  // Up, and nothing begins its next turn: as good as asleep for the same cause, in the same words.
+  const failed = f.state === "running" ? (f.failedTurn ?? null) : null;
+  if (failed !== null)
+    return ending(
+      failed.cause,
+      null,
+      failed.why.replace(LAST_TURN, ""),
+      null,
+      false,
+      true,
+    );
   if (f.state !== "asleep") return null;
   if (f.waitsUntil !== null)
     return ending("limit", null, "", f.waitsUntil, true, true);

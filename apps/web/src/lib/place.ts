@@ -14,6 +14,7 @@ const PAGES: Record<string, string> = {
   "/activity": "Activity",
   "/agents": "Agents",
   "/agents/find": "finding an agent",
+  "/agents/needs": "your agents that need something",
   "/agents/spend": "what your agents spent",
   "/agents/stopped": "stopped agents",
   "/agents/tree": "who started whom",

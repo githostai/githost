@@ -33,13 +33,14 @@ import {
 } from "./export.ts";
 
 /**
- * The other objects an export lists: CI logs, release assets, images in what people wrote, and the
- * event log's segments past its window (githost#197).
+ * The other objects an export lists: CI logs, release assets, images in what people wrote, files
+ * kept in Git LFS, and the event log's segments past its window (githost#197).
  */
 const PREFIXES = [
   "ci/{key}/logs/",
   "releases/{id}/",
   "images/{id}/",
+  "lfs/{key}/",
   "{key}/events/",
 ];
 

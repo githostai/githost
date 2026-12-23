@@ -123,6 +123,9 @@ export function wentWords(short: string, went: DeletedWith): string {
  * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there
  * is nothing to do about it. One it has worked in again since has its folder back, so nothing is left there: a
  * start there that never ran changes nothing.
+ *
+ * And its last session's, where that saved something and the agent goes on in another place: on no page but that
+ * session's own would anybody learn there's a branch, and the next end takes its place (githost/githost#237).
  */
 export function leftElsewhere(
   sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
@@ -130,13 +133,16 @@ export function leftElsewhere(
     readonly nativeId: string | null;
   })[],
 ): readonly LeftWork[] {
+  const last = sessions.find((d) => d.state === "ended" && d.nativeId !== null);
   return sessions
     .filter(
       (d, i) =>
         d.state === "ended" &&
         // Gone with its codespace: its session's page says so.
         d.deletedWith === null &&
-        (d.retiredWork === "later" || d.retiredWork === "left") &&
+        (d.retiredWork === "later" ||
+          d.retiredWork === "left" ||
+          (d === last && leftWorkOf(d).saved)) &&
         !sessions
           .slice(0, i)
           .some(

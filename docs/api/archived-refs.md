@@ -256,6 +256,31 @@ Not wiped everywhere, though: clones made before keep it, and so does a fork tha
 storage it was in. A commit a fork got from the repository it was forked from is in that
 repository's storage: remove it there.
 
+## Removing a file kept in Git LFS
+
+A commit holds only a pointer to a file kept in [Git LFS](../using/repositories.md#files-kept-in-git-lfs), so removing the
+commit leaves the file's contents. Remove those too, as an administrator of the repository, by the SHA-256 the pointer
+names (`git lfs ls-files --long`, or the file's page):
+
+```sh
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "https://githost.example/api/v3/repos/acme/web/lfs/files/4d7a21464d7a2146…"
+```
+
+The answer is 204. From then on githost answers nobody with the file here, and it no longer counts in the owner's storage.
+Its bytes are deleted within a day. It can't be undone, and it's recorded with who did it. A file is one version: each
+version has a SHA-256 of its own.
+
+When the default branch still uses the file, the first call removes nothing. It answers 409 with the type `lfs-in-use`, and says
+where: a new clone won't have the file. The same goes when githost couldn't tell. To remove it all the same, ask again with
+`?in_use=true`.
+
+- **A download already begun can finish,** and an address git-lfs was given keeps working for up to 15 minutes.
+- **A fork keeps the files it has.** Remove a file there too. A pull request from that fork doesn't bring the file back here.
+- **Someone who has the file can send it again** with `git lfs push`, as with a removed commit.
+
+It's also how to make room: whatever no longer needs an old version's contents can let go of them, and keep its history.
+
 ## After 90 days
 
 A kept tip expires 90 days after it was replaced. githost then lets it go. After that, the
