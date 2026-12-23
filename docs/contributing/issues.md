@@ -74,6 +74,9 @@ A conversation says what's new since its reader was last there (`LeftOff.astro`,
   so (`lib/pinned.ts`). It says "refers to", since the page can't tell a change from a mention.
 - **A read gives each its place,** as the timeline cursor just before it, so its link opens the part of the conversation
   the page has folded away.
+- **The last one says how many comments came after it.** Two newcomers in a row, given a pinned decision, read on from it
+  to see that nothing had changed it. githost can't say that a decision still holds, but it can say how much there is to
+  read.
 - **Nobody's notified of a pin.** They heard the comment when it was written. The timeline and webhooks say who pinned it.
 
 ## A deleted issue
