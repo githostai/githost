@@ -464,10 +464,11 @@ async function giveRepositories(
 /**
  * Who may say whether this agent starts agents, and on what (PUT /starts): a person who owns it (its person
  * owner, or an owner of its organization, 1), as they like; an agent above it in its chain, never giving more
- * than it has itself (its Account, 1). Never the agent itself, a session's token or a connector. On a full
- * credential, or for a person, the token that manages its organization's agents, for one within it (its home,
- * 1). 403 otherwise. Answers the
- * agent above it whose own holds the change, null for a person.
+ * than it has itself (its Account, 1). That agent may do it in a session, which is where a lead works: the
+ * switch makes no credential that would outlive the session, and a session may already make an agent that
+ * starts others (githost#892). Never the agent itself or a connector. On a full credential, or for a person,
+ * the token that manages its organization's agents, for one within it (its home, 1). 403 otherwise. Answers
+ * the agent above it whose own holds the change, null for a person.
  */
 async function requireStartsSetter(
   access: Account.ContextAccess,
@@ -475,13 +476,13 @@ async function requireStartsSetter(
   const { entity, sql } = access.context;
   if (entity.type !== "Bot") throw notAnAgent();
   const principal = AccountOps.principalOf(access);
-  AccountOps.requireNotSession(access);
   if (principal === undefined || principal.id === entity.accountId)
     throw forbidden("An agent never turns its own switch");
   const refused = forbidden(
     "Only its owner, an owner of its organization or an agent above it says whether it may start agents",
   );
   if (principal.kind === "user") {
+    AccountOps.requireNotSession(access);
     const within = AccountOps.agentsTokenOf(access, entity.ownerId);
     if (within === undefined) AccountOps.requireFullCredential(access);
     if (within === undefined && AccountOps.isPersonOwner(access)) return null;
