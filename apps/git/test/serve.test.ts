@@ -402,7 +402,11 @@ describe("git-lfs", () => {
     expect(asked.charged).toEqual([]);
     expect(await send("batch", upload(OID))).toBe(200);
     expect(asked.charged).toHaveLength(1);
+    // Past the bucket it's held for the bucket's period, then refused: git-lfs wouldn't wait by itself.
+    expect(asked.waits).toEqual([]);
     expect(await send("verify", verify)).toBe(429);
+    expect(asked.waits).toEqual([5000, 5000]);
+    expect(asked.credential).toHaveLength(5);
   });
 
   it("says every refusal in JSON, which is all that git-lfs prints", async () => {

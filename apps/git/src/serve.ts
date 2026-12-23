@@ -661,6 +661,9 @@ function seal(caller: Caller): string | null {
   return caller.kind === "credential" ? caller.seal : null;
 }
 
+/** How often a request past its credential's limit is held and asked about again, over the limit's period. */
+const HOLDS = 2;
+
 /**
  * Who's asking. No credential: a signed-out caller, charged to its IP. A credential with a seal
  * cached: that seal. Otherwise the credential hasn't verified, so it's charged to the IP before
@@ -674,7 +677,8 @@ export async function identify(
   start: boolean,
   /**
    * False for a request that only finishes one already counted (git-lfs's word that a file arrived): on
-   * a cached seal it's held to the credential's own bucket, and spends none of the account's hour.
+   * a cached seal it's held to the credential's own bucket, waiting its turn there, and spends none of the
+   * account's hour.
    */
   counted = true,
 ): Promise<Caller | Limited | Response> {
@@ -724,10 +728,15 @@ export async function identify(
       : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
   }
   const cached = await deps.cachedSeal(credential);
-  if (cached !== undefined && !counted)
-    return (await deps.admitCredential(credential))
-      ? { kind: "credential", credential, seal: cached, cached: true }
-      : limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
+  if (cached !== undefined && !counted) {
+    // git-lfs asks a refused one again at once, three times, and then fails the file: many small files, sent
+    // fast, would stop their own push. So it's held for the limit's period rather than refused.
+    for (let held = 0; !(await deps.admitCredential(credential)); held++) {
+      if (held === HOLDS) return limited(CREDENTIAL_PERIOD_S, CREDENTIAL_SPENT);
+      await deps.wait((CREDENTIAL_PERIOD_S * 1000) / HOLDS);
+    }
+    return { kind: "credential", credential, seal: cached, cached: true };
+  }
   if (cached !== undefined) {
     const charged = await deps.chargeSeal(credential, cached, rid);
     if ("charged" in charged)

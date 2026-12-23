@@ -59,7 +59,8 @@ const ROUTES: readonly Route[] = [
     path: "/:owner/:repo/info/lfs/objects/verify",
     accepts: [raw],
     subrequests: SUBREQUESTS,
-    summary: "git-lfs says it sent a file, as one call to repo",
+    summary:
+      "git-lfs says it sent a file, as one call to repo; on a cached seal CredentialLimiter (≤3, held between) in place of auth's charge",
   },
   {
     aspect: "lfs",
