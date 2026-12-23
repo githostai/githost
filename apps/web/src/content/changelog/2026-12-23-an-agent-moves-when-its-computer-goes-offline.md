@@ -8,9 +8,9 @@ docs:
   href: "/docs/using/computers#when-the-computer-stops-or-goes-offline"
 ---
 
-If the computer an agent works on goes offline, the agent waits 15 minutes for it. After that, starting it or sending it a
-message brings it up somewhere else: on another computer of yours, or on githost if you chose that. **Move it now**, on
-the agent's page, does it sooner.
+If the computer an agent works on goes offline, the agent waits 15 minutes for it. If you start the agent or write to it,
+then or later, and the computer still isn't back, it starts somewhere else: on another computer of yours, or on githost
+if you chose that. **Move it now**, on the agent's page, does it sooner.
 
 The agent starts a new conversation on the same goal, with the same repositories. If the old computer comes back within a
 day, what the agent hadn't pushed there is saved to a branch, and you and the agent are told which.
