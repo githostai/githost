@@ -11,11 +11,6 @@ import type { Services } from "../services/request";
 import { viewerRef } from "./read";
 import { agentNamed, onAccount } from "./sessions";
 
-/** The viewer's agents that were at work on a computer, the latest first; none from an auth still on the version before (githost#916). */
-export const usesOf = (m: {
-  readonly used?: readonly Machine.Use[] | undefined;
-}): readonly Machine.Use[] => m.used ?? [];
-
 /** One of the viewer's computers by its id, or null when they have none by it. */
 export async function readMachine(
   s: Services,

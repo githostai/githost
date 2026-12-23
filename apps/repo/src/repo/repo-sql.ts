@@ -8,6 +8,7 @@ import migration0005 from "../../migrations/repo/0005-epoch-base.sql";
 import migration0006 from "../../migrations/repo/0006-archived-at.sql";
 import migration0007 from "../../migrations/repo/0007-stored-total.sql";
 import migration0008 from "../../migrations/repo/0008-past-owners.sql";
+import migration0009 from "../../migrations/repo/0009-made-by.sql";
 import topics0001 from "../../migrations/repo-topics/0001-topics.sql";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -23,6 +24,7 @@ const repoMigrations: readonly Migration[] = [
   { aspect: "repo", version: 6, name: "archived-at", sql: migration0006 },
   { aspect: "repo", version: 7, name: "stored-total", sql: migration0007 },
   { aspect: "repo", version: 8, name: "past-owners", sql: migration0008 },
+  { aspect: "repo", version: 9, name: "made-by", sql: migration0009 },
   // Its own aspect, starting at 1, so it waits on no other change to the repo aspect's numbers.
   { aspect: "repo-topics", version: 1, name: "topics", sql: topics0001 },
 ];
@@ -51,13 +53,14 @@ type RepoRow = {
   readonly archivedAt: number | null;
   readonly wikiOf: number | null;
   readonly wikiId: number | null;
+  readonly madeBy: number | null;
 };
 
 const COLUMNS =
   "repo_id AS repoId, owner_id AS ownerId, tenant_id AS tenantId, name, description, homepage, topics, " +
   "visibility, default_branch AS defaultBranch, state, generation, epoch_base AS epochBase, parent_id AS parentId, settings, " +
   "version, created_at AS createdAt, updated_at AS updatedAt, pushed_at AS pushedAt, " +
-  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId";
+  "archived_at AS archivedAt, wiki_of AS wikiOf, wiki_id AS wikiId, made_by AS madeBy";
 
 const DEFAULT_SETTINGS: Repo.Settings = {
   hasIssues: true,
@@ -111,6 +114,7 @@ function fromRepoRow(row: RepoRow): Repo.Val {
     archivedAt: row.archivedAt,
     wikiOf: row.wikiOf,
     wikiId: row.wikiId,
+    madeBy: row.madeBy,
   };
 }
 
@@ -139,6 +143,8 @@ type RepoInsert = Repo.Def & {
   readonly description?: string | null | undefined;
   readonly homepage?: string | null | undefined;
   readonly parentId?: number | null | undefined;
+  /** The agent that makes it; null or absent for a person. */
+  readonly madeBy?: number | null | undefined;
   readonly settings?: Partial<Repo.Settings> | undefined;
   /** A wiki's parent (wiki/wiki.ts): absent for any other repository. */
   readonly wikiOf?: number | null | undefined;
@@ -147,8 +153,8 @@ type RepoInsert = Repo.Def & {
 function insertRepo(sql: SqlStorage, r: RepoInsert, now: number): Repo.Val {
   sql.exec(
     "INSERT INTO repo (repo_id, owner_id, tenant_id, name, description, homepage, visibility, " +
-      "default_branch, state, generation, parent_id, settings, version, created_at, updated_at, wiki_of) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', 0, ?, ?, 1, ?, ?, ?)",
+      "default_branch, state, generation, parent_id, settings, version, created_at, updated_at, wiki_of, made_by) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', 0, ?, ?, 1, ?, ?, ?, ?)",
     r.repoId,
     r.ownerId,
     r.tenantId,
@@ -162,6 +168,7 @@ function insertRepo(sql: SqlStorage, r: RepoInsert, now: number): Repo.Val {
     now,
     now,
     r.wikiOf ?? null,
+    r.madeBy ?? null,
   );
   const made = selectRepo(sql);
   if (made === undefined) throw new Error("repo row missing after insert");
