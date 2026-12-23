@@ -323,7 +323,8 @@ people would mind seeing twice should carry one too. A comment held for a pendin
   stored just before it writes and shows both the same way (`staleLine`): a tab left open for hours is caught, and only a
   change in the moment between that read and the write can slip past.
 - **Focus the outcome** when the page comes back: `Flash focus`, or `data-focus-on-load` on the line that says it, where
-  the page has one (an answered goal's "You called it done").
+  the page has one (an answered goal's "You called it done"). When the address names a section and the outcome is
+  inside it but out of sight, the page scrolls to the outcome.
 
 ### Presses that take a while
 
