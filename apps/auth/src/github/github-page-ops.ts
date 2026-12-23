@@ -27,6 +27,10 @@ const PAUSE_MS = 60_000;
 const SPENT_MS = 5 * 60_000;
 /** An answer that says the ID and secret are wrong: nothing to ask again soon. */
 const REFUSED_MS = 60 * 60_000;
+/** The longest one answer of GitHub's stops it, whatever that says: its hour is over by then. */
+const MAX_STOP_MS = 2 * 60 * 60_000;
+/** What GitHub answers an app in an hour. Fewer, and it isn't counting these as the app's. */
+const HOURLY = 5_000;
 const WAIT_MS = 30_000;
 /** What a copy reads of GitHub's headers. */
 const KEPT = [
@@ -144,7 +148,14 @@ async function readPage(
   }
   const answer = await ask(page, authorization);
   const now = Date.now();
-  const until = await stopUntil(answer, now);
+  const says = await stopUntil(answer, now);
+  const until =
+    says === undefined ? undefined : Math.min(says, now + MAX_STOP_MS);
+  const hourly = numberIn(answer.headers, "x-ratelimit-limit");
+  if (hourly !== undefined && hourly < HOURLY)
+    console.error(
+      `github: GitHub answers the sign-in app ${String(hourly)} requests an hour, not ${String(HOURLY)}`,
+    );
   if (until !== undefined) await app.close("GithubAppLimiter", until);
   if (answer.status === 401)
     console.error(

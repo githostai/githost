@@ -190,6 +190,32 @@ describe("asking GitHub as the app", () => {
     error.mockRestore();
   });
 
+  it("stops for two hours at most, whatever GitHub says", async () => {
+    for (const headers of [
+      { "retry-after": "99999999" },
+      { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "99999999999" },
+    ]) {
+      test += 1000;
+      answer = () => new Response("", { status: 403, headers });
+      expect(secondsOf(await ask())).toBe(7200);
+      expect(await stoppedFor(OMAR)).toBeLessThanOrEqual(7200);
+    }
+  });
+
+  it("logs when GitHub doesn't count them as an app's", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const says = (limit: string) => () =>
+      Response.json([], { headers: { "x-ratelimit-limit": limit } });
+    answer = says("5000");
+    await ask();
+    expect(error).not.toHaveBeenCalled();
+    answer = says("60");
+    await ask();
+    expect(error).toHaveBeenCalledOnce();
+    expect(String(error.mock.calls[0])).toContain("60 requests an hour");
+    error.mockRestore();
+  });
+
   it("goes on for the others where one repository isn't shown", async () => {
     for (const status of [301, 403, 404, 410, 451, 500]) {
       answer = () => new Response("{}", { status });
