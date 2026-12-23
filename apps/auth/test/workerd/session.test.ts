@@ -2191,9 +2191,9 @@ describe("starting", () => {
     expect(await lostSaid()).toMatchObject({ computer: "laptop" });
     const owed = await inAccount(AGENT, (c) =>
       c.sql
-        .exec("SELECT payload FROM actor_queue")
+        .exec<{ payload: string }>("SELECT payload FROM actor_queue")
         .toArray()
-        .map((r) => String(r["payload"])),
+        .map((r) => r.payload),
     );
     expect(owed.filter((p) => p.includes("stopped with it"))).toEqual([]);
     expect(await wakeCheck({ authors: [ACCOUNTS.person] })).toEqual({
