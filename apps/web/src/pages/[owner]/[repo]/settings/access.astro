@@ -146,6 +146,8 @@ const teams = view.teams;
 // The add-a-team menu: the org's first 100 teams as suggestions; past them, any team's name typed.
 // Teams are an org's: a person's repository has none to add.
 const ownsOrg = manage && view.orgOwner;
+/** Whether an agent of the owner's is the viewer's own to take a role on every repository from. */
+const ownsAll = ownsOrg || (org === null && Astro.locals.me?.name === owner);
 const orgTeams = view.orgTeams ?? [];
 const orgTeamsMore = view.orgTeamsMore;
 const links = role === undefined ? { previous: undefined, next: undefined } : keyLinks(Astro.url, at, groups[0]?.next ?? null);
@@ -348,7 +350,7 @@ const FEW = 10;
                         <Confirm id="remove" title={every ? `Remove ${c.login} from ${name} only?` : `Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={every ? "Remove from this repository" : `Remove ${c.login}`} cancel={back}>
                           {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
                           {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike.${isPublic ? " Like anyone, they can still read it, since it's public." : ""}${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team or the organization stays${isPublic ? ", and anyone can read a public repository" : ""}.`}
-                          {every && <> {c.login} keeps its role on every other repository of {owner}'s, and on any made later. <a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}
+                          {every && <> {c.login} keeps its role on every other repository of {owner}'s, and on any made later. {ownsAll ? <a href={`${accountPath(c.login, "Bot")}?confirm=take-all#take-all`}>Take that role away everywhere…</a> : <><a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}</>}
                           <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                           <input slot="fields" type="hidden" name="login" value={c.login} />
                         </Confirm>

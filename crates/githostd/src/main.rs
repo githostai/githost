@@ -661,6 +661,8 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
     );
     let mut c = std::process::Command::new(exe);
     c.args(std::env::args_os().skip(1));
+    // The terminal's, not this one's longer one: the next version tells the person what to type there too.
+    c.env("PATH", githostd::claude_code::terminals_path());
     #[cfg(unix)]
     let e = {
         use std::os::unix::process::CommandExt;
@@ -811,12 +813,14 @@ fn join(
     let mut left = Vec::new();
     if !trust {
         left.push(format!(
-            "run `githost-runner trust`, or `claude` once in {} and accept its trust prompt (you joined with --no-trust)",
+            "run {}, or `claude` once in {} and accept its trust prompt (you joined with --no-trust)",
+            config::command(home, "trust"),
             cfg.root(home).display()
         ));
     } else if let Err(e) = githostd::trust::trust_root(&cfg.root(home)) {
         left.push(format!(
-            "Claude Code has to trust the agents' folder, which didn't work ({e}): run `githost-runner trust` once that's put right"
+            "Claude Code has to trust the agents' folder, which didn't work ({e}): run {} once that's put right",
+            config::command(home, "trust")
         ));
     }
     let checked = ready.is_ok();

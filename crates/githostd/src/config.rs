@@ -393,7 +393,7 @@ pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
 pub fn command(home: &Path, cmd: &str) -> String {
     let meant = chosen(None, &crate::util::here(), false);
     let said = command_given(home, cmd, &meant);
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = crate::claude_code::terminals_path();
     match std::env::home_dir().filter(|person| only_by_path(person, &path)) {
         Some(_) => said.replacen("githost-runner", "~/.local/bin/githost-runner", 1),
         None => said,

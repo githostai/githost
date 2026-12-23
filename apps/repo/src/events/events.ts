@@ -243,7 +243,7 @@ interface EventDef {
   readonly said?: CrossRefsPort.Said | undefined;
 }
 
-/** Whose act an event was, for what it sets off: a workflow, a register.ts's hooks. */
+/** Whose act an event was, for what it sets off: a workflow, a repository's mods. */
 interface EventBy {
   /** The act's row (acts.ts): Acts.NOBODY for work done for no one. */
   readonly act: Acts.Id;
@@ -256,7 +256,7 @@ interface EventBy {
   readonly facts?: boolean | undefined;
   /**
    * A push's: every path it changed between its old tip and its new one, when its writer knows them
-   * all, so a register.ts's hook on other paths is never queued. Undefined: unknown. Never a
+   * all, so a mod's hook on other paths is never queued. Undefined: unknown. Never a
    * branch's own work alone (Refs.Changed of a branch that merged the default one leaves out what
    * that brought in).
    */
@@ -264,7 +264,7 @@ interface EventBy {
 }
 
 /**
- * Whose act an event was, as they stood when they did it, for register.ts's hooks: `writer`, someone
+ * Whose act an event was, as they stood when they did it, for the mods: `writer`, someone
  * who could write here; `stranger`, someone who couldn't, whom a hook hears only when it says so;
  * `mod`, a hook's own, which sets none off; `limited`, a writer whose credential couldn't push (a
  * token, job or grant without contents:write), heard as a writer's act but never starting an agent.
