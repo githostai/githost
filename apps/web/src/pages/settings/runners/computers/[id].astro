@@ -56,11 +56,11 @@ const seen = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(
 const ownerOf = (login: string): string => login.slice(0, login.indexOf("/"));
 /** Whose log an ended agent's doings are in: the reader's own, or that of an organization they own, which alone they can open. */
 const orgs = seen.some((u) => u.ended !== null && u.by !== null && ownerOf(u.by) !== me.name) ? await myOrgs(services) : [];
-const logOf = (login: string): string | undefined => {
+const logOf = (login: string): { readonly name: string; readonly href: string } | undefined => {
   const owner = ownerOf(login);
   const by = `?${new URLSearchParams({ by: login })}`;
-  if (owner === me.name) return settingsPath("security-log") + by;
-  return orgs.some((o) => o.org === owner && o.role === "owner") ? `${orgSettingsPath(owner)}/audit-log${by}` : undefined;
+  if (owner === me.name) return { name: "Security log", href: settingsPath("security-log") + by };
+  return orgs.some((o) => o.org === owner && o.role === "owner") ? { name: "Audit log", href: `${orgSettingsPath(owner)}/audit-log${by}` } : undefined;
 };
 const used = seen.map((u) => ({ ...u, log: u.ended === null || u.by === null ? undefined : logOf(u.by) }));
 /** Those whose tokens may still work. */

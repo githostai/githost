@@ -88,10 +88,14 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("both-revoked");
   await main
-    .getByRole("link", { name: "See what it did (harbor/release-notes-old)" })
+    .getByRole("link", { name: "Audit log (harbor/release-notes-old)" })
     .click();
   await page.waitForURL(
     /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old/,
+  );
+  await says(
+    "the log shows that agent alone, and the way back to everything",
+    /harbor\/release-notes-old did.*Show everything/,
   );
   await four("what-it-did");
 

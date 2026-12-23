@@ -2,7 +2,9 @@
 /**
  * The agents that were at work on one of your computers, the latest first, each with when it last was, and ways to
  * revoke it and to its tokens: what to do when the computer isn't yours. One that's revoked or retired says so instead,
- * so whoever comes back sees what's done, and leads to what it did. Past FIRST the rest open.
+ * so whoever comes back sees what's done, and leads to its entries
+ * in the log. That log has who was let in, roles, keys and rules, and no pushes, so the button names the log and never
+ * promises all it did. Past FIRST the rest open.
  *
  * @example <MachineAgents name="mona's laptop" used={[{ at: 1765400000000, by: "ada/builder-1", ended: null, log: undefined }]} />
  */
@@ -16,7 +18,7 @@ interface Props {
   /** The computer's name. */
   name: string;
   /** Each agent's `owner/name`, null for one that's gone, and how its access ended, null while it hasn't. */
-  used: readonly { readonly at: number; readonly by: string | null; readonly ended: "revoked" | "retired" | null; /** The log of what it did, where the reader can open it. */ readonly log: string | undefined }[];
+  used: readonly { readonly at: number; readonly by: string | null; readonly ended: "revoked" | "retired" | null; /** Its entries in the audit log or the reader's Security log, where they can open it. */ readonly log: { readonly name: string; readonly href: string } | undefined }[];
 }
 const { name, used } = Astro.props;
 const FIRST = 20;
@@ -32,7 +34,7 @@ const parts = [{ rows: used.slice(0, FIRST), label: `Agents used on ${name}`, op
           {u.ended !== null ? (
             <span class="ma-acts">
               <Label size="sm">{u.ended === "revoked" ? "Revoked" : "Retired"}</Label>
-              {u.log !== undefined && <Button size="sm" href={u.log} aria-label={`See what it did (${String(u.by)})`}>See what it did</Button>}
+              {u.log !== undefined && <Button size="sm" href={u.log.href} aria-label={`${u.log.name} (${String(u.by)})`}>{u.log.name}</Button>}
             </span>
           ) : u.by !== null && (
             <span class="ma-acts">
