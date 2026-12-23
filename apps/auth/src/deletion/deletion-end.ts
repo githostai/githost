@@ -186,8 +186,14 @@ async function repositories(
         console.error(`deletion: r${String(repoId)} isn't ${entity.login}'s`);
         return false;
       } catch (error) {
-        // One whose making never finished, or that's gone: whoever lists it lets go of it.
-        if (error instanceof HttpError && error.status === 404) return true;
+        // One whose making never finished, or that's gone: the directory lets go of it. Nothing takes one
+        // that's gone off its Tenant's list, so that's heard of.
+        if (
+          listed.length > 0 &&
+          error instanceof HttpError &&
+          error.status === 404
+        )
+          return true;
         console.error(`deletion: r${String(repoId)} didn't answer`, error);
         return false;
       }

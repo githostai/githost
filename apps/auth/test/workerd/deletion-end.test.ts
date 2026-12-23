@@ -252,6 +252,15 @@ describe("its repositories", () => {
     expect(await progress()).toMatchObject({ doneAt: OVER + HOUR });
   });
 
+  it("are heard of when its Tenant goes on listing one that's gone", async () => {
+    ids = [987_002];
+    await repoAnswers(987_002, 404);
+    await tenantLists(ids);
+    await step();
+    expect(await progress()).toMatchObject({ doneAt: null });
+    expect(await queued()).toMatchObject([{ failing: true }]);
+  });
+
   it("look again when the Tenant can't answer, and never take that for none", async () => {
     await answers(
       env.TenantDomain,
