@@ -69,7 +69,7 @@ import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
@@ -1228,7 +1228,7 @@ const haltRunner = live === undefined ? null : (() => {
       {events.length > 0 && (
         <section aria-labelledby="act-h" class="pf-sec">
           <div class="pf-head"><h2 id="act-h">Latest activity</h2><a class="pf-more" href={tabPath("activity")}>All activity</a></div>
-          <ActivityFeed client:visible live initial={[...events.slice(-10)]} cursor={tail} src={feedTail} agent={login} label={`${name}'s latest events, newest first`} />
+          <ActivityFeed zone={currentZone()} client:visible live initial={[...events.slice(-10)]} cursor={tail} src={feedTail} agent={login} label={`${name}'s latest events, newest first`} />
         </section>
       )}
       {tokens !== null && (
@@ -1338,7 +1338,7 @@ const haltRunner = live === undefined ? null : (() => {
         {events.length === 0 ? (
           activityOlder !== undefined ? <Blankslate icon="pulse" title="Nothing here you can see">None of {who}'s acts on this page are in a repository you can read. Older ones may be.</Blankslate> : <Blankslate icon="pulse" title="No activity yet">{who} hasn't pushed, reviewed or commented in a repository you can see.</Blankslate>
         ) : (
-          <ActivityFeed client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
+          <ActivityFeed zone={currentZone()} client:visible live={at === null} initial={[...events]} cursor={tail} src={feedTail} agent={login} label={`${name}'s events, newest first`} />
         )}
       </Pagination>
     </section>
