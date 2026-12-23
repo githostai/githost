@@ -40,7 +40,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(nine);
 
   await four("search-name", "/search?q=box-trial-9");
-  await four("search-part", "/search?q=trial");
+  await four("search-part", "/search?q=box");
   check(
     "Search: a few, and the way to the rest",
     (await names.count()) === 3,
@@ -89,7 +89,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   await four("agents", "/agents");
   await four("tree", "/agents/tree");
-  await four("find", "/agents/find?name=trial");
+  await four("find", "/agents/find?name=box");
   await four("find-none", "/agents/find?name=zzz");
   await four("find-start", "/agents/find");
 }

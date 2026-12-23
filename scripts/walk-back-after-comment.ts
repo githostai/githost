@@ -22,7 +22,10 @@ export default async function walk(w: Walk): Promise<void> {
   /** Leaves by the page's own link to Agents, as a person does: Chrome then keeps the page as it was left. */
   const follow = async (): Promise<void> => {
     await page.evaluate("window.__left = true");
-    await page.locator('a[href="/agents"]').first().evaluate("a => a.click()");
+    // Once this script has its answer: the page it runs in is about to go.
+    await page.evaluate(
+      `void setTimeout(() => document.querySelector('a[href="/agents"]').click(), 0)`,
+    );
     await page.waitForURL(`${base}/agents`);
   };
   const kept = (): Promise<boolean> =>

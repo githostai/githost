@@ -91,12 +91,14 @@ const tabs = [
     </Menu>}
   </PageHeader>
   <div class="ags">
-    <FindAgent />
-    {!isAgent && (orgs.length > 0 || admin) && <ListState label="Whose agents" items={tabs} />}
-    {!shut && <ListState label="Which agents" items={[
-      { label: "All", href: here({}), current: true },
-      { label: "Not running", href: org !== null ? `/agents/stopped?org=${encodeURIComponent(org.org)}` : whose.kind === "own" ? "/agents/stopped?mine=1" : "/agents/stopped" },
-    ]} />}
+    <div class="ags-which">
+      <FindAgent />
+      {!isAgent && (orgs.length > 0 || admin) && <ListState label="Whose agents" items={tabs} />}
+      {!shut && <ListState label="Which agents" items={[
+        { label: "All", href: here({}), current: true },
+        { label: "Not running", href: org !== null ? `/agents/stopped?org=${encodeURIComponent(org.org)}` : whose.kind === "own" ? "/agents/stopped?mine=1" : "/agents/stopped" },
+      ]} />}
+    </div>
     {shut ? (
       <Blankslate icon="cpu" title="The agents you started can't be listed here" level={2}>Your access doesn't reach this list. <a href="/agents/tree">Who started whom</a> shows the agents you've started.</Blankslate>
     ) : (
@@ -108,6 +110,7 @@ const tabs = [
 </Layout>
 <style>
   .ags { display: flex; flex-direction: column; gap: var(--gap-section); }
+  .ags-which { display: flex; flex-direction: column; gap: var(--gap-rows); }
   /* On the title's baseline, and tall enough to tap. */
   .ags-tree { display: inline-block; padding-block: var(--space-pair); font-size: var(--text-sm); }
 </style>

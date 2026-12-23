@@ -50,7 +50,8 @@ function world({ sources = [], refuse, viewer = INES }: World) {
   );
   const asked: string[] = [];
   let calls = 0;
-  const s = {
+  // Only what this read takes of a request's services.
+  const s: Partial<Record<keyof Services, unknown>> = {
     viewerId: viewer,
     budget: {
       spend: () => {
@@ -97,12 +98,7 @@ function world({ sources = [], refuse, viewer = INES }: World) {
     asked,
     calls: () => calls,
     find: async (text: string) => {
-      // Only what this read takes of a request's services.
-      const found = await findAgents(
-        s as Partial<Services> as Services,
-        text,
-        "ines",
-      );
+      const found = await findAgents(s as Services, text, "ines");
       return {
         logins: found.agents.map((a) => a.agent.login),
         also: found.also,

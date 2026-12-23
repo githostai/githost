@@ -34,7 +34,7 @@ import { withIssuesRead, type Spoke } from "./spoke-words";
 import { goalsRead } from "./tree";
 
 /** The most a page lists. */
-export const MOST_FOUND = 30;
+export const MOST_FOUND = 50;
 
 /** What was typed, as a name: lower case, `box trial 9` as `box-trial-9`; undefined where no agent could have it in its name. */
 export function nameTyped(text: string): string | undefined {

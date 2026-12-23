@@ -140,7 +140,7 @@ const scopeLinks = [...(type === "issues" ? [] : [{ label: "involving you", href
 const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : type === "wikis" ? asWikis.ignored : moved === null && !codeLike ? asRepos.ignored : [];
 ---
 <Layout title={q ? `${q} · Search` : "Search"} barTitle="Search">
-  <PageHeader title="Search" description="Repositories you can read, their wikis' pages, and the issues and pull requests that involve you, or every one you can read under a repo:, user: or org:. Code and commits are searched on each repository's page." />
+  <PageHeader title="Search" description="Repositories you can read, agents by name, wiki pages, and the issues and pull requests that involve you, or every one you can read under a repo:, user: or org:. Code and commits are searched on each repository's page." />
   <SearchView
     kinds={KINDS}
     type={type}
@@ -157,8 +157,8 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     issues={issues}
     error={error}
     scopeLinks={scopeLinks}
-    label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories"}
-    start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page." } : { title: "Find a repository", text: "Type part of its name, its owner's name or a word from its description." }}
+    label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories and agents"}
+    start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page." } : { title: "Find a repository or an agent", text: "Type part of its name. A repository is found by its owner's name or a word from its description too." }}
   >
     {(agents.agents.length > 0 || agents.also.length > 0) && (
       <section slot="first" class="se-agents" aria-labelledby="agents-h">
