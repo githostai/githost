@@ -460,7 +460,7 @@ void test("none is said to be stuck only when all of them were counted and heard
   );
   assert.equal(
     say(needs([group("recent", 3, silent)]), null, waiting([])),
-    "3 agents just stopped getting messages.|None of the others is stuck.",
+    "3 agents just stopped getting messages.|Nothing else is stuck.",
   );
 });
 
@@ -656,7 +656,7 @@ void test("one that waits for the reader leads, and none is said to be free of i
     say(needs([]), null, waiting(names, over));
   assert.equal(
     says(["scout"]),
-    "scout is waiting for you.|None of the others is stuck.",
+    "scout is waiting for you.|Nothing else is stuck.",
   );
   assert.equal(
     says(["scout"], { others: false }),
@@ -670,10 +670,7 @@ void test("one that waits for the reader leads, and none is said to be free of i
     says(["scout", "tide"], { yours: false, others: false }),
     "2 agents are waiting for you.|",
   );
-  assert.equal(
-    says(["scout"], { whole: false }),
-    "scout is waiting for you.|None of the others counted here is stuck.",
-  );
+  assert.equal(says(["scout"], { whole: false }), "scout is waiting for you.|");
   assert.equal(
     say(needs([group("budget", 2)]), null, waiting(["scout"])),
     "2 agents are out of budget.|scout is waiting for you.",
@@ -689,6 +686,38 @@ void test("one that waits for the reader leads, and none is said to be free of i
     "At least 2 things are waiting for you.|",
   );
   assert.equal(says([null], mixed), "One thing is waiting for you.|");
+});
+
+void test("what's ready to try is said beside who waits, and then nothing of the rest (githost#157)", () => {
+  const says = (names: (string | null)[], tries: number, over = {}) => {
+    const a = answerOf({
+      needs: needs([]),
+      spend: spend(WEEK, 2),
+      troubles: [],
+      anyAgents: true,
+      tries,
+      ...waiting(names, over),
+    });
+    assert.ok(`${a.lead} ${a.rest}`.includes(a.tries));
+    return `${a.lead}|${a.rest}`;
+  };
+  const mixed = { agents: false, yours: false, whole: false };
+  assert.equal(
+    says(["scout", "nora", null], 1, mixed),
+    "At least 3 things are waiting for you, and 1 is ready to try.|",
+  );
+  assert.equal(
+    says(["scout"], 2),
+    "scout is waiting for you, and 2 things are ready to try.|",
+  );
+  assert.equal(
+    says([], 1),
+    "None of your agents is stuck.|1 thing is ready to try.",
+  );
+  assert.equal(
+    say(needs([group("budget", 2)]), null, { ...waiting([]), tries: 3 }),
+    "2 agents are out of budget.|3 things are ready to try.",
+  );
 });
 
 void test("a sign-in saved for Remote Control is the reader's own to save again, and only for their own agent", () => {

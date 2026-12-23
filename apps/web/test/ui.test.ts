@@ -558,10 +558,18 @@ void describe("server rendering", () => {
     );
     // The opening line counts what the list holds, not the agents alone.
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
+    assert.match(html, /href="#waiting-h"[^>]*>2 things are waiting for you</);
+    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
     assert.match(
       html,
-      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1 is ready to try<\/a><a[^>]*href="#try-beside-h"/,
     );
+    const week = await (
+      await fetch(`${base}/?since=week`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(week, /In the last 7 days, 2 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
