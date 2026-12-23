@@ -57,8 +57,8 @@ export const nowhereToRun = (h: Places): boolean =>
 /**
  * The ways open to the viewer, the likeliest first: most people have a Claude plan and no API key, and a plan works
  * only where they sign in themselves. A codespace goes before their own computer: nothing has to be installed, and it can
- * be made from a phone. Null where the agent has somewhere to run already, where githost can't tell, or
- * where the viewer can't set one up. A plan's own token kept on githost is for site administrators, so it isn't offered.
+ * be made from a phone. Null where the agent has somewhere to run already, or where githost can't tell; none where only
+ * an owner of its organization can set one up, whom the page then names. A plan's own token kept on githost is for site administrators, so it isn't offered.
  */
 export function waysFor(
   h: Places & {
@@ -72,8 +72,8 @@ export function waysFor(
   },
 ): readonly Way[] | null {
   const { owner, claude, maySet } = h;
-  if (claude === null || !(owner.mine || maySet) || !nowhereToRun(h))
-    return null;
+  if (claude === null || !nowhereToRun(h)) return null;
+  if (!owner.mine && !maySet) return owner.org ? [] : null;
   const org = `/orgs/${encodeURIComponent(owner.login)}/settings`;
   const computer: Way = owner.org
     ? {
