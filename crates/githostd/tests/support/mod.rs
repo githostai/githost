@@ -124,6 +124,8 @@ pub struct State {
     pub mcp_url: Option<String>,
     /// What an agent's containers saved (`/disk`), each object with its version.
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
+    /// The pieces of each object being stored in several, by its name.
+    pub pieces: BTreeMap<String, BTreeMap<usize, Vec<u8>>>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
     /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
@@ -875,6 +877,32 @@ fn handle(
         };
         let (m, cv) = &**st;
         let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+        // One stored in pieces: `<name>/uploads`, then `/<upload>/<n>` for each, then `/<upload>/complete`.
+        if let Some((name, rest)) = name.split_once("/uploads") {
+            let (status, said) = match (method.as_str(), rest.rsplit('/').next().unwrap_or("")) {
+                ("POST", "") => {
+                    g.pieces.insert(name.to_string(), BTreeMap::new());
+                    (201, serde_json::json!({ "uploadId": "u1" }))
+                }
+                ("PUT", n) => {
+                    let of = g.pieces.entry(name.to_string()).or_default();
+                    of.insert(n.parse().unwrap(), body);
+                    (200, serde_json::json!({ "etag": n }))
+                }
+                ("POST", _) => {
+                    let whole = g.pieces.remove(name).unwrap_or_default();
+                    let whole: Vec<u8> = whole.into_values().flatten().collect();
+                    g.disk.insert(name.to_string(), (whole, 1));
+                    (200, serde_json::json!({}))
+                }
+                _ => {
+                    g.pieces.remove(name);
+                    (200, serde_json::json!({}))
+                }
+            };
+            drop(g);
+            return json(rq, status, said);
+        }
         let version = g.disk.get(name).map(|(_, v)| *v);
         match method.as_str() {
             "GET" if name.is_empty() => {

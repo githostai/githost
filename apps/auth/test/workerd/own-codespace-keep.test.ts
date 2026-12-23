@@ -533,7 +533,7 @@ describe("keeping its work once its person's access ended", () => {
           "org",
           "codespace-save:" + ref + ":failed" + because,
         )),
-      ].map((n) => String(n?.title));
+      ].map((n) => n.title);
     await say("parts");
     expect(await told("")).toEqual([]);
     expect((await read())?.save?.failed ?? null).toBeNull();

@@ -8233,8 +8233,11 @@ impl Runner {
                     .unwrap_or_default()
                     .to_string(),
             };
+            // One in a commit is in the bundle of the whole, with the files as they are now (`ended::keep`).
+            let bundled = k["bundle"].is_string();
             if let Ok(files) = found
                 && !files.is_empty()
+                && !bundled
             {
                 beyond.push(kept_zip::Beyond {
                     repo,
@@ -8242,8 +8245,13 @@ impl Runner {
                     files,
                 });
             }
-            let left_out =
+            let mut left_out =
                 json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if bundled {
+                for of in ["bundle", "bundle_bytes", "ref"] {
+                    left_out[of] = k[of].clone();
+                }
+            }
             if k["result"] == "kept" {
                 beside.push(left_out);
             } else {
