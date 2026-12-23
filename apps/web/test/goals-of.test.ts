@@ -53,9 +53,9 @@ void test("each goal says how it ended, and the last is the one it has", () => {
     null,
     true,
   ).goals;
-  assert.equal(a.claimedAt, 30);
+  assert.equal(a?.claimedAt, 30);
   assert.deepEqual(
-    a.answers.map((x) => x.verdict),
+    a?.answers.map((x) => x.verdict),
     ["done", "not_yet"],
   );
 });
