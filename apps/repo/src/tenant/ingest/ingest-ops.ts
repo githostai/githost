@@ -222,16 +222,18 @@ function stoppedOf(v: unknown): AgentStopped | null | undefined {
   if (v === null) return null;
   if (!isObject(v) || !isObject(v.about)) return undefined;
   const { kind, id } = v.about;
+  const of = v.about.of ?? null;
   const isShort = (s: unknown): s is string =>
     isStr(s) && s !== "" && s.length <= MAX_STOPPED;
   return isShort(v.cause) &&
     (kind === "account" || kind === "runner") &&
     isShort(id) &&
+    isIntOrNull(of) &&
     isInt(v.since) &&
     isIntOrNull(v.until)
     ? {
         cause: v.cause,
-        about: { kind, id },
+        about: kind === "runner" ? { kind, id, of } : { kind, id },
         since: v.since,
         until: v.until,
       }

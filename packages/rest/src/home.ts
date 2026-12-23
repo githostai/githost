@@ -327,6 +327,13 @@ export async function homeNeeds(deps: Deps) {
       html_url: login === null ? null : deps.origin + "/" + login,
     };
   };
+  /** A computer as its page's address wants it: nothing where the organization's name isn't known. */
+  const machineOf = (runner: Tenant.Needs.Group["runner"]) => {
+    if (runner === null) return null;
+    if (runner.of === viewer) return { id: runner.id, owner: null };
+    const owner = accounts.get(runner.of)?.login;
+    return owner === undefined ? null : { id: runner.id, owner };
+  };
   return {
     as_of: whenOf(now),
     stuck_count: Tenant.Needs.countOf(groups, "stuck"),
@@ -352,6 +359,9 @@ export async function homeNeeds(deps: Deps) {
         // The agent that can, where it's one that made them.
         about: g.about === null || g.about === viewer ? null : bot(g.about),
         lead: g.lead === null ? null : bot(g.lead),
+        // The computer that has to be put right, by id, where it's one for all of them: the reader's own (`owner`
+        // null), or the organization's they belong to.
+        machine: machineOf(g.runner),
         // The person or organization they belong to, where it's one for all of them.
         owner: owner === null ? null : (accounts.get(owner)?.login ?? null),
       };

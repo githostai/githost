@@ -6504,6 +6504,7 @@ function agentsNeeding(): Response {
             ...none,
             about: SCOUT,
             lead: null,
+            runner: null,
           },
         ],
         more: false,

@@ -38,6 +38,7 @@ const group = (
   yours: false,
   about: null,
   lead: null,
+  machine: null,
   owner: "harbor",
   ...over,
 });
@@ -235,6 +236,25 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
   );
   // A cause this version doesn't know is said without one, never left out.
   assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
+});
+
+void test("several stopped by one computer lead to that computer, whose page names it", () => {
+  const act = (n: number, machine: Group["machine"]) =>
+    troublesOf(needs([group("credential", n, { machine })]), "mara", when)[0]
+      ?.act;
+  assert.deepEqual(act(2, { id: "r1", owner: null }), {
+    kind: "computer",
+    id: "r1",
+    org: null,
+  });
+  assert.deepEqual(act(2, { id: "r1", owner: "harbor" }), {
+    kind: "computer",
+    id: "r1",
+    org: "harbor",
+  });
+  assert.deepEqual(act(2, null), { kind: "agents" });
+  // One agent's own page says which computer it's on.
+  assert.deepEqual(act(1, { id: "r1", owner: null }), { kind: "agents" });
 });
 
 void test("a stopped lead is one line with the agents that wait for it (githost#157)", () => {

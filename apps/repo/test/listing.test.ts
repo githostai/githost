@@ -627,13 +627,13 @@ describe("the owner's listing row", () => {
       },
       runOf(AGENT + 3, 2, {
         cause: "limit",
-        about: { kind: "runner", id: "r1" },
+        about: { kind: "runner", id: "r1", of: null },
         since: 50,
         until: 1_000,
       }),
       runOf(AGENT + 3, 3, {
         cause: "limit",
-        about: { kind: "runner", id: "r1" },
+        about: { kind: "runner", id: "r1", of: null },
         since: 50,
         until: 2_000,
       }),

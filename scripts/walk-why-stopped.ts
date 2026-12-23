@@ -101,8 +101,8 @@ const REASONS: readonly Reason[] = [
     what: "started on the organization's laptop, which is off",
     page: { at: ".ah", says: REEF },
     row: REEF,
+    // On Home it's among those that may go on by themselves, which come last and may only be named.
     never: /\b(working|starting)\b|Waiting for you/,
-    home: REEF,
   },
 ];
 
@@ -174,6 +174,35 @@ export default async function walk(w: Walk): Promise<void> {
     .then((all) =>
       Promise.all(all.map(async (r) => plain(await r.innerText()))),
     );
+
+  // Both of the organization's agents that failed to start are on one computer: Home leads there, and its page names it.
+  const there = page.getByRole("link", { name: "See the computer" }).first();
+  const offered = (await there.count()) > 0;
+  check(
+    "Home leads to the computer that isn't signed in to Claude",
+    offered,
+    (await seen("section.tr li")).join(" | "),
+  );
+  if (offered) {
+    await there.click();
+    await page.waitForLoadState();
+    const name = plain(await page.locator("h1").first().innerText());
+    check(
+      "and its page names that computer, and the agents there",
+      name !== "" && !/not found/i.test(name),
+      { name, at: page.url() },
+    );
+    await shot("computer", true);
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await open("/");
+        await shot(`home-${String(width)}-${colorScheme}`, false);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  }
 
   for (const r of REASONS) {
     const short = r.login.slice(r.login.indexOf("/") + 1);

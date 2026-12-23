@@ -140,6 +140,11 @@ interface NeedsGroup {
   readonly about: number | null;
   /** The agent whose move it would be, if it could act, where that's the same for all of them. */
   readonly lead: number | null;
+  /**
+   * The computer that has to be put right, where it's one for all of them, and whose it is: the person's own, or the
+   * organization's whose agents these are. Null for anybody else's, and in a word told before this was said.
+   */
+  readonly runner: { readonly id: string; readonly of: number } | null;
 }
 
 /** How things stand for one person at one Tenant: whole each time, so the last one told is the truth. */
@@ -214,6 +219,7 @@ function madeOne(
             lastUntil: greatest(had.lastUntil, g.lastUntil),
             about: shared(had.about, g.about),
             lead: shared(had.lead, g.lead),
+            runner: had.runner?.id === g.runner?.id ? had.runner : null,
           },
     );
   }
@@ -243,6 +249,15 @@ function onOf(v: unknown): NeedsAgent["on"] | undefined {
   return isInt(repoId) && typeof thing === "string"
     ? { repoId, thing }
     : undefined;
+}
+
+/** The computer a group is stopped by, as it was told; undefined for what isn't one. */
+function runnerOf(v: unknown): NeedsGroup["runner"] | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object") return undefined;
+  const id: unknown = Reflect.get(v, "id");
+  const of: unknown = Reflect.get(v, "of");
+  return typeof id === "string" && isInt(of) ? { id, of } : undefined;
 }
 
 function agentOf(v: unknown): NeedsAgent | null {
@@ -294,6 +309,7 @@ function groupOf(v: unknown): NeedsGroup | null {
   const lastUntil = f("lastUntil");
   const about = f("about");
   const lead = f("lead");
+  const runner = runnerOf(f("runner") ?? null);
   return isNeed(need) &&
     (cause === null || typeof cause === "string") &&
     isInt(count) &&
@@ -302,8 +318,9 @@ function groupOf(v: unknown): NeedsGroup | null {
     isIntOrNull(firstUntil) &&
     isIntOrNull(lastUntil) &&
     isIntOrNull(about) &&
-    isIntOrNull(lead)
-    ? { need, cause, count, since, firstUntil, lastUntil, about, lead }
+    isIntOrNull(lead) &&
+    runner !== undefined
+    ? { need, cause, count, since, firstUntil, lastUntil, about, lead, runner }
     : null;
 }
 
