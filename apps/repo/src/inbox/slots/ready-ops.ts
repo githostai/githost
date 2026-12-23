@@ -49,7 +49,8 @@ function repoOf(text: string | null): Inbox.RepoRef | null {
 }
 
 /**
- * What's written there that @mentions someone, newest first: all of it, or only what the owner hasn't read
+ * What's written there that @mentions someone, the question the owner hasn't answered first, whatever its author has
+ * added since, then newest first: all of it, or only what the owner hasn't read
  * and the question they haven't answered. Words already read stay in the row until its next delivery (slots-ops.ts forgetWords).
  */
 function mentionsIn(
@@ -66,9 +67,13 @@ function mentionsIn(
         (which === "all" || key === question || seen[key]?.[0] !== value)
           ? wroteOf(key, value)
           : undefined;
-      return w === undefined || w.passages.length === 0 ? [] : [w];
+      return w === undefined || w.passages.length === 0
+        ? []
+        : [{ ...w, asks: key === question }];
     })
-    .sort((a, b) => b.at - a.at)
+    .sort((a, b) =>
+      a.asks === b.asks ? b.at - a.at : Number(b.asks) - Number(a.asks),
+    )
     .map((w) => ({
       by: w.by,
       passages: w.passages,
