@@ -325,7 +325,7 @@ describe("making codespaces", () => {
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
   });
 
-  it("runs a setup nobody was asked about only where the repository is theirs or their organization's, and no fork", async () => {
+  it("runs a setup nobody was asked about only where its owner says its files are theirs", async () => {
     await world();
     const path = ".devcontainer/devcontainer.json";
     await set(repo(), { setup: { devcontainer: { path, commit: OID } } });
@@ -347,13 +347,6 @@ describe("making codespaces", () => {
     expect(await unasked()).toMatchObject(runs(false));
     // Asked for, it runs there too.
     expect((await makeOne(ON_REPO)).on).toMatchObject({ setupCommit: OID });
-    await set(tenant(ACCOUNTS.org), { yours: true });
-    await set(repo(), {
-      repoView: {
-        repo: { tenantId: ACCOUNTS.org, defaultBranch: "main", parentId: 77 },
-      },
-    });
-    expect(await unasked()).toMatchObject(runs(false));
   });
 
   it("says which image its repository asked for, where it runs on the standard one", async () => {
