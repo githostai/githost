@@ -70,14 +70,7 @@ describe("a Tenant on the version before", () => {
     });
     const read = (days: readonly number[], of?: number) =>
       TenantClient.spent(
-        {
-          TenantDomain: {
-            getByName: () => ({
-              fetch: () => Promise.resolve(Response.json(answer(days))),
-            }),
-          },
-          token: undefined,
-        },
+        answering(answer(days)),
         { tenantId: 1 },
         [0, 1, 2],
         of,
