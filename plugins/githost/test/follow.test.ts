@@ -122,6 +122,7 @@ void test("a conversation opened with /clear has its own run and transcript, the
     },
     prompt: { submit: async () => ({}) },
     session: {
+      cwd: async () => "/w",
       id: async () => id,
       info: async () => ({ transcriptPath: path(), dataRules: [] }),
       messages: async () => [],

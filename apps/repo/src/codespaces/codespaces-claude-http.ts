@@ -57,8 +57,7 @@ const runtimeAskOf = (
   b: Record<string, unknown>,
 ): CodespacesClaude.RuntimeAsk => ({
   agentId: idOf(b["agentId"], "agentId"),
-  // An auth or api deployed before this Worker doesn't say. Required, once both do.
-  at: b["at"] === undefined ? "anywhere" : atOf(b["at"]),
+  at: atOf(b["at"]),
 });
 
 function holdOf(b: Record<string, unknown>): CodespacesClaude.LoginHold {

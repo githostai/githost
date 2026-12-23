@@ -16,6 +16,8 @@ import {
   Questions,
   Refused,
   register,
+  repliedTo,
+  saidNo,
 } from "../hooks/register.ts";
 import { bareHost } from "./stub.ts";
 
@@ -36,6 +38,8 @@ interface Answer {
   allow: boolean;
   digest: string;
   words?: string;
+  /** With these it's a reply, to a question of the agent's own. */
+  replies?: unknown;
 }
 
 /** A githost that keeps questions, and Claude Code's masking as `mask`. */
@@ -47,8 +51,11 @@ function githost(
   const opened: Record<string, unknown>[] = [];
   const answers = new Map<string, Answer>();
   const over: [string, QuestionEnd][] = [];
-  const choice = { on };
-  const down = { open: 0, take: 0, refuse: false };
+  const choice = { on, older: false };
+  /** The yeses that wait, by their questions, and each step that came for one. */
+  const yeses: string[] = [];
+  const used: Record<string, unknown>[] = [];
+  const down = { open: 0, take: 0, use: 0, refuse: false };
   /** Questions githost still has: the same step asked again answers with the same id. */
   const kept = new Map<unknown, string>();
   const dock: QuestionDock = {
@@ -57,12 +64,22 @@ function githost(
     open: async (args) => {
       if (down.open-- > 0) throw new Error("unreachable");
       if (down.refuse) throw new Refused("no", 409);
+      if (args["held"] === false && !choice.older) {
+        opened.push(args);
+        return { id: "n1", held: false, allowed: yeses.length > 0 };
+      }
       const same = kept.get(args["step"]);
       if (same !== undefined) return { moved: false, id: same };
       opened.push(args);
       const id = `q${String(opened.length)}`;
       kept.set(args["step"], id);
       return { moved: false, id };
+    },
+    use: async (args) => {
+      used.push(args);
+      if (down.use-- > 0) throw new Error("unreachable");
+      const yes = yeses.shift();
+      return { yes: yes === undefined ? null : { id: yes } };
     },
     take: async (q) => {
       if (down.take-- > 0) throw new Error("unreachable");
@@ -71,7 +88,9 @@ function githost(
         ? { answer: null }
         : {
             answer: {
-              answer: a.allow ? "yes" : "no",
+              answer:
+                a.replies !== undefined ? "reply" : a.allow ? "yes" : "no",
+              replies: a.replies ?? null,
               words: a.words ?? null,
               digest: a.digest,
             },
@@ -101,7 +120,10 @@ function githost(
     answers.set(q, { digest: String(opened[n]?.digest), ...a });
     questions.answered();
   };
-  return { questions, opened, kept, over, down, choice, step, answer };
+  return {
+    ...{ questions, opened, kept, over, down, choice, step, answer },
+    ...{ yeses, used },
+  };
 }
 
 /** Whether a wait is still going. */
@@ -130,7 +152,7 @@ void test("a yes on githost allows the step, once it's exactly what was shown", 
   // Said only once Claude Code has started it.
   assert.deepEqual(g.over, []);
   g.questions.ran("t1");
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "allowed"]]);
 });
@@ -150,11 +172,12 @@ void test("a no carries the person's words, and is said to be a refusal only onc
   g.answer("q1", { allow: false, words: "Use the test database." });
   assert.deepEqual(await held, {
     behavior: "deny",
-    message: "Use the test database.",
+    message:
+      "Your person said no to this on githost, so none of it was done. They wrote:\nUse the test database.",
   });
   await settled();
   assert.deepEqual(g.over, []);
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "refused"]]);
   const bare = g.step("t2", { command: "x" });
@@ -171,7 +194,7 @@ void test("an answer in the terminal ends the wait, and githost hears which it w
   const no = g.step("t2", { command: "b" });
   await settled();
   g.questions.ran("t1");
-  g.questions.ended("t2");
+  g.questions.ended("t2", undefined);
   assert.equal(await yes, undefined);
   assert.equal(await no, undefined);
   await settled();
@@ -181,7 +204,7 @@ void test("an answer in the terminal ends the wait, and githost hears which it w
   ]);
   // A no from githost that comes after a yes there is never taken for a refusal.
   g.answer("q1", { allow: false });
-  g.questions.ended("t1");
+  g.questions.ended("t1", undefined);
   await settled();
   assert.equal(g.over.length, 2);
 });
@@ -211,7 +234,7 @@ void test("two helpers' questions each get their own answer", async () => {
   assert.deepEqual(await b, { behavior: "allow" });
   assert.equal(await waits(a), true);
   g.answer("q1", { allow: false, words: "no" });
-  assert.deepEqual(await a, { behavior: "deny", message: "no" });
+  assert.deepEqual(await a, { behavior: "deny", message: saidNo("no") });
 });
 
 void test("nothing is sent where nobody can be asked, nor where what's said may not leave the computer", async () => {
@@ -376,7 +399,7 @@ void test("word of an answer that comes before the question's id is kept", async
   const g = githost();
   const held = g.step("t1", { command: "x" });
   g.answer("q1", { allow: false, words: "no" });
-  assert.deepEqual(await held, { behavior: "deny", message: "no" });
+  assert.deepEqual(await held, { behavior: "deny", message: saidNo("no") });
 });
 
 void test("a hook that can't go on holding says that only the terminal can answer", async () => {
@@ -489,4 +512,218 @@ void test("turned off while a question waits, a yes from githost no longer count
   assert.equal(await held, undefined);
   await settled();
   assert.deepEqual(g.over, [["q1", "only_there"]]);
+});
+
+/** A question of the agent's own (githost/githost#948), as Claude Code gives it. */
+const DATABASE = {
+  questions: [
+    {
+      question: "Which database?",
+      header: "Database",
+      multiSelect: false,
+      options: [
+        { label: "Postgres (Recommended)", description: "key is s3cret" },
+        { label: "SQLite", description: "one file" },
+      ],
+    },
+  ],
+};
+const OWN = { tool: "AskUserQuestion" };
+const POSTGRES = { "Which database?": "Postgres (Recommended)" };
+
+void test("a reply to the agent's own question goes back as Claude Code's dialog gives it, a part masked or not", async () => {
+  const g = githost(undefined, (t) => t.replace("s3cret", "[REDACTED]"));
+  const held = g.step("t1", DATABASE, OWN);
+  await settled();
+  assert.equal(g.opened[0]?.hidden, "masked");
+  assert.doesNotMatch(JSON.stringify(g.opened), /s3cret/);
+  g.answer("q1", {
+    allow: false,
+    replies: [{ picked: [0], words: "On the small machine." }],
+  });
+  const given = {
+    ...DATABASE,
+    answers: POSTGRES,
+    annotations: { "Which database?": { notes: "On the small machine." } },
+  };
+  assert.deepEqual(await held, { behavior: "allow", updatedInput: given });
+  await settled();
+  assert.deepEqual(g.over, [], "not said before Claude Code has gone on");
+  g.questions.ended("t1", { result: given });
+  await settled();
+  assert.deepEqual(g.over, [["q1", "allowed"]]);
+});
+
+void test("answered at the terminal just as a reply was taken: what Claude Code went on with is what's said", async () => {
+  const ends: [unknown, QuestionEnd][] = [
+    [{ result: { answers: { "Which database?": "SQLite" } } }, "allowed_there"],
+    // The same choice, without the note the person wrote on githost.
+    [{ result: { answers: POSTGRES, annotations: {} } }, "allowed_there"],
+    [{ isError: true, text: "The user doesn't want to" }, "refused_there"],
+    [undefined, "refused_there"],
+  ];
+  for (const [done, how] of ends) {
+    const g = githost();
+    const held = g.step("t1", DATABASE, OWN);
+    await settled();
+    g.answer("q1", { allow: false, replies: [{ picked: [0], words: "Yes" }] });
+    await held;
+    g.questions.ended("t1", done);
+    await settled();
+    assert.deepEqual(g.over, [["q1", how]]);
+  }
+});
+
+void test("what isn't an answer to the agent's own question leaves it at the terminal", async () => {
+  const wrong: Partial<Answer>[] = [
+    { allow: true },
+    { replies: "[]" },
+    { replies: [] },
+    { replies: [{ picked: [2], words: null }] },
+    { replies: [{ picked: [], words: null }] },
+    { replies: [{ picked: [0], words: null }], digest: sha("other words") },
+  ];
+  for (const a of wrong) {
+    const g = githost();
+    const held = g.step("t1", DATABASE, OWN);
+    await settled();
+    g.answer("q1", { allow: false, ...a });
+    assert.equal(await held, undefined, JSON.stringify(a));
+    await settled();
+    assert.deepEqual(g.over, [["q1", "only_there"]], JSON.stringify(a));
+  }
+  // Nor does a reply let a command run.
+  const g = githost();
+  const held = g.step("t1", { command: "x" });
+  await settled();
+  g.answer("q1", { allow: false, replies: [{ picked: [0], words: null }] });
+  assert.equal(await held, undefined);
+});
+
+void test("several choices are joined as Claude Code joins them, and words alone are the answer", () => {
+  const q = (question: string) => ({
+    question,
+    options: [{ label: "East" }, { label: "North" }, { label: "West" }],
+  });
+  const input = { questions: [q("Where?"), q("Where else?")] };
+  assert.deepEqual(
+    repliedTo(input, [
+      { picked: [0, 2], words: undefined },
+      { picked: [], words: "Nowhere" },
+    ]),
+    { ...input, answers: { "Where?": "East, West", "Where else?": "Nowhere" } },
+  );
+});
+
+const inW = async (): Promise<string> => "/w";
+
+/** A step a rule asks about where nobody can be asked (githost/githost#918). */
+const unheld = (
+  g: ReturnType<typeof githost>,
+  id: string,
+  command: string,
+): Promise<"yes" | "asked" | undefined> => {
+  const input = { command };
+  g.questions.began(id, "Bash", undefined, input);
+  g.questions.checked(id, false, input);
+  return g.questions.unheld(id, input, "Bash(make:*)", inW);
+};
+
+void test("nobody here to ask: the person is asked on githost, and nothing waits", async () => {
+  const g = githost();
+  assert.equal(await unheld(g, "t1", "make deploy"), "asked");
+  assert.equal(g.questions.isPut("t1"), true);
+  const input = JSON.stringify({ command: "make deploy" });
+  assert.deepEqual(g.opened, [
+    {
+      ...{ step: "t1", tool: "Bash", input, digest: sha(input) },
+      ...{ folder: "/w", held: false, rule: "Bash(make:*)" },
+    },
+  ]);
+  g.questions.ended("t1", { deny: "no" });
+  await settled();
+  assert.deepEqual([g.used, g.over], [[], []]);
+});
+
+void test("a yes that waited lets one step through, however often it's checked, and githost hears that it ran", async () => {
+  const g = githost();
+  g.yeses.push("n1");
+  assert.equal(await unheld(g, "t1", "make deploy"), "yes");
+  const input = { command: "make deploy" };
+  assert.equal(
+    await g.questions.unheld("t1", input, "Bash(make:*)", inW),
+    "yes",
+  );
+  assert.equal(g.used.length, 1);
+  // The same step with other words in it is another matter.
+  assert.equal(
+    await g.questions.unheld("t1", { command: "make rm" }, "r", inW),
+    undefined,
+  );
+  assert.deepEqual(g.over, []);
+  g.questions.ran("t1");
+  g.questions.ended("t1", {});
+  await settled();
+  assert.deepEqual(g.over, [["n1", "allowed"]]);
+  assert.equal(await unheld(g, "t2", "make deploy"), "asked");
+});
+
+void test("a yes that waited for a step that never started says so", async () => {
+  const g = githost();
+  g.yeses.push("n1");
+  assert.equal(await unheld(g, "t1", "make deploy"), "yes");
+  g.questions.ended("t1", { deny: "another plugin's" });
+  await settled();
+  assert.deepEqual(g.over, [["n1", "not_run"]]);
+});
+
+void test("where the person can't be asked on githost, the step is refused as it was", async () => {
+  const masked = githost(undefined, (t) => t.replace("s3cret", "[REDACTED]"));
+  assert.equal(await unheld(masked, "t1", "make KEY=s3cret"), undefined);
+  const ruled = githost({ rule: "held", shared: true });
+  assert.equal(await unheld(ruled, "t1", "make"), undefined);
+  const off = githost(undefined, undefined, false);
+  assert.equal(await unheld(off, "t1", "make"), undefined);
+  for (const g of [masked, ruled, off])
+    assert.deepEqual([g.opened, g.used], [[], []]);
+  const refused = githost();
+  refused.down.refuse = true;
+  assert.equal(await unheld(refused, "t1", "make"), undefined);
+  const away = githost();
+  away.down.open = 2;
+  assert.equal(await unheld(away, "t1", "make"), undefined);
+  // A githost from before this kept it as one that something waits on.
+  const older = githost();
+  older.choice.older = true;
+  assert.equal(await unheld(older, "t1", "make"), undefined);
+  await settled();
+  assert.deepEqual(older.over, [["q1", "only_there"]]);
+});
+
+void test("a yes whose reply was lost: asked for once more by the same step, then said not to have run", async () => {
+  const once = githost();
+  once.yeses.push("n1");
+  once.down.use = 1;
+  assert.equal(await unheld(once, "t1", "make deploy"), "yes");
+  assert.deepEqual(
+    once.used.map((u) => u["step"]),
+    ["t1", "t1"],
+  );
+  const lost = githost();
+  lost.yeses.push("n1");
+  lost.down.use = 2;
+  assert.equal(await unheld(lost, "t1", "make deploy"), undefined);
+  await settled();
+  assert.deepEqual(lost.over, [["n1", "not_run"]]);
+});
+
+void test("a folder that can't be read leaves the step refused as it was", async () => {
+  const g = githost();
+  const input = { command: "make" };
+  g.questions.began("t1", "Bash", undefined, input);
+  const said = g.questions.unheld("t1", input, "Bash(make:*)", async () => {
+    throw new Error("no folder");
+  });
+  assert.equal(await said, undefined);
+  assert.deepEqual(g.opened, []);
 });
