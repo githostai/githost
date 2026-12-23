@@ -60,7 +60,14 @@ async function consumeMemberLeft(
   env: Env,
   batch: MessageBatch<unknown>,
 ): Promise<void> {
-  await consume(env, batch, Inbound.isMemberLeftMessage, handleOne, { names });
+  await consume(env, batch, Inbound.isMemberLeftMessage, handleOne, {
+    names,
+    what: (m) => ({
+      kind: m.kind,
+      accountId: m.kind === "codespace-look" ? m.accountId : m.orgId,
+      again: m.again === true,
+    }),
+  });
 }
 
 export { consumeMemberLeft, memberLeftOne };

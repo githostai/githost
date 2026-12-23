@@ -40,8 +40,9 @@ const statement = <T>(q: Query<T>): Query<T> => q;
 export const TELL_STUCK_COST = 1;
 
 /**
- * Keep `steps` as everything `from` has stuck, in place of what it said before: none, once nothing is.
- * Rows that no longer count go too, whoever said them. One batch.
+ * Keep `steps` as everything `from` has stuck, in place of what it said before: none, once nothing is. One it
+ * says again keeps the earliest it was said to fail, since a queue's message put back on its queue begins its
+ * time anew. Rows that no longer count go too, whoever said them. One batch.
  */
 export async function tellStuck(
   directory: D1Like,
@@ -49,10 +50,17 @@ export async function tellStuck(
   steps: readonly StuckStep[],
   now: number,
 ): Promise<void> {
+  const said = JSON.stringify(steps);
   await write({ reads: reads(directory), expected: DIRECTORY_MIGRATIONS }, [
     statement<never[]>({
-      sql: "DELETE FROM stuck_steps WHERE object = ? OR until_at <= ?",
-      params: [from.object, now],
+      sql: "DELETE FROM stuck_steps WHERE until_at <= ?",
+      params: [now],
+    }),
+    statement<never[]>({
+      sql:
+        "DELETE FROM stuck_steps WHERE object = ? " +
+        "AND step NOT IN (SELECT value ->> 'type' FROM json_each(?))",
+      params: [from.object, said],
     }),
     ...(steps.length === 0
       ? []
@@ -61,13 +69,10 @@ export async function tellStuck(
             sql:
               "INSERT INTO stuck_steps (object, step, means, kind, number, since, until_at) " +
               "SELECT ?1, value ->> 'type', value ->> 'means', ?2, ?3, value ->> 'since', value ->> 'until' " +
-              "FROM json_each(?4)",
-            params: [
-              from.object,
-              from.kind,
-              from.number,
-              JSON.stringify(steps),
-            ],
+              "FROM json_each(?4) WHERE true " +
+              "ON CONFLICT (object, step) DO UPDATE SET since = min(since, excluded.since), " +
+              "means = excluded.means, until_at = excluded.until_at",
+            params: [from.object, from.kind, from.number, said],
           }),
         ]),
   ]);

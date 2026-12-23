@@ -3239,9 +3239,9 @@ const CONSUMERS: readonly Consumer[] = [
   {
     queue: "githost-member-left",
     maxBatchSize: 10,
-    subrequestsPerMessage: 1,
+    subrequestsPerMessage: 2,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace. One that's stuck, and one that no longer is, is told to the directory (1).",
   },
   {
     queue: "githost-mod-start",
@@ -3254,9 +3254,9 @@ const CONSUMERS: readonly Consumer[] = [
   {
     queue: "githost-credential-leaked",
     maxBatchSize: 10,
-    subrequestsPerMessage: 1,
+    subrequestsPerMessage: 2,
     summary:
-      "githost tokens a refused push held: their holder's Account ends each live credential a hash names, once, and tells its people where.",
+      "githost tokens a refused push held: their holder's Account ends each live credential a hash names, once, and tells its people where. One that's stuck, and one that no longer is, is told to the directory (1).",
   },
   {
     queue: "githost-usage-notice",
