@@ -457,7 +457,13 @@ interface RepoDomainAccess {
   readonly token: string | undefined;
 }
 
+/** Whether the repository is going with it, or isn't its. */
+interface RepoOrgRemovedAnswer {
+  readonly answer: "going" | "not-its";
+}
+
 export type {
+  RepoOrgRemovedAnswer as OrgRemovedAnswer,
   RepoContext as Context,
   RepoKept as Kept,
   RepoPorts as Ports,

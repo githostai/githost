@@ -971,6 +971,25 @@ export function repoTenantQuery(repoId: number): Query<{ tenant: number }[]> {
   };
 }
 
+/**
+ * The repositories `tenant` pays for after `after`, by id, in whatever state: its own and its agents', deleted
+ * or never finished. No wiki, which goes with its repository. One subrequest.
+ */
+export async function reposPaidByAfter(
+  r: Reads,
+  tenant: number,
+  after: number,
+  limit: number,
+): Promise<readonly number[]> {
+  const q: Query<{ id: number }[]> = {
+    sql:
+      "SELECT t.id FROM repo_tenants t JOIN repos r ON r.id = t.id " +
+      "WHERE t.tenant = ? AND t.id > ? AND r.wiki_of IS NULL ORDER BY t.id LIMIT ?",
+    params: [tenant, after, Math.min(limit, MAX_LOOKUP)],
+  };
+  return (await query(r, q)).map((x) => x.id);
+}
+
 /** The tenant of each account and repository asked: one batch. */
 export async function tenantsOf(
   r: Reads,

@@ -205,7 +205,7 @@ function putStop(
   const mark = { at: now, by: who, why };
   StopSql.putMark(context.sql, context.entity.accountId, mark);
   // What waited for somewhere to run waits no more: starting it again is somebody's to press.
-  WaitingStartQueue.end(context, null);
+  WaitingStartQueue.end(context, null, Date.now());
   auditStop(context, held ?? null, mark);
   tellRoots(context);
   return true;
@@ -322,7 +322,7 @@ function putTree(context: Account.Context, mark: Stop.TreeMark): boolean {
     resume: held?.resume ?? mark.resume,
     outside: held?.outside ?? mark.outside,
   });
-  WaitingStartQueue.end(context, null);
+  WaitingStartQueue.end(context, null, Date.now());
   auditTree(context, treeState(held), treeState(mark));
   return true;
 }

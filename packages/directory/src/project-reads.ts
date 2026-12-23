@@ -122,6 +122,22 @@ export async function projectById(
   return row === undefined ? undefined : project(row);
 }
 
+/**
+ * An owner's Projects past number `after`, in order, whatever their state: at most `limit`, by the index of
+ * their numbers. One subrequest.
+ */
+export async function projectsOwnedAfter(
+  r: Reads,
+  ownerId: number,
+  after: number,
+  limit: number,
+): Promise<readonly { readonly id: number; readonly number: number }[]> {
+  return query<{ id: number; number: number }>(r, {
+    sql: "SELECT id, number FROM projects WHERE owner_id = ? AND number > ? ORDER BY number LIMIT ?",
+    params: [ownerId, after, Math.min(limit, MAX_PROJECTS_PAGE)],
+  });
+}
+
 /** Projects by id, at most MAX_PROJECTS_PAGE, as a query to batch: their ids and titles. */
 export function projectTitlesQuery(
   ids: readonly number[],

@@ -41,7 +41,23 @@ interface DeletionAgentAnswer {
   readonly revoked: boolean;
 }
 
+/** What a deleted organization held that's removed for good on its own, once nobody can restore it (deletion-end.ts). */
+type RemovalPart = "repositories" | "projects";
+
+/** How far a part is. */
+interface RemovalProgress {
+  /** The last one of its list told, this time through. */
+  readonly after: number;
+  /** How many times through its list so far. */
+  readonly rounds: number;
+  readonly startedAt: number;
+  /** When nothing of it was left; null: it goes on. */
+  readonly doneAt: number | null;
+}
+
 export type {
+  RemovalPart,
+  RemovalProgress,
   DeletionAgentAnswer as AgentAnswer,
   DeletionMark as Mark,
   DeletionView as View,

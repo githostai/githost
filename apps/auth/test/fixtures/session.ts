@@ -612,6 +612,7 @@ const asked = {
     kind: "asked-start",
     key: "asked",
     agentId: ACCOUNTS.agent,
+    on: null,
     by: { id: ACCOUNTS.person, kind: "user", login: "mona" },
     at: 0,
   },

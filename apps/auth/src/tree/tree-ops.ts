@@ -265,7 +265,7 @@ async function revoke(
         RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
-        WaitingStartQueue.end(context, null);
+        WaitingStartQueue.end(context, null, Date.now());
         // Nobody has a start of it to put right any more.
         OwedOps.lookNow(context);
         StreamOps.record(
@@ -638,7 +638,7 @@ async function retire(
       // its last session's runner is told to reclaim it, and may still have its work to save.
       // So are the machines it left before, which have a folder of its each (githost#780).
       const stops = SessionOps.stopEnded(context, ender, now);
-      WaitingStartQueue.end(context, null);
+      WaitingStartQueue.end(context, null, Date.now());
       const saves = SessionOps.reclaimFolders(context, ender, now);
       if ((stops || saves) && by !== undefined)
         StopOps.putRetired(context, by, now);

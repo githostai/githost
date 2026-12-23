@@ -174,6 +174,16 @@ const REPO_ROUTES: readonly Route[] = [
   {
     aspect: "repo",
     method: "POST",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    subrequests: 1,
+    summary:
+      "From the Account of the organization that pays for it, once nobody can restore that organization ({org, at} → {answer: going | not-its}): deleted if it's live, and its purge begun, in one act by nobody. Its own Tenant has to say that the deletion at `at` stands and is over (1), or it's 409 and nothing changes. not-its: another account pays for it now. 404 once it's gone.",
+    rows: { read: 90, written: 60 },
+  },
+  {
+    aspect: "repo",
+    method: "POST",
     path: "/pitr",
     accepts: [service(["api"], "admin")],
     subrequests: 0,
