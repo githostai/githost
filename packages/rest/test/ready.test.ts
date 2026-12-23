@@ -70,6 +70,7 @@ void describe("listReady", () => {
       },
       read: true,
       asks: true,
+      step: null,
     });
     // Nothing is said of what couldn't be checked, what was written there included.
     assert.equal(ready.groups[4].asks[0].mention, null);

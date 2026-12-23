@@ -1,9 +1,9 @@
 // A hook's `$.start`: the agent its matcher names, asked of auth (docs/using/mods.md "Start an
-// agent"). The repository never calls auth, so the start goes by Workers Queue, `githost-mod-start`,
+// agent"). The repository tells auth by queue, so the start goes by Workers Queue, `githost-mod-start`,
 // and auth answers on POST /push-hooks/start-answer.
 //
 // Before anything is queued, in the transaction that records the run and with no call (`planStart`):
-// the act was a writer's, register.ts was landed with a credential that could start an agent by hand
+// the act was a writer's, the mod was landed with a credential that could start an agent by hand
 // (PushHooksLanding.cannotStart), and the hook is under STARTS_PER_HOUR here. Then
 // `pushhooks/start`, its own message: the agent's and the repository owner's logins (directory 2),
 // and the send (1). auth checks the rest at the agent: whoever landed the file could start it by
@@ -66,7 +66,7 @@ interface StartMessage {
   readonly goal: number | null;
   readonly message: string;
   readonly cause: Inbound.ModStartMessage["cause"];
-  /** The act that landed register.ts. */
+  /** The act that landed the mod. */
   readonly landing: Acts.Id;
   readonly at: number;
   readonly attempt: number;
@@ -339,7 +339,7 @@ type Whom =
       readonly agent: string;
       readonly picker: Inbound.ModStartPerson | undefined;
       readonly owner: string;
-      /** Undefined: whoever put register.ts in place no longer has an account. */
+      /** Undefined: whoever put the mod in place no longer has an account. */
       readonly lander: Inbound.ModStartPerson | undefined;
     }
   | {
@@ -450,7 +450,7 @@ async function receiveStart(
     if (lander === undefined)
       return refuse(
         agent,
-        "whoever put register.ts in place no longer has an account",
+        "whoever put the mod in place no longer has an account",
       );
     await sender(context).send({
       kind: "mod-start",

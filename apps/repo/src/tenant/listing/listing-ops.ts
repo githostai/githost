@@ -281,6 +281,16 @@ function withMeOf(
   };
 }
 
+/** Whether the newest message the reader sent `accountId` is still unread there. A fine-grained token has none (withMeOf). */
+function unreadFrom(access: Tenant.ContextAccess, accountId: number): boolean {
+  const p = TenantAuth.principalOf(access);
+  const last =
+    p.token !== null
+      ? undefined
+      : TimelineSql.selectLastFrom(access.context.sql, accountId, p.id, 0);
+  return last !== undefined && last.heardAt === null;
+}
+
 /**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
@@ -333,7 +343,7 @@ async function listedOf(
       Listing.isHeld({ ...row, creatorLeft });
     return {
       ...row,
-      run: unavailable ? Listing.RUN_WITHHELD : row.run,
+      run: Listing.runTo(row.run, told, unavailable),
       // Who stopped it, their words, and what went wrong are for whoever reads its words.
       stop: told ? row.stop : null,
       // Whom it waits on is why it waits: for whoever is told that.
@@ -508,6 +518,17 @@ async function said(
     !Listing.isLiveRun(r.run.state) &&
     !waitsOnCaller(r) &&
     r.changedAt < now - Listing.QUIET_MS;
+  // A computer closed overnight is nobody's concern; one gone a day, with something of the caller's on it, may be.
+  const away = scanned.flatMap((r): Listing.Away[] =>
+    r.offline !== null &&
+    r.offline.since < now - Listing.QUIET_MS &&
+    readsStatus(access, r.accountId) &&
+    (r.held?.state === "working" ||
+      r.held?.state === "idle" ||
+      unreadFrom(access, r.accountId))
+      ? [{ accountId: r.accountId, ...r.offline }]
+      : [],
+  );
   const rank = (r: Listing.Row): number =>
     waitsOnCaller(r) ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
   const shown = scanned
@@ -520,6 +541,7 @@ async function said(
       agents: await listedOf(access, shown.slice(0, led), false),
       more: places.length > led,
       quiet: scanned.filter(quiet).length,
+      away,
     },
   };
 }

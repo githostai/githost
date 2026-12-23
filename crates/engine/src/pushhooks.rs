@@ -1,5 +1,5 @@
-//! Push hooks (docs/contributing/mods.md): what a repository's `.githost/register.ts`
-//! hooks see of a push, computed inside the receive-pack call the gateway makes anyway, so a push
+//! Push hooks (docs/contributing/mods.md): what the hooks of a repository's mods
+//! (`.githost/mods/*.ts`) see of a push, computed inside the receive-pack call the gateway makes anyway, so a push
 //! gains no request. Named `pushhooks` because `hooks` is githost's webhooks.
 //!
 //! Two answers, each absent when there is nothing to say, so a push to a repository without hooks
@@ -12,7 +12,7 @@
 //!   paths were left out is named in `cut`, so the gateway can refuse rather than pass what it
 //!   couldn't see (fail closed, design.md).
 //! - **`.githost/` on the default branch**, on every push that moves it: whether the push changes
-//!   `.githost/`, whether it changes anything else, and if so the new `register.ts` (its TypeScript;
+//!   `.githost/`, whether it changes anything else, and if so its mods now (each file's TypeScript;
 //!   the gateway strips it) and the parsed `config`. That's how a registration is made, before the push's CAS.
 use std::collections::HashMap;
 
@@ -39,8 +39,11 @@ pub const GLOBS: usize = 32;
 /// Steps of glob matching per push (owners.rs's budgeted matcher), over every matcher; past it,
 /// every matcher is cut.
 const GLOB_STEPS: u64 = 2_000_000;
-/// `.githost/register.ts`'s size, at most.
-pub const REGISTER_MAX: u64 = 128 * 1024;
+/// A mod's file's size, at most.
+pub const MOD_MAX: u64 = 128 * 1024;
+/// Mods whose source is answered, at most: past it a file is named without, and the gateway refuses the push
+/// (it holds the limit on mods; this bounds the answer).
+pub const MODS: usize = 30;
 
 /// The matchers, as the gateway sends them (`x-githost-hooks`, URI-encoded JSON).
 #[derive(Deserialize, Debug, Default)]
@@ -113,6 +116,10 @@ pub struct RefChanges {
     /// the tree-read or glob budget). Sorted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cut: Vec<u16>,
+    /// One of the two commits isn't stored here, so there's nothing to compare: every matcher is cut. An old push's can be
+    /// gone; a push being judged has both.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
 }
 
 #[derive(Serialize, Debug, Default, PartialEq, Clone)]
@@ -126,6 +133,10 @@ pub struct Change {
     pub old_oid: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_oid: Option<String>,
+    /// Bytes of the file the push leaves, from its blob's header: whatever its size, and for every matcher. Absent
+    /// for a deletion and for a submodule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
     /// The matchers (by index) that cover this path, either side of a rename.
     pub m: Vec<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,12 +144,16 @@ pub struct Change {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
     /// A side a content matcher wanted and didn't get: `size` (over SIDE), `total` (the push's
-    /// TOTAL spent), `unreadable`. A cut: the gateway fails closed on it (design.md).
+    /// TOTAL spent), `unreadable`. A cut: the gateway fails closed on it (design.md). `unreadable` is also a
+    /// file whose size couldn't be read, which every matcher wants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub omitted: Option<&'static str>,
     /// A side isn't text (a NUL, or not UTF-8): no text for it, and not a cut.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
+    /// The old and the new side are a submodule's: a commit of another repository, with no text or size here.
+    #[serde(skip)]
+    pub links: (bool, bool),
 }
 
 #[derive(Serialize, Debug, Default, PartialEq)]
@@ -152,22 +167,41 @@ pub struct Githost {
     /// Whether the push changes anything outside `.githost/` too (a `.githost/`-only push by an
     /// admin skips today's hooks: the way out of a broken one).
     pub outside: bool,
+    /// The mods in `.githost/mods/`, by name: always there, so an answer without it is another engine's.
+    pub mods: Vec<ModFile>,
+    /// `.githost/register.ts`, where a repository's mods were before `.githost/mods/` (githost#573). Absent: there's
+    /// none. Goes once every repository has moved its own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub register: Option<Register>,
+    pub register: Option<OldFile>,
     /// `.githost/config`, parsed (config.rs); absent: no config file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
 }
 
+/// The one file a repository's mods were in.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct OldFile {
+    pub oid: String,
+    /// Whether the push puts it there or changes it: for a branch asked about as if just made, always.
+    pub changed: bool,
+}
+
 #[derive(Serialize, Debug, Default, PartialEq)]
-pub struct Register {
-    /// `.githost/register.ts`'s blob id.
+pub struct ModFile {
+    /// Its name in `.githost/mods/`: `triage.ts`.
+    pub name: String,
     pub oid: String,
     /// Its source (TypeScript); absent with `error`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// Whether a file of this name in `.githost/mods/` is a mod: TypeScript, but no test and no declarations,
+/// which people keep beside one.
+fn is_mod(name: &[u8]) -> bool {
+    name.ends_with(b".ts") && name.len() > 3 && !name.ends_with(b".test.ts") && !name.ends_with(b".d.ts")
 }
 
 /// A database that answers objects and their headers (sizes without inflating).
@@ -213,6 +247,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) 
     let all: Vec<u16> = (0..spec.m.len() as u16).collect();
     let mut out = Vec::new();
     for w in wants {
+        let gone = [Some(w.new), w.old].into_iter().flatten().any(|c| !matches!(db.try_header(&c), Ok(Some(_))));
         let mut walk = Walk { db, spec, st: &mut st, out: Vec::new(), added: HashMap::new(), gone: 0, cut: Vec::new() };
         let ok = (|| -> Option<()> {
             let new = walk.root(w.new)?;
@@ -231,7 +266,7 @@ fn walk(db: impl Db, spec: &Spec, wants: Vec<Want>) -> (Vec<RefChanges>, usize) 
         cut.sort_unstable();
         cut.dedup();
         if !list.is_empty() || !cut.is_empty() {
-            out.push(RefChanges { name: w.name, changes: list, cut });
+            out.push(RefChanges { name: w.name, changes: list, cut, gone });
         }
     }
     (out, BUDGET - st.budget)
@@ -248,6 +283,8 @@ struct State {
 }
 
 type Entry = (BString, gix::objs::tree::EntryMode, ObjectId);
+/// A file as one side of a push has it.
+type Side = (gix::objs::tree::EntryMode, ObjectId);
 
 struct Walk<'a, D> {
     db: D,
@@ -256,7 +293,7 @@ struct Walk<'a, D> {
     out: Vec<Change>,
     /// Every file this ref adds, matched or not (blob → path): a deletion of the same blob is a
     /// rename. At most PATHS * 4 remembered.
-    added: HashMap<ObjectId, String>,
+    added: HashMap<Held<ObjectId>, String>,
     /// Deletions no matcher covers, kept aside for renames: at most PATHS * 4, as `added`.
     gone: usize,
     cut: Vec<u16>,
@@ -310,11 +347,13 @@ impl<D: Db> Walk<'_, D> {
         out
     }
 
-    fn file(&mut self, path: &BString, status: &'static str, old: Option<ObjectId>, new: Option<ObjectId>) {
+    fn file(&mut self, path: &BString, status: &'static str, old: Option<Side>, new: Option<Side>) {
+        let links = (old.is_some_and(|(m, _)| m.is_commit()), new.is_some_and(|(m, _)| m.is_commit()));
+        let (old, new) = (old.map(|(_, id)| id), new.map(|(_, id)| id));
         let p = path.to_str_lossy().into_owned();
         if let (Some(n), None) = (new, old)
             && self.added.len() < PATHS * 4 {
-                self.added.insert(n, p.clone());
+                self.added.insert((n, links.1), p.clone());
             }
         let m = self.matchers(&p);
         if m.is_empty() && status != "D" {
@@ -335,7 +374,7 @@ impl<D: Db> Walk<'_, D> {
         if !m.is_empty() {
             self.st.paths += 1;
         }
-        self.out.push(Change { path: p, status, old_oid: old.map(|o| o.to_string()), new_oid: new.map(|o| o.to_string()), m, ..Default::default() });
+        self.out.push(Change { path: p, status, old_oid: old.map(|o| o.to_string()), new_oid: new.map(|o| o.to_string()), m, links, ..Default::default() });
     }
 
     /// The files under `prefix` that differ between `old` and `new` (trees; None: absent).
@@ -366,7 +405,7 @@ impl<D: Db> Walk<'_, D> {
             }
             prefix.extend_from_slice(name);
             let sub = |e: Option<(gix::objs::tree::EntryMode, ObjectId)>| e.filter(|(m, _)| m.is_tree()).map(|(_, id)| id);
-            let leaf = |e: Option<(gix::objs::tree::EntryMode, ObjectId)>| e.filter(|(m, _)| !m.is_tree()).map(|(_, id)| id);
+            let leaf = |e: Option<Side>| e.filter(|(m, _)| !m.is_tree());
             match (leaf(oe), leaf(ne)) {
                 (Some(a), Some(b)) => self.file(prefix, "M", Some(a), Some(b)),
                 (Some(a), None) => self.file(prefix, "D", Some(a), None),
@@ -390,14 +429,18 @@ fn prefix_agrees(g: &str, dir: &str) -> bool {
     lit.zip(dir.split('/')).all(|(a, b)| a == b)
 }
 
+/// What an entry holds: its id, and whether that's a submodule's commit. Anybody can write a tree whose submodule names a
+/// file's id, so the id alone doesn't say that a file moved.
+type Held<T> = (T, bool);
+
 /// Pair deletions with additions of the same blob (exact renames), then drop the deletions no
 /// matcher covers that didn't become a matched rename.
-fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> {
-    let mut gone: HashMap<String, Change> = HashMap::new();
+fn renames(list: Vec<Change>, added: &HashMap<Held<ObjectId>, String>) -> Vec<Change> {
+    let mut gone: HashMap<Held<String>, Change> = HashMap::new();
     for c in &list {
         if c.status == "D"
             && let Some(id) = &c.old_oid {
-                gone.entry(id.clone()).or_insert_with(|| c.clone());
+                gone.entry((id.clone(), c.links.0)).or_insert_with(|| c.clone());
             }
     }
     let mut taken = std::collections::HashSet::new();
@@ -405,12 +448,13 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
     for mut c in list {
         match c.status {
             "A" => {
-                let id = c.new_oid.clone().unwrap_or_default();
+                let id = (c.new_oid.clone().unwrap_or_default(), c.links.1);
                 if let Some(d) = gone.get(&id).filter(|_| !taken.contains(&id)) {
                     taken.insert(id);
                     c.status = "R";
                     c.from = Some(d.path.clone());
                     c.old_oid = d.old_oid.clone();
+                    c.links.0 = c.links.1;
                     c.m.extend(d.m.iter().copied());
                     c.m.sort_unstable();
                     c.m.dedup();
@@ -422,7 +466,8 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
             "D" => {
                 let id = c.old_oid.clone().unwrap_or_default();
                 // Renamed to an unmatched path: still a rename, reported from the old side.
-                let moved = ObjectId::from_hex(id.as_bytes()).ok().and_then(|o| added.get(&o)).filter(|to| *to != &c.path && !gone_to_matched(&out, &id));
+                let held = (id.clone(), c.links.0);
+                let moved = ObjectId::from_hex(id.as_bytes()).ok().and_then(|o| added.get(&(o, held.1))).filter(|to| *to != &c.path && !gone_to_matched(&out, &held));
                 if let Some(to) = moved {
                     if c.m.is_empty() {
                         continue;
@@ -430,6 +475,7 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
                     c.status = "R";
                     c.from = Some(std::mem::replace(&mut c.path, to.clone()));
                     c.new_oid = Some(id);
+                    c.links.1 = c.links.0;
                     out.push(c);
                 } else if !c.m.is_empty() {
                     out.push(c);
@@ -446,21 +492,30 @@ fn renames(list: Vec<Change>, added: &HashMap<ObjectId, String>) -> Vec<Change> 
     out
 }
 
-fn gone_to_matched(out: &[Change], id: &str) -> bool {
-    out.iter().any(|c| c.status == "R" && c.old_oid.as_deref() == Some(id))
+fn gone_to_matched(out: &[Change], (id, link): &Held<String>) -> bool {
+    out.iter().any(|c| c.status == "R" && c.old_oid.as_ref() == Some(id) && c.links.0 == *link)
 }
 
-/// Fill in the old and new text of the changes a content matcher covers, modifications first, in
+/// Fill in each change's size, and the old and new text of those a content matcher covers, modifications first, in
 /// path order, within SIDE and the push's TOTAL. A deletion's text is never read: what a hook
 /// judges is what the push leaves, and a push deleting thousands of files would otherwise read
 /// every one of them up to TOTAL.
 fn content(db: impl Db, spec: &Spec, list: &mut [Change], st: &mut State) {
+    for c in list.iter_mut().filter(|c| c.status != "D" && !c.links.1) {
+        c.size = c.new_oid.as_ref().and_then(|s| ObjectId::from_hex(s.as_bytes()).ok()).and_then(|id| db.try_header(&id).ok().flatten()).map(|h| h.size);
+        if c.size.is_none() {
+            c.omitted = Some("unreadable");
+        }
+    }
     let wants = |c: &Change| c.status != "D" && c.m.iter().any(|&i| spec.m.get(i as usize).is_some_and(|m| m.c));
     let mut order: Vec<usize> = (0..list.len()).filter(|&i| wants(&list[i])).collect();
     order.sort_by_key(|&i| (list[i].status == "A", list[i].path.clone()));
     for i in order {
         let c = &mut list[i];
         for old_side in [true, false] {
+            if if old_side { c.links.0 } else { c.links.1 } {
+                continue;
+            }
             let id = if old_side { &c.old_oid } else { &c.new_oid };
             // A rename's sides are the same blob: one read, both sides.
             if !old_side && c.status == "R" {
@@ -523,12 +578,20 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     let outside = rest(&o) != rest(&n);
     let mut out = Githost { name: name.to_owned(), tree: nd.map(|t| t.to_string()), outside, ..Default::default() };
     let Some(nd) = nd else { return Some(out) };
-    let Ok(t) = db.find_tree(&nd, &mut buf) else { return Some(out) };
-    let entries: Vec<Entry> = t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect();
-    let blob = |name: &str| entries.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
-    if let Some(id) = blob("register.ts") {
-        out.register = Some(register(db, id));
+    let mut entries = |t: ObjectId| -> Vec<Entry> {
+        let Ok(t) = db.find_tree(&t, &mut buf) else { return Vec::new() };
+        t.entries.iter().map(|e| (e.filename.to_owned(), e.mode, e.oid.to_owned())).collect()
+    };
+    let (was, now) = (od.map(&mut entries).unwrap_or_default(), entries(nd));
+    let blob_in = |t: &[Entry], name: &str| t.iter().find(|e| e.0 == name && e.1.is_blob()).map(|e| e.2);
+    if let Some(id) = blob_in(&now, "register.ts") {
+        out.register = Some(OldFile { oid: id.to_string(), changed: blob_in(&was, "register.ts") != Some(id) });
     }
+    if let Some(dir) = now.iter().find(|e| e.0 == "mods" && e.1.is_tree()) {
+        let files = entries(dir.2).into_iter().filter(|e| e.1.is_blob() && is_mod(&e.0));
+        out.mods = files.enumerate().map(|(i, e)| mod_file(db, &e.0, e.2, i < MODS)).collect();
+    }
+    let blob = |name: &str| blob_in(&now, name);
     if let Some(id) = blob("config") {
         let mut b = Vec::new();
         out.config = Some(match db.find_blob(&id, &mut b) {
@@ -543,15 +606,18 @@ pub fn githost(db: impl Db, name: &str, old: Option<ObjectId>, new: Option<Objec
     Some(out)
 }
 
-fn register(db: impl Db, id: ObjectId) -> Register {
-    let mut r = Register { oid: id.to_string(), ..Default::default() };
+fn mod_file(db: impl Db, name: &BString, id: ObjectId, whole: bool) -> ModFile {
+    let mut r = ModFile { name: name.to_str_lossy().into_owned(), oid: id.to_string(), ..Default::default() };
+    if !whole {
+        return r;
+    }
     let size = db.try_header(&id).ok().flatten().map(|h| h.size);
-    if size.is_none_or(|s| s > REGISTER_MAX) {
-        r.error = Some(format!("register.ts is over {} KiB; keep it to one file within that", REGISTER_MAX / 1024));
+    if size.is_none_or(|s| s > MOD_MAX) {
+        r.error = Some(format!("it's over {} KiB; keep each mod within that", MOD_MAX / 1024));
         return r;
     }
     let mut buf = Vec::new();
-    match db.find_blob(&id, &mut buf).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b.data.to_vec()).map_err(|_| "register.ts is not UTF-8 text".to_owned())) {
+    match db.find_blob(&id, &mut buf).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b.data.to_vec()).map_err(|_| "it isn't UTF-8 text".to_owned())) {
         Ok(src) => r.source = Some(src),
         Err(e) => r.error = Some(e),
     }
@@ -620,12 +686,76 @@ mod tests {
         assert_eq!(brief(&got[0].changes), ["M big.txt", "M bin.dat", "R issues/a/1.md -> issues/b/1.md"]);
         assert_eq!(got[0].changes[0].omitted, Some("size"));
         assert_eq!((got[0].changes[1].omitted, got[0].changes[1].binary), (None, true), "binary is no cut");
+        // The size of each, asked for by none of them: past what's read as text, not text, and only moved.
+        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(SIDE + 1), Some(3), Some(8)]);
         // Moved out of the matched place: reported as a rename from it.
         r.git(&["rm", "-q", "issues/b/1.md"]);
         r.write("archive.md", "keep me\n");
         let out = r.commit("x", "2", "out");
         let got = run(&r, &spec(&[(&["issues/**"], false)]), "refs/heads/b", Some(next), out);
         assert_eq!(brief(&got[0].changes), ["R issues/b/1.md -> archive.md"]);
+    }
+
+    #[test]
+    fn a_deletion_and_a_submodule_have_no_size_and_neither_is_a_cut() {
+        let r = Repo::new("pushhooks-sizes");
+        r.write("gone.txt", "gone\n");
+        let base = r.commit("a", "0", "base");
+        r.git(&["rm", "-q", "gone.txt"]);
+        // A commit of another repository, which this one doesn't hold.
+        r.git(&["update-index", "--add", "--cacheinfo", "160000,1111111111111111111111111111111111111111,vendor/lib"]);
+        r.write("a", "12345");
+        r.git(&["add", "a"]);
+        r.git(&["commit", "-q", "-m", "link"]);
+        let next = r.head();
+        let got = run(&r, &spec(&[(&[], true)]), "refs/heads/b", Some(base), next);
+        assert_eq!(brief(&got[0].changes), ["M a", "D gone.txt", "A vendor/lib"]);
+        assert_eq!(got[0].changes.iter().map(|c| c.size).collect::<Vec<_>>(), [Some(5), None, None]);
+        assert!(got[0].changes.iter().all(|c| c.omitted.is_none()), "a hook that reads content isn't blind to a submodule");
+        assert!(got[0].cut.is_empty());
+    }
+
+    #[test]
+    fn a_submodule_naming_a_files_id_is_no_rename_of_it() {
+        let r = Repo::new("pushhooks-kinds");
+        r.write("LICENSE", "keep me\n");
+        let base = r.commit("a", "0", "base");
+        let id = r.git(&["rev-parse", "HEAD:LICENSE"]);
+        let link = |path: &str| r.git(&["update-index", "--add", "--cacheinfo", &format!("160000,{id},{path}")]);
+        // The file goes, and a submodule by its id comes: a deletion and an addition.
+        r.git(&["rm", "-q", "LICENSE"]);
+        link("vendor/lib");
+        r.git(&["commit", "-q", "-m", "swap"]);
+        let swapped = r.head();
+        let got = run(&r, &spec(&[(&[], true)]), "refs/heads/b", Some(base), swapped);
+        assert_eq!(brief(&got[0].changes), ["D LICENSE", "A vendor/lib"]);
+        // The submodule goes from a covered path, and the file comes where nothing covers it: gone, and not moved there.
+        r.git(&["rm", "-q", "--cached", "vendor/lib"]);
+        r.write("other/LICENSE", "keep me\n");
+        r.git(&["add", "other/LICENSE"]);
+        r.git(&["commit", "-q", "-m", "back"]);
+        let back = r.head();
+        let got = run(&r, &spec(&[(&["vendor/**"], true)]), "refs/heads/b", Some(swapped), back);
+        assert_eq!(brief(&got[0].changes), ["D vendor/lib"]);
+        // Two of a kind still pair: a submodule that moved has no text or size, and hides none.
+        link("vendor/lib");
+        r.git(&["commit", "-q", "-m", "link"]);
+        let linked = r.head();
+        r.git(&["rm", "-q", "--cached", "vendor/lib"]);
+        link("deps/lib");
+        r.git(&["commit", "-q", "-m", "move"]);
+        let got = run(&r, &spec(&[(&["vendor/**", "deps/**"], true)]), "refs/heads/b", Some(linked), r.head());
+        assert_eq!(brief(&got[0].changes), ["R vendor/lib -> deps/lib"]);
+        assert_eq!((got[0].changes[0].size, got[0].changes[0].omitted, got[0].changes[0].new.as_deref()), (None, None, None));
+    }
+
+    #[test]
+    fn a_push_whose_commit_is_gone_says_so() {
+        let r = Repo::new("pushhooks-gone");
+        let new = r.commit("a", "0", "base");
+        let old = ObjectId::from_hex(&[b'1'; 40]).unwrap();
+        let got = run(&r, &spec(&[(&["docs/**"], false)]), "refs/heads/b", Some(old), new);
+        assert_eq!((got[0].gone, got[0].cut.as_slice()), (true, [0u16].as_slice()));
     }
 
     #[test]
@@ -685,7 +815,7 @@ mod tests {
         // The matchers share one budget: past it none saw the whole push, so each says so.
         let r = Repo::new("pushhooks-glob-budget");
         let base = r.commit("README.md", "hi", "base");
-        let fix = r.commit(".githost/register.ts", "export function register(on) {}", "fix");
+        let fix = r.commit(".githost/mods/a.ts", "export function register(on) {}", "fix");
         let hostile: Vec<String> = (0..GLOBS).map(|i| format!("{}Z{i}", "**?".repeat(10))).collect();
         let hostile: Vec<&str> = hostile.iter().map(|s| s.as_str()).collect();
         let s = spec(&[(&hostile, false), (&["**/issues/**"], false)]);
@@ -701,22 +831,38 @@ mod tests {
         let r = Repo::new("pushhooks-githost");
         let base = r.commit("a.md", "a", "base");
         r.write(".githost/config", "transcripts_days: 7\n");
-        let only = r.commit(".githost/register.ts", "export function register(on: any): void { on(\"push\", (_$: unknown, e: { ref: string }) => undefined); }\n", "hooks");
+        r.write(".githost/mods/one.test.ts", "a test");
+        r.write(".githost/mods/githost.d.ts", "types");
+        r.write(".githost/mods/lib/helper.ts", "deeper");
+        let only = r.commit(".githost/mods/one.ts", "export function register(on: any): void { on(\"push\", (_$: unknown, e: { ref: string }) => undefined); }\n", "hooks");
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
         let db = Both { live: &live, new: None };
         let g = githost(db, "refs/heads/main", Some(base), Some(only)).unwrap();
         assert!(!g.outside);
-        let reg = g.register.unwrap();
-        assert!(reg.error.is_none(), "{:?}", reg.error);
-        assert!(reg.source.unwrap().starts_with("export function register(on: any)"));
+        assert_eq!(g.mods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["one.ts"]);
+        assert!(g.mods[0].error.is_none(), "{:?}", g.mods[0].error);
+        assert!(g.mods[0].source.as_ref().unwrap().starts_with("export function register(on: any)"));
+        assert_eq!(g.register, None);
         assert_eq!(g.config.unwrap()["keys"]["transcripts_days"], "7");
         let both = r.commit("b.md", "b", "other");
         assert!(githost(db, "refs/heads/main", Some(only), Some(both)).is_none(), "unchanged .githost/: nothing");
-        r.write(".githost/register.ts", &"x".repeat(REGISTER_MAX as usize + 1));
+        r.write(".githost/mods/big.ts", &"x".repeat(MOD_MAX as usize + 1));
         let big = r.commit("c.md", "c", "too big");
         let g = githost(db, "refs/heads/main", Some(both), Some(big)).unwrap();
         assert!(g.outside);
-        assert!(g.register.unwrap().error.unwrap().contains("register.ts is over 128 KiB"));
+        assert_eq!(g.mods.iter().map(|m| (m.name.as_str(), m.source.is_some())).collect::<Vec<_>>(), [("big.ts", false), ("one.ts", true)]);
+        assert!(g.mods[0].error.as_ref().unwrap().contains("over 128 KiB"));
+        // Where mods were before: told apart from one this push puts there or changes.
+        let old = r.commit(".githost/register.ts", "a", "the old place");
+        assert_eq!(githost(db, "refs/heads/main", Some(big), Some(old)).unwrap().register.map(|r| r.changed), Some(true));
+        let beside = r.commit(".githost/mods/two.ts", "b", "beside it");
+        assert_eq!(githost(db, "refs/heads/main", Some(old), Some(beside)).unwrap().register.map(|r| r.changed), Some(false));
+        for i in 0..MODS {
+            r.write(&format!(".githost/mods/m{i:02}.ts"), "m");
+        }
+        let many = r.commit("d.md", "d", "many");
+        let g = githost(db, "refs/heads/main", Some(beside), Some(many)).unwrap();
+        assert_eq!((g.mods.len(), g.mods.iter().filter(|m| m.source.is_some()).count()), (MODS + 3, MODS - 1), "big.ts has an error in place of its source");
     }
 
     #[test]

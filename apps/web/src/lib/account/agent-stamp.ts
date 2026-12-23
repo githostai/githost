@@ -6,6 +6,8 @@ import type { Listing } from "@githost/repo/tenant";
 export interface AgentNow {
   readonly stamp: string;
   readonly at: number;
+  /** Since when a question in its session has waited; null for none. One that ends leaves no time behind it in `at`. */
+  readonly asking: number | null;
   /** What it has said back to the messages asked about (answers.ts answersStamp); null for none asked about. */
   readonly answers: string | null;
 }
@@ -98,5 +100,16 @@ export function nowOf(
       .map((x) => x ?? "")
       .join(","),
     at: Math.max(0, ...times.map((t) => t ?? 0)),
+    asking: session?.asking?.since ?? null,
   };
 }
+
+/**
+ * Whether a page just loaded is behind what `now` says, with no stamp yet to compare: something happened after
+ * `since`, or the question its header was drawn with (`asking`) isn't the one that's open. An answer loads the page
+ * again, and the agent may take that answer while the page is being read (githost/githost#841).
+ */
+export const behind = (
+  now: Pick<AgentNow, "at" | "asking">,
+  shown: { readonly since: number; readonly asking: number | null },
+): boolean => now.at > shown.since || now.asking !== shown.asking;

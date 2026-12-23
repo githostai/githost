@@ -1956,7 +1956,7 @@ describe("the owner's listing row", () => {
     expect(after[0]).toBe(id(7));
     expect(after).not.toContain(id(3));
     // One that says its goal is done waits for the person's word however long ago it said so, and comes first (githost#388).
-    const goal = (seq: number, state: "says_done" | "done") =>
+    const goal = (seq: number, state: "says_done" | "done" | "working") =>
       deliver(id(6), [
         {
           type: "account/goal",
@@ -1967,7 +1967,7 @@ describe("the owner's listing row", () => {
           sentence: "Keep main green",
           setBy: A.person,
           setAt: 3,
-          claim: state === "done" ? null : { at: seq, evidence: [] },
+          claim: state === "says_done" ? { at: seq, evidence: [] } : null,
           lastCall: null,
           version: 1,
         },
@@ -1980,6 +1980,53 @@ describe("the owner's listing row", () => {
     const answered = (await ask()).led;
     expect(answered.agents.map((a) => a.accountId)).not.toContain(id(6));
     expect(answered.quiet).toBe(1);
+    expect(answered.away).toEqual([]);
+    // Asleep on a computer that's been offline a day, it's said where something of the person's waits there: a goal
+    // still open, or a message unread (githost#944).
+    const offline = (since: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET run_state = 'asleep', run_offline = 'laptop', run_offline_since = ? WHERE account_id = ?",
+          since,
+          id(6),
+        );
+      });
+    const away = async () => (await ask()).led.away;
+    await offline(5);
+    expect(await away()).toEqual([]);
+    await within((sql) => {
+      TimelineSql.insertMessage(sql, {
+        id: "for-lead-6",
+        at: 6,
+        accountId: id(6),
+        direction: "received",
+        fromId: A.person,
+        fromKind: "user",
+        toId: id(6),
+        toKind: "agent",
+        text: "Can you look at main?",
+        session: null,
+        via: null,
+        steering: true,
+      });
+    });
+    const gone = { accountId: id(6), computer: "laptop", since: 5 };
+    expect(await away()).toEqual([gone]);
+    await within((sql) => {
+      TimelineSql.hear(sql, {
+        id: "for-lead-6",
+        accountId: id(6),
+        at: 7,
+        session: "s1",
+      });
+    });
+    expect(await away()).toEqual([]);
+    await goal(5, "working");
+    expect(await away()).toEqual([gone]);
+    // Closed this morning, nobody needs to hear.
+    await offline(Date.now() - 3_600_000);
+    expect(await away()).toEqual([]);
+    await offline(5);
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     const most = declared(TENANT_ROUTES, "GET", "/agents/said");
@@ -2586,6 +2633,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "running" | "asleep",
       resting: number | null,
+      rests?: Ingest.AccountRunEvent["rests"],
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2595,6 +2643,7 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      ...(rests === undefined ? {} : { rests }),
       cause: null,
       last: null,
       asks: null,
@@ -2636,21 +2685,35 @@ describe("the owner's listing row", () => {
       },
       changedAt: 20,
     });
+    const tests = {
+      on: ["review"],
+      until: 90,
+      started: { count: 2, kind: "command", since: null },
+    } as const;
+    const nothing = { on: [], until: null, started: null };
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
     await deliver(AGENT, [run(3, "running", 25)]);
     expect(await row()).toMatchObject({
       run: { state: "running", resting: 25 },
       changedAt: 20,
     });
+    // What it waits on isn't known until its Account says so (githost#981).
+    expect((await row())?.run).not.toHaveProperty("rests");
+    await deliver(AGENT, [run(4, "running", 25, tests)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, rests: tests });
+    await deliver(AGENT, [run(5, "running", 25, nothing)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, rests: nothing });
     // The next turn starts: in one again.
-    await deliver(AGENT, [run(4, "running", null)]);
+    await deliver(AGENT, [run(6, "running", null, tests)]);
     expect((await row())?.run.resting).toBeNull();
+    expect((await row())?.run).not.toHaveProperty("rests");
     // Said of any other state, it's none.
-    await deliver(AGENT, [run(5, "asleep", 45)]);
+    await deliver(AGENT, [run(7, "asleep", 45, tests)]);
     expect((await row())?.run).toMatchObject({
       state: "asleep",
       resting: null,
     });
+    expect((await row())?.run).not.toHaveProperty("rests");
   });
 
   it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {
@@ -3731,6 +3794,16 @@ describe("the owner's listing row", () => {
       return await row(A.member);
     };
     expect(await row(A.member)).toMatchObject({ unavailable: false });
+    // Between turns: a member reads that it rests, and only the owner what it waits on (githost#981).
+    const rests = { on: ["review"], until: null, started: null };
+    const resting = await held(
+      "run_state = 'running', run_resting = 5, run_rests = '" +
+        JSON.stringify(rests) +
+        "'",
+    );
+    expect(resting.run).toMatchObject({ state: "running", resting: 5 });
+    expect(resting.run).not.toHaveProperty("rests");
+    expect((await row(A.person)).run).toMatchObject({ resting: 5, rests });
     const spent = await held(
       "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
     );

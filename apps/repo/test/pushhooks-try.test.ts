@@ -16,12 +16,14 @@ import {
   ROUTES,
   type CallRequest,
   type EventRequest,
+  type RegisterRequest,
 } from "@githost/hooks/contract";
 import { openDoor } from "@githost/hooks/door";
 import { sandboxRuntime, type ProgramModule } from "@githost/hooks/sandbox";
 import { EVENTS } from "@githost/hooks/types";
 import type { Principal } from "@githost/lib/claims";
 import { describe, expect, it } from "vitest";
+import * as EventsSql from "../src/events/events-sql.ts";
 import { STOPPED } from "../src/pushhooks/pushhooks-stop.ts";
 import {
   TRIED_PER_DAY,
@@ -30,6 +32,7 @@ import {
   type TriedHook,
 } from "../src/pushhooks/pushhooks.ts";
 import type { Role } from "../src/repo/actions.ts";
+import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import { addAccount, addRepo } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -156,14 +159,14 @@ async function world(): Promise<World> {
   const hooks: HooksService = {
     async fetch(url, init) {
       const path = new URL(url).pathname;
-      const req = JSON.parse(init.body) as EventRequest & Partial<CallRequest>;
-      const mod = modules.get(req.code) ?? {};
+      const req = JSON.parse(init.body) as EventRequest &
+        Partial<CallRequest & RegisterRequest>;
+      // Files are registered several at a time, and an event is one's.
+      const mod = modules.get(req.mods?.[0]?.code ?? req.code) ?? {};
       if (path === ROUTES.register)
-        return Response.json({
-          ran: true,
-          result: await runtime.register(mod),
-          ms: 1,
-        });
+        return Response.json([
+          { ran: true, result: await runtime.register(mod), ms: 1 },
+        ]);
       if (path === ROUTES.event)
         return Response.json({
           ran: true,
@@ -377,7 +380,7 @@ describe("a trial of an event", () => {
     expect(h.comments).toHaveLength(1);
     expect(h.comments[0]).toMatchObject({ on: { issue: 2 }, refused: null });
     expect(h.comments[0]?.body).toMatch(
-      /^<sub>mod greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
+      /^<sub>mod new\/greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
     );
     // An earlier one, by the issue it's about; and the same again, by the id a trial gave.
     const first = await w.tried(one("issues.opened", "greet", sayHello), {
@@ -447,6 +450,31 @@ describe("a trial of an event", () => {
     ]);
   });
 
+  it("says what's wrong with a push it can't make up", async () => {
+    const w = await world();
+    const judge = one("pre-receive", "judge", () => undefined, {}, {});
+    for (const [on, says] of [
+      [{ event: "pre-receive" }, "Name a branch to try pushing"],
+      [{ head: "nope" }, "there's no branch nope here"],
+      [{ head: "a..b" }, "on.head: the branch to push"],
+      [{ head: "nope", id: 1 }, "a branch as it would be pushed"],
+      [{ head: "nope", event: "issues.opened" }, "a branch as it would be"],
+    ] as const) {
+      const got = await w.ask(OCTO, judge, { on });
+      expect([got.status, got.text]).toEqual([
+        422,
+        expect.stringContaining(says),
+      ]);
+    }
+    // What a push is about is code, and the pull requests it's in.
+    const token = { contents: "write" } as const;
+    const unread = await w.ask(OCTO, judge, { on: { head: "nope" } }, token);
+    expect([unread.status, unread.text]).toEqual([
+      403,
+      expect.stringContaining("trying a mod on this event takes"),
+    ]);
+  });
+
   it("says what githost would refuse, and who wouldn't hear", async () => {
     const w = await world();
     await w.send(CY, "POST", "/issues", { title: "One" });
@@ -491,7 +519,9 @@ describe("a trial of an event", () => {
     expect(t.hooks[1]?.why).toBe(
       "it hears issues.closed, and this is issues.opened",
     );
-    expect(t.hooks[2]?.why).toMatch(/can't be tried yet/);
+    expect(t.hooks[2]?.why).toMatch(
+      /it judges pushes, and this is issues.opened/,
+    );
   });
 });
 
@@ -513,6 +543,66 @@ describe("a trial on the past", () => {
     expect(await w.tables()).toEqual(before);
     return pages;
   };
+
+  it("counts a push whose commits are gone, and goes on past it", async () => {
+    const w = await world();
+    await w.send(CY, "POST", "/issues", { title: "Before" });
+    const ref = "refs/heads/main";
+    const GONE = "1".repeat(40);
+    await runInDurableObject(
+      w.stub,
+      (instance: RepoDomain, state: DurableObjectState) => {
+        const ports = instance.ports ?? instance.portsOf(reads(env.directory));
+        instance.ports = {
+          ...ports,
+          engine: {
+            ...ports.engine,
+            // What the engine answers where one of a push's two commits isn't stored any longer.
+            code: <T>(_: unknown, action: string): Promise<Engine.Answer<T>> =>
+              Promise.resolve(
+                action === "push-hooks"
+                  ? ({
+                      ok: true,
+                      value: {
+                        refs: [{ ref, changes: [], cut: [0, 1], gone: true }],
+                      },
+                    } as Engine.Answer<T>)
+                  : { ok: false, status: 404, message: "missing object" },
+              ),
+          },
+        };
+        EventsSql.append(
+          state.storage.sql,
+          {
+            type: "refs.pushed",
+            actor: { accountId: CY, ownerId: null },
+            subject: { kind: "ref", id: ref },
+            payload: { ref, old: GONE, new: "2".repeat(40), forced: true },
+          },
+          Date.now(),
+          undefined,
+        );
+      },
+    );
+    await w.send(CY, "POST", "/issues", { title: "After" });
+    for (const event of ["pre-receive", "push"]) {
+      const mod = several([
+        ["issues.opened", "greet", sayHello],
+        [event, "code", () => undefined, { paths: ["src/**"] }],
+      ]);
+      const pages = await month(w, mod);
+      expect(
+        pages.flatMap((p) => p.events.map((e) => e.on.title)),
+        event,
+      ).toEqual(["After", "Before"]);
+      expect(pages.map((p) => p.gone)).toEqual([1]);
+      const alone = await w.ask(OCTO, mod, { on: { event: "push" } });
+      expect([alone.status, alone.text]).toEqual([
+        422,
+        expect.stringContaining("commits aren't kept here any longer"),
+      ]);
+    }
+  });
 
   it("goes a few events at a time, newest first, over each that a hook would have heard, once", async () => {
     const w = await world();
@@ -830,7 +920,7 @@ describe("who may try a mod", () => {
     const short = await token({ contents: "write", issues: "read" });
     expect([short.status, short.text]).toEqual([
       403,
-      expect.stringContaining("register.ts's permissions let its hooks"),
+      expect.stringContaining("new.ts's permissions let its hooks"),
     ]);
     expect((await token({ contents: "write", issues: "write" })).status).toBe(
       200,
@@ -872,7 +962,7 @@ describe("who may try a mod", () => {
     });
     expect([bad.status, bad.text]).toEqual([
       422,
-      expect.stringContaining("register.ts"),
+      expect.stringContaining("new.ts"),
     ]);
     const none = await w.ask(OCTO, {}, { on, code: undefined });
     expect([none.status, none.text]).toEqual([

@@ -1,6 +1,6 @@
 // Copying a GitHub repository's issues, pull requests and releases here (githost#605). `start` looks at the newest issue there, in the
 // request, so whoever asked hears at once of a wrong name or token. Then one queued message reads a page
-// and writes it, and queues itself for the next (github-import/step): three calls a step at
+// and writes it, and queues itself for the next (github-import/step): five calls a step at
 // most, however large the repository is.
 //
 // - **Numbers stay the same,** so it begins only where nothing has one. From then on whatever is opened
@@ -11,6 +11,8 @@
 //   at. So a step that dies, or runs twice, brings nothing twice and counts nothing twice.
 // - **It answers to someone:** each step asks whether whoever began it still administers the repository. If
 //   they don't, or it's another owner's now, it stops.
+// - **A public repository needs no token.** GitHub is asked as githost's own app then, by auth (as-the-app.ts),
+//   and all copies share what it's allowed.
 // - **Their token** is sealed for this run, opened only to ask GitHub, and gone as the run ends or stops. To go
 //   on takes it again.
 //
@@ -33,6 +35,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
+import * as AsTheApp from "./as-the-app.ts";
 import type * as GithubImport from "./github-import.ts";
 import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
@@ -56,8 +59,14 @@ const MAX_TOKEN = 1000;
 const holder = (repoId: number, run: string): string =>
   `r${String(repoId)}/${run}`;
 
-/** The Workers' own, which a test stands in for. */
-const github: GithubRead.Send = (url, init) => fetch(url, init);
+/** How GitHub is asked: with somebody's token straight from here, on their own allowance, and without one as githost's app. */
+const sendFor = (
+  context: Repo.Context,
+  token: string | null,
+): GithubRead.Send =>
+  token === null
+    ? AsTheApp.sender(context.env, context.entity.ownerId)
+    : (url, init) => fetch(url, init);
 
 function invalid(message: string): never {
   throw new HttpError({ status: 422, type: "validation", message });
@@ -176,12 +185,18 @@ function mustBeFree(
   return row;
 }
 
-/** Begin a copy, or have one that stopped go on. One call, to GitHub. */
+/** "about 25 minutes", until `at`. */
+function howLong(at: number, now: number): string {
+  const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
+  return minutes === 1 ? "a minute" : `about ${String(minutes)} minutes`;
+}
+
+/** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
 async function start(
   context: Repo.Context,
   act: Acts.Def,
   body: { readonly repository: unknown; readonly token: unknown },
-  send: GithubRead.Send = github,
+  send?: GithubRead.Send,
 ): Promise<GithubImport.View> {
   const repository =
     typeof body.repository === "string"
@@ -191,33 +206,35 @@ async function start(
     return invalid("repository: owner/name on github.com");
   if (body.token !== undefined && typeof body.token !== "string")
     return invalid("token: a GitHub token, as text");
-  const token = body.token?.trim() ?? "";
-  if (token.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(token))
+  const typed = body.token?.trim() ?? "";
+  const token = typed === "" ? null : typed;
+  if (typed.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(typed))
     return invalid("token: that isn't a GitHub token");
   const full = `${repository.owner}/${repository.name}`;
   mustBeFree(context, full);
+  const asked = Date.now();
   const newest = await GithubRead.readPage(
-    send,
+    send ?? sendFor(context, token),
     "issues",
     GithubRead.newestPage(repository),
-    token === "" ? null : token,
-    Date.now(),
+    token,
+    asked,
   );
   if (newest.kind === "wait")
     throw new HttpError({
       status: 503,
       type: newest.limited ? "github-limit" : "github-down",
       message: newest.limited
-        ? token === ""
-          ? "GitHub answers only a few requests an hour without a token, and they're used up. Give a GitHub token, or try again in an hour."
-          : "This token has used up what GitHub answers in an hour. Try again later."
-        : "GitHub can't be reached just now. Try again in a minute.",
+        ? token === null
+          ? `githost has asked GitHub for as much as it may just now. Try again in ${howLong(newest.at, asked)}, or give a GitHub token, which has an allowance of its own.`
+          : `This token has used up what GitHub answers in an hour. Try again in ${howLong(newest.at, asked)}.`
+        : "githost can't ask GitHub just now. Try again in a minute.",
     });
   if (newest.kind === "refused") return invalid(`${full}: ${WHY[newest.why]}`);
   const run = crypto.randomUUID();
   const { entity, storage, sql } = context;
   const sealed =
-    token === ""
+    token === null
       ? null
       : await sealSecret(
           context.env.DATA_KEYS,
@@ -601,11 +618,11 @@ async function mayGoOn(
   }
 }
 
-/** github-import/step: the next page. Three calls at most: may they still, and GitHub (page). */
+/** github-import/step: the next page. Five calls at most: may they still, and GitHub, asked twice (page). */
 async function step(
   access: Repo.ContextAccess,
   message: GithubImportStepMessage,
-  send: GithubRead.Send = github,
+  send?: GithubRead.Send,
 ): Promise<void> {
   const { context } = access;
   const row = GithubImportSql.select(context.sql);
@@ -627,7 +644,7 @@ async function step(
           TOKEN_USE,
         );
   if (row.token !== null && token === null) return stopFor("token");
-  await page(context, row, row.list, token, send);
+  await page(context, row, row.list, token, send ?? sendFor(context, token));
 }
 
 export type { GithubImportStepMessage as StepMessage };

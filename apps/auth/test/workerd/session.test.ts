@@ -8921,9 +8921,10 @@ describe("what a move writes (#373)", () => {
     // next wake is held on its person (program#474).
     // Every pass looks for an open question too (githost#841), 1 row: a taken one's words go when the session does,
     // and the session's own row doesn't say there is one.
+    // And for one that nothing holds, which stands after its session has gone (githost#918): 1 more.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 19, written: 5 },
-      { read: 19, written: 3 },
+      { read: 20, written: 5 },
+      { read: 20, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
@@ -8987,7 +8988,7 @@ describe("what a move writes (#373)", () => {
     await runDurableObjectAlarm(stubOf("agent"));
     expect((await runs()).slice(toldStart)).toHaveLength(2);
     // Two flags cleared, the state row, two events and the delivery's message (2).
-    expect(pass).toEqual({ read: 25, written: 7 });
+    expect(pass).toEqual({ read: 26, written: 7 });
   });
 });
 
@@ -11930,7 +11931,14 @@ describe("the owner's list", () => {
     await move(moveOf(id, 1, "running"));
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
     let n = 0;
-    const report = async (state: "working" | "idle"): Promise<void> => {
+    const report = async (
+      state: "working" | "idle",
+      still: {
+        readonly waits?: "started";
+        readonly started?: Readonly<Record<string, unknown>>;
+        readonly wakeAt?: number;
+      } = {},
+    ): Promise<void> => {
       n += 1;
       const answer = await call(
         AGENT,
@@ -11939,7 +11947,15 @@ describe("the owner's list", () => {
         "/session/usage",
         {
           session: id,
-          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+          turns: [
+            {
+              turn: "t" + String(n),
+              state,
+              at: Date.now(),
+              usage: [],
+              ...still,
+            },
+          ],
         },
       );
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -11990,12 +12006,14 @@ describe("the owner's list", () => {
       state: "running",
       session: id,
       resting: first,
+      rests: { on: [], until: null, started: null },
     });
     await check(first + R);
     expect(await told()).toBe(before + 1);
     // The next turn starts: its home is told at once.
     await report("working");
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await lastRun()).not.toHaveProperty("rests");
     expect(await told()).toBe(before + 2);
     // Short turns, one after another: still one check waiting, and run in a turn it tells nothing.
     await report("idle");
@@ -12006,10 +12024,28 @@ describe("the owner's list", () => {
     await check(Date.now() + R);
     expect(await told()).toBe(before + 2);
     // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
-    await report("idle");
+    // It left something running, and says later that it's over: its home hears both (githost#981).
+    await report("idle", {
+      waits: "started",
+      started: { count: 1, kind: "command", since: 1_000 },
+    });
     const third = await restSince();
     await check(third + R);
-    expect(await lastRun()).toMatchObject({ resting: third });
+    expect(await lastRun()).toMatchObject({
+      resting: third,
+      rests: {
+        on: [],
+        until: null,
+        started: { count: 1, kind: "command", since: 1_000 },
+      },
+    });
+    // It set itself a time to look again, and runs nothing meanwhile.
+    const wakeAt = Date.now() + 3_600_000;
+    await report("idle", { waits: "started", wakeAt });
+    expect(await lastRun()).toMatchObject({
+      resting: third,
+      rests: { on: [], until: wakeAt, started: null },
+    });
     await move(moveOf(id, 2, "asleep"));
     expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
     // Woken, its old turn's end isn't this session's rest.

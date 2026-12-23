@@ -405,6 +405,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             "\nNo agent left anything here. githost-runner's log is still in {}, for you to delete.",
             home.display()
         );
+        say_how_to_delete(home);
         return;
     }
     say!(
@@ -418,6 +419,20 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             "They may hold more that isn't on githost, such as files that git ignores."
         }
     );
+    say_how_to_delete(home);
+}
+
+/// The last a person hears as they take githost off this computer: the program is still on it, and what deletes that
+/// (githost#267). Nothing where another computer here is still joined, as a project's is, since that one needs it.
+fn say_how_to_delete(left: &std::path::Path) {
+    let person = githostd::util::person_home();
+    if config::joined_too(left, &person) {
+        return;
+    }
+    let program = githostd::claude_code::this_program();
+    if let Some(how) = githostd::uninstall::how(&program, &person) {
+        say!("\ngithost-runner itself is still installed. {how}");
+    }
 }
 
 /// What githost-runner says as it starts. The first line is the same on every computer, a codespace too.
@@ -646,6 +661,8 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
     );
     let mut c = std::process::Command::new(exe);
     c.args(std::env::args_os().skip(1));
+    // The terminal's, not this one's longer one: the next version tells the person what to type there too.
+    c.env("PATH", githostd::claude_code::terminals_path());
     #[cfg(unix)]
     let e = {
         use std::os::unix::process::CommandExt;
@@ -796,12 +813,14 @@ fn join(
     let mut left = Vec::new();
     if !trust {
         left.push(format!(
-            "run `githost-runner trust`, or `claude` once in {} and accept its trust prompt (you joined with --no-trust)",
+            "run {}, or `claude` once in {} and accept its trust prompt (you joined with --no-trust)",
+            config::command(home, "trust"),
             cfg.root(home).display()
         ));
     } else if let Err(e) = githostd::trust::trust_root(&cfg.root(home)) {
         left.push(format!(
-            "Claude Code has to trust the agents' folder, which didn't work ({e}): run `githost-runner trust` once that's put right"
+            "Claude Code has to trust the agents' folder, which didn't work ({e}): run {} once that's put right",
+            config::command(home, "trust")
         ));
     }
     let checked = ready.is_ok();

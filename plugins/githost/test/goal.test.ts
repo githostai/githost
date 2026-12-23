@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   continueOrRest,
+  countsUntilOf,
   GoalCheck,
   Refused,
   leftUnasked,
@@ -435,6 +436,67 @@ void describe("continue or rest", () => {
       (await again.check.stopping({ background: false }, false)) ?? "",
       /ines/,
     );
+  });
+
+  void test("a command left running counts for two hours, and then its goal is looked at again (githost#984)", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: told });
+    const { check, rested, githost } = setUp();
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    const began = told - 600_000;
+    const running = (type: string) => ({
+      background_tasks: [
+        { id: "a", type: "shell", status: "running" },
+        { id: "b", type, status: "running" },
+      ],
+    });
+    const until = began + 7_200_000;
+    assert.equal(
+      countsUntilOf(
+        running("shell"),
+        (id) => (id === "b" ? began : undefined),
+        told - 900_000,
+      ),
+      until,
+      "from when the last one began",
+    );
+    for (const type of ["subagent", "monitor"])
+      assert.equal(
+        countsUntilOf(running(type), () => began, told),
+        undefined,
+        "a helper ends by itself, and a watch was chosen",
+      );
+    assert.equal(
+      countsUntilOf({}, () => began, told),
+      undefined,
+    );
+    const server = { background: true, countsUntil: until };
+    // After githost's own machines would have stopped it, two hours from the turn's end.
+    const lookAt = Date.now() + 7_800_000;
+    assert.equal(await check.stopping(server, false), undefined);
+    assert.deepEqual(
+      [rested[0]?.as, rested[0]?.on, rested[0]?.look_at],
+      ["waiting", ["background"], new Date(lookAt).toISOString()],
+    );
+    // Something that moves by itself is waited for too: no second look.
+    githost(async () => answer("check"));
+    await check.stopping(server, false);
+    assert.deepEqual(
+      rested.map((r) => typeof r.look_at),
+      ["string", "undefined"],
+    );
+    githost(async () => answer());
+    await check.stopping(server, false);
+    await check.look(submit);
+    assert.equal(prompts.length, 0, "it still counts");
+    // By this clock a little early, as githost's own may be ahead.
+    t.mock.timers.setTime(until - 30_000);
+    await check.look(submit);
+    assert.match(prompts[0] ?? "", /running in the background .*two hours/);
+    // The nudge's turn ends with the server still up: idle, as with nothing running.
+    check.tool();
+    assert.equal(await check.stopping(server, false), undefined);
+    assert.equal(rested.at(-1)?.as, "idle");
   });
 
   void test("the second look leaves alone a turn under way, work of its own, and a new wait", async () => {

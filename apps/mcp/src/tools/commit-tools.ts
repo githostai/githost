@@ -402,7 +402,7 @@ const commitFiles: Tool = {
           " holds every file as asked, so nothing was committed"
         : "committed " + done.commit) +
         overlaps +
-        // Where it put a register.ts in place: each named start it would refuse now (githost#476).
+        // Where it put a mod in place: each named start it would refuse now (githost#476).
         (done.starts === undefined ? "" : "\n" + done.starts.join("\n")),
     );
   },

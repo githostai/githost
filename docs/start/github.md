@@ -69,12 +69,17 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
   comments on lines were resolved, so none of them is marked. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
-- **A public repository needs no token, but one is worth giving for more than about 50 pull requests.**
-  githost asks GitHub once for each pull request's reviews, and without a token GitHub answers at most 60
-  requests an hour, so 1,000 pull requests take about 17 hours. With one they take well under an hour. The
+- **A public repository needs no GitHub token.** githost asks GitHub as its own app, and everyone copying without a token
+  shares what GitHub answers it. Each account gets up to 1,000 requests an hour, and githost asks once for each
+  pull request's reviews, so 1,000 pull requests take an hour or two. When the hour's requests are used up, the page says when the copy goes on, and it does so by itself. The
   reviews come last, after everything else, and the page says how far they are.
-- **A private repository** takes a fine-grained token for that repository with **Contents**, **Issues** and
-  **Pull requests** set to read-only. githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
+- **With a token, a long history comes faster,** on your own allowance at GitHub: 1,000 pull requests take well under
+  an hour. For a public repository, a fine-grained token with no permissions is enough.
+- **A private repository needs a token** for that repository, with **Contents**, **Issues** and **Pull requests** set to
+  read-only. The page links to GitHub's form with those already set. githost keeps the
+  token sealed while it copies, and deletes it when the copy ends or stops.
+- **On a githost of your own** where nobody signs in with an OAuth app at github.com, GitHub answers a copy without a token
+  60 requests an hour, so give one for anything but a small repository.
 - **If it stops,** the page says why. What came stays, and it goes on from there.
 
 A copy made before githost brought pull requests or releases can go on for them from the same page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
