@@ -2441,7 +2441,9 @@ async function fakeTenant(
     };
   // Where the money went: $4 over the days asked, $1 of it by agents past those named.
   if (s.method === "GET" && s.path.startsWith("/agents/spent?at=")) {
-    const days = s.path.split(",").length - 1;
+    const asked = new URL(s.path, "https://tenant.local").searchParams;
+    const days = (asked.get("at") ?? "").split(",").length - 1;
+    const of = asked.get("of");
     /** All of it on the last day. */
     const today = (usd: number) => ({
       microUsd: usd * 1_000_000,
@@ -2449,6 +2451,12 @@ async function fakeTenant(
         i === days - 1 ? usd * 1_000_000 : 0,
       ),
     });
+    /** Of the one day asked for, or of them all. */
+    const spent = (usd: number) => {
+      if (of === null) return today(usd);
+      const microUsd = today(usd).days[Number(of)] ?? 0;
+      return { microUsd, days: [microUsd] };
+    };
     return {
       status: 200,
       body: {
@@ -2459,26 +2467,26 @@ async function fakeTenant(
             accountId: 2 ** 40 + 77,
             login: "scout",
             retired: true,
-            ...today(2.5),
+            ...spent(2.5),
             below: 750_000,
             on: [
-              { goal: "mona/site#12", ...today(2) },
-              { goal: '"Tidy the docs"', ...today(0.5) },
+              { goal: "mona/site#12", ...spent(2) },
+              { goal: '"Tidy the docs"', ...spent(0.5) },
             ],
           },
           {
             accountId: 2 ** 40 + 78,
             login: null,
             retired: false,
-            ...today(0.5),
+            ...spent(0.5),
             below: 0,
             on: [],
           },
         ],
         goals: [
-          { goal: "mona/site#12", ...today(2) },
-          { goal: "", ...today(1) },
-          { goal: "?", ...today(0.25) },
+          { goal: "mona/site#12", ...spent(2) },
+          { goal: "", ...spent(1) },
+          { goal: "?", ...spent(0.25) },
         ],
       },
     };
@@ -3291,6 +3299,15 @@ const MACHINES_MOST: MachineTime.Most = {
     { agentId: AGENT.id, micros: 9_000_000 },
     { codespace: "harbor-3-x7", micros: 3_000_000 },
     { agentId: AGENT.id + 999, micros: 340_000 },
+    {
+      repoId: 7,
+      repo: "harbor",
+      path: ".github/workflows/push.yml",
+      name: "Push",
+      jobs: 3,
+      ms: 5_400_000,
+      micros: 100_000,
+    },
   ],
   more: false,
 };
@@ -4674,7 +4691,7 @@ function fakePulls(s: Sent): Answer | undefined {
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,
-    author: pull.issue.author,
+    author: person,
     base: "refs/heads/main",
     position: 1,
     state: "QUEUED",
@@ -4819,7 +4836,10 @@ function fakeIssues(s: Sent): Answer | undefined {
           status: 200,
           body: {
             ...comment,
-            pin: { at: comment.createdAt, by: comment.author.accountId },
+            pin: {
+              at: comment.createdAt,
+              by: COLLAB_FIXTURES.anAgentComments.answer.author.accountId,
+            },
           },
         }
       : { status: 204, body: null };
@@ -5711,6 +5731,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
     held: null,
     limitedUntil: null,
     unheardAt: null,
+    asks: false,
     exhausted: reach.exhausted,
     manage: viewer === 101,
     sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,

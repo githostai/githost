@@ -81,8 +81,9 @@ let setupFor = field("setupFor");
 let notTheirs: string | null = null;
 const whose = (r: Found): string => {
   const { tenantId, parentId, madeBy } = r.view.repo;
+  // A repository whose object is still on the version before says nothing of who made it (githost#931).
   // In their own account and still asked about: while it's its agent's own, or for what it's a fork of (repo's starts-from.ts).
-  const agents = tenantId === viewerRef(services).accountId && madeBy !== null;
+  const agents = tenantId === viewerRef(services).accountId && typeof madeBy === "number";
   if (parentId !== null) return `${r.detail.name} is a fork ${agents ? "that an agent of yours made, so its files may be somebody else's" : "of somebody else's repository"}`;
   return agents ? `An agent of yours made ${r.detail.name}, and you haven't given anybody a role there yet` : `${r.detail.name} is somebody else's`;
 };

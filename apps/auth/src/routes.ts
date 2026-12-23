@@ -1936,7 +1936,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, and 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
   },
   {
     aspect: "question",
@@ -2618,11 +2618,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 0,
     summary:
-      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). An organization's object answers unasked: no one person to ask.",
+      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). With `atWork`, that agent was at work there now, once in 15 minutes for each agent (1 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
     // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
-    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
-    rows: { read: 270, written: 7 },
+    // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
+    rows: { read: 270, written: 9 },
   },
   {
     aspect: "machine",

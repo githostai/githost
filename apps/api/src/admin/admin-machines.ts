@@ -1,4 +1,4 @@
-// What an account's cloud machines (its agents' and codespaces') cost this month, and the most they
+// What an account's cloud machines (its agents', codespaces' and workflow jobs') cost this month, and the most they
 // may (repo's Tenant, machine-time aspect), as a site administrator reads and sets it:
 // - `GET /api/admin/accounts/:login/machines` → {account, month, month_ends_at, limit_usd,
 //   own_limit_usd, used_usd, running, usd_per_hour}. `limit_usd` is null where there's no limit, as it is

@@ -116,8 +116,8 @@ export function longDate(ms: number): string {
   }).format(ms);
 }
 /** The day a moment fell on, short, in the reader's zone: "Dec 7, 2026" (a day's heading). */
-export function dayOf(ms: number): string {
-  return dayFormat(currentZone(), {
+export function dayOf(ms: number, zone = currentZone()): string {
+  return dayFormat(zone, {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -132,6 +132,21 @@ export function momentDay(ms: number, now = Date.now()): string {
     day: "numeric",
     ...(thisYear ? {} : { year: "numeric" }),
   }).format(ms);
+}
+
+/**
+ * The heading of the day a moment fell on, over what happened then: "Today", "Yesterday", "Dec 20". Each row under it
+ * says its time alone (timeOfDay). Of two moments, dayOf says whether they share one.
+ */
+export function dayHeading(ms: number, now = Date.now()): string {
+  const today = dateValue(now);
+  const day = dateValue(ms);
+  if (day === today) return "Today";
+  // The calendar's day before, not 24 hours ago: a day the clocks change on is an hour shorter or longer.
+  const yesterday = new Date(Date.parse(today) - 86_400_000);
+  return day === yesterday.toISOString().slice(0, 10)
+    ? "Yesterday"
+    : momentDay(ms, now);
 }
 
 /** A moment to the minute, its day first ("Dec 31 at 4:00 PM"), in the reader's zone; the day alone where the zone isn't known. */
@@ -456,6 +471,9 @@ export function searchPath(q?: string, type?: string): string {
   const s = p.toString();
   return `/search${s !== "" ? `?${s}` : ""}`;
 }
+/** Agents with `name` in their name (pages/agents/find.astro). */
+export const findAgentsPath = (name: string): string =>
+  `/agents/find?${new URLSearchParams({ name }).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
@@ -818,6 +836,11 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
+/** A GitHub repository's issues and pull requests copied here: beginning it, how far it is, what didn't come (pages/[owner]/[repo]/import.astro). */
+export function githubImportPath(repo: string): string {
+  return `${repoPath(repo)}/import`;
+}
+
 /** A repository's mods: what its register.ts runs, and when (pages/[owner]/[repo]/mods.astro). */
 export function modsPath(repo: string): string {
   return `${repoPath(repo)}/mods`;

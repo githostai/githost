@@ -11,6 +11,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as AuditActs from "../audit-acts.ts";
+import * as FeedTitles from "../feed/feed-titles.ts";
 import * as DeletedIssuesOps from "../deleted-issues/deleted-issues-ops.ts";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as DeletedIssues from "../deleted-issues/deleted-issues.ts";
@@ -283,6 +284,16 @@ function issueStands(
   scheduleDelivery(context, home, Date.now(), 0);
 }
 
+/** What a repository's pushes were titled here is forgotten, to a home: after every act sent there. */
+function titlesCleared(
+  context: Tenant.Context,
+  home: number,
+  pushes: Omit<Views.TitlesCleared, "kind">,
+): void {
+  ViewsSql.append(context.sql, home, { kind: "titles-cleared", ...pushes });
+  scheduleDelivery(context, home, Date.now(), 0);
+}
+
 /** How `person`'s agents here stand, to their own Tenant, in the caller's transaction. */
 function needsTold(
   context: Tenant.Context,
@@ -429,6 +440,11 @@ function parseItem(v: unknown): Views.Item | null {
       (state === "deleted" || state === "purged" || state === "restored")
       ? { kind, repoId, number, state }
       : null;
+  }
+  if (kind === "titles-cleared") {
+    const repoId: unknown = Reflect.get(v, "repoId");
+    const upTo: unknown = Reflect.get(v, "upTo");
+    return isInt(repoId) && isInt(upTo) ? { kind, repoId, upTo } : null;
   }
   const accountId: unknown = Reflect.get(v, "accountId");
   if (!isInt(accountId)) return null;
@@ -773,6 +789,13 @@ function receive(
           break;
         case "issue":
           DeletedIssuesOps.stands(context, item, item.state);
+          break;
+        case "titles-cleared":
+          FeedTitles.clearedThere(context, {
+            repoId: item.repoId,
+            tenantId: body.from,
+            upTo: item.upTo,
+          });
           break;
       }
       at = seq;
@@ -1231,6 +1254,7 @@ function publicWorked(
 
 export {
   issueStands,
+  titlesCleared,
   deletionChanged,
   tellDeletion,
   goingForGood,

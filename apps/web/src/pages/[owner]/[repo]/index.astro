@@ -17,6 +17,7 @@ import Flash from "../../../components/Flash.astro";
 import RecentPushes from "../../../components/collab/RecentPushes.astro";
 import ForkStanding from "../../../components/repo/ForkStanding.astro";
 import RepoPulls from "../../../components/repo/RepoPulls.astro";
+import CopiedNow from "../../../components/repo/CopiedNow.astro";
 import FrontLead from "../../../components/repo/FrontLead.astro";
 import LateFront from "../../../components/repo/LateFront.astro";
 import ReadmeComing from "../../../components/repo/ReadmeComing.astro";
@@ -68,7 +69,7 @@ const who = await loadFound(Astro, "This repository's front page", () => people(
 if (who instanceof Response) return who;
 const data = sideOf(sideRead, who);
 const canWrite = viewerCan(repo, "contents:write");
-const side = { name, repo: header, refs: data.refs, capped: data.capped, log: data.log, openPulls: data.openPulls, added: data.added, maker: data.maker, description: repo.description ?? null, url: noBranch ? undefined : url, pulls: false };
+const side = { name, repo: header, refs: data.refs, capped: data.capped, log: data.log, openPulls: data.openPulls, added: data.added, maker: data.maker, description: repo.description ?? null, url: noBranch ? undefined : url, pulls: false, copied: found.view.copied };
 // "Compare & pull request" for the viewer's own recent pushes, as on Code.
 const pushes = canWrite ? recentPushes(Astro.locals.me?.name, data.log, proposedTips(data.refs, data.log), data.openPulls.items.map((p) => p.head.ref), repo.defaultBranch) : { shown: [], more: 0 };
 // What a sync of this fork did.
@@ -78,6 +79,7 @@ const note = flash(Astro.url);
   <div class="cols">
     <div class="stack-lg main">
       {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
+      {found.view.copied !== undefined && <CopiedNow name={name} copied={found.view.copied} admin={viewerCan(repo, "members:admin")} />}
       <ForkStanding repo={repo} fork={fork} back={back} />
       <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
       {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : lead === LATE ? (

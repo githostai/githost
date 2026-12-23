@@ -25,7 +25,22 @@ export interface KeyTaken {
   readonly at: number;
   /** It ended when the repository changed hands, not because someone took it away. */
   readonly transferred: boolean;
+  /** Everyone who lost it in that act, by name; null while an agent has the key. */
+  readonly all: KeyLost | null;
 }
+
+/** Agents and repositories that lost a key together, by name: undefined for one that's gone, or that the reader can't open. */
+export interface KeyLost {
+  readonly agents: readonly (string | undefined)[];
+  readonly repositories: readonly (string | undefined)[];
+}
+
+/** Whom a key was last taken from: both empty where it was only workflows or the mirror. */
+export const takenFrom = (t: KeyTaken): KeyLost =>
+  t.all ?? {
+    agents: t.agent === null ? [] : [t.agent.login],
+    repositories: [],
+  };
 
 /** Another key of the same name: whose, and its own page. */
 export interface OtherKey {

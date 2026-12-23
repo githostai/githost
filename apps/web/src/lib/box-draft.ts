@@ -7,6 +7,8 @@
 // it's one person's, on a computer that may not be: signing out removes it in every open tab, and a
 // page another account opens removes what the last one left.
 
+import { letGo } from "./let-go.ts";
+
 const PREFIX = "githost:box:";
 
 export interface BoxDraft {
@@ -19,6 +21,8 @@ export interface BoxDraft {
   choice: string;
   /** What it's about, as it was when they began (a review's commit), where its form says (`data-keep-on`). */
   on?: string | undefined;
+  /** The branch that merges into, as it was when they answered, where its form says (`data-keep-base`). */
+  base?: string | undefined;
   /** Its form's id (lib/sent.ts): sent again, it's still posted once. */
   id?: string | undefined;
   /** Posted: removed once a page says it was done. */
@@ -50,6 +54,7 @@ const parse = (s: string | null): BoxDraft | undefined => {
       typeof d.from === "string" &&
       typeof d.choice === "string" &&
       (d.on === undefined || typeof d.on === "string") &&
+      (d.base === undefined || typeof d.base === "string") &&
       (d.id === undefined || typeof d.id === "string") &&
       typeof d.sent === "boolean"
       ? (d as BoxDraft)
@@ -120,8 +125,10 @@ export function clear(store: Store): void {
 export function sweep(store: Store, login: string, done: boolean): void {
   for (const k of keys(store)) {
     const d = parse(store.getItem(k));
-    if (d === undefined || d.login !== login || (done && d.sent))
+    if (d === undefined || d.login !== login) store.removeItem(k);
+    else if (done && d.sent) {
       store.removeItem(k);
-    else if (d.sent) store.setItem(k, JSON.stringify({ ...d, sent: false }));
+      letGo(store, k.slice(PREFIX.length), login, d.text);
+    } else if (d.sent) store.setItem(k, JSON.stringify({ ...d, sent: false }));
   }
 }

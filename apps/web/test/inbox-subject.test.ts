@@ -5,6 +5,8 @@ import { askOf, isPeopleNews } from "../src/lib/inbox/subject.ts";
 
 void test("a notice about an agent offers the act its link opens", () => {
   const at = (html_url: string) => askOf({ type: "AccountNotice", html_url });
+  assert.equal(at("/orgs/harbor/settings/billing#machines"), "See the limit");
+  assert.equal(at("https://githost.test/settings/billing"), undefined);
   assert.equal(at("/settings/runners"), "Sign it in again");
   assert.equal(at("/settings/codespaces"), "Set it again");
   assert.equal(at("/agents/mona/scout?tab=sessions&fund=1#fund"), "Fund");

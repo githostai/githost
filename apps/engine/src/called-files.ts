@@ -3,7 +3,7 @@
 // comes from git's own ls-refs, not GitHub's API, which allows 60 calls an hour without a sign-in. Nothing
 // of githost's goes along: only what anyone may read is read.
 import { HttpError } from "@githost/lib/http-error";
-import { bytesWithin, type JsonBody } from "./json-within.ts";
+import { bytesWithin, type JsonBody } from "@githost/lib/body-within";
 import type * as Plan from "./plan.ts";
 import { MAX_CALLED } from "./routes.ts";
 

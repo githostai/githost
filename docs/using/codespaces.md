@@ -149,6 +149,10 @@ top. Each works in a folder of its own, apart from your files. Choose one to ope
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
 
+Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
+answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
+that instead.
+
 **How many work at once** goes by the codespace's size: two on ½ vCPU, three on 1, four on 2 and six on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
 

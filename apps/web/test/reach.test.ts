@@ -31,6 +31,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   held: null,
   limited_until: null,
   unheard_since: null,
+  asks: false,
   ...over,
 });
 const words = (login: string, r: ReachRead, here: ReachHere | null) =>
@@ -143,6 +144,11 @@ void test("a mention asks it to look now, and the line says what that does", () 
     words("ines/scout", read({ ...unheard, manage: true }), null),
     "ines/scout is running, but it isn't taking what's sent to it. It reads this once it's taking messages again. Restart it…",
   );
+  // With a question of its own open, that's what it waits for.
+  assert.equal(
+    words("ines/scout", read({ asks: true, manage: true }), null),
+    "ines/scout is waiting for an answer. It reads this once it has one. See its question…",
+  );
   // On a person's own machine githost can't wake it, so the line doesn't say it does.
   assert.equal(
     words("ines/scout", read({ state: "away" }), null),
@@ -167,6 +173,10 @@ void test("a comment not read yet says why, and nothing where it's only on its w
   assert.equal(
     why({ ...unheard, manage: true }),
     ". scout isn't taking what's sent to it. Restart it…",
+  );
+  assert.equal(
+    why({ asks: true }),
+    ". scout is waiting for an answer to a question first.",
   );
   assert.equal(
     why({ state: "exhausted", manage: true }),

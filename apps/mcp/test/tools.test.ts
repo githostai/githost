@@ -1282,7 +1282,7 @@ function repoAnswer(s: Sent): Answer {
       body: {
         number: 7,
         title: PULL.issue.title,
-        author: PULL.issue.author,
+        author: { accountId: 101, ownerId: null },
         base: "main",
         position: 2,
         state: "QUEUED",
@@ -1417,7 +1417,7 @@ function repoAnswer(s: Sent): Answer {
       ? { status: 204, body: null }
       : {
           status: 200,
-          body: { ...COMMENT, pin: { at: 1, by: COMMENT.author.accountId } },
+          body: { ...COMMENT, pin: { at: 1, by: 102 } },
         };
   if (s.path.startsWith("/issues/comments/9"))
     return s.method === "DELETE"
@@ -6780,7 +6780,7 @@ describe("the supervisor tools", () => {
     expect(
       await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
     ).toContain(
-      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+      "worker is starting on walk-050, where Claude Code is missing, too old or won't start: the start waits",
     );
     expect(
       await said({ ...on("computer", "walk-050"), waits: "offline" }),

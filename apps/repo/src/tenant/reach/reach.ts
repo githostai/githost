@@ -926,6 +926,10 @@ interface PeopleByRoleQuery {
   readonly find?: string | undefined;
   /** Only agents with a role on every repository of the owner's (a source of kind `all`). */
   readonly everywhere?: boolean | undefined;
+  /** A ref, whole (`refs/heads/main`): how many of those who can write here can write to it is said (`writers`). */
+  readonly ref?: string | undefined;
+  /** Only those who can write to `ref`. */
+  readonly writesRef?: boolean | undefined;
 }
 
 /** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
@@ -943,6 +947,14 @@ interface PeopleByRoleAnswer {
   readonly groups: readonly PeopleGroup[];
   /** How many of them are here by a role on every repository of the owner's; null where they weren't all read. */
   readonly everywhere: number | null;
+  /**
+   * Of those who can write here, how many can write to `ref`, and how many only elsewhere: their limit on refs leaves it
+   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Absent
+   * without `ref`, where they weren't all read, and on a trimmed page.
+   */
+  readonly writers?:
+    | { readonly ref: number; readonly elsewhere: number }
+    | undefined;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;

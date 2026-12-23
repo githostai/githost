@@ -1,0 +1,172 @@
+---
+/**
+ * "May I run this?": the question Claude Code has open in an agent's session, for the one person who may answer it
+ * (githost/githost#841). All of what would run comes before the buttons, however long, so nobody allows what they
+ * haven't passed. The buttons are what the write would take now (`ask.may`); where there's no Allow, it says why and where
+ * to answer. What became of an answer is said only once it's known: a press alone is never "Allowed". Words go with a no
+ * and never with a yes: a yes runs it before they could be read.
+ * AskedHere keeps it the same question while the page is open.
+ *
+ * @example <AskToRun short="scout" on="studio" ask={ask} away={null} about="Add the harbor table" more={0} at={null} action="/agents/ines/scout" />
+ */
+import Button from "../Button.astro";
+import FileName from "../FileName.astro";
+import Icon from "../Icon.astro";
+import ShownWhole from "./ShownWhole.astro";
+import Time from "../Time.astro";
+import type { Asked, AskedToRun } from "../../lib/account/asked-to-run";
+import { visibleName } from "../../lib/visible-name";
+import { askedTool } from "@githost/lib/asked-tool";
+
+interface Props {
+  short: string;
+  /** The computer or codespace its session is on; null where the page can't name it. */
+  on: string | null;
+  ask: AskedToRun;
+  /** Why an answer given now would reach nobody: there are no buttons then. */
+  away: Asked["away"];
+  /** What the person last asked of it, in their words; null for nothing to show. */
+  about: string | null;
+  /** How many more it has open after this one. */
+  more: number;
+  /** Where the agent's terminal opens on githost, for what's answered only there; null where it doesn't. */
+  at: string | null;
+  /** Where the answer posts. */
+  action: string;
+}
+const { short, on, ask, away, about, more, at, action } = Astro.props;
+const there = on ?? "its computer";
+const { stands } = ask;
+const open = stands.kind === "open" || stands.kind === "unreached";
+const runs = askedTool(ask.tool, ask.input);
+const { may, hidden } = ask;
+const mayAnswer = open && (may.allow || may.refuse);
+const answerable = mayAnswer && away === null;
+const settled = !open && stands.kind !== "sending";
+const title =
+  stands.kind === "allowed" ? `Allowed. ${short} has started it.`
+  : stands.kind === "refused" ? `Not allowed. ${short} has the answer.`
+  : stands.kind === "sending" ? (stands.got ? `${short} has the answer…` : `Sending the answer to ${short}…`)
+  : stands.kind === "elsewhere" ? `This was ${stands.allowed ? "allowed" : "refused"} on ${there}.`
+  : stands.kind === "only-there" ? `${short} waits for this on ${there} now.`
+  : stands.kind === "not-run" ? "This was allowed, and it never ran."
+  : stands.kind === "gone" ? `${short} isn't waiting for this any more.`
+  : stands.kind === "unknown" ? "githost can't tell how this ended."
+  : `${short} wants to ${runs.wants}${on === null ? "" : ` on ${on}`}`;
+const by = stands.kind === "allowed" || stands.kind === "refused" ? stands.by : null;
+const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
+const ID = `ask-${ask.id}`;
+---
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.allow ? "yes no" : "no"}`}>
+  <header class="ask-head">
+    <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={stands.kind === "allowed" ? "check-circle" : open ? (runs.path === null ? "terminal" : "pencil") : "info"} /></span>
+    <div class="ask-title">
+      <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{title.split(short).map((t, i) => <>{i > 0 && <span class="ask-name">{short}</span>}{t}</>)}</h2>
+      <p class="ask-meta">
+        {open && <>Asked <Time at={ask.since} format="words" />{ask.helper !== null && ` by its helper ${visibleName(ask.helper)}`}{more > 0 && ` · ${more} more after this`}</>}
+        {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{by.you ? "You" : "Somebody else who may answer"} {stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
+        {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
+        {stands.kind === "only-there" && "githost can't take an answer to it any more."}
+        {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
+        {stands.kind === "unknown" && `${short} took the answer, and ${there} has said nothing since.`}
+        {stands.kind === "gone" && `If ${short} still needs to, it asks again.`}
+      </p>
+    </div>
+  </header>
+  {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
+  {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
+  {(runs.shown.length > 0 || open) && <div class="ask-body">
+    {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
+    {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
+    {runs.shown.map((t) => (
+      <>
+        {t.label !== null && <p class="ask-label">{t.label}{t.text === "" && ": nothing"}</p>}
+        {(t.text !== "" || t.label === null) && <ShownWhole text={t.text} name={t.label ?? (hidden === null ? "The whole command" : "The command, part of it kept back")} />}
+      </>
+    ))}
+    {runs.also.map((w) => <p>{w}</p>)}
+    {runs.rest.length > 0 && <><p class="ask-label">It was also given</p><ShownWhole text={runs.rest.join("\n")} name="What else it was given" /></>}
+    {ask.folder !== null && runs.kind === "command" && <p class="ask-about">In <FileName name={ask.folder} /></p>}
+    {about !== null && open && <p class="ask-about">You last asked: <q>{about}</q></p>}
+  </div>}
+  {open && !mayAnswer && hidden === "off" && (
+    <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
+  )}
+  {((open && !mayAnswer && hidden !== "off") || stands.kind === "only-there") && (
+    <p class="ask-note ask-last"><Icon name="info" /><span>Answer this one on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
+  )}
+  {mayAnswer && away !== null && (
+    <p class="ask-note ask-last"><Icon name="info" /><span>{away === "offline" ? `${on === null ? upFirst(there) : there} isn't connected to githost.` : `Nothing on ${there} is listening for an answer from githost just now.`} When that changes, you can answer here. Until then {short} waits, and nothing runs.</span></p>
+  )}
+  {answerable && (
+    <div class="ask-form">
+      {!may.allow && (
+        <p class="ask-note"><Icon name="lock" /><span>{hidden === "masked" ? `Part of this looks like a secret, so ${there} kept it back.` : hidden === "long" ? "This is too long to send whole." : "githost can't show all of what this would do."} To allow it, read it on {there} and answer there.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
+      )}
+      <div class="ask-acts">
+        {may.allow && (
+          <form class="ask-yes" method="post" action={action}>
+            <input type="hidden" name="question" value={ask.id} />
+            {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
+            <Button type="submit" name="answer" value="allow">Allow once</Button>
+          </form>
+        )}
+        <details class="ask-no">
+          <summary class="btn">Don't allow…</summary>
+          <form method="post" action={action}>
+            <input type="hidden" name="question" value={ask.id} />
+            {ask.digest !== null && <input type="hidden" name="read" value={ask.digest} />}
+            <label for={`${ID}-words`}>What should {short} do instead? <span class="hint">(optional)</span></label>
+            <textarea id={`${ID}-words`} name="words" rows="2" maxlength="10000" placeholder="Such as: use the test database"></textarea>
+            <div class="ask-send"><Button type="submit" name="answer" value="refuse">Don't allow</Button><Button href={`${action}?question=${ask.id}#question`} variant="invisible">Cancel</Button></div>
+          </form>
+        </details>
+      </div>
+    </div>
+  )}
+  {/* The next one is opened by a press of its own: it never arrives under a thumb that has just pressed Allow. */}
+  {settled && more > 0 && (
+    <div class="ask-acts ask-form"><Button href={`${action}?question=next#question`}>Next question{more > 1 && <span class="ask-more"> · {more} left</span>}</Button></div>
+  )}
+  {more === 0 && (stands.kind === "gone" || stands.kind === "unknown" || stands.kind === "not-run") && <div class="ask-acts ask-form"><Button href="#write-text" icon="comment">Write to {short}</Button></div>}
+</section>
+<style>
+  .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .ask-note code { white-space: nowrap; }
+  .ask-head { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--pad-sheet); }
+  .ask-mark { flex: none; color: var(--fg-muted); translate: 0 0.15em; }
+  .ask-mark.is-open { color: var(--fg-attention); }
+  .ask-mark.is-allowed { color: var(--fg-success); }
+  .ask-title { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
+  h2 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  /* A name with a hyphen in it stays on one line where it fits. */
+  .ask-name { display: inline-block; max-width: 100%; }
+  .ask-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .ask-body { display: flex; flex-direction: column; gap: var(--space-parts); padding-inline: var(--pad-inline); }
+  .ask-body p { margin: 0; }
+  .ask-more { font-weight: var(--fw-normal); }
+  .ask-about { font-size: var(--text-sm); color: var(--fg-muted); }
+  .ask-note { margin: 0; display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }
+  .ask-label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
+  .ask-body q { overflow-wrap: anywhere; }
+  .ask > .ask-last { padding: var(--pad-sheet); }
+  .ask > .ask-note:not(.ask-last) { padding: 0 var(--pad-inline) var(--space-parts); }
+  .ask-note > :global(svg) { flex: none; translate: 0 0.15em; }
+  .ask-form { display: flex; flex-direction: column; gap: var(--space-inline); padding: var(--pad-sheet); }
+  .ask-form label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
+  .ask-form .hint { font-weight: var(--fw-normal); }
+  textarea { width: 100%; min-height: 0; field-sizing: content; }
+  .ask-no > summary { list-style: none; }
+  .ask-no > summary::before { content: none; }
+  .ask-no > summary::-webkit-details-marker { display: none; }
+  .ask-no[open] { flex-basis: 100%; }
+  .ask-no form { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .ask-send { display: flex; gap: var(--space-inline); }
+  /* While somebody writes what should happen instead, there's no yes to press by mistake. */
+  .ask-acts:has(.ask-no[open]) > .ask-yes { display: none; }
+  .ask-no[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  /* Apart, so a thumb that means one doesn't press the other. */
+  .ask-acts { display: flex; flex-wrap: wrap; gap: var(--gap-columns); padding-top: var(--space-inline); }
+  .ask-form.ask-acts { flex-direction: row; padding: var(--pad-sheet); }
+  .ask:not([data-awaits]) .ask-body { padding-bottom: var(--gap-rows); }
+</style>

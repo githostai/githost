@@ -74,7 +74,7 @@ interface TenantPort {
     r: Usage.ReserveBody,
   ): Promise<TenantReserved>;
   /**
-   * `POST /usage/ci/admit`: may this repository start CI now? A payer over its CI minutes is a
+   * `POST /usage/ci/admit`: may this repository start CI now? A payer over its CI minutes, or at its limit on machines, is a
    * refusal the run shows (`over-limit`), never an error.
    */
   admitCi(
@@ -84,7 +84,7 @@ interface TenantPort {
   /** `POST /places`: the jobs that hold a place and those that want one; which may start. */
   places(tenantId: Repo.AccountId, body: Places.Ask): Promise<Places.Answer>;
   /**
-   * `POST /usage/ci/charge`: a finished run attempt's CI seconds, applied once by its key. The
+   * `POST /usage/ci/charge`: a finished job's CI seconds and its machine, applied once by its key. The
    * Tenant records the 80% and 100% notices when the charge crosses them.
    */
   chargeCi(tenantId: Repo.AccountId, body: Usage.CiChargeBody): Promise<void>;

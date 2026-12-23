@@ -87,6 +87,25 @@ A whole repository, out in bounded pieces. `pnpm data export` drives these, and 
 - `DELETE …/export/:id` → `204`.
 - Every JSON answer of an export carries `Content-Digest: sha-256=:<base64>:` ([RFC 9530](https://www.rfc-editor.org/rfc/rfc9530)), the SHA-256 of its body as sent, with `Cache-Control: no-transform` so nothing on the way recodes it. Check it before you parse: `pnpm data export` does, and asks for a page once more when it doesn't match. An object's bytes carry none; a pack checks itself.
 
+### Issues and pull requests copied from GitHub: `/api/repos/:owner/:repo/github-import`
+
+What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issues-and-pull-requests)).
+
+- `POST …/github-import` `{repository, token?}` (administrators) → `202`, the copy as `GET` answers it.
+  `repository` is `owner/name` on github.com. A `token` is only needed for a private repository, or to go
+  faster. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
+  `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that GitHub's limit is used
+  up (`github-limit`) or it can't be reached (`github-down`).
+- `GET …/github-import` (whoever may read the issues) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}`,
+  or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
+  things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull
+  requests came, which posting again has go on for them; `reviewed` counts the pull requests whose reviews
+  were read; `elsewhere` is up to 100 `{number, title}` of those still open on GitHub that didn't come. Times are milliseconds since 1970.
+- `DELETE …/github-import` (administrators) → `200`, the copy stopped. What came stays.
+
+In the API, someone whose words were copied is a `user` of type `Mannequin`, as GitHub's own importer has
+them: `login` is `octocat on GitHub`, `html_url` their page there, and `id` is theirs on GitHub, below zero.
+
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
 A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack of any size,

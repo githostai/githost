@@ -85,6 +85,8 @@ export interface AccessAsk {
   readonly find: string;
   /** Only agents with a role on every repository of the owner's. */
   readonly everywhere: boolean;
+  /** Only those who can write to the default branch. */
+  readonly writesMain: boolean;
 }
 
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
@@ -93,6 +95,8 @@ export interface AccessView {
   readonly groups: readonly AccessGroup[];
   /** Agents among them with a role on every repository of the owner's; null where not everyone was read. */
   readonly everywhere: number | null;
+  /** Of those who can write here, how many can write to the default branch and how many only to others; undefined where not everyone was read. */
+  readonly writers: Tenant.Reach.PeopleByRoleAnswer["writers"];
   /** Agents given all of the owner's repositories, but shut out of this one. */
   readonly shutOut: readonly {
     readonly login: string;
@@ -166,6 +170,10 @@ export async function accessView(
         limit: ACCESS_PAGE,
         find: ask.find === "" ? undefined : ask.find,
         everywhere: ask.everywhere,
+        ref: r.view.empty
+          ? undefined
+          : `refs/heads/${r.view.repo.defaultBranch}`,
+        writesRef: ask.writesMain,
       }),
       orNull(Tenant.invitations(t, ref, { kind: "repo", repoId })),
       orNull(Tenant.repoTeams(t, ref, repoId)),
@@ -288,6 +296,7 @@ export async function accessView(
           ];
     }),
     everywhere: people.everywhere,
+    writers: people.writers,
     shutOut: people.shutOut.flatMap((a) => {
       const who = named(a.accountId);
       return who === undefined || retired(a.accountId)

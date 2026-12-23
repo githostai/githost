@@ -332,7 +332,8 @@ describe("an agent's session on a person's own machine", () => {
     expect(await alone("machine")).toBe(200);
     expect(await remove(await person())).toBe(204);
     expect((await begin()).transcripts).toBe("machine");
-    expect(await list()).toEqual([]);
+    // The computer is on the list again all the same: it's in use (githost#916).
+    expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
     const asAnotherAgent = await serviceSeal("auth", "machine", { for: AGENT });
     await call(PERSON, asAnotherAgent, "POST", "/machines/ask", {
       machine: MACHINE,
@@ -361,6 +362,78 @@ describe("an agent's session on a person's own machine", () => {
     expect(await list()).toEqual([]);
     expect(await ask({ machine: MACHINE })).toBe(200);
     expect(await list()).toEqual([[MACHINE.id, "unasked"]]);
+  });
+
+  it("says which agents were at work there, and when each last was, whatever its person chose for it (githost#916)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const kept = async (): Promise<Machine.Val> => {
+      const r = await call(PERSON, await person(), "GET", "/machines", null);
+      const [machine] = (r.body as Machine.List).machines;
+      if (machine === undefined) throw new Error("no machine kept");
+      return machine;
+    };
+    const past = Date.now() - 2 * Machine.USED_EVERY;
+    const at = async () => (await kept()).used[0]?.at;
+    const keep = (used: readonly Machine.Use[], all = true) =>
+      runInDurableObject(stubOf("person"), (_i, state) => {
+        state.storage.sql.exec(
+          "UPDATE MachineAnswer SET used = ?, usedAll = ?",
+          JSON.stringify(used),
+          all ? 1 : 0,
+        );
+      });
+    const setBack = (to: number) => keep([{ agentId: AGENT, at: to }]);
+    await begin();
+    const first = await kept();
+    expect(first.used).toEqual([{ agentId: AGENT, at: first.askedAt }]);
+    expect(first.usedAll).toBe(true);
+    // Within USED_EVERY it isn't written again, however often the agent asks.
+    const lately = Date.now() - 1_000;
+    await setBack(lately);
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60");
+    expect(await at()).toBe(lately);
+    await setBack(past);
+    await begin("7b2e9c74-3a4d-4e5f-8ab1-2c3d4e5f6071");
+    expect(await at()).toBeGreaterThan(past);
+    // Nor does choosing on a page count as work there, but work does under a no for that agent alone.
+    await setBack(past);
+    for (const answer of ["githost", "machine"]) {
+      const r = await call(
+        AGENT,
+        await person(),
+        "PUT",
+        "/machine-choices/" + MACHINE.id,
+        { answer },
+      );
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(await at()).toBe(past);
+    }
+    await begin("8c3fad85-4b5e-4f60-9bc2-3d4e5f607182");
+    expect(await at()).toBeGreaterThan(past);
+    // Every other agent there stays, even where one was there a moment ago; past the most kept, the one longest ago
+    // goes, and it says so.
+    const others = Array.from({ length: Machine.MAX_USED }, (_, i) => ({
+      agentId: AGENT + 1 + i,
+      at: lately - i,
+    }));
+    await keep(others.slice(1));
+    await begin("9d40be96-5c6f-4071-8cd3-4e5f60718290");
+    let now = await kept();
+    expect(now.used[0]?.agentId).toBe(AGENT);
+    expect(now.used.slice(1)).toEqual(others.slice(1));
+    expect(now.usedAll).toBe(true);
+    await keep(others);
+    await begin("9d40be96-5c6f-4071-8cd3-4e5f60718291");
+    now = await kept();
+    expect(now.used[0]?.agentId).toBe(AGENT);
+    expect(now.used.slice(1)).toEqual(others.slice(0, -1));
+    expect(now.usedAll).toBe(false);
+    // That no needs nobody else: where the person's object fails, it's still the answer.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("ALTER TABLE MachineAnswer RENAME TO Away");
+    });
+    const alone = await begin("9d40be96-5c6f-4071-8cd3-4e5f60718293");
+    expect(alone.transcripts).toBe("machine");
   });
 
   it("counts an ended conversation resumed there as from when it began", async () => {

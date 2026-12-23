@@ -6,7 +6,10 @@ export interface ListedComment {
   readonly commentId: number;
   /** The issue's number. */
   readonly issue: number;
-  readonly author: { readonly accountId: number };
+  /** Its account; none for someone who wrote it on GitHub, before it was copied here. */
+  readonly author:
+    | { readonly accountId: number; readonly outside?: undefined }
+    | { readonly outside: object };
   readonly body: string;
   readonly createdAt: number;
   /** The agents it mentions, in mention order, and when each heard it; absent when it mentions none. */

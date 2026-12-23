@@ -2714,6 +2714,7 @@ describe("a use that ended", () => {
       who: { kind: "agent", id: agent.id },
       by: OWNER,
       why: null,
+      all: { agents: [agent.id], repositories: [] },
     });
     expect(taken?.at).toBeTypeOf("number");
     // The workflows' use, given and taken: the latest is theirs.
@@ -2727,6 +2728,62 @@ describe("a use that ended", () => {
     await transfer(repoId, OWNER, ORG);
     // A move to a new payer removes the key itself; the audit log keeps what it was given and lost.
     expect((await asPerson(repoId, "GET", path)).status).toBe(404);
+  });
+
+  it("names everyone who lost one key in an act that ended every key's, reading no other key's entries", async () => {
+    const repoId = await makeRepo();
+    await save(repoId);
+    const on = (number: number): Audit.On => ({
+      kind: "key",
+      id: "r" + String(repoId) + "." + String(number),
+    });
+    const act = (
+      state: DurableObjectState,
+      now: number,
+      entries: readonly Audit.Def[],
+    ) => {
+      AuditSql.act(
+        state.storage,
+        { actor: { by: null, through: null, login: null }, now },
+        () => {
+          for (const e of entries) AuditSql.entry(state.storage.sql, e);
+        },
+      );
+    };
+    const agents = Array.from({ length: 100 }, (_, i) => 2 ** 40 + i);
+    await runInDurableObject(
+      keysOf(repoId) as DurableObjectStub<KeysDomain>,
+      (_: KeysDomain, state: DurableObjectState) => {
+        const use = (number: number, id: number, gone: boolean): Audit.Def => ({
+          what: "key-use",
+          who: { kind: "account", id },
+          on: on(number),
+          before: gone ? { givenBy: OWNER } : null,
+          after: gone ? null : { givenBy: OWNER },
+        });
+        // One agent had lost the last key before, on its own.
+        act(state, 1, [use(13, 7, true)]);
+        act(
+          state,
+          2,
+          [11, 12, 13].flatMap((n) => agents.map((id) => use(n, id, true))),
+        );
+        // Given to somebody since, which isn't a use that ended.
+        act(state, 3, [use(13, 8, false)]);
+        for (const number of [11, 12, 13]) {
+          const ended = AuditSql.endedTogether(
+            state.storage.sql,
+            on(number),
+            "key-use",
+            202,
+          );
+          expect(ended.map((e) => e.who?.id)).toEqual([...agents].reverse());
+        }
+        expect(
+          AuditSql.endedTogether(state.storage.sql, on(14), "key-use", 202),
+        ).toEqual([]);
+      },
+    );
   });
 });
 

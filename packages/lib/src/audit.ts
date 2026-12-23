@@ -354,6 +354,12 @@ type AuditWhat =
    */
   | "import"
   /**
+   * A GitHub repository's issues being copied here, `on` the repository, by whoever began it or had it go on:
+   * the repository on GitHub (`from`). A write of history, not of access: the issues name people on GitHub,
+   * whom githost doesn't know, and this says which account here answers for bringing their words in.
+   */
+  | "github-import"
+  /**
    * A workflow run deleted, `on` the repository: its id, workflow, number, commit and conclusion. A
    * write of history, not of access, written since the run and its logs are gone with it.
    */
