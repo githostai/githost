@@ -146,7 +146,9 @@ export default async function walk(w: Walk): Promise<void> {
       .filter({ has: page.getByRole("button", close) })
       .all();
     const asks = await Promise.all(
-      asking.map(async (row) => (await row.getAttribute("data-live-key")) ?? ""),
+      asking.map(
+        async (row) => (await row.getAttribute("data-live-key")) ?? "",
+      ),
     );
     const closed = asks.find((k) => before.indexOf(k) < before.length - 1);
     if (closed === undefined) {
