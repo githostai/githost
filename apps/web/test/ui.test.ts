@@ -6538,6 +6538,13 @@ void describe("server rendering", () => {
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
     );
+    // What it did, by its id too: a newer agent can have its name.
+    assert.match(
+      studio,
+      new RegExp(
+        `href="/settings/security-log\\?by=ada%2F[^"&]+&(?:amp;|#38;)?id=${String(2 ** 40 + 3)}"`,
+      ),
+    );
     // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
     assert.match(studio, /id="transcripts"/);
     assert.doesNotMatch(studio, /No transcripts from/);

@@ -95,7 +95,7 @@ export default async function walk(w: Walk): Promise<void> {
     .getByRole("link", { name: "Audit log (harbor/release-notes-old)" })
     .click();
   await page.waitForURL(
-    /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old/,
+    /\/orgs\/harbor\/settings\/audit-log\?by=harbor%2Frelease-notes-old&id=\d+/,
   );
   await says(
     "the log shows that agent alone, and the way back to everything",

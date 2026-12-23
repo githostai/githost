@@ -52,17 +52,17 @@ const m = await readMachine(services, id);
 if (m === null) return Astro.rewrite("/404");
 const uses = m.used;
 const { nameOf, endedOf } = await withAdders(services, { runners: [], addedBy: new Map() }, uses.map((u) => u.agentId));
-const seen = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
+const seen = uses.map((u) => ({ id: u.agentId, at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
 const ownerOf = (login: string): string => login.slice(0, login.indexOf("/"));
 /** Whose log an ended agent's doings are in: the reader's own, or that of an organization they own, which alone they can open. */
 const orgs = seen.some((u) => u.ended !== null && u.by !== null && ownerOf(u.by) !== me.name) ? await myOrgs(services) : [];
-const logOf = (login: string): { readonly name: string; readonly href: string } | undefined => {
+const logOf = (login: string, agentId: number): { readonly name: string; readonly href: string } | undefined => {
   const owner = ownerOf(login);
-  const by = `?${new URLSearchParams({ by: login })}`;
+  const by = `?${new URLSearchParams({ by: login, id: String(agentId) })}`;
   if (owner === me.name) return { name: "Security log", href: settingsPath("security-log") + by };
   return orgs.some((o) => o.org === owner && o.role === "owner") ? { name: "Audit log", href: `${orgSettingsPath(owner)}/audit-log${by}` } : undefined;
 };
-const used = seen.map((u) => ({ ...u, log: u.ended === null || u.by === null ? undefined : logOf(u.by) }));
+const used = seen.map((u) => ({ ...u, log: u.ended === null || u.by === null ? undefined : logOf(u.by, u.id) }));
 /** Those whose tokens may still work. */
 const live = used.filter((u) => u.ended === null);
 /** A revoke takes the agents below with it. Those below one that retired carry on, under whoever was above it. */
