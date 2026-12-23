@@ -68,6 +68,20 @@ async function purgeRepo(
   );
 }
 
+/**
+ * `POST /org-removed` (S(auth, org-removed)): the organization that pays for it is removed for good, so it goes
+ * too, whatever its state, once its own Tenant says so. 404 for one that's gone, or was never made. One subrequest.
+ */
+async function goWithOrg(
+  access: CollabAccess,
+  repoId: number,
+  removed: Repo.OrgRemoved,
+): Promise<Repo.OrgRemovedAnswer> {
+  return (
+    await callRepo(access, repoId, "POST", "/org-removed", removed)
+  ).json<Repo.OrgRemovedAnswer>();
+}
+
 /** `GET /transfer`: what a person's move would leave behind here, for its confirmation. One subrequest. */
 async function leftBehind(
   access: CollabAccess,
@@ -184,4 +198,5 @@ export {
   deleteRepo as remove,
   restoreRepo as restore,
   purgeRepo as purge,
+  goWithOrg,
 };

@@ -177,6 +177,11 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
         scheduled: mark.until - REMIND_BEFORE_MS,
       },
     );
+    QueueSql.enqueue(
+      context.sql,
+      { type: "deletion/end", at: mark.at },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: mark.until },
+    );
     return true;
   });
   if (set) await tell(access);
