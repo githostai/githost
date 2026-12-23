@@ -110,6 +110,8 @@ import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
 import * as DeletedIssuesSql from "./deleted-issues/deleted-issues-sql.ts";
 import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
+import * as SpentOps from "./spent/spent-ops.ts";
+import * as SpentSql from "./spent/spent-sql.ts";
 import * as NeedsOps from "./needs/needs-ops.ts";
 import * as NeedsSql from "./needs/needs-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
@@ -229,6 +231,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrationsAfterListing,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  ...SpentSql.migrations,
   ...DeletedIssuesSql.migrations,
   // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
   ...BlocksSql.migrations,
@@ -300,6 +303,8 @@ const keyQueryOf = (url: URL): Reach.KeyQuery => ({
 
 /** A page of the feed or reviews: at most this many. */
 const PAGE_LIMIT = 100;
+/** The longest `find`: two names of 39 with a slash between, and room to spare. */
+const MAX_FIND = 100;
 
 /** A query value among `values`; the first when absent; 400 otherwise. */
 function oneOf<T extends string>(
@@ -311,6 +316,14 @@ function oneOf<T extends string>(
   if (v === null || v === "") return values[0];
   const found = values.find((x) => x === v);
   return found ?? contract(name + " must be one of " + values.join(", "));
+}
+
+/** `find`: part of a login, at most as long as one can be; undefined when absent or empty; 400 past that. */
+function findParam(url: URL): string | undefined {
+  const v = (url.searchParams.get("find") ?? "").trim();
+  if (v.length > MAX_FIND)
+    return contract(`find must be at most ${String(MAX_FIND)} characters`);
+  return v === "" ? undefined : v;
 }
 
 /** The people a codespaces access call names: at most MAX_NAMED account ids. */
@@ -1223,6 +1236,14 @@ class TenantDomain extends DurableObject<Env> {
                         ListingOps.queryOf(url.searchParams),
                       ),
                     );
+      case "spent":
+        return json(
+          SpentOps.read(
+            access,
+            SpentOps.boundsOf(url.searchParams, Date.now()),
+            Date.now(),
+          ),
+        );
       case "stops":
         return json(await StopsOps.left(access, param(params, "accountId")));
       case "views":
@@ -2198,6 +2219,8 @@ class TenantDomain extends DurableObject<Env> {
                     "triage",
                     "read",
                   ]),
+          find: findParam(url),
+          everywhere: url.searchParams.get("everywhere") === "1",
           after: url.searchParams.get("after"),
           limit: limitParam(url, PAGE),
         });
@@ -2717,6 +2740,12 @@ class TenantDomain extends DurableObject<Env> {
           access,
           param(params, "id"),
           KeysParse.readDecline(await readOptionalObject(request)),
+        );
+        return noContent();
+      case "POST /account-keys/take":
+        await AccountKeysOps.takeUses(
+          access,
+          KeysParse.readTake(await readObject(request)),
         );
         return noContent();
       case "GET /account-keys/:key":

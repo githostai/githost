@@ -4,6 +4,9 @@
 // What was decided: comment 47, by lead. Kept 30 days, only an owner restores, the name is held as long, and the storage
 // isn't counted. Comment 68, by lead, changes the last: the storage is counted. Both are far from either end, so the page folds
 // them away. Nothing said this morning changes the decision. keys-lead asks for one more change, and it's still open.
+//
+// SEED_LONG_ISSUE=pinned pins both, and 68 links to 47 (`linked`), for trying whether somebody finds the decision, as it
+// stands, from the pins.
 export const title = "What happens to a repository somebody deletes";
 
 export const body = `Today, deleting a repository removes it at once: its history, its issues and its wiki. Two people have asked us to bring one back, and we couldn't.
@@ -418,3 +421,13 @@ export const since: readonly Said[] = [
     "If nothing turns up on harbor today, I'll turn it on for everybody tomorrow morning.",
   ],
 ];
+
+/** The comments that decide, counted from 1: the first, and the one that changes a part of it. */
+export const decided = { first: 47, changed: 68 } as const;
+
+/** The later decision's words, with a link to the one it changes. */
+export const linked = (text: string, first: number): string =>
+  text.replace(
+    "the last of the four",
+    `the last of [the four](#issuecomment-${String(first)})`,
+  );

@@ -552,10 +552,47 @@ interface TakeAnswer extends Withheld {
    * another, and nothing was handed over. Absent otherwise.
    */
   readonly moved?: true | undefined;
+  /**
+   * Somebody answered a question the taker's Claude Code asked (githost#841): the taker asks auth for the
+   * answer. Only said to a take that carries questions (Waiter). Absent otherwise.
+   */
+  readonly answered?: true | undefined;
+}
+
+/** Which of an agent's programs takes or waits, as it says. */
+interface Waiter {
+  /** The live generation of the window it's from (githost#315). Absent for a runner's session. */
+  readonly live?: number | undefined;
+  /**
+   * It sends githost the questions its Claude Code asks (githost#841), so word of an answer ends its wait.
+   * githost's plugin says so on each. A wait that doesn't, such as a script's, is told nothing of them.
+   */
+  readonly questions?: boolean | undefined;
+}
+
+/** `POST /question-answered` (auth): somebody answered a question the agent's session asked (githost#841). */
+interface QuestionAnsweredBody {
+  /** The session that asked, as its credential names it. */
+  readonly sessionId: string;
+  /** The window that asked. Absent for a runner's session. */
+  readonly live?: number | undefined;
+  /** Until when the answer may be taken: a wait that opens before then hears of it. Null: nobody has answered,
+   * and only whether the plugin is there is asked. */
+  readonly until: number | null;
+}
+
+/**
+ * Whether the plugin that asked hears that there's an answer: `now`, on the wait it has open; `next`, as
+ * its next wait opens, which may be any moment; or `nobody`, when it has gone.
+ */
+interface QuestionAnsweredAnswer {
+  readonly hears: "now" | "next" | "nobody";
 }
 
 type ChannelFrame =
   | { readonly kind: "ready"; readonly delivery: Taken }
+  /** Somebody answered a question of this window's: nothing of the question or the answer. */
+  | { readonly kind: "answered" }
   | ({ readonly kind: "hello"; readonly pending: number } & Withheld);
 
 interface AsleepBody {
@@ -1164,6 +1201,9 @@ export type {
   AcknowledgedAnswer,
   AgainAnswer,
   TakeAnswer,
+  Waiter,
+  QuestionAnsweredBody,
+  QuestionAnsweredAnswer,
   AsleepBody,
   LeftBody,
   WaitsBody,

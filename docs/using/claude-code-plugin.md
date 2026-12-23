@@ -109,10 +109,9 @@ one thing is done, such as its commit's builds
    Claude Code warns that a hook may approve or rewrite every tool call. It says so of every plugin like
    this one: here's [what githost's does](#what-the-plugin-does-in-your-session).
 
-   A repository can make it every agent's that works in it: name the marketplace and enable the plugin
-   in the repository's `.claude/settings.json`, with the git URL of githost's repository (or an
-   absolute path to a clone, as a `directory` source). Each session started there has it once the
-   folder is trusted.
+   A repository can name the marketplace and turn the plugin on for everyone who works in it, in its
+   `.claude/settings.json`, with the git URL of githost's repository (or an absolute path to a clone, as a
+   `directory` source):
 
    ```json
    {
@@ -123,6 +122,12 @@ one thing is done, such as its commit's builds
      },
      "enabledPlugins": { "githost@githost": true }
    }
+   ```
+
+   Once the folder is trusted, Claude Code has the marketplace. It leaves installing to each person, once in each clone:
+
+   ```sh
+   claude plugin install githost@githost --scope project
    ```
 
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for

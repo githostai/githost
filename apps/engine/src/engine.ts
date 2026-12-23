@@ -212,6 +212,8 @@ export interface ReceiveResult extends Forgotten {
 export interface LfsTold {
   files: number;
   bytes: number;
+  /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
+  named: (readonly [oid: string, size: number])[];
 }
 
 /** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */
@@ -1449,6 +1451,8 @@ export interface CodeActions {
         key: string;
         objects: number;
         bytes: number;
+        /** The files its Git LFS pointers stand for; absent: none. */
+        lfs?: LfsTold | undefined;
       };
       /**
        * Rebase: each commit it wrote, as [original, new], in order (a commit dropped as already
@@ -2097,6 +2101,8 @@ export interface AdoptResult extends Forgotten {
   fastForward: boolean;
   tooLarge: boolean;
   headMissing: boolean;
+  /** The files the pack's Git LFS pointers stand for; absent: none. */
+  lfs?: LfsTold | undefined;
 }
 
 /**

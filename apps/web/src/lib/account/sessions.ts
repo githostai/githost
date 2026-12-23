@@ -364,6 +364,7 @@ export function sessionFrom(
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     remoteControlLink: d.remoteControlLink,
     asking: d.asking,
+    setup: d.setup,
     resumed: d.resumed,
     freshWhy: d.freshWhy,
     kept: keptListOf(d.kept),
@@ -376,7 +377,7 @@ export function sessionFrom(
  */
 export function budgetFrom(
   b: Budget.State,
-  view?: Pick<Budget.View, "lowAt" | "pace">,
+  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow">,
 ): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
@@ -391,6 +392,7 @@ export function budgetFrom(
       view === undefined || view.lowAt === null
         ? null
         : { perHour: usd(view.pace.perHour) },
+    spentBelow: usd(view?.spentBelow ?? 0),
   };
 }
 

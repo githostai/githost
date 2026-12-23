@@ -212,16 +212,19 @@ async function getSaid(
 
 /**
  * `GET /statuses/issues`: the issues and pull requests statuses named, each with its title and state
- * as it stands now; at most Said.MAX_ISSUES, and one that isn't there is left out.
+ * as it stands now; at most Said.MAX_ISSUES, and one that isn't there is left out. With `since`, each issue
+ * among the first Said.MAX_LANDED says what landed for it since then.
  */
 async function issuesSaid(
   access: CollabAccess,
   repoId: number,
   issues: readonly Said.Issue[],
+  since: number | undefined,
 ): Promise<readonly Said.IssueNow[]> {
   const q = new URLSearchParams(
     issues.map(({ number }) => ["number", String(number)]),
   );
+  if (since !== undefined) q.set("since", String(since));
   const path = "/statuses/issues?" + q.toString();
   return (
     await (

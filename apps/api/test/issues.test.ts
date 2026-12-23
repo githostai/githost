@@ -181,6 +181,33 @@ describe("REST v3 issues: the rest of GitHub's surface", () => {
     ]);
   });
 
+  it("pins a comment, saying who and when, and unpins it", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const plain = await call(w, "GET", PIN + "/issues/comments/1", { auth });
+    expect(field(plain.body, "pin")).toBeNull();
+    const pinned = await call(w, "PUT", PIN + "/issues/comments/1/pin", {
+      auth,
+    });
+    expect(pinned.status).toBe(200);
+    const pin = field(pinned.body, "pin");
+    expect(field(pin, "pinned_at")).toMatch(/^\d{4}-/);
+    expect(field(field(pin, "pinned_by"), "login")).toMatch(/./);
+    const gone = await call(w, "DELETE", PIN + "/issues/comments/1/pin", {
+      auth,
+    });
+    expect(gone.status).toBe(204);
+    const other = await call(w, "GET", PIN + "/issues/comments/1/pin", {
+      auth,
+    });
+    expect(other.status).toBe(405);
+    expect(repoCalls(w)).toEqual([
+      "GET /issues/comments/1",
+      "PUT /issues/comments/1/pin",
+      "DELETE /issues/comments/1/pin",
+    ]);
+  });
+
   it("lists reactions, filtered by content, and deletes one by the id it was listed with", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;

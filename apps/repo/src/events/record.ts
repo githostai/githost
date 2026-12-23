@@ -4,6 +4,8 @@
 // after the write: everything it does is local and synchronous, and delivery is queued. What it
 // costs the writer doesn't grow with who hears it: the log row and, at most, one fan-out message.
 import { isAgentId } from "@githost/directory/read";
+import * as Acted from "../acted/acted.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiDispatchOps from "../ci/ci-dispatch-ops.ts";
@@ -100,6 +102,15 @@ function recordEvent(
     seq,
     sends,
   );
+  // An agent that did this itself was at work here (githost#907).
+  const actorId = event.actor?.accountId;
+  if (
+    actorId !== undefined &&
+    isAgentId(actorId) &&
+    by.act !== Acts.NOBODY &&
+    Acted.atWork(ActsSql.select(context.sql, by.act), actorId)
+  )
+    ActedSql.note(context.sql, actorId, now);
   // The agents a comment mentions, each not heard yet until its Inbox says it was (program#379).
   if (
     event.type === "issues.comment_created" &&
