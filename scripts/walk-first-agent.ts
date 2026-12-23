@@ -178,9 +178,8 @@ export default async function walk(w: Walk): Promise<void> {
   const waiting = await words();
   check(
     "its start form says it starts by itself, with nothing left to press",
-    waiting.includes(
-      "tide-reader starts on what it was sent as soon as it can use Claude.",
-    ) && (await start.count()) === 0,
+    waiting.includes("tide-reader starts as soon as it can use Claude.") &&
+      (await start.count()) === 0,
     waiting.slice(0, 900),
   );
   await shots("waits");
@@ -268,14 +267,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("button", { name: "Create agent" }).click();
   await page.waitForURL(/\/agents\/ines\/tide-keeper/);
   await page.locator("#start-message").fill("List the harbors with tables.");
+  // An issue, a role and a model are offered before there's a way too, and go with it.
+  await page.getByText("It can also take its work from an issue").click();
+  await page.locator("#start-goal").fill("Say which harbors have tide tables.");
   await start.click();
-  await page.waitForURL(/sent=1/);
+  await page.waitForURL(/waits=1/);
   const pressed = await words();
   check(
     "Start, pressed before there's a way, says it starts as soon as there is one",
-    pressed.includes(
-      "tide-keeper starts on what it was sent as soon as it can use Claude.",
-    ),
+    pressed.includes("tide-keeper starts as soon as it can use Claude."),
     pressed.slice(0, 900),
   );
 
@@ -296,8 +296,8 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the key's form names who starts once it's saved, on what, and what each may spend",
     /2 agents start by themselves once a key for them is saved/.test(who) &&
-      /tide-reader starts on your message/.test(who) &&
-      /tide-keeper starts on your message.*It can spend \$20/.test(who),
+      /tide-reader starts on what you asked/.test(who) &&
+      /tide-keeper starts on what you asked.*It can spend \$20/.test(who),
     who.slice(0, 1500),
   );
   await shot("who-starts-1440-light", true, beside);

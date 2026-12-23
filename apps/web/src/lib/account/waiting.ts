@@ -19,9 +19,8 @@ export interface WillStart {
   readonly login: string;
   /** What it starts on, and who asked. */
   readonly on: string;
-  /** The issue, or what was written to it, on its page. */
+  /** The issue, or the agent's page, which has what was asked. */
   readonly href: string;
-  readonly message: boolean;
   readonly at: number;
   /** What may be spent; undefined where that wasn't read. */
   readonly spend: string | undefined;
@@ -34,14 +33,16 @@ export interface Waiting {
   readonly starts: readonly WillStart[];
 }
 
-/** What it starts on: "your message", "mona's message", "harbor/host#12, which you assigned". */
+/** What it starts on: "what you asked", "what mona asked", "harbor/host#12, as you asked". */
 export function onWords(
   w: Pick<WaitingStart.Val, "by" | "on">,
   viewer: string,
 ): string {
-  const mine = w.by.login.toLowerCase() === viewer.toLowerCase();
-  if (w.on === null) return mine ? "your message" : `${w.by.login}'s message`;
-  return `${w.on.repo}#${String(w.on.number)}, which ${mine ? "you" : w.by.login} assigned`;
+  const who =
+    w.by.login.toLowerCase() === viewer.toLowerCase() ? "you" : w.by.login;
+  return w.on === null
+    ? `what ${who} asked`
+    : `${w.on.repo}#${String(w.on.number)}, as ${who} asked`;
 }
 
 /** What's left of a budget of its own, in micro-dollars; null with none. */
@@ -107,7 +108,6 @@ export async function waitingAt(
           w.on === null
             ? agentPath(w.login)
             : `/${w.on.repo}/${w.on.pull ? "pull" : "issues"}/${String(w.on.number)}`,
-        message: w.on === null,
         at: w.at,
         spend:
           a === undefined || a.spendWithheld

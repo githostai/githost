@@ -35,7 +35,6 @@ import {
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
-import { writeToAgent } from "./write-to";
 
 export { amountWords, dollars };
 
@@ -106,6 +105,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** It waits for somewhere to run, and starts by itself then. */
+      readonly later: boolean;
       /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
       readonly waits: ComputerWaits | null;
     }
@@ -168,70 +169,6 @@ function beganWords(
 }
 
 /**
- * Start, pressed before there's anything to run it on (githost#870): the budget, then what it should do as a message, which
- * starts it by itself once there's a way. At most 6 calls: the budget 2, the message's own.
- */
-export async function startLater(
-  s: Services,
-  to: StartFor,
-  form: FormData,
-): Promise<StartOutcome | "waits"> {
-  const field = (k: string) => {
-    const v = form.get(k);
-    return typeof v === "string" ? v.trim() : "";
-  };
-  const refuse = (why: string, at: StartRefusal["at"]): StartOutcome => ({
-    started: false,
-    values: {
-      what: field("message"),
-      goal: "",
-      where: "",
-      amount: field("amount"),
-      model: "",
-      effort: "",
-      modelName: "",
-      role: "",
-      program: "",
-    },
-    refused: { why, at },
-    roles: undefined,
-    status: 422,
-  });
-  const amount = dollars(field("amount"));
-  if (!Number.isFinite(amount) || amount <= 0)
-    return refuse(
-      "A budget is a number of dollars above zero, as 20 or 12.50.",
-      "amount",
-    );
-  if (field("message") === "")
-    return refuse("Say what it should do, then press Start.", "form");
-  try {
-    const more = to.left === null ? amount : amount - centsUp(to.left);
-    if (more > 0)
-      await agentAct(s, to.agent, {
-        kind: "fund",
-        dollars: Math.round(more * 100) / 100,
-        was: to.was,
-      });
-  } catch (e) {
-    if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return refuse(
-      e.status === 409 && e.type === "changed"
-        ? `${to.agent}'s budget changed since you opened this, so nothing was added and nothing was sent. Check its budget, then press Start.`
-        : `Nothing was sent: ${e.message.replace(/\.$/, "")}.`,
-      "form",
-    );
-  }
-  const words = new FormData();
-  words.set("action", "message");
-  words.set("text", field("message"));
-  const sent = await writeToAgent(s, to.agent, words);
-  return sent !== null && "failed" in sent
-    ? refuse(sent.failed, "form")
-    : "waits";
-}
-
-/**
  * The start form's POST: the budget, then the start. Throws what
  * isn't a refusal (a 5xx) for the page's error.
  */
@@ -283,9 +220,11 @@ export async function startPost(
   const runsOn = postedRunsOn(form);
   if (runsOn.wrong !== null)
     return refuse({ why: `${runsOn.wrong}.`, at: "form" });
+  // Pressed with nothing to run it on: no place is named, so it starts wherever there's a way first (githost#870).
+  const anywhere = field("anywhere") !== "";
   const where = values.where === "" ? ON_GITHOST : values.where;
-  const choice = choiceOf(where);
-  if (choice === null)
+  const choice = anywhere ? null : choiceOf(where);
+  if (choice === null && !anywhere)
     return refuse({ why: "Choose where it runs.", at: "form" });
   // The role is read before anything is done, so one that isn't there is said here rather than by a
   // start that failed; the start reads it again.
@@ -333,8 +272,11 @@ export async function startPost(
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
     const kept =
-      field("choose") !== "" && (await choosePlace(s, to.agent, choice));
+      choice !== null &&
+      field("choose") !== "" &&
+      (await choosePlace(s, to.agent, choice));
     if (
+      choice !== null &&
       !kept &&
       choice.runner === null &&
       choice.place !== "githost" &&
@@ -346,11 +288,13 @@ export async function startPost(
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
     const named =
-      choice.place === "githost"
-        ? ON_GITHOST
-        : choice.place === "codespaces"
-          ? IN_CODESPACES
-          : choice.runner;
+      choice === null
+        ? null
+        : choice.place === "githost"
+          ? ON_GITHOST
+          : choice.place === "codespaces"
+            ? IN_CODESPACES
+            : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,
@@ -371,6 +315,7 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      later: r.startWaits !== null,
       waits:
         r.on?.kind !== "codespace" && isComputerWaits(r.waits) ? r.waits : null,
     };

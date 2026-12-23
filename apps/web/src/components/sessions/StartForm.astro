@@ -69,7 +69,7 @@ interface Props {
   action: string;
   /** This form's own page, which it reads again when its reader comes back from setting a way up. */
   again: string;
-  /** It starts by itself on what it was sent, once there's a way to run it. */
+  /** It starts by itself on what it was asked, once there's a way to run it. */
   waits: boolean;
   /** The agent's own page. */
   page: string;
@@ -91,7 +91,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner });
-/** What it was sent waits for one of them, so there's nothing more to say or press here. */
+/** What it was asked waits for one of them, so there's nothing more to say or press here. */
 const waiting = ways !== null && waits;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.
 const canStart = choices.length > 0 && ways === null;
@@ -143,8 +143,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
       <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>}
-    <div class="sf-where" data-sf-where data-can={can}>
-    {ways === null && (
+    {!waiting && (
     <details class="form-more" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
@@ -156,9 +155,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     </details>
     )}
 
-    {ways === null && <RoleField here={roles} role={role} had={had} why={at("role")} />}
-    {keepsUnread && roles === null && ways === null && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
+    {!waiting && <RoleField here={roles} role={role} had={had} why={at("role")} />}
+    {keepsUnread && roles === null && !waiting && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
 
+    <div class="sf-where" data-sf-where data-can={can}>
+    {ways !== null && <input type="hidden" name="anywhere" value="1" />}
     {asks ? (
       <div>
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
@@ -186,7 +187,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a>{newCodespace !== null && <>, or <a href={newCodespace}>make a codespace</a>,</>} to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
     )}
 
-    {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
+    </div>
+
+    {(canStart || ways !== null) && !waiting && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
 
     {(canStart || (ways !== null && !waiting)) && (
       <div class="field">
@@ -199,7 +202,6 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         <span class="hint" id="start-amount-hint"><span data-sf-spend>{spendHint}</span>{left !== null && left > 0 ? ` It has ${amountWords(centsUp(left))} of its budget left.` : ""}</span>
       </div>
     )}
-    </div>
   </div>
   <div class="set-foot sf-foot">
     {!asks && ways === null && (githost || !containers) && canStart && (
@@ -207,7 +209,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {(unset || notFor !== null) && !canStart && ways === null && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={waiting ? page : cancel}>{waiting ? `${short}'s page` : first?.made === true ? "Not now" : "Cancel"}</Button>
-    {!waiting && <Button type="submit" variant="primary" name="action" value={ways === null ? "start" : "start-later"} disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? label(amountNow) : "Start"}</Button>}
+    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? label(amountNow) : "Start"}</Button>}
   </div>
 </form>
 {first !== null && <p class="sf-self">Running it yourself, outside githost? <a href={first.tokens}>Make it a token</a></p>}
@@ -254,11 +256,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     const go = fresh.querySelector("[data-sf-go]");
     form.querySelector("[data-sf-ways]")?.remove();
     form.querySelector(".sf-said")?.remove();
-    const amount = form.querySelector<HTMLInputElement>("#start-amount")?.value;
+    const spend = fresh.querySelector("[data-sf-spend]")?.textContent;
+    const spent = form.querySelector("[data-sf-spend]");
+    if (spend !== undefined && spent !== null) spent.textContent = spend;
     if (where !== null) form.querySelector("[data-sf-where]")?.replaceWith(where);
     if (go !== null) form.querySelector("[data-sf-go]")?.replaceWith(go);
-    const fresher = form.querySelector<HTMLInputElement>("#start-amount");
-    if (amount !== undefined && fresher !== null) fresher.value = amount;
     if (now !== null) now.textContent = where?.dataset.can ?? "";
     follow(form);
   };

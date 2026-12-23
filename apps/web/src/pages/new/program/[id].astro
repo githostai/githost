@@ -226,7 +226,7 @@ const progress =
                   {spent !== null && stands !== "needs" && stands !== "starting" && stands !== "waiting" && <p class="fm-by">{spent}</p>}
                 </div>
               )}
-              {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits on="what you asked for" />}
+              {now.ways !== null && <WaysToRun ways={now.ways} short="Your lead" within="your lead" waits />}
               {now.question !== null && now.session !== null && stands === "asks" && <p>{now.question} <a href={sessionPath(now.lead, now.session)}>Open your lead's session</a></p>}
               {latest.map((r) => <Said remark={r} lead={lead} login={now.lead} />)}
               {made !== undefined && (
