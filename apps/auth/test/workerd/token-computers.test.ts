@@ -252,7 +252,12 @@ describe("a computer added with a person's token", () => {
     expect(log).toHaveLength(2);
     expect(log[0]).toMatchObject({
       before: null,
-      after: { kind: "local", createdBy: ACCOUNTS.person, madeWith: "t-full" },
+      after: {
+        name: "laptop",
+        kind: "local",
+        createdBy: ACCOUNTS.person,
+        madeWith: "t-full",
+      },
       by: { kind: "user", id: ACCOUNTS.person },
       through: { kind: "token", id: "t-full" },
     });
@@ -315,7 +320,7 @@ describe("a computer added with a person's token", () => {
     );
     expect(left.status).toBeLessThan(300);
     expect((await entries("person", byItself.id))[1]).toMatchObject({
-      before: { removedAs: "self" },
+      before: { name: "desk", removedAs: "self" },
       by: null,
     });
   });

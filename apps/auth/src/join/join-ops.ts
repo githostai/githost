@@ -434,6 +434,7 @@ async function collect(
         on: { kind: "computer", id: runnerId },
         before: null,
         after: {
+          name,
           kind: "local",
           createdBy: addedBy,
           madeWith: before.addedThrough,

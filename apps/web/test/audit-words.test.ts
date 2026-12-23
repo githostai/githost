@@ -443,6 +443,73 @@ void test("a codespace an owner stopped is said whose, in the organization's log
   );
 });
 
+void test("a computer and a codespace are named as they were then, with who removed one", () => {
+  const said = (
+    before: Audit.State | null,
+    after: Audit.State | null,
+    more: Partial<Audit.Entry> = {},
+  ) => {
+    const row = rowOf(
+      "geo",
+      listed(
+        {
+          what: "computer",
+          on: { kind: "computer", id: "d03051aa6c7643e3" },
+          before,
+          after,
+          ...more,
+        },
+        { repository: "orbit" },
+      ),
+    );
+    deepStrictEqual(row.changes, []);
+    return row.sentence;
+  };
+  const local = { name: "sams-laptop", kind: "local", createdBy: 101 };
+  const by = { by: null };
+  strictEqual(said(null, local), "mona added the computer sams-laptop");
+  strictEqual(
+    said({ ...local, removedAs: "owner" }, null),
+    "mona removed the computer sams-laptop",
+  );
+  strictEqual(
+    said({ ...local, removedAs: "self" }, null, by),
+    "The computer sams-laptop was removed, from the computer itself",
+  );
+  strictEqual(
+    said({ ...local, removedAs: "token" }, null, by),
+    "githost removed the computer sams-laptop",
+  );
+  // Recorded before names were kept.
+  strictEqual(
+    said({ kind: "local", removedAs: "self" }, null, by),
+    "A computer (d03051aa) was removed, from the computer itself",
+  );
+  strictEqual(
+    said(
+      null,
+      { kind: "local" },
+      { ...by, from: { act: null, why: "already-there" } },
+    ),
+    "A computer (d03051aa) was here",
+  );
+  const codespace = { name: "tidy-kite", kind: "codespace" };
+  strictEqual(said(null, codespace), "mona made the codespace tidy-kite");
+  strictEqual(said(codespace, null), "mona deleted the codespace tidy-kite");
+  const runs = {
+    what: "computer-workflows",
+    who: { kind: "workflows", id: "r7" },
+  } as const;
+  strictEqual(
+    said(null, { name: "desk" }, runs),
+    "mona let geo/orbit's workflows run on the computer desk",
+  );
+  strictEqual(
+    said({ name: "desk" }, null, runs),
+    "mona stopped geo/orbit's workflows running on the computer desk",
+  );
+});
+
 void test("a secret and who gets it are sentences that name it, with no version or value under them", () => {
   const secret = {
     name: "DEPLOY",

@@ -337,7 +337,7 @@ function removeOne(
     { accountId: context.entity.accountId, id: c.id },
     now,
     "owner",
-    why,
+    { deleted: why, called: c.displayName },
   );
 }
 

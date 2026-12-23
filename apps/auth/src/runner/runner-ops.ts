@@ -586,21 +586,25 @@ async function removeRunner(
  * Revoke a live runner's row, and queue its RunnerQueue's revoke (runner/removed) in the same
  * transaction: every path that removes a runner comes through here, so its queue always hears of it,
  * whatever becomes of the caller that revokes the queue itself after. Undefined, and nothing queued,
- * when there's no such live runner. `deleted`: a codespace's, and why, which its disk is removed by.
+ * when there's no such live runner. `codespace`: a codespace's, with why it's deleted, which its disk is
+ * removed by, and what its person calls it, as the log then does.
  */
 function revokeRow(
   context: Account.Context,
   ref: Runner.Ref,
   now: number,
   by: Runner.RevokedBy,
-  deleted?: DeletedWhy,
+  codespace?: { readonly deleted: DeletedWhy; readonly called: string },
 ): Runner.Val | undefined {
   return context.storage.transactionSync(() => {
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
       PlaceSql.endRunner(context.sql, runner.id);
-      queueRemoved(context, { runnerId: runner.id, deleted });
+      queueRemoved(context, {
+        runnerId: runner.id,
+        deleted: codespace?.deleted,
+      });
       // In its owner's audit log, as its adding is (join-ops.ts collect): the caller's act says who. With
       // none in force this throws, so no path removes a computer unrecorded.
       AuditSql.entry(context.sql, {
@@ -608,6 +612,7 @@ function revokeRow(
         who: null,
         on: { kind: "computer", id: runner.id },
         before: {
+          name: codespace?.called ?? runner.name,
           kind: runner.kind,
           createdBy: runner.createdBy,
           madeWith: runner.madeWith,

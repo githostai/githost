@@ -147,7 +147,8 @@ A computer added this way ends when the token that added it does, as
 
 Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
 the person who added it and the token's id, never its value. Each computer that was already there when this
-began is in the log once, by nobody, as `already-there`, with the same.
+began is in the log once, by nobody, as `already-there`, with the same. Since the end of December 2026, an entry
+also keeps the computer's `name` as it was then. An older one has only its id.
 
 What the computer calls, with no credential yet:
 
