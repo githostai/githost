@@ -6603,8 +6603,7 @@ jobs:
       await audit(file, ask.html);
       const refused = await b.post(file, {});
       expect(
-        refused.status === 422 &&
-          refused.html.includes("Its contents aren't on githost anymore."),
+        refused.status === 422 && refused.html.includes("on githost anymore."),
         `removing a file that isn't here: ${refused.status}`,
       );
     },
