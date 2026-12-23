@@ -2,6 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  namedAgent,
+  noAgent,
+  othersFor,
+  ownedBy,
   mayBeWhole,
   standingWords,
   suggests,
@@ -60,5 +64,50 @@ void test("an old login and a revoked account are said before the rest", () => {
       "harbor",
     ),
     "Revoked, so it can't use a role.",
+  );
+});
+
+void test("an agent is named by its whole login, or by its own name where only one has it", () => {
+  const agents = ["harbor/reviewer", "ines/reviewer", "harbor/Lead"].map(
+    (login) => ({ login }),
+  );
+  assert.equal(
+    namedAgent(agents, "@Harbor/reviewer")?.login,
+    "harbor/reviewer",
+  );
+  assert.equal(namedAgent(agents, "lead ")?.login, "harbor/Lead");
+  assert.equal(namedAgent(agents, "reviewer"), undefined);
+  assert.equal(namedAgent(agents, "lea"), undefined);
+  assert.equal(namedAgent(agents, ""), undefined);
+});
+
+void test("an agent's own name is made whole with its owner's", () => {
+  assert.equal(ownedBy("harbor", " lead"), "harbor/lead");
+  assert.equal(ownedBy("harbor", "@ines/scout"), "ines/scout");
+  assert.equal(ownedBy("harbor", ""), "");
+});
+
+void test("what else may be chosen is found by any part of its name, or by how it starts", () => {
+  const others = ["harbor/host", "harbor/books"].map(
+    (r) => `Any agent working in ${r}`,
+  );
+  assert.deepEqual(othersFor(others, ""), others);
+  assert.deepEqual(othersFor(others, "Host"), [others[0]]);
+  assert.deepEqual(othersFor(others, "any agent"), others);
+  assert.deepEqual(othersFor(others, "working"), []);
+});
+
+void test("an agent nobody has is said by where it was looked for", () => {
+  assert.equal(
+    noAgent({ in: "harbor/host" }, "zed", false),
+    "No agent called zed can work in harbor/host.",
+  );
+  assert.equal(
+    noAgent({ in: "harbor/host", readers: true }, "z", true),
+    "No agent that has access to harbor/host has “z” in its name.",
+  );
+  assert.equal(
+    noAgent({ of: "harbor" }, "zed", false),
+    "harbor has no agent called zed.",
   );
 });

@@ -10,6 +10,7 @@
  */
 import Blankslate from "./Blankslate.astro";
 import Box from "./Box.astro";
+import Button from "./Button.astro";
 import Count from "./Count.astro";
 import Label from "./Label.astro";
 import Pagination from "./Pagination.astro";
@@ -27,8 +28,10 @@ interface Props {
   cursor?: { newest: string | undefined; older: string | undefined } | undefined;
   /** The list is the public repositories alone (a stranger's view): the empty state says so. */
   publicOnly?: boolean | undefined;
+  /** Where the viewer makes one, for an owner, who reads them all: an empty list is then a list with none. */
+  newRepo?: string | undefined;
 }
-const { login, page, cursor, publicOnly = false } = Astro.props;
+const { login, page, cursor, publicOnly = false, newRepo } = Astro.props;
 const repos = page?.items ?? null;
 /** Repository pages route acceptance's repositories by name, the rest by owner/name. */
 // A visibility every row shares says nothing about any one of them: the label marks a row only where
@@ -41,6 +44,7 @@ const href = (fullName: string, name: string) => repoPath(fullName.startsWith("a
   <Pagination label="Repository pages" newest={cursor?.newest} older={cursor?.older} page={cursor === undefined ? page?.page : undefined} last={page?.last ?? null} next={page?.next} href={cursor === undefined && page ? (n) => withPage(Astro.url, "page", n, "org-repos-h") : undefined}>
     {!repos?.length ? (
       publicOnly ? <Blankslate icon="repo" title="No public repositories">{login} has no public repository yet.</Blankslate>
+        : newRepo !== undefined && cursor?.newest === undefined ? <Blankslate icon="repo" title="No repositories yet">A repository holds a project's files and their history.<Button slot="action" variant="primary" href={newRepo}>New repository</Button></Blankslate>
         : <Blankslate icon="repo" title="No repositories you can see">{login} has no repository you can read.</Blankslate>
     ) : (
       <Box flush>

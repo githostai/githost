@@ -136,6 +136,7 @@ async function withRepo<T>(
             approvers: () => Promise.reject(new Error("unused")),
             owns: async () => false,
             madeBy: () => Promise.resolve(null),
+            hasMember: async () => false,
             issueTypes: async () => [],
             deliver: async (to, body) => {
               sent.push({ kind: "tenant", to, body });
