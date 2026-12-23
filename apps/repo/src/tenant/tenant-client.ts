@@ -2463,6 +2463,20 @@ async function removalOf(
   ).json<Tenant.Removal>();
 }
 
+/** `POST /org-removed` (S(auth, org-removed)): the organization is removed for good, and its Tenant goes last. */
+async function goWithOrg(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  at: number,
+): Promise<Tenant.GoneAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/org-removed", {
+      org: ref.tenantId,
+      at,
+    })
+  ).json<Tenant.GoneAnswer>();
+}
+
 /** `GET /issue-types`: the organization's issue types, oldest first; [] for a person. */
 async function listIssueTypes(
   access: Tenant.DomainAccess,
@@ -2900,6 +2914,7 @@ export {
   createProject,
   listIssueTypes as issueTypes,
   removalOf as removal,
+  goWithOrg,
   createIssueType,
   putIssueType,
   deleteIssueType,

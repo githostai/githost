@@ -82,6 +82,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "tenant",
+    method: "POST",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    subrequests: 1,
+    summary:
+      "From the Account of the organization, once nobody can restore it and everything else of its is gone ({org, at} → {answer: going | gone}): the home of everyone with a place here is told it's none (from the queue), and once all have heard, the directory's rows of its owners and its Projects' numbers go (1) and this object empties itself. 409, and nothing changes, unless the deletion at `at` stands here and is over, or while a repository is still listed.",
+    rows: { read: 20, written: 6 },
+  },
+  {
+    aspect: "tenant",
     method: "GET",
     path: "/",
     accepts: [principal, service(["auth", "repo"], "tenant")],

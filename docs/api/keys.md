@@ -83,6 +83,8 @@ Settings › Keys, or here:
   of that name.
 - `DELETE …/keys/asks/:id`, `{because?}`: says no. The agent hears who did, and why.
 
+An ask ends by itself when the agent that asked is retired or deleted.
+
 ## Which key an agent gets
 
 An agent may have been given several keys of one name. It gets the nearest, chosen as it starts: the repository's it

@@ -143,6 +143,7 @@ import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as Projects from "../projects/projects.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
+import * as OrgGoneOps from "./org-gone-ops.ts";
 import * as OrgStandsSql from "./org-stands/org-stands-sql.ts";
 import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
@@ -183,6 +184,7 @@ import * as ViewsSql from "./views/views-sql.ts";
 import * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
+import * as WaitingActor from "./waiting/waiting-actor.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -1006,6 +1008,15 @@ class TenantDomain extends DurableObject<Env> {
     return this.context;
   }
 
+  /** Nothing left here, its alarm too. */
+  private async empty(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    if (this.context !== undefined) QueueOps.forget(this.context);
+    this.context = undefined;
+    this.schema.forget();
+  }
+
   async route(request: Request, directory: Reads): Promise<Response> {
     const url = new URL(request.url);
     const keys = await importIssuerKeys(
@@ -1025,11 +1036,7 @@ class TenantDomain extends DurableObject<Env> {
     const key = route.method + " " + route.path;
     if (key === "POST /") return this.construct(request, directory);
     if (key === "DELETE /") {
-      await this.ctx.storage.deleteAlarm();
-      await this.ctx.storage.deleteAll();
-      if (this.context !== undefined) QueueOps.forget(this.context);
-      this.context = undefined;
-      this.schema.forget();
+      await this.empty();
       return noContent();
     }
     if (this.kept() === undefined) return notFound();
@@ -1058,6 +1065,17 @@ class TenantDomain extends DurableObject<Env> {
             repos: OrgStandsSql.selectRepos(context.sql, 0, 8).map((r) => r.id),
           };
           return json(answer);
+        }
+        if (key === "POST /org-removed") {
+          const over = await OrgGoneOps.go(
+            context,
+            await readObject(request),
+            Date.now(),
+          );
+          if (over) await this.empty();
+          return json({
+            answer: over ? "gone" : "going",
+          } satisfies Tenant.GoneAnswer);
         }
         // An org's base role is its members' to know (main's default_repository_permission).
         const outsider =
@@ -1210,8 +1228,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.status(access, key, url, params, request);
       case "waiting":
         if (key === "PUT /waiting/key") {
-          WaitingSql.setKey(
-            context.sql,
+          WaitingActor.setKey(
+            context,
             keyWaitIn(
               TenantAuth.claimedAgentId(access),
               await readObject(request),

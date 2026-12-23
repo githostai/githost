@@ -1175,6 +1175,15 @@ function countOf(m: object, k: string): number {
   throw fail(422, `${k} is a count, 0 or more`);
 }
 
+/** Tokens by what they cost, in the Messages API's names as the plugin reports them. */
+const countsOf = (u: object): Session.TokenCounts => ({
+  input: countOf(u, "input_tokens"),
+  output: countOf(u, "output_tokens"),
+  cacheCreation: countOf(u, "cache_creation_input_tokens"),
+  cacheRead: countOf(u, "cache_read_input_tokens"),
+  cacheCreation1h: countOf(u, "ephemeral_1h_input_tokens"),
+});
+
 /** One turn of main's report, in auth's terms; auth checks the bounds (usage-ops.ts). */
 function turnOf(v: unknown): Session.Turn {
   if (typeof v !== "object" || v === null || Array.isArray(v))
@@ -1209,19 +1218,16 @@ function turnOf(v: unknown): Session.Turn {
     ...(waits === undefined ? {} : { waits }),
     ...(started === undefined ? {} : { started }),
     ...(wake === undefined ? {} : { wakeAt: wake }),
-    usage: usage.map((u: unknown): Session.TurnTokens => {
+    usage: usage.map((u: unknown): Session.TurnUse => {
       if (typeof u !== "object" || u === null || Array.isArray(u))
         throw fail(422, "each usage is an object");
       const model: unknown = Reflect.get(u, "model");
       if (typeof model !== "string") throw fail(422, "model is the model's id");
-      return {
-        model,
-        input: countOf(u, "input_tokens"),
-        output: countOf(u, "output_tokens"),
-        cacheCreation: countOf(u, "cache_creation_input_tokens"),
-        cacheRead: countOf(u, "cache_read_input_tokens"),
-        cacheCreation1h: countOf(u, "ephemeral_1h_input_tokens"),
-      };
+      const long: unknown = Reflect.get(u, "long_prompts");
+      if (long === undefined || long === null) return { model, ...countsOf(u) };
+      if (typeof long !== "object" || Array.isArray(long))
+        throw fail(422, "long_prompts is an object of counts");
+      return { model, ...countsOf(u), long: countsOf(long) };
     }),
   };
 }

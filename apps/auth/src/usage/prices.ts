@@ -1,7 +1,7 @@
 // Spend (V9; docs/contributing/agents.md): what reported tokens cost, in notional USD at
 // Anthropic's list prices. Notional: githost bills nobody for it. Amounts are integer micro-dollars
 // (1 USD = 1_000_000), so sums never drift.
-import type * as Session from "../session/session.ts";
+import * as Session from "../session/session.ts";
 
 /** One USD in micro-dollars. */
 const USD = 1_000_000;
@@ -76,7 +76,7 @@ const LISTED: readonly (readonly [string, Price])[] = [
     "claude-haiku-5-5",
     {
       ...price(0.1, 0.5, 0.01),
-      long: { over: 100_000, price: price(0.5, 2.5, 0.05) },
+      long: { over: Session.LONG_PROMPT, price: price(0.5, 2.5, 0.05) },
     },
   ],
   ["claude-haiku-4-5", price(1, 5, 0.1)],
@@ -101,10 +101,7 @@ function priceOf(model: string): Priced {
 }
 
 /** What `tokens` cost at `at`, in micro-dollars. */
-const tokenMicros = (
-  at: Rates,
-  tokens: Omit<Session.TurnTokens, "model">,
-): number =>
+const tokenMicros = (at: Rates, tokens: Session.TokenCounts): number =>
   tokens.input * at.input +
   tokens.output * at.output +
   (tokens.cacheCreation - tokens.cacheCreation1h) * at.cacheWrite +
@@ -112,15 +109,19 @@ const tokenMicros = (
   tokens.cacheRead * at.cacheRead;
 
 /**
- * What a turn's `tokens` cost on `model`, in micro-dollars, rounded up. A turn is many calls added up, so how
- * long each prompt was, and how each ran, isn't known: it's at the model's ordinary price.
+ * What a turn's `use` cost, in micro-dollars, rounded up. A turn is many calls added up: what those with a long
+ * prompt used is said apart, and is priced as such. Whether one ran in fast mode or in the US alone isn't known,
+ * since Claude Code doesn't tell a plugin, so those are at the model's ordinary price.
  */
-function costMicros(
-  model: string,
-  tokens: Omit<Session.TurnTokens, "model">,
-): number {
-  const { price: listed } = priceOf(model);
-  return Math.ceil(tokenMicros(listed, tokens));
+function costMicros(use: Session.TurnUse): number {
+  const { price: listed } = priceOf(use.model);
+  // The long part is in the whole: what it costs past the ordinary price is added.
+  const more =
+    use.long === undefined || listed.long === undefined
+      ? 0
+      : tokenMicros(listed.long.price, use.long) -
+        tokenMicros(listed, use.long);
+  return Math.ceil(tokenMicros(listed, use) + more);
 }
 
 /** What one call cost, in micro-dollars, rounded up: its tokens at the price of how it ran, and its web searches. */

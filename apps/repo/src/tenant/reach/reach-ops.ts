@@ -29,6 +29,7 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as TenantAuth from "../tenant-auth.ts";
+import * as WaitingActor from "../waiting/waiting-actor.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -387,7 +388,11 @@ function putStanding(
   const began = old !== undefined && isCutOff(old) && !isNow;
   const ended = state === "ended";
   // Revoked or retired: what it made isn't its again if it's restored.
-  if (ended) forgetMade(context, accountId, now);
+  if (ended) {
+    forgetMade(context, accountId, now);
+    // Nor does it want the keys it asked for: nobody is asked for one by an agent that's gone.
+    WaitingActor.askerGone(sql, accountId);
+  }
   ReachSql.putStanding(sql, accountId, {
     version,
     state,
