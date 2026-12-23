@@ -297,6 +297,21 @@ export default async function walk(w: Walk): Promise<void> {
       main.slice(0, 700),
     );
     await four(`closed-${path.replaceAll("/", "-")}`);
+    // The page puts itself right, with nobody loading it again.
+    const from = Date.now();
+    const gone = await page
+      .getByText("Closed without an answer.")
+      .waitFor({ state: "detached", timeout: 75_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    const then = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(
+      `${path} drops it by itself, ${String(Math.round((Date.now() - from) / 1000))} s on`,
+      gone && !then.includes("Close without answering"),
+      then.slice(0, 900),
+    );
     let heard: unknown = null;
     for (let i = 0; i < 6 && heard === null; i++) {
       const r = await live.host.mcp.call("githost", "take_delivery", {
@@ -322,6 +337,11 @@ export default async function walk(w: Walk): Promise<void> {
   await ask("@mara Or the sunrise?");
   await closes("/agents", onIssue, OFFERS);
   await ask("@mara Shall I add the wind?");
+  await says(
+    "its page quotes the question",
+    "/agents/mara/tidewater",
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add the wind\?/,
+  );
   await turn(4, "idle");
   await live.host.mcp.call("githost", "turn_end", { session: id });
   await closes("/agents/mara/tidewater", onIssue, OFFERS);
@@ -337,6 +357,72 @@ export default async function walk(w: Walk): Promise<void> {
   await live.host.mcp.call("githost", "turn_end", { session: id });
   await closes("/agents/mara/tidewater", "in a message", OFFERS);
   await turn(6, "working");
+
+  // Two agents ask on the one issue, and Done in Notifications closes both: each hears.
+  const second = await call("POST", "/api/v3/user/agents", seed.token, {
+    name: "ebb-keeper",
+  });
+  await call(
+    "PUT",
+    "/api/v3/repos/mara/tides/collaborators/mara%2Febb-keeper",
+    seed.token,
+    { permission: "push" },
+  );
+  const its2 = await call(
+    "POST",
+    "/api/v3/users/mara%2Febb-keeper/tokens",
+    seed.session,
+    {
+      name: "walk",
+      permissions: { contents: "write", issues: "write" },
+      repositories: "all",
+    },
+  );
+  check(
+    "a second agent with a token",
+    second.status === 201 && its2.status < 300,
+    its2.status,
+  );
+  const other = await agentSession(base, String(its2.body.token));
+  await ask("@mara Do we list the new moon?");
+  const asked2 = await other.host.mcp.call("githost", "comment", {
+    repo: "mara/tides",
+    number: issue.body.number,
+    markdown: "@mara Do we list the full moon?",
+    asks: true,
+  });
+  check("the second asks there too", asked2.isError !== true, asked2);
+  await says("both asked: Home", "/", /ebb-keeper/);
+  await says("both asked: Notifications", "/notifications", /Feet or meters/);
+  await four("both-asked-notifications", "text=Feet or meters");
+  await page
+    .getByRole("button", { name: /^Done with “Feet or meters/ })
+    .first()
+    .click();
+  await page.waitForLoadState("load");
+  await four("both-done-notifications");
+  for (const [who, on] of [
+    ["the first", live],
+    ["the second", other],
+  ] as const) {
+    let heard: unknown = null;
+    for (let i = 0; i < 6 && heard === null; i++) {
+      const r = await on.host.mcp.call("githost", "take_delivery", {
+        wait: 10,
+      });
+      if (JSON.stringify(r).includes(`closed your question ${onIssue}`))
+        heard = r.structuredContent;
+    }
+    check(`Done: ${who} hears`, heard !== null, heard);
+  }
+  await says("Done: Home has neither", "/", WAITS, true);
+  await says(
+    "Done: Home has no question of the second's",
+    "/",
+    /ebb-keeper[^.]{0,80}Asked you|aiting for you: [^.]*ebb-keeper/,
+    true,
+  );
+  await says("Done: Notifications has neither", "/notifications", NEEDS, true);
 
   // Retired with a question open, it waits for nobody.
   await ask("@mara May I publish them?");

@@ -14,6 +14,7 @@
  */
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
+import { askShown } from "../../lib/account/ask-words.ts";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
@@ -94,6 +95,8 @@ interface Props {
   resting?: RestShown | null | undefined;
   /** What it has asked somebody while it goes on working: said under its state, which still says that it works. */
   asksNow?: AgentHead["asksNow"] | undefined;
+  /** The words of a question it asked the viewer on an issue, by when it asked and the issue's page (work.ts askedAt); null where the page doesn't have them. */
+  wordsAsked?: ((href: string, since: number) => string | null) | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. */
@@ -120,7 +123,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, limit, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, wordsAsked, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -277,7 +280,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
         <p class="ah-need ink-links">{(() => {
           const mine = asksLine.login === viewer;
           const { kind, answerAt: page, pre, on } = asksLine.asked;
-          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />.</>;
+          const words = mine && on !== null && kind === "mention" ? (wordsAsked?.(on.href, asksLine.since) ?? null) : null;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{words === null ? "." : <>: <q>{askShown(words)}</q></>}</>;
         })()}</p>
       )}
       {closedNow && <p class="ah-need">Closed without an answer.</p>}

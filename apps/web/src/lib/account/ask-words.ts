@@ -71,7 +71,7 @@ export function mentionWords(
  * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked
  * reads as a question, not an address. Words that are only the mention are kept whole.
  */
-function withoutMention(words: string, reader: string): string {
+export function withoutMention(words: string, reader: string): string {
   const at = "@" + reader.toLowerCase();
   const head = words.trimStart();
   const after = head.slice(at.length);
