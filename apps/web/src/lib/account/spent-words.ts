@@ -129,15 +129,15 @@ export function onWords(on: SpentOn, links: RefsNow): OnWords {
 
 /**
  * What landed for an issue in the days asked, to judge the amount beside it by: "3 pull requests merged, 12 commits on
- * the default branch". Undefined where nothing did, since a review or a decision leaves none: a zero would read as a verdict.
+ * the default branch". Where nothing did it says so, as a costly goal with nothing to show is what somebody most needs to
+ * see. In those words, since work in another repository, or that never named the issue, isn't counted: it's no verdict
+ * on research. Undefined where githost didn't ask, or looked at only some.
  */
 export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
   if (on.kind !== "issue") return undefined;
-  const landed = links.get(
-    refKey({ repo: on.repository, number: on.number }),
-  )?.landed;
-  if (landed === undefined) return undefined;
-  const { pulls, commits, more } = landed;
+  const now = links.get(refKey({ repo: on.repository, number: on.number }));
+  if (now?.landed === undefined) return undefined;
+  const { pulls, commits, more } = now.landed;
   const parts = [
     pulls > 0 ? `${plural(pulls, "pull request")} merged` : undefined,
     commits > 0
@@ -145,7 +145,9 @@ export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
       : undefined,
   ].filter((p) => p !== undefined);
   return parts.length === 0
-    ? undefined
+    ? more
+      ? undefined
+      : `Nothing merged in ${now.repo.slice(now.repo.indexOf("/") + 1)} mentions it`
     : (more ? "At least " : "") + parts.join(", ");
 }
 

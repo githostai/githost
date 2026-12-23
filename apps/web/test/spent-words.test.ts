@@ -54,7 +54,7 @@ void describe("where the money went, in words", () => {
     });
   });
 
-  void it("says what landed for an issue, and nothing where nothing did", () => {
+  void it("says what landed for an issue, and that nothing did", () => {
     const on = { kind: "issue", repository: "Ada/tides", number: 4 } as const;
     const words = (pulls: number, commits: number, more = false) =>
       landedWords(
@@ -76,7 +76,9 @@ void describe("where the money went, in words", () => {
       words(3, 1),
       "3 pull requests merged, 1 commit on the default branch",
     );
-    assert.equal(words(0, 0), undefined);
+    assert.equal(words(0, 0), "Nothing merged in tides mentions it");
+    // It looked at only some, so it can't say.
+    assert.equal(words(0, 0, true), undefined);
     assert.equal(
       words(0, 50, true),
       "At least 50 commits on the default branch",
