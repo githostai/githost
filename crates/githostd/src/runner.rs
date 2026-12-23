@@ -8134,7 +8134,8 @@ impl Runner {
         let mut kept: Vec<Value> = v["kept"].as_array().cloned().unwrap_or_default();
         let unsaved = |k: &Value| !matches!(k["result"].as_str(), Some("kept" | "nothing"));
         // The rest of its work is on githost, and these files would go with the folder (githost#876).
-        let mut beyond = Vec::new();
+        // What was saved keeps its entry, which names its branch, and these get one of their own.
+        let (mut beyond, mut beside) = (Vec::new(), Vec::new());
         for k in kept.iter_mut().filter(|k| !unsaved(k)) {
             let notes = k["notes"].as_array().into_iter().flatten();
             if !notes.filter_map(Value::as_str).any(ended::says_left_out) {
@@ -8164,11 +8165,15 @@ impl Runner {
                     files,
                 });
             }
-            k["result"] = json!("failed");
-            if let Some(notes) = k["notes"].as_array_mut() {
-                notes.insert(0, json!(why));
+            let left_out =
+                json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if k["result"] == "kept" {
+                beside.push(left_out);
+            } else {
+                *k = left_out;
             }
         }
+        kept.extend(beside);
         let refused: Vec<kept_zip::Refused> = kept
             .iter()
             .filter(|k| unsaved(k))
@@ -8189,7 +8194,7 @@ impl Runner {
             let download = json!({ "name": l.name, "bytes": l.bytes, "files": l.files });
             match &l.repo {
                 Some(repo) => {
-                    if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo) {
+                    if let Some(k) = kept.iter_mut().find(|k| k["repo"] == **repo && unsaved(k)) {
                         k["download"] = download;
                     }
                 }

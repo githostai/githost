@@ -5125,7 +5125,13 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
             fake.state.0.lock().unwrap().disk.contains_key(name),
             "{name} is in its saved folder"
         );
-        // The rest of it is on githost all the same.
+        // The rest of it is on githost all the same, and the answer still names its branch.
+        let branch = a["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["result"] == "kept");
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
         assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
         drop(c);
     }
