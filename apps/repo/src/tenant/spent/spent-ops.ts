@@ -154,6 +154,43 @@ const goalsIn = (
     ([goal, s]) => ({ goal, ...s }),
   );
 
+/** `?spent_since=`: a quarter hour's start within the days kept. */
+function sinceOf(text: string, now: number): number {
+  const at = Number(text);
+  if (
+    !Number.isSafeInteger(at) ||
+    at % SpentSql.QUARTER_MS !== 0 ||
+    at > now ||
+    at < now - SpentSql.DAYS * SpentSql.DAY_MS
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message:
+        "spent_since: an instant on a quarter hour, within the days kept",
+    });
+  return at;
+}
+
+/**
+ * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, for the page that
+ * lists them (githost#388). 2 rows read. Who may read it is the caller's to say.
+ */
+function spentSince(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+): Spent.Since {
+  const quarters =
+    accountId === SpentSql.TEAM
+      ? SpentSql.team(sql)
+      : SpentSql.belowOf(sql, accountId);
+  return {
+    microUsd: sumIn(quarters, [at, Number.POSITIVE_INFINITY]).microUsd,
+    since: SpentSql.since(sql),
+  };
+}
+
 /** GET /agents/spent: for the Tenant's owners, as Home's is. ≤ READ_ROWS read (spent.test.ts measures it). */
 function read(
   access: Tenant.ContextAccess,
@@ -194,5 +231,7 @@ export {
   prune,
   read,
   readOf,
+  sinceOf,
+  spentSince,
   stepRows,
 };

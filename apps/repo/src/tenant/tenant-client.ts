@@ -2142,6 +2142,8 @@ async function tenantListing(
 ): Promise<Listing.Page> {
   const params = new URLSearchParams({ sort: q.sort, limit: String(q.limit) });
   if (q.below !== null) params.set("below", String(q.below));
+  if (q.spentSince !== undefined)
+    params.set("spent_since", String(q.spentSince));
   if (q.ready) params.set("ready", "1");
   if (q.creator !== null) params.set("creator", String(q.creator));
   if (q.repo !== null) params.set("repo", String(q.repo));

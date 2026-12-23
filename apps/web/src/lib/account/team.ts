@@ -2,7 +2,9 @@
 // state, its newest words and its spend.
 import * as AgentsClient from "@githost/auth/agents-client";
 import { HttpError } from "@githost/lib/http-error";
+import { dayStart, zoneOf } from "@githost/rest/home";
 import * as Tenant from "@githost/repo/tenant";
+import { currentZone } from "../format";
 import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
@@ -118,7 +120,19 @@ export interface TreeAt {
 export interface Members {
   readonly agents: readonly TeamAgent[];
   readonly next: string | null;
+  /**
+   * Dollars that part of the team spent in the reader's last SPENT_DAYS days, as the Spend page counts them: those
+   * who have retired too, whom no row is of. Null where the reader doesn't answer for them all. `since`: when
+   * counting began, where that's later than those days.
+   */
+  readonly spent: {
+    readonly usd: number;
+    readonly since: number | null;
+  } | null;
 }
+
+/** The days the tree says a total for: the longest the Spend page does. */
+export const SPENT_DAYS = 30;
 
 /**
  * Whether `owner` has any agent the viewer may see: one read of a one-agent page. A person whose
@@ -159,6 +173,11 @@ export async function readMembers(
   at: TreeAt,
   viewer: string | null,
 ): Promise<Members | null> {
+  const from = dayStart(
+    zoneOf(currentZone() ?? null),
+    Date.now(),
+    SPENT_DAYS - 1,
+  );
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
       a,
@@ -167,6 +186,7 @@ export async function readMembers(
         sort: "tree",
         incident: null,
         below: at.under,
+        spentSince: from,
         ready: false,
         withMe: false,
         creator: null,
@@ -275,5 +295,18 @@ export async function readMembers(
         revoked: false,
       };
     });
-  return { agents, next: page.next };
+  return {
+    agents,
+    next: page.next,
+    spent:
+      page.spent === undefined
+        ? null
+        : {
+            usd: micro(page.spent.microUsd),
+            since:
+              page.spent.since !== null && page.spent.since > from
+                ? page.spent.since
+                : null,
+          },
+  };
 }

@@ -10,12 +10,13 @@ import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import ListState from "../../components/ListState.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
+import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import type { AgentsOwner } from "../../lib/account/agents";
 import { myOrgs } from "../../lib/account/orgs";
 import { viewerOwner } from "../../lib/account/people-index";
 import { agentNamed } from "../../lib/account/sessions";
-import { hasAgents, nestTeam, readMembers, tallyOf } from "../../lib/account/team";
+import { SPENT_DAYS, hasAgents, nestTeam, readMembers, tallyOf } from "../../lib/account/team";
 import { usdDown } from "../../lib/money";
 import { plural } from "../../lib/format";
 import { agentShown, agentPath, loginParam } from "../../lib/format";
@@ -46,6 +47,9 @@ const under = below !== null ? below.id : org === null && viewer !== null && isA
 // The tree's cursor is a path of names; a list's trail separates keys with commas.
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
 const page = await readMembers(services, owner, { under, after: at.after }, Astro.locals.me?.name ?? null);
+// Where the viewer answers for them all, the team's own total, as Spend counts it: whoever retired is in it, and has
+// no row here. Else what the rows they may see come to.
+const all = page?.spent ?? null;
 const spent = (page?.agents ?? []).reduce((n, a) => n + (a.spent ?? 0), 0);
 // What an agent spends goes with its words: a total that leaves some out says whose it counts.
 const seen = (page?.agents ?? []).filter((a) => !a.withheld).length;
@@ -83,7 +87,7 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
         <p class="tr-note">Nobody on this page.</p>
       ) : (
         <div class="tr-sheet">
-          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
+          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{all !== null ? all.usd > 0 && <> · {usdDown(all.usd)} spent {all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}{(page.next !== null || at.after !== null) && " by the whole team"}, retired agents included</> : spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
           <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
         </div>
       )}

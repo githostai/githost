@@ -154,6 +154,17 @@ function team(sql: SqlStorage): Quarters {
   );
 }
 
+/** What those below `accountId` spent, all the way down. A row read. */
+const belowOf = (sql: SqlStorage, accountId: number): Quarters =>
+  quartersOf(
+    sql
+      .exec<{ below: string }>(
+        "SELECT below FROM agent_spent WHERE account_id = ?",
+        accountId,
+      )
+      .toArray()[0]?.below,
+  );
+
 /** How many rows a read looks at: those most was spent by over the days kept, and on each of the last two. */
 interface Look {
   readonly kept: number;
@@ -262,6 +273,7 @@ export {
   add,
   addOn,
   agents,
+  belowOf,
   goals,
   nameOf,
   spentMigrations as migrations,
