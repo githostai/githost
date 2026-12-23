@@ -69,7 +69,10 @@ const line = createServer((req, res) => {
   if (away) return void req.socket.destroy();
   const up = request(
     system.base + (req.url ?? "/"),
-    { method: req.method, headers: { ...req.headers, host: undefined } },
+    {
+      method: req.method,
+      headers: { ...req.headers, host: new URL(system.base).host },
+    },
     (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       r.pipe(res);
@@ -216,12 +219,19 @@ try {
         q = await first("open");
         return String(q?.["input"]).includes(command);
       });
+      // As the page does: a new session's plugin listens about half a second after it asks, and an answer
+      // before that is given back, not kept.
+      await until(
+        "githost says the agent is there to hear",
+        async () => (await api(pia.token, at))["there"] === true,
+      );
       assert.equal(obj(JSON.parse(String(q?.["input"])))["command"], command);
       assert.equal(q?.["folder"], work);
-      await api(pia.token, `${at}/${String(q["id"])}/answer`, {
+      const given = await api(pia.token, `${at}/${String(q["id"])}/answer`, {
         digest: q["digest"],
         ...answer,
       });
+      assert.equal(given["there"], true, "the answer has somebody to hear it");
     };
     const ended = (how: string) =>
       until(
