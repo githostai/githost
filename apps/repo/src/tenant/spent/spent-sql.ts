@@ -134,6 +134,14 @@ function prune(sql: SqlStorage, now: number, limit: number): number {
   return Math.max(spent, on);
 }
 
+/** Since when every amount is here; null before anything was heard. A row read. */
+const since = (sql: SqlStorage): number | null =>
+  sql
+    .exec<{ since: number | null }>(
+      "SELECT coalesce(spent_since, since) AS since FROM agent_spend_total",
+    )
+    .one().since;
+
 /** The whole team's quarters. */
 function team(sql: SqlStorage): Quarters {
   return quartersOf(
@@ -258,5 +266,6 @@ export {
   nameOf,
   spentMigrations as migrations,
   prune,
+  since,
   team,
 };

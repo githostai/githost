@@ -63,3 +63,9 @@ UPDATE agent_spent SET recent = (
 
 INSERT INTO agent_spent_on (account_id, goal, quarters, kept, recent, last_day)
 SELECT account_id, '?', quarters, kept, recent, last_day FROM agent_spent;
+
+-- Counting may have begun before the nine days filled here, and what was spent before them isn't in these
+-- tables: since when they have everything, where that's later than agent_spend_total's own since.
+ALTER TABLE agent_spend_total ADD COLUMN spent_since INTEGER;
+UPDATE agent_spend_total SET spent_since = (through - 8) * 86400000
+WHERE through IS NOT NULL AND since < (through - 8) * 86400000;

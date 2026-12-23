@@ -5,7 +5,6 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
-import * as SpendSql from "../listing/spend-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Spent from "./spent.ts";
@@ -174,7 +173,7 @@ function readOf(
   const own = new Map([...agents].map(([id, a]) => [id, a.own]));
   return {
     team: sumIn(SpentSql.team(sql), bounds),
-    since: SpendSql.total(sql).since,
+    since: SpentSql.since(sql),
     agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
       accountId,
       ...SpentSql.nameOf(sql, accountId),
