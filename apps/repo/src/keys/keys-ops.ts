@@ -167,19 +167,21 @@ const saverKind = (key: Keys.Def): Keys.SaverKind =>
 /** A key's entries its view reads for one act: everyone's use of it at the most it allows, its workflows' and its mirror's. */
 const MAX_TAKEN_TOGETHER = Keys.MAX_USERS + Keys.MAX_REPOS + 2;
 
-/** Everyone whose use of a key the `ended` entries took, each once. */
+/** Everyone whose use of a key the `ended` entries, newest first, took: each once, in the order they lost it. */
 function takenWith(
   ended: readonly Audit.Entry[],
 ): NonNullable<Keys.TakenView["all"]> {
   // An agent's kind there is the log's own word for any account; a repository's, the workflows' and the mirror's are theirs.
   const ids = (repositories: boolean): readonly number[] => [
     ...new Set(
-      ended.flatMap(({ who }) =>
-        typeof who?.id === "number" &&
-        (who.kind === "repository") === repositories
-          ? [who.id]
-          : [],
-      ),
+      ended
+        .toReversed()
+        .flatMap(({ who }) =>
+          typeof who?.id === "number" &&
+          (who.kind === "repository") === repositories
+            ? [who.id]
+            : [],
+        ),
     ),
   ];
   return { agents: ids(false), repositories: ids(true) };
