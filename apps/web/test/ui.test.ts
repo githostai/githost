@@ -619,7 +619,7 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
-    assert.doesNotMatch(done, /All closed issues/);
+    assert.doesNotMatch(done, /All closed in/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge: "needs your answer", of one that asked, is a fact about that agent.
