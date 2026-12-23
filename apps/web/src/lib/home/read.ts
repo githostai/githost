@@ -29,6 +29,7 @@ import { people, type People } from "../repo/collab";
 import { onOf, type AskedThere } from "../account/ask-words.ts";
 import { askedThere } from "../account/asked-there.ts";
 import { currentZone } from "../format";
+import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import type { Services } from "../services/request";
@@ -100,6 +101,8 @@ export interface Home {
   readonly doneMore: boolean;
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
+  /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
+  readonly stuck: StuckTold | null;
   /** Names the agents' ids (and the rest Home read). */
   readonly who: People;
 }
@@ -205,7 +208,7 @@ export async function readHome(
     teams.then((t) =>
       t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
     ),
-    // An administrator's alone (1): whether a security fix is waiting.
+    // An administrator's alone (1): whether a security fix is waiting, and whether anything is stuck.
     admin ? orUnread(readVersion(s)) : null,
   ]);
   const told = saying.agents;
@@ -279,6 +282,7 @@ export async function readHome(
       version === null || version === UNREAD
         ? null
         : (version.newer.find((r) => r.urgent)?.version ?? null),
+    stuck: version === null || version === UNREAD ? null : version.stuck,
     who,
   };
 }

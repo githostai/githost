@@ -137,6 +137,17 @@ async function getVersion(
   return response.json<Service.InstanceVersion>();
 }
 
+/** `GET /service/stuck`: the steps that are stuck: administrators. */
+async function getStuck(access: Client.ServiceAccess): Promise<Service.Stuck> {
+  const response = await Client.callService(
+    access,
+    "GET",
+    "/service/stuck",
+    null,
+  );
+  return response.json<Service.Stuck>();
+}
+
 /** `PUT /service/version`: whether it reads the list of releases: administrators. */
 async function setVersionReading(
   access: Client.ServiceAccess,
@@ -346,6 +357,7 @@ export {
   getSignInSettings,
   setSignInPolicy,
   setInstanceName,
+  getStuck,
   getVersion,
   setVersionReading,
   createInvite,

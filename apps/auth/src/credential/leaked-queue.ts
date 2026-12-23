@@ -44,6 +44,11 @@ async function consumeCredentialLeaked(
   await consume(env, batch, Inbound.isCredentialLeakedMessage, leakedOne, {
     names: ({ accountId, hashes }) =>
       `githost credentials not ended yet: account ${String(accountId)}, hashes ${hashes.join(",")}`,
+    what: ({ kind, accountId, again }) => ({
+      kind,
+      accountId,
+      again: again === true,
+    }),
   });
 }
 
