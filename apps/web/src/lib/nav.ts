@@ -589,6 +589,14 @@ export function userSettingsNav(
       group: "Instance",
     },
     {
+      key: "instance-stuck",
+      label: "What's stuck",
+      icon: "alert",
+      href: "/settings/instance/stuck",
+      enabled: viewer.admin === true,
+      group: "Instance",
+    },
+    {
       key: "instance-organizations",
       label: "Organizations with no owner",
       icon: "organization",

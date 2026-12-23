@@ -1911,6 +1911,7 @@ const VERSION = {
   release: "1.2.0",
   exact: false,
   reading: true,
+  stuck: "access",
   newer: [
     {
       version: "1.4.0",
@@ -1930,6 +1931,38 @@ const VERSION = {
     },
   ],
 };
+
+/** What's stuck: a cut that hasn't reached six accounts' work and a private repository, and a list that's behind. */
+const STUCK: Service.Stuck["steps"] = [
+  {
+    step: "delta/list",
+    means: "tidying",
+    kind: "tenant",
+    number: 101,
+    since: Date.UTC(2026, 11, 18, 9),
+  },
+  {
+    step: "machine-time/told",
+    means: "money",
+    kind: "computers",
+    number: 101,
+    since: Date.UTC(2026, 11, 19, 9),
+  },
+  ...[101, 120, 999_001, 999_002, 999_003, 999_004].map((number, k) => ({
+    step: "reach/cut",
+    means: "access",
+    kind: "tenant" as const,
+    number,
+    since: Date.UTC(2026, 11, 20, 9 + k),
+  })),
+  {
+    step: "refs/cut",
+    means: "access",
+    kind: "repository",
+    number: 41,
+    since: Date.UTC(2026, 11, 20, 8),
+  },
+];
 
 /** auth's service routes: sign-in info (joining closed), and OAuth consent's request and answer. */
 export default {
@@ -1994,6 +2027,8 @@ export default {
           heardAt: Date.now() - (offOnce ? 5 * 86_400_000 : 3_600_000),
         }),
       );
+    if (request.method === "GET" && path === "/service/stuck")
+      return json(JSON.stringify({ steps: STUCK }));
     if (request.method === "PUT" && path === "/service/version") {
       const { reading } = (await request.json()) as { reading: boolean };
       VERSION.reading = reading;

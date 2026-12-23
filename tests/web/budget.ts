@@ -379,6 +379,8 @@ export const CEILINGS: Record<string, number> = {
   "settings/instance/organizations.astro": 14,
   // The shell's 2 and the sign-in info, then auth's one answer.
   "settings/instance/version.astro": 4,
+  // The same, with auth's list, and whose the steps are.
+  "settings/instance/stuck.astro": 5,
   // The shell's 2, the person's identities, the enabled providers, the browsers they're signed in on;
   // and signing out everywhere with no linked account, whether they're a stand-in;
   // and their codespaces, which it stops.
