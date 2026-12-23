@@ -983,9 +983,13 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 today, over the last 7 days or over the last 30, in your own days, with a bar for each day. Under that are two lists,
 each with the most first and each adding up to the total:
 
-- **Which agents.** What each one spent itself, with what the agents it started spent beside it, the days it spent it
+- **Which agents.** What each one spent itself, with what every agent below it spent beside it, the days it spent it
   on, and the three things it spent most on. A retired agent stays, marked retired.
-- **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set.
+  What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
+  counts below the new one.
+- **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
+  an issue is what landed for it in the same days: the pull requests that name it and merged, and the commits on the
+  default branch that name it. Nothing shows where nothing landed, since a review or a decision has no commit.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate
 at list prices and can run a few minutes behind. They're for model calls alone: what machines on githost cost is in

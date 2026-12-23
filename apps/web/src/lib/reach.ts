@@ -416,6 +416,44 @@ export function nowWords(
     : `It wakes, on the budget ${r.funder} gave it, and reads this first.`;
 }
 
+/**
+ * Why an agent hasn't read a comment that's already posted, after "hasn't read it yet" (Comment.astro): what it waits
+ * for, with the way to put that right. Null where it's only on its way, or the viewer isn't told how the agent stands.
+ */
+export function unreadPieces(
+  login: string,
+  r: ReachRead | OutsideRead,
+  viewer: string,
+): Piece[] | null {
+  if (r.state === "uncertain") return null;
+  const short = login.slice(login.indexOf("/") + 1);
+  if (r.state === "exhausted")
+    return [
+      { text: `. ${short} is out of budget.` },
+      ...(r.manage ? fundIt(login) : []),
+    ];
+  if (r.halted)
+    return [
+      { text: `. ${short} is stopped.` },
+      ...(r.manage ? startIt(login) : []),
+    ];
+  if (r.held !== null) return [{ text: ". " }, ...heldPieces(r.held, viewer)];
+  if (r.state === "away")
+    return [
+      {
+        text: `. ${short} reads it when Claude Code is next opened on its machine.`,
+      },
+    ];
+  if (r.state === "asleep" && r.limited_until !== null)
+    return [{ text: ". " }, ...limitPieces(short, r.limited_until)];
+  if (isWorking(r.state) && r.unheard_since !== null)
+    return [
+      { text: `. ${short} isn't taking what's sent to it.` },
+      ...(r.manage ? restartIt(login) : []),
+    ];
+  return null;
+}
+
 /** The line for agents past the rows. */
 export const moreWords = (n: number): string =>
   `…and ${n} more ${n === 1 ? "agent, who reads" : "agents, who read"} it too.`;

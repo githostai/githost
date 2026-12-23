@@ -12,6 +12,7 @@ import {
   nextPieces,
   nowWords,
   statePieces,
+  unreadPieces,
   type ReachHere,
   type ReachRead,
 } from "../src/lib/reach.ts";
@@ -151,6 +152,41 @@ void test("a mention asks it to look now, and the line says what that does", () 
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
     "ines/planner is stopped. It reads this when you start it again.",
+  );
+});
+
+void test("a comment not read yet says why, and nothing where it's only on its way", () => {
+  const why = (over: Partial<ReachRead>) =>
+    unreadPieces("ines/scout", read(over), "ines")
+      ?.map((p) => p.text)
+      .join("") ?? null;
+  assert.equal(why({}), null);
+  assert.equal(why({ state: "asleep" }), null);
+  const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
+  assert.equal(why(unheard), ". scout isn't taking what's sent to it.");
+  assert.equal(
+    why({ ...unheard, manage: true }),
+    ". scout isn't taking what's sent to it. Restart it…",
+  );
+  assert.equal(
+    why({ state: "exhausted", manage: true }),
+    ". scout is out of budget. Fund it…",
+  );
+  assert.equal(
+    why({ state: "away" }),
+    ". scout reads it when Claude Code is next opened on its machine.",
+  );
+  assert.match(
+    why({ state: "asleep", limited_until: "2026-12-23T21:00:00Z" }) ?? "",
+    /^\. scout is waiting for its Claude usage limit, which resets \.$/,
+  );
+  assert.equal(
+    unreadPieces(
+      "ines/scout",
+      { login: "ines/scout", state: "uncertain", owner: "ines" },
+      "maya",
+    ),
+    null,
   );
 });
 
