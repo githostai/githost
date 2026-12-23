@@ -498,7 +498,10 @@ const FILLED =
 
 type FilledRow = Pick<
   Row,
-  Exclude<keyof Needs.Facts, "goalIdleSince"> | "accountId" | "headId" | "path"
+  | Exclude<keyof Needs.Facts, "goalIdleSince" | "runResting">
+  | "accountId"
+  | "headId"
+  | "path"
 >;
 
 /** What each row needs, for a listing kept before it was: only rows with something to say are written. */
@@ -512,7 +515,11 @@ function fillNeeds(sql: SqlStorage, now: number): void {
         "OR run_asks IS NOT NULL OR goal_state = 'says_done' OR run_state = 'unheard')",
     )
     .toArray()) {
-    const { need, who } = Needs.needOf({ ...r, goalIdleSince: null });
+    const { need, who } = Needs.needOf({
+      ...r,
+      runResting: null,
+      goalIdleSince: null,
+    });
     if (need === null) continue;
     sql
       .exec(
