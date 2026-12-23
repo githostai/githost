@@ -1,7 +1,7 @@
 ---
 // Where the money went (githost#388): over today, a week or a month of the reader's days, which of their agents
 // spent the most and what on, and what most was spent on over them all (lib/account/spent.ts). Home's Spend
-// and the Agents page lead here. ?org= is one organization's the reader owns, ?mine=1 their own, ?days=.
+// and the Agents page lead here. ?org= is one organization's the reader owns, ?mine=1 their own, ?days= how long, and ?day= one of those days.
 // Each agent's amount is its own, without the agents it started, so the rows add up to the total; what the
 // agents under one spent together is ./tree.astro.
 import { isAgentId } from "@githost/directory/read";
@@ -17,8 +17,8 @@ import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
-import { readSpent } from "../../lib/account/spent";
-import { PERIODS, dateWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { readSpent, today } from "../../lib/account/spent";
+import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
 import { usd, usdRow } from "../../lib/money";
 
@@ -34,18 +34,24 @@ const asked = q.get("org");
 const org = asked === null ? null : orgs.find((o) => o.org.toLowerCase() === asked.toLowerCase());
 if (org === undefined) return Astro.rewrite("/404");
 const mine = org === null && q.get("mine") === "1";
-const period = periodOf(q.get("days"));
-const href = (whose: Record<string, string>, days: number) => {
-  const at = new URLSearchParams({ ...whose, ...(days === 7 ? {} : { days: String(days) }) }).toString();
+const now = today();
+const period = periodOf(q.get("days"), now);
+const href = (whose: Record<string, string>, days: Period["key"], day?: string) => {
+  const at = new URLSearchParams({ ...whose, ...(days === "7" ? {} : { days }), ...(day === undefined ? {} : { day }) }).toString();
   return `/agents/spend${at === "" ? "" : `?${at}`}`;
 };
 const whose: Record<string, string> = org !== null ? { org: org.org } : mine ? { mine: "1" } : {};
-const read = isAgent ? null : await readSpent(services, period.days, org !== null ? org.id : mine ? services.viewerId : undefined);
+const read = isAgent ? null : await readSpent(services, period.days, q.get("day"), org !== null ? org.id : mine ? services.viewerId : undefined);
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
 const dates = s?.days.map((d) => d.date) ?? [];
 const from = dateWords(dates[0] ?? "");
-const over = period.days === 1 ? "today so far" : `in the last ${period.days} days, ${from} to today`;
+/** The one day the lists are of, where the reader pressed it. */
+const day = s?.day ?? null;
+const over = day !== null ? (day === now ? "today so far" : `on ${dateWords(day)}`) : overWords(period, now, dates[0] ?? now);
+const beside = s === null || day === null ? null : besideDay(s.days, day);
+const dayName = (d: string) => (d === now ? "Today" : dateWords(d));
+const whole = period.key === "month" ? "All of this month" : `All ${period.days} days`;
 const agents = s?.agents.filter((a) => shows(a.usd)) ?? [];
 const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
 /** An agent by its name alone where every one here is one owner's, or the reader's own. */
@@ -73,30 +79,37 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
       <div class="sp-pick">
         {orgs.length > 0 && (
           <ListState label="Whose agents" items={[
-            { label: "All", href: href({}, period.days), current: org === null && !mine },
-            { label: "Yours", href: href({ mine: "1" }, period.days), current: mine },
-            ...orgs.map((o) => ({ label: o.org, href: href({ org: o.org }, period.days), current: org?.id === o.id })),
+            { label: "All", href: href({}, period.key), current: org === null && !mine },
+            { label: "Yours", href: href({ mine: "1" }, period.key), current: mine },
+            ...orgs.map((o) => ({ label: o.org, href: href({ org: o.org }, period.key), current: org?.id === o.id })),
           ]} />
         )}
-        <ListState label="Since when" items={PERIODS.map((p) => ({ label: p.label, href: href(whose, p.days), current: p.days === period.days }))} />
+        <ListState label="Since when" items={periodsOn(now).map((p) => ({ label: p.label, href: href(whose, p.key), current: p.key === period.key }))} />
       </div>
       {unread.length > 0 && <p class="sp-note">Without {unread.join(", ")}, which couldn't be read just now.</p>}
-      {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.days)}>{o}</a></>)}.</p>}
+      {past.length > 0 && <p class="sp-note ink-links">Without {past.map((o, i) => <>{i > 0 && ", "}<a href={href({ org: o }, period.key)}>{o}</a></>)}.</p>}
       {!shows(s.total_usd) ? (
-        <Blankslate icon="cpu" title={period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{period.days < 30 && <>{" "}<a href={href(whose, 30)}>The last 30 days</a> may have more.</>}</Blankslate>
+        <Blankslate icon="cpu" title={day !== null ? `Nothing spent on ${dateWords(day)}` : period.days === 1 ? "Nothing spent today yet" : `Nothing spent since ${from}`} level={2}>What an agent spends shows here a few minutes after it spends it.{(period.days < 30 || day !== null) && <>{" "}<a href={href(whose, "30")}>The last 30 days</a> may have more.</>}</Blankslate>
       ) : (
         <>
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{usd(s.total_usd)} <span>{over}</span></p>
-            {period.days > 1 && <SpendDays days={s.days} />}
-            <p class="sp-note">An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+            {period.days > 1 && <SpendDays days={s.days} day={day} href={(d) => href(whose, period.key, d)} />}
+            {beside !== null && (
+              <nav class="sp-days ink-links" aria-label="Another day">
+                {beside.before !== undefined && <a href={href(whose, period.key, beside.before)}><span class="sr-only">The day before, </span><span aria-hidden="true">← </span>{dayName(beside.before)}</a>}
+                <a href={href(whose, period.key)}>{whole}</a>
+                {beside.after !== undefined && <a href={href(whose, period.key, beside.after)}><span class="sr-only">The day after, </span>{dayName(beside.after)}<span aria-hidden="true"> →</span></a>}
+              </nav>
+            )}
+            <p class="sp-note">{period.days > 1 && day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
           <div class="sp-two">
             <section aria-labelledby="who-h">
               <div class="sec-head"><h2 id="who-h">Which agents</h2><a class="see-all" href={tree}>Who started whom</a></div>
-              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords="Other agents, which spent less each">
+              <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? "Other agents, which spent less each" : "Other agents"}>
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
-                  const when = period.days === 1 ? null : whenWords(dates, a.days);
+                  const when = period.days === 1 || day !== null ? null : whenWords(dates, a.days);
                   const on = a.goals.filter((g) => shows(g.usd));
                   return (
                     <li class="item-row sp-row">
@@ -160,6 +173,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-pick { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
   .sp-total { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .sp-big { margin: 0; font-size: var(--text-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); line-height: 1.2; }
+  .sp-days { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--gap-columns); font-size: var(--text-sm); line-height: 24px; }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); }
   .sp-note { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .sp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-section) var(--gap-columns); align-items: start; }

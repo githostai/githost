@@ -2184,14 +2184,22 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for. */
+/** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for, or on their day `of`. */
 async function tenantSpent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  of?: number,
 ): Promise<Spent.Val> {
   return (
-    await callTenant(access, ref, "GET", "/agents/spent?at=" + bounds.join(","))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/spent?at=" +
+        bounds.join(",") +
+        (of === undefined ? "" : "&of=" + String(of)),
+    )
   ).json<Spent.Val>();
 }
 

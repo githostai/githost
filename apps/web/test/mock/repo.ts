@@ -6580,6 +6580,28 @@ function agentsHome(url: URL, org: boolean): Response {
  */
 function agentsSpent(url: URL): Response {
   const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
+  // One day alone: $4 of the $20, all of it ledger-bot's.
+  if (url.searchParams.get("of") !== null) {
+    const one = { microUsd: 4_000_000, days: [4_000_000] };
+    return json({
+      team: {
+        microUsd: 20_000_000,
+        days: Array.from({ length: n }, () => 20_000_000 / n),
+      },
+      since: null,
+      agents: [
+        {
+          accountId: 201,
+          login: "ledger-bot",
+          retired: false,
+          ...one,
+          below: 0,
+          on: [{ goal: "", ...one }],
+        },
+      ],
+      goals: [{ goal: "", ...one }],
+    });
+  }
   /** `usd` over the period's last `on` days. */
   const spent = (usd: number, on = n) => {
     const over = Math.min(on, n);

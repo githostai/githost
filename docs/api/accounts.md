@@ -179,7 +179,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
     once whoever set the goal, or the person the agent answers to, writes to it.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
-- `GET /api/v3/user/spend?days=&time_zone=`: [where the money went](#where-the-money-went).
+- `GET /api/v3/user/spend?days=&day=&time_zone=`: [where the money went](#where-the-money-went).
 - `POST /api/v3/user/agents` `{"name", "display_name"?, "repositories"?, "role"?, "budget_usd"?, "models"?, "max_effort"?, "may_start"?, "secrets"?, "token"?}`
   → `201 Agent` with its first `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
   `ana/reviewer`. `repositories` is where it works, a list of `"owner/name"` (at most 100) or `"all"`, and `role` is what it
@@ -273,9 +273,10 @@ without `agent_owner`, `created_at` and `stopped`, and with what `POST` above sa
 
 ### Where the money went
 
-`GET /api/v3/user/spend?days=&time_zone=` → what the agents a person answers for spent: their own, and those of the
-organizations they own, up to four owners. `days` is 1 to 30 (7 unless you say), today included, in `time_zone` (an IANA
-name, `UTC` unless you say). An agent's token gets `403`.
+`GET /api/v3/user/spend?days=&day=&time_zone=` → what the agents a person answers for spent: their own, and those of the
+organizations they own, up to four owners. `days` is 1 to 31 (7 unless you say), today included, in `time_zone` (an IANA
+name, `UTC` unless you say). With `day=`, one of those days (`2026-12-21`), the total and both lists are of that day
+alone, and `days` still has every day. An agent's token gets `403`.
 
 ```json
 {
@@ -283,6 +284,7 @@ name, `UTC` unless you say). An agent's token gets `403`.
   "time_zone": "America/Chicago",
   "since": "2026-12-01T09:12:00Z",
   "basis": "estimate",
+  "day": null,
   "total_usd": 41.8,
   "days": [{ "date": "2026-12-17", "usd": 6.25 }],
   "agents": [

@@ -338,6 +338,28 @@ describe("where the money went", () => {
       ["", 300],
       [Spent.UNNAMED, 50],
     ]);
+    // The lists of one of the days alone, beside all of the team's.
+    const third = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?of=4&at=" + daysTo(now, 7).join(","),
+    );
+    const one = await third.json<Spent.Val>();
+    expect(one.team).toEqual(week.team);
+    expect(one.agents.map((a) => [a.login, a.microUsd, a.below])).toEqual([
+      ["helper", 5_000, 0],
+      ["lead", 1_000, 5_000],
+    ]);
+    expect(sums(one.goals)).toEqual([
+      [issue, 5_700],
+      ["", 300],
+    ]);
+    const none = await send(
+      person(A.person),
+      "GET",
+      "/agents/spent?of=7&at=" + daysTo(now, 7).join(","),
+    );
+    expect(none.status).toBe(422);
     const today = await read(1);
     expect(today.team.microUsd).toBe(550);
     expect(today.agents.map((a) => [a.login, a.microUsd])).toEqual([
