@@ -6484,7 +6484,7 @@ describe("RepoService /imports", () => {
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
       messages: [
         "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
-        "To send them, run git lfs fetch --all, then git lfs push --all <this repository>",
+        `To send them, run git lfs fetch --all, then git lfs push --all ${env.PUBLIC_ORIGIN}/acme/${r.name}.git`,
       ],
     });
     expect(calls).toHaveLength(1);

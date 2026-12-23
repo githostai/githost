@@ -1505,7 +1505,7 @@ function applyReceive(
       lfs = lfsLines(
         o.lfs,
         LfsBorrow.noteOwn(sql, o.lfs.named),
-        // An import's report isn't told the repository's name.
+        // A ref pointed at an object stored already isn't told the repository's name (objects-ops.ts).
         req.repoPath === null
           ? "<this repository>"
           : `${context.env.PUBLIC_ORIGIN.replace(/\/+$/, "")}/${req.repoPath}.git`,
