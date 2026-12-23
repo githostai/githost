@@ -51,6 +51,10 @@ interface TimelineRecorded {
   readonly steering: boolean;
   /** For one sent: the agent said it can't go on without an answer; false: it takes back the one it asked. Absent: it didn't say. */
   readonly asks?: boolean | undefined;
+  /** For one received: the agent's question it was written under, by its id, which it answers alone (githost#955). */
+  readonly answers?: string | undefined;
+  /** For one received: the time up to which it answers what the agent had asked its writer. Neither: when it was sent. */
+  readonly covers?: number | undefined;
 }
 
 /** That the agent heard a message it received: its session acknowledged the delivery carrying it. */

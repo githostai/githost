@@ -18,8 +18,10 @@ interface WaitingTarget {
   readonly account: number | null;
   /** Where; null for a message or an agent at work. */
   readonly repoId: number | null;
-  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`; for a key, its ask, `key/r12.3` or `key/a5.3`. */
+  /** What there: `issue/12`, `pull/7`, `run/41` or `commit/<sha>`; for a question asked in a message, `message/<id>`; for a key, its ask, `key/r12.3` or `key/a5.3`. */
   readonly thing: string | null;
+  /** When the agent asked it, for what it asked. */
+  readonly at?: number | undefined;
 }
 
 interface WaitingFact {
@@ -85,7 +87,7 @@ interface WaitingKey {
   } | null;
 }
 
-/** `GET /waiting`: one fact of each kind at most; none when nothing is pending. */
+/** `GET /waiting`: one fact of each kind at most, but every question it asked (≤ MAX_QUESTIONS a kind); none when nothing is pending. */
 interface Waiting {
   readonly waiting: readonly WaitingFact[];
   /**
@@ -108,27 +110,49 @@ const MAX_QUESTIONS = 3;
 /** How many other owners the goal check asks, so its calls stay fixed however widely an agent works. */
 const MAX_ELSEWHERE = 2;
 
+/** A question asked in a message, as a thing waited on. */
+const messageThing = (id: string): string => "message/" + id;
+
+/** The message a thing waited on names, by its id; null for any other. */
+const messageIn = (thing: string | null): string | null =>
+  thing?.startsWith("message/") === true ? thing.slice(8) : null;
+
 /**
- * One of each kind: one it asked in first, then the one that counts longest, and people's alone only if
- * every one of them is.
+ * One of each kind: one it asked in first, then the one that counts longest, and people's alone only if every one of
+ * them is. But each question it asked in words, the oldest first, at most MAX_QUESTIONS of a kind: when one is answered,
+ * the next is still there (githost#955).
  */
 function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
-  const byKind = new Map<WaitingOn, WaitingFact>();
-  for (const f of facts) {
-    const was = byKind.get(f.on);
-    const last =
-      was === undefined ||
-      (f.asks === was.asks
-        ? was.until !== null && f.until !== null && f.until > was.until
-        : f.asks === true)
-        ? f
-        : was;
-    byKind.set(f.on, { ...last, person: f.person && (was?.person ?? true) });
-  }
-  return [...byKind.values()];
+  const kinds = new Map<WaitingOn, WaitingFact[]>();
+  for (const f of facts) kinds.set(f.on, [...(kinds.get(f.on) ?? []), f]);
+  return [...kinds].flatMap(([on, all]) => {
+    const person = all.every((f) => f.person);
+    const asked = all.filter((f) => f.asks === true);
+    const from = asked.length > 0 ? asked : all;
+    const kept =
+      asked.length > 0 && (on === "message" || on === "mention")
+        ? asked
+            .toSorted((a, b) => (a.what.at ?? 0) - (b.what.at ?? 0))
+            .slice(0, MAX_QUESTIONS)
+        : [
+            from.reduce((was, f) =>
+              was.until !== null && (f.until === null || f.until > was.until)
+                ? f
+                : was,
+            ),
+          ];
+    return kept.map((f) => ({ ...f, person }));
+  });
 }
 
-export { MAX_ELSEWHERE, MAX_QUESTIONS, keyWaitsFor, oneOfEach };
+export {
+  MAX_ELSEWHERE,
+  MAX_QUESTIONS,
+  keyWaitsFor,
+  messageIn,
+  messageThing,
+  oneOfEach,
+};
 export type {
   Waiting,
   WaitingClosed as Closed,

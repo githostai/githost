@@ -24,6 +24,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import { within } from "../reach/within.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Waiting from "./waiting.ts";
+import * as WaitingOps from "./waiting-ops.ts";
 import * as WaitingSql from "./waiting-sql.ts";
 
 /** Asks and questions ended a message. */
@@ -225,10 +226,12 @@ async function tell(
     readonly text: string;
     readonly url: string;
     readonly actor: Inbox.ActorRef;
+    /** The one question of its own that this is about, asked in a message. */
+    readonly answers?: string | undefined;
     readonly at: number;
   },
 ): Promise<void> {
-  const { event, id, text, url, actor, at } = said;
+  const { event, id, text, url, actor, answers, at } = said;
   try {
     await within(
       InboxClient.deliver(
@@ -243,7 +246,13 @@ async function tell(
         {
           event,
           repo: null,
-          subject: { type: "Message", id, title: text, url },
+          subject: {
+            type: "Message",
+            id,
+            title: text,
+            url,
+            ...(answers === undefined ? {} : { answers }),
+          },
           reason: "message",
           involved: null,
           actor,
@@ -293,9 +302,14 @@ async function close(
 ): Promise<void> {
   const { sql, entity } = context;
   const { personId, asker, on, at } = message;
+  // In a message, the oldest: it's the one their pages show (githost#955).
+  const question =
+    on === null && asker !== null
+      ? (WaitingOps.openTo(sql, asker, personId).message?.id ?? null)
+      : null;
   const askers =
     on === null
-      ? asker !== null && WaitingSql.askedInMessage(sql, asker, personId, at)
+      ? asker !== null && question !== null
         ? [{ askerId: asker, at }]
         : []
       : WaitingSql.selectAskers(
@@ -342,10 +356,12 @@ async function close(
           ? "/" + (person ?? "")
           : "/" + issue.path + "/issues/" + issue.number,
       actor: { accountId: personId, kind: "User", ownerId: null },
+      answers: question ?? undefined,
       at,
     });
-    if (on === null) WaitingSql.endMessages(sql, a.askerId, personId, at);
-    else
+    if (on === null) {
+      if (question !== null) WaitingSql.endMessage(sql, a.askerId, question);
+    } else
       await endQuestion(
         context,
         a.askerId,

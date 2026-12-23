@@ -11,6 +11,7 @@ import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
 import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
 import migration0011 from "../../../migrations/timeline/0011-heard-as.sql";
 import migration0012 from "../../../migrations/timeline/0012-questions.sql";
+import migration0013 from "../../../migrations/timeline/0013-covers.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -27,6 +28,7 @@ const timelineMigrationsAfterListing: readonly Migration[] = [
   { aspect: "timeline", version: 10, name: "heard-again", sql: migration0010 },
   { aspect: "timeline", version: 11, name: "heard-as", sql: migration0011 },
   { aspect: "timeline", version: 12, name: "questions", sql: migration0012 },
+  { aspect: "timeline", version: 13, name: "covers", sql: migration0013 },
 ];
 
 type MessageRow = {
@@ -59,8 +61,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
     sql
       .exec(
         "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, " +
-          "from_kind, to_id, to_kind, text, session, via, steering, asks) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "from_kind, to_id, to_kind, text, session, via, steering, asks, answers, covers) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (message_id, account_id, direction) DO NOTHING RETURNING seq",
         m.id,
         m.accountId,
@@ -76,6 +78,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.via,
         m.direction === "received" && m.steering ? 1 : 0,
         m.direction === "received" || m.asks === undefined ? 0 : m.asks ? 1 : 2,
+        m.direction === "received" ? (m.answers ?? null) : null,
+        m.direction === "received" ? (m.covers ?? null) : null,
       )
       .toArray().length > 0
   );
@@ -334,6 +338,25 @@ function selectLastTo(
     .toArray()[0];
 }
 
+/** The message `id` agent `accountId` sent, its text cut to `max`: one index seek. */
+function selectSent(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      "SELECT message_id AS id, at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+        "FROM timeline_message WHERE message_id = ? AND account_id = ? AND direction = 'sent'",
+      max,
+      max,
+      id,
+      accountId,
+    )
+    .toArray()[0];
+}
+
 /** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
 function selectFirstTo(
   sql: SqlStorage,
@@ -378,6 +401,7 @@ export {
   selectFirstTo,
   selectLastFrom,
   selectLastTo,
+  selectSent,
   selectRuns,
   selectActsOf,
   selectMessages,

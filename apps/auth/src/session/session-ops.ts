@@ -1273,7 +1273,7 @@ function takeAnswers(
         ? wrote.find(
             (x) =>
               x.by === w.account &&
-              x.at >= (w.at ?? rest.at) &&
+              answersIt(x, w, w.at ?? rest.at) &&
               (x.on === null ||
                 (x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1])),
@@ -1286,6 +1286,22 @@ function takeAnswers(
     if (what.some((w, i) => w !== rest.what[i]))
       setRest(context, live, { ...rest, what });
   });
+}
+
+/**
+ * Whether what somebody wrote, `x`, can answer `w`, asked `at`. A message says what it answers where it was written
+ * under one question, or on a page that showed those by then (githost#955): another still waits, since they may never
+ * have seen it. Else whatever they wrote since does.
+ */
+function answersIt(
+  x: Inbound.WakeWrote,
+  w: Session.RestOn,
+  at: number,
+): boolean {
+  if (x.answers === undefined || w.on !== "message")
+    return (x.covers ?? x.at) >= at;
+  // One kept before a question had an id: any answer counts.
+  return w.thing === null || w.thing === "message/" + x.answers;
 }
 
 /** Whether two things waited on are the same thing, whenever each was said. */

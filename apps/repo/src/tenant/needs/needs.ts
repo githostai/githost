@@ -117,6 +117,8 @@ interface NeedsAgent {
    * Inbox, which has its words. Null for any other, where it isn't here yet, and in a word told before this was said.
    */
   readonly message: string | null;
+  /** For one that asked: how many more of its questions the person hasn't answered. Absent in a word told before this was said. */
+  readonly others?: number | undefined;
 }
 
 /**

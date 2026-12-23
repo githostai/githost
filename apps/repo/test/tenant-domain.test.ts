@@ -13673,6 +13673,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       sent: boolean,
       other: Account,
       asks?: boolean,
+      about: { answers?: string; covers?: number } = {},
     ) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
@@ -13689,6 +13690,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             session: null,
             steering: false,
             ...(asks === undefined ? {} : { asks }),
+            ...about,
           },
         ],
         heard: [],
@@ -13781,6 +13783,41 @@ describe("the feed and reviews, as a reader sees them", () => {
       questions: [],
       elsewhere: [],
     });
+    // Each question ends by itself (githost#955): one written under alone, whatever was asked before it.
+    const things = async (): Promise<unknown> =>
+      ((await answer()) as Waiting.Waiting).waiting.map((w) => w.what.thing);
+    await say("q1", hours(0.149), true, "person", true);
+    await say("q2", hours(0.148), true, "person", true);
+    expect(await things()).toEqual(["message/q1", "message/q2"]);
+    await say("n1", hours(0.147), false, "member", undefined, {
+      answers: "q2",
+    });
+    expect(await things()).toEqual(["message/q1", "message/q2"]);
+    await say("n2", hours(0.146), false, "person", undefined, {
+      answers: "q2",
+    });
+    expect(await things()).toEqual(["message/q1"]);
+    // On a page drawn before a later one was asked: that one was never seen, so it stands. One that answers nothing asked.
+    await say("q3", hours(0.145), true, "person", true);
+    await say("n3", hours(0.144), false, "person", undefined, { covers: 0 });
+    expect(await things()).toEqual(["message/q1", "message/q3"]);
+    await say("n4", hours(0.143), false, "person", undefined, {
+      covers: hours(0.1455),
+    });
+    expect(await things()).toEqual(["message/q3"]);
+    // One that says neither, as each from before this was kept: all it had been asked.
+    await say("q4", hours(0.142), true, "person", true);
+    await say("n5", hours(0.141), false, "person");
+    expect(await things()).toEqual([]);
+    // Taking back takes back all of them, and an answer that comes in before its question still ends it.
+    await say("q5", hours(0.14), true, "person", true);
+    await say("q6", hours(0.139), true, "person", true);
+    await say("q7", hours(0.138), true, "person", false);
+    await say("n6", hours(0.136), false, "person", undefined, {
+      answers: "q8",
+    });
+    await say("q8", hours(0.137), true, "person", true);
+    expect(await things()).toEqual([]);
     // Its time run out in the last hour with no answer, it's said, until there is one.
     await tell(wrote("agent", 14, [A.person], hours(24.5)));
     expect(await answer()).toEqual({
@@ -13851,7 +13888,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 58, written: 0 });
+    expect({ read, written }).toEqual({ read: 57, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

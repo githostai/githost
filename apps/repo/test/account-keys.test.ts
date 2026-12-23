@@ -1411,8 +1411,31 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     ).toBe(403);
     await close({ asker: null, on: { repoId, number: 1 } });
     expect(told()).toHaveLength(2);
+    // In a message, the one their pages show, which is the oldest; a later one stands (githost#955).
+    await inTenant((sql) =>
+      sql.exec(
+        "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+          "VALUES ('later-1', ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'Meters?', 1)",
+        one.id,
+        OWNER,
+        asked + 1,
+        one.id,
+        OWNER,
+      ),
+    );
     await close({ asker: one.id, on: null });
     expect(told()).toHaveLength(3);
+    expect(deliver.mock.calls.at(-1)?.[2].subject.answers).toBe("close-1");
+    expect(
+      await inTenant((sql) =>
+        sql
+          .exec(
+            "SELECT message_id AS id FROM timeline_message WHERE account_id = ? AND asks = 1",
+            one.id,
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ id: "later-1" }]);
     expect(told()[2]?.[1]).toMatch(/closed your question in a message/);
     expect(
       await inTenant((sql) =>
