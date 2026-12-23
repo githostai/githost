@@ -17,7 +17,6 @@ import {
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
-import type { Older } from "@githost/lib/older";
 import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
