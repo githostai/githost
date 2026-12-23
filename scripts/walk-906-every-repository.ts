@@ -28,12 +28,14 @@ export default async function walk(w: Walk): Promise<void> {
   };
   const main = async (): Promise<string> =>
     (await page.locator("main").innerText()).replace(/\s+/g, " ");
-  const four = async (name: string): Promise<void> => {
+  const four = async (name: string, top = "#may-h"): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
-        await page.locator("#may-h").scrollIntoViewIfNeeded();
+        await page
+          .locator(top)
+          .evaluate((e: Element) => e.scrollIntoView({ block: "start" }));
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate(
           "document.documentElement.scrollWidth - innerWidth",
@@ -98,7 +100,7 @@ export default async function walk(w: Walk): Promise<void> {
     /These 30 agents below it lose a role too:.*25 more/.test(many),
     many.slice(0, 1500),
   );
-  await four("many");
+  await four("many", "#take-all");
   await page.setViewportSize({ width: 390, height: 900 });
   await page.getByText("25 more", { exact: true }).click();
   await shot("many-open-390");
