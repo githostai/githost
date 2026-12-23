@@ -12,6 +12,7 @@ import * as Queue from "@githost/lib/queue";
 import { isAgentId } from "@githost/directory/read";
 import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as StopSql from "../stop/stop-sql.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 import * as TellingOps from "./telling-ops.ts";
@@ -144,8 +145,14 @@ function over(
       return another ? login + " was started again" : undefined;
     case "removed-moved":
       return another ? login + " was started again" : undefined;
-    case "not-started":
-      return live === undefined ? undefined : login + " was started";
+    case "not-started": {
+      if (live !== undefined) return login + " was started";
+      // Stopped since, it starts on nothing by itself. One refused because it's stopped is still to be put right.
+      const stop = StopSql.selectMark(context.sql, entity.accountId);
+      return stop !== undefined && stop.at >= owed.at
+        ? login + " was stopped"
+        : undefined;
+    }
   }
 }
 

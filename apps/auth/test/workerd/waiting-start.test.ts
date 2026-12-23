@@ -312,13 +312,13 @@ describe("a start with nowhere to run", () => {
     expect(await waiting()).toEqual(NONE);
   });
 
-  it("is tried once as a codespace is let in, not each time its machine says it still is", async () => {
-    await start(wrote());
-    await Money.inAccount(OWNER, ({ sql }) => {
+  /** mona's codespace `id`, where agents may work, and nobody has signed in to Claude yet. */
+  const makesCodespace = (id: string, number: number): Promise<void> =>
+    Money.inAccount(OWNER, ({ sql }) => {
       RunnerSql.insert(sql, {
         accountId: OWNER,
-        id: "c1",
-        name: "tide",
+        id,
+        name: id,
         kind: "codespace",
         capacity: 2,
         hash: null,
@@ -329,31 +329,119 @@ describe("a start with nowhere to run", () => {
       CodespaceSql.insert(
         sql,
         {
-          id: "c1",
-          number: 1,
-          name: "tide",
-          displayName: "tide",
+          id,
+          number,
+          name: id,
+          displayName: id,
           on: null,
           size: "standard-1",
           idleMinutes: 30,
           retentionMinutes: 43_200,
           standingBy: false,
-          key: "k1",
+          key: "k" + id,
           madeWith: null,
           madeWithId: null,
         },
         Date.now(),
       );
-      CodespaceSql.setStandingBy(sql, "c1", { standingBy: true, choice: 5 });
+      CodespaceSql.setStandingBy(sql, id, { standingBy: true, choice: 5 });
     });
+  const signsIn = (id: string, signedIn: boolean): Promise<void> =>
+    Money.inAccount(OWNER, ({ sql }) => {
+      CodespaceSql.setSignedIn(sql, id, signedIn);
+    });
+
+  it("waits until somebody signs in to Claude in a codespace, and is tried once for it", async () => {
+    await start(wrote());
+    await makesCodespace("tide", 1);
+    await signsIn("tide", false);
+    await triedAgain();
+    expect((await sessions()).sessions).toHaveLength(0);
+    expect((await waiting()).total).toBe(1);
+    await signsIn("tide", true);
     expect(await triedAgain()).toBe(1);
-    expect((await sessions()).sessions).toHaveLength(1);
-    await start(wrote({ key: "m2", message: "2" }));
+    const { sessions: begun, waitsToStart } = await sessions();
+    expect(begun.map((s) => s.runner)).toEqual(["tide"]);
+    expect(waitsToStart).toBeNull();
+    expect(await waiting()).toEqual(NONE);
+    // Said again, it's no news.
     await Money.inAccount(OWNER, ({ sql }) => {
       WaitingStartSql.put(sql, wrote({ agentId: AGENT + 1 }));
-      CodespaceSql.setStandingBy(sql, "c1", { standingBy: true, choice: 6 });
     });
+    await signsIn("tide", true);
     expect(await queued(OWNER, "waiting-start/look")).toBe(0);
+  });
+
+  it("starts on a computer that comes while nobody has signed in to Claude in the codespace", async () => {
+    await makesCodespace("tide", 1);
+    await start(wrote());
+    await storeRunner("person", false);
+    await Money.inAccount(OWNER, ({ sql }) => {
+      sql.exec("UPDATE Runner SET lastUsedAt = ? WHERE id = 'r1'", Date.now());
+      WaitingStartQueue.look(sql);
+    });
+    expect(await triedAgain()).toBe(1);
+    const { sessions: begun } = await sessions();
+    expect(begun.map((s) => s.runner)).toEqual(["r1"]);
+    await signsIn("tide", true);
+    expect(await triedAgain()).toBe(0);
+    expect((await sessions()).sessions).toHaveLength(1);
+  });
+
+  it("is held in the codespace for the sign-in, where the only computer is off", async () => {
+    await storeRunner("person", false);
+    await makesCodespace("tide", 1);
+    await Money.inAccount(OWNER, ({ sql }) => {
+      // It's up; the computer was never on.
+      sql.exec(
+        "UPDATE Runner SET lastUsedAt = ? WHERE id = 'tide'",
+        Date.now(),
+      );
+    });
+    await start(wrote());
+    await signsIn("tide", true);
+    await triedAgain();
+    expect((await sessions()).sessions.map((s) => s.runner)).toEqual(["tide"]);
+  });
+
+  it("starts with a key that comes while nobody has signed in to Claude in the codespace", async () => {
+    await makesCodespace("tide", 1);
+    await start(wrote());
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    const { sessions: begun } = await sessions();
+    expect(begun.map((s) => s.place)).toEqual(["githost"]);
+  });
+
+  it("starts where the first of two codespaces is signed in to", async () => {
+    await makesCodespace("reef", 1);
+    await makesCodespace("tide", 2);
+    await start(wrote());
+    await signsIn("tide", true);
+    expect(await triedAgain()).toBe(1);
+    expect((await sessions()).sessions.map((s) => s.runner)).toEqual(["tide"]);
+  });
+
+  it("doesn't start on the sign-in once the agent was stopped", async () => {
+    await makesCodespace("tide", 1);
+    await start(wrote());
+    await call(AGENT, await principalSeal("person", "session"), "PUT", "/stop");
+    await signsIn("tide", true);
+    await triedAgain();
+    expect((await sessions()).sessions).toHaveLength(0);
+  });
+
+  it("says where to sign in to Claude, to whose codespace it is", async () => {
+    await makesCodespace("tide", 1);
+    const { status, body } = await pressed();
+    expect(status).toBe(202);
+    expect((body as { readonly why: string }).why).toContain(
+      "needs you to sign in to Claude in tide",
+    );
+    // Named by its person, it's held there as before.
+    expect((await sessions()).sessions).toHaveLength(0);
+    await pressed({ runner: "tide" });
+    expect((await sessions()).sessions.map((s) => s.runner)).toEqual(["tide"]);
   });
 
   it("goes on waiting, with nobody told again, while what arrives isn't for it", async () => {
@@ -412,6 +500,7 @@ describe("a start with nowhere to run", () => {
 
   it("starts nothing once the agent is stopped, and its owner's pages stop naming it", async () => {
     await start(wrote());
+    expect((await told()).at(-1)).toContain("starts by itself once it can");
     expect(
       (
         await call(
@@ -422,6 +511,8 @@ describe("a start with nowhere to run", () => {
         )
       ).status,
     ).toBe(200);
+    // Notifications no longer says that it starts by itself.
+    expect((await told()).at(-1)).toMatch(/ was stopped$/);
     expect((await sessions()).waitsToStart).toBeNull();
     await agentSettles();
     expect(await waiting()).toEqual(NONE);

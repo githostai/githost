@@ -19,7 +19,7 @@ import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
 import { atRest, NOT_STARTED, UNAVAILABLE, questionWords, type AgentState, goesAlong } from "../../lib/account/agent-state";
-import type { HeldShown, TasksShown, TimerShown } from "../../lib/account/agent-header";
+import type { AgentHead, HeldShown, TasksShown, TimerShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import type { TimeUsed } from "../../lib/account/time-used";
@@ -93,6 +93,8 @@ interface Props {
   startHere?: boolean | undefined;
   /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
   resting?: RestShown | null | undefined;
+  /** What it has asked somebody while it goes on working: said under its state, which still says that it works. */
+  asksNow?: AgentHead["asksNow"] | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
   /** What its subagents are on now (agent-header.ts tasksOf). */
@@ -124,7 +126,7 @@ interface Props {
   /** An app it has running, or that stopped as it slept (app-line.ts), and the link to where that's seen or started. */
   app?: { readonly line: string; readonly act: { readonly text: string; readonly href: string } | null } | null | undefined;
 }
-const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, timer = null, tasks = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, viewer, creator, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, tasks = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, timeUsed = null, app = null, afresh = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -181,7 +183,7 @@ const claudeApp = state.question?.mine === true && !state.question.asleep && !st
 const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && state.label === "Session ended" && (state.next === "restart" || state.by !== null);
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
-const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null;
+const needsNothing = !waitsOnGoal && heldHere === null && !reviewWaits && steer && !halted && state.state === "running" && state.unheard === undefined && wrote === null && asksNow?.login !== viewer;
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
@@ -190,10 +192,10 @@ const asleep = state.live && state.state !== "running" && state.state !== "start
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
 const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
 // It waits for the viewer's words, which start it as they're sent: waking it without them would only spend.
-const answers = state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep);
+const answers = asksNow?.login === viewer ? answerAt !== null : state.state === "asking" && state.label === "Waiting for you" && answerAt !== null && (state.question === undefined || state.question.asleep);
 // All it asks of the viewer is a key: that's answered on the ask's own page, and never by writing to it.
 const timerToday = timer !== null && dayOf(timer.at) === dayOf(Date.now());
-const asksViewer = resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
+const asksViewer = asksNow?.login === viewer ? [asksNow.asked] : resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
 const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== null) ? (asksViewer[0]?.answerAt ?? null) : null;
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
@@ -243,8 +245,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {waitsOnGoal && goalWaits.at !== null && <span><Time at={goalWaits.at} format="lasting" /></span>}
           {!waitsOnGoal && !reviewBadge && state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
-          {/* A fresh session is the way out until a session can recover by itself (#470). */}
-          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Renew…</a>}
         </span>}
       </p>
       {waitsOnGoal && <p class="ah-need">It says it's done, and waits for {reviewWaits && <>your review of {reviewWhat !== null ? <a href={reviewWhat.href}>{reviewWhat.title}</a> : <a href="#open-h">{reviews.length} of its pull requests</a>} and </>}your Done or Not yet on its goal.{meanwhile}</p>}
@@ -279,8 +279,15 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
-      {wrote !== null && (state.state === "asking" || atRest(state)) && (
-        <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
+      {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
+        <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" || asksNow?.login === viewer ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
+      )}
+      {asksNow !== null && (
+        <p class="ah-need ink-links">{(() => {
+          const mine = asksNow.login === viewer;
+          const { kind, answerAt: page, pre, on } = asksNow.asked;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksNow.since} format="words" />.</>;
+        })()}</p>
       )}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
       {app !== null && <p class="ah-need ink-links">{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</p>}
@@ -344,6 +351,12 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
+        </form>
+      )}
+          {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
+          {steer && !halted && state.unheard !== undefined && !inWindow && (
+        <form method="post" action={here} class="ah-wake" data-live-key="restart">
+          <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
         </form>
       )}
           {steer && !halted && heldHere?.elsewhere !== undefined && (

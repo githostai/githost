@@ -3,14 +3,18 @@
 // The Project decides who may (projects-ops.ts: an admin's, closing and reopening a writer's too);
 // the page shows a reader nothing to change and 404s for one who can't see the Project.
 //
-// Bounds, in subrequests, beside the shell's: the directory's number (1), then the Project (1). A
-// write: the directory's number (1), then one PATCH or DELETE (1), then a redirect; one that's refused
+// Bounds, in subrequests, beside the shell's: the directory's number (1), then the Project (1), and for
+// who may change it its deleted fields (1). A write: the directory's number (1), then one PATCH or DELETE (1), then a redirect; one that's refused
 // reads the Project (1) and shows the page with what was typed.
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import type { DirectoryProject } from "@githost/directory/project-reads";
-import type { ProjectPatch, ProjectView } from "@githost/repo/projects";
+import type {
+  DeletedFieldVal,
+  ProjectPatch,
+  ProjectView,
+} from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, type ProjectRoute } from "./project-page";
@@ -18,6 +22,8 @@ import { formText } from "../form";
 
 export interface SettingsPage {
   readonly view: ProjectView;
+  /** Its deleted fields that can be restored, the latest first: none for somebody who can't restore one. */
+  readonly deletedFields: readonly DeletedFieldVal[];
   /** The Project's path, `/orgs/:org/projects/:n` or `/users/:user/projects/:n`. */
   readonly base: string;
   /** The settings page's own path. */
@@ -57,7 +63,13 @@ export async function settingsPage(
       ProjectsClient.get(a, found.id),
     );
     const base = projectBase(route, view.project.number);
-    return { view, base, here: `${base}/settings` };
+    const { deleted } =
+      view.role === "read"
+        ? { deleted: [] }
+        : await onProject(s, "project deleted fields", (a) =>
+            ProjectsClient.deletedFields(a, found.id),
+          );
+    return { view, deletedFields: deleted, base, here: `${base}/settings` };
   } catch (e) {
     if (is404(e)) return undefined;
     throw e;
@@ -71,6 +83,8 @@ export type SettingsAction =
   | "visibility"
   | "state"
   | "template"
+  | "field-restore"
+  | "field-end"
   | "delete";
 
 const ACTIONS: ReadonlySet<string> = new Set<SettingsAction>([
@@ -79,6 +93,8 @@ const ACTIONS: ReadonlySet<string> = new Set<SettingsAction>([
   "visibility",
   "state",
   "template",
+  "field-restore",
+  "field-end",
   "delete",
 ]);
 
@@ -106,6 +122,58 @@ const said = (
 ): string =>
   `${here}?${new URLSearchParams({ ...extra, [kind]: text }).toString()}${hash}`;
 
+/** A deleted field restored, or deleted for good; what happened. */
+async function deletedFieldWrite(
+  s: Services,
+  projectId: number,
+  here: string,
+  action: "field-restore" | "field-end",
+  form: FormData,
+): Promise<string> {
+  const id = formText(form, "field");
+  if (!/^[1-9]\d{0,9}$/.test(id))
+    return said(here, "failed", "Nothing was changed.");
+  try {
+    if (action === "field-end") {
+      await onProject(s, "project field delete for good", (a) =>
+        ProjectsClient.endField(a, projectId, Number(id)),
+      );
+      return said(
+        here,
+        "done",
+        `${formText(form, "name")} is deleted for good.`,
+        {},
+        "#fields",
+      );
+    }
+    const { field, was } = await onProject(s, "project field restore", (a) =>
+      ProjectsClient.restoreField(a, projectId, Number(id)),
+    );
+    return said(
+      here,
+      "done",
+      field.name === was
+        ? `${was} is back, with its values.`
+        : `${was} is back, with its values. Another field is called ${was} now, so this one is ${field.name}, and a filter that says ${was} means the other.`,
+      {},
+      "#fields",
+    );
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return said(
+      here,
+      "failed",
+      e.status === 404
+        ? "It can't be restored any more, or somebody restored it first."
+        : e.type === "sign-in-required"
+          ? "Only a person can delete a field for good, not an agent."
+          : `That didn't work: ${e.message}.`,
+      {},
+      "#fields",
+    );
+  }
+}
+
 /**
  * A settings form's write, then where to go: the settings again with what happened, or, once the
  * Project is deleted, the page that restores it. A refused save of something typed is answered with it
@@ -123,6 +191,8 @@ export async function settingsWrite(
   const form = await request.formData();
   const action = formText(form, "action");
   if (!ACTIONS.has(action)) return said(here, "failed", "Nothing was changed.");
+  if (action === "field-restore" || action === "field-end")
+    return deletedFieldWrite(s, found.id, here, action, form);
   // What this person changed, null where they left it: an old tab puts back nobody else's change.
   const changed = (key: string): string | null =>
     form.has(`${key}_was`) && text(form, key) === text(form, `${key}_was`)

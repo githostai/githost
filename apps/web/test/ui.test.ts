@@ -7869,11 +7869,11 @@ void describe("server rendering", () => {
     ] as const) {
       const waiting = await (await get(path)).text();
       assert.match(waiting, new RegExp(word));
-      // Not getting messages, starting it again is the way out (#470), and it says what that keeps.
+      // Not getting messages, a restart is the way out (#888), and it says what that keeps.
       if (path.endsWith("/s4"))
         assert.match(
           waiting,
-          /Renewing ends this session, with its work kept, and starts a fresh one on the same goal\./,
+          /Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
