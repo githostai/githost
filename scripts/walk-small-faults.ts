@@ -1,4 +1,4 @@
-// Eight pages that said or offered something that wasn't so (githost#388), in harbor/lamps, made for this walk:
+// Pages that said or offered something that wasn't so (githost#388), in harbor/lamps, made for this walk:
 // New issue from a template naming somebody who can't be assigned, and from a form that names a Project; a
 // workflow only other workflows start; the pull request lists while a team's review is awaited; Compare beside
 // a merge queue; a binary file's views; and a wiki's sidebar worked from the keyboard. Made-up words throughout.
@@ -329,10 +329,13 @@ export default async function walk(w: Walk): Promise<void> {
       "- [[Home]]\n- [[Rounds]]\n  - [[Wicks]]\n- Stores\n  - [[Oil]]\n",
     ],
   ] as const) {
-    const saved = await w.context.request.post(`${base}/${REPO}/wiki/_new`, {
-      headers: { origin: base },
-      form: { name, content, base: "", message: "", action: "save" },
-    });
+    const saved = await w.context.request.post(
+      `${base}/${REPO}/wiki/${name.startsWith("_") ? `${name}/_edit` : "_new"}`,
+      {
+        headers: { origin: base },
+        form: { name, content, base: "", message: "", action: "save" },
+      },
+    );
     check(`the wiki's ${name} saves`, saved.ok(), saved.status());
   }
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -350,7 +353,7 @@ export default async function walk(w: Walk): Promise<void> {
     if (!at.startsWith("SUMMARY") || !/Rounds|Stores/.test(at)) continue;
     reached.push(at);
     const one = folds.nth(reached.length - 1);
-    const open = () => one.evaluate((e) => e.hasAttribute("open"));
+    const open = async () => (await one.getAttribute("open")) !== null;
     const before = await open();
     const ring = await page.evaluate<string>(
       "(() => { const s = getComputedStyle(document.activeElement); return `${s.outlineStyle} ${s.outlineWidth} ${s.boxShadow}`; })()",
