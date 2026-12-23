@@ -23,6 +23,7 @@ import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
 import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
 import migration0026 from "../../migrations/pulls/0026-base-told.sql";
+import migration0027 from "../../migrations/pulls/0027-outside.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
@@ -30,6 +31,7 @@ import * as IssuesReach from "../issues/issues-reach.ts";
 import * as Issues from "../issues/issues.ts";
 import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import { outsiderOf } from "../issues/outside.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import * as Pulls from "./pulls.ts";
@@ -58,10 +60,14 @@ const pullsMigrations: readonly Migration[] = [
     sql: migration0025,
   },
   { aspect: "pulls", version: 26, name: "base-told", sql: migration0026 },
+  { aspect: "pulls", version: 27, name: "outside", sql: migration0027 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
 const VERSIONS_TABLE = "pulls_versions";
+
+/** A merge made here, by an account: one copied from GitHub is written as it was there. */
+type MergedHere = Pulls.Merged & { readonly by: Repo.Actor };
 
 // ---- rows ----
 
@@ -83,6 +89,7 @@ type PullRow = {
   readonly mergedAt: number | null;
   readonly mergedById: number | null;
   readonly mergedByOwnerId: number | null;
+  readonly mergedByOutside: string | null;
   readonly mergedOid: string | null;
   readonly mergeMethod: string | null;
   readonly factsHead: string | null;
@@ -98,6 +105,7 @@ type PullRow = {
   readonly topic: string | null;
   /** The act that opened it (acts). */
   readonly act: Acts.Id;
+  readonly commitsGone: Pulls.CommitsGone | null;
 };
 
 /** repo.epoch_base, which a recovery to an earlier moment raises (repo-sql.ts recoverRepo). */
@@ -116,10 +124,10 @@ const PULL_COLUMNS =
   "CASE WHEN " +
   MAINTAINED +
   " THEN p.maintainers_act END AS maintainersAct, p.revision, p.decision, p.merged_at AS mergedAt, " +
-  "p.merged_by_id AS mergedById, p.merged_by_owner_id AS mergedByOwnerId, p.merged_oid AS mergedOid, " +
+  "p.merged_by_id AS mergedById, p.merged_by_owner_id AS mergedByOwnerId, p.merged_by_outside AS mergedByOutside, p.merged_oid AS mergedOid, " +
   "p.merge_method AS mergeMethod, p.facts_head AS factsHead, p.mergeable, p.rebaseable, p.commits, " +
   "p.additions, p.deletions, p.changed_files AS changedFiles, p.waiting_on AS waitingOn, p.version, p.topic, " +
-  "p.act";
+  "p.act, CASE WHEN p.let_go_at IS NOT NULL THEN COALESCE(p.let_go_why, 'removed') END AS commitsGone";
 
 type ReviewRow = {
   readonly reviewId: number;
@@ -128,6 +136,7 @@ type ReviewRow = {
   readonly authorOwnerId: number | null;
   readonly authorVia: string | null;
   readonly authorViaApp: number | null;
+  readonly authorOutside: string | null;
   readonly authorRelation: string;
   readonly state: string;
   readonly body: string;
@@ -142,7 +151,7 @@ type ReviewRow = {
 
 const REVIEW_COLUMNS =
   "review_id AS reviewId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
-  "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
+  "author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, state, body, revision, commit_oid AS commitOid, teams, " +
   "submitted_at AS submittedAt, version, reach, act";
 
 /**
@@ -169,6 +178,7 @@ type ReviewCommentRow = {
   readonly authorOwnerId: number | null;
   readonly authorVia: string | null;
   readonly authorViaApp: number | null;
+  readonly authorOutside: string | null;
   readonly authorRelation: string;
   readonly body: string;
   readonly path: string;
@@ -194,7 +204,7 @@ type ReviewCommentRow = {
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, review_id AS reviewId, author_id AS authorId, " +
-  "author_owner_id AS authorOwnerId, author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, path, line, side, " +
+  "author_owner_id AS authorOwnerId, author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, body, path, line, side, " +
   "start_line AS startLine, start_side AS startSide, commit_oid AS commitOid, " +
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
@@ -336,12 +346,9 @@ function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
     repoId,
     reviewId: row.reviewId,
     pull: row.number,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     state: oneOf(REVIEW_STATES, row.state, "COMMENTED"),
     body: row.body,
@@ -372,12 +379,9 @@ function fromCommentRow(
     commentId: row.commentId,
     pull: row.number,
     reviewId: row.reviewId,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     body: row.body,
     path: row.path,
@@ -506,7 +510,7 @@ type PullUpdate = PullRowKey & {
   readonly maintainers?: Acts.Def | null | undefined;
   readonly revision?: number | undefined;
   readonly decision?: "none" | "approved" | "changes_requested" | undefined;
-  readonly merged?: Pulls.Merged | undefined;
+  readonly merged?: MergedHere | undefined;
   readonly facts?: Pulls.Facts | undefined;
   readonly waitingOn?: Pulls.StoredWaitingOn | undefined;
 };
@@ -628,7 +632,9 @@ function headGoneWhy(
     row === undefined ||
     row.headRepoId === repoId ||
     row.headGoneAt === null ||
-    row.headKeptAt !== null
+    row.headKeptAt !== null ||
+    // Said as what it is, with 410: no fork's owner can bring these back.
+    row.commitsGone !== null
   )
     return null;
   return ForksSql.selectHeadCopy(sql, number, row.headOid).oid === row.headOid
@@ -675,6 +681,7 @@ function fromPullRow(
             ...(row.headKeptAt === null ? {} : { missing: null }),
           },
     base: { ref: row.baseRef, oid: row.baseOid, repoId },
+    ...(row.commitsGone === null ? {} : { commitsGone: row.commitsGone }),
     draft: row.draft !== 0,
     maintainerCanModify: row.maintainersAct !== null,
     issue,
@@ -683,7 +690,9 @@ function fromPullRow(
         ? null
         : {
             at: row.mergedAt,
-            by: actorOf(row.mergedById, row.mergedByOwnerId),
+            by:
+              outsiderOf(row.mergedByOutside) ??
+              actorOf(row.mergedById, row.mergedByOwnerId),
             oid: row.mergedOid,
             method: oneOf(METHODS, row.mergeMethod, "merge"),
           },
@@ -1222,6 +1231,19 @@ function selectBaseAt(
   );
 }
 
+/** When pull `number` was opened here: its first revision's time, which for a copied one is the copy's. */
+function selectOpenedHereAt(
+  sql: SqlStorage,
+  number: number,
+): Repo.Millis | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_revisions WHERE number = ? AND revision = 1",
+      number,
+    )
+    .toArray()[0]?.at;
+}
+
 /** The revision at which `head` was pull `number`'s head, or null: one indexed read. */
 function selectRevisionOf(
   sql: SqlStorage,
@@ -1603,7 +1625,7 @@ function selectReviewerVerdicts(
     .exec<ReviewRow>(
       "SELECT " +
         "r.review_id AS reviewId, r.number, r.author_id AS authorId, r.author_owner_id AS authorOwnerId, " +
-        "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
+        "r.author_via AS authorVia, r.author_via_app AS authorViaApp, r.author_outside AS authorOutside, r.author_relation AS authorRelation, r.state, r.body, r.revision, r.commit_oid AS commitOid, r.teams, " +
         "r.submitted_at AS submittedAt, r.version, r.reach, r.act" +
         " FROM review_verdicts v JOIN reviews r ON r.review_id = v.review_id " +
         "WHERE v.number = ? ORDER BY v.review_id DESC LIMIT ?",
@@ -1762,7 +1784,7 @@ function selectLatestVerdicts(
     .exec<{ authorId: number; state: string; revision: number }>(
       "SELECT r.author_id AS authorId, r.state, r.revision " +
         "FROM reviews r JOIN (SELECT MAX(review_id) AS id FROM reviews " +
-        "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') GROUP BY author_id) v " +
+        "WHERE number = ? AND state IN ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') AND author_outside IS NULL GROUP BY author_id) v " +
         "ON r.review_id = v.id ORDER BY r.updated_at DESC, r.review_id DESC LIMIT ?",
       number,
       limit,
@@ -1781,7 +1803,7 @@ function selectCommenters(
 ): number[] {
   return sql
     .exec<{ authorId: number }>(
-      "SELECT author_id AS authorId FROM reviews WHERE number = ? AND state = 'COMMENTED' " +
+      "SELECT author_id AS authorId FROM reviews WHERE number = ? AND state = 'COMMENTED' AND author_outside IS NULL " +
         "GROUP BY author_id ORDER BY MAX(review_id) DESC LIMIT ?",
       number,
       limit,
@@ -1807,7 +1829,7 @@ function selectAnswerable(
     authorId: number;
     state: string;
   }>(
-    "SELECT author_id AS authorId, state FROM reviews WHERE number = ? ORDER BY review_id DESC LIMIT ?",
+    "SELECT author_id AS authorId, state FROM reviews WHERE number = ? AND author_outside IS NULL ORDER BY review_id DESC LIMIT ?",
     number,
     ANSWERABLE_READ,
   )) {
@@ -1983,7 +2005,7 @@ function countUnresolvedThreads(sql: SqlStorage, number: number): number {
   return sql
     .exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM review_threads t JOIN review_comments c ON c.comment_id = t.root_id " +
-        "WHERE t.number = ? AND t.resolved_at IS NULL AND c.deleted_at IS NULL",
+        "WHERE t.number = ? AND t.resolved_at IS NULL AND c.deleted_at IS NULL AND c.author_outside IS NULL",
       number,
     )
     .one().n;
@@ -1999,7 +2021,7 @@ function selectStaleApprovals(
     .exec<ReviewRow>(
       "SELECT " +
         REVIEW_COLUMNS +
-        " FROM reviews WHERE number = ? AND revision < ? AND state = 'APPROVED'",
+        " FROM reviews WHERE number = ? AND revision < ? AND state = 'APPROVED' AND author_outside IS NULL",
       number,
       revision,
     )
@@ -2121,8 +2143,8 @@ function selectSpoken(sql: SqlStorage, number: number): Spoke[] {
   return sql
     .exec<{ authorId: number; at: number; approved: number }>(
       "SELECT author_id AS authorId, created_at AS at, 0 AS approved FROM review_comments " +
-        "WHERE number = ? AND deleted_at IS NULL " +
-        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED' FROM reviews WHERE number = ?",
+        "WHERE number = ? AND deleted_at IS NULL AND author_outside IS NULL " +
+        "UNION ALL SELECT author_id, submitted_at, state = 'APPROVED' FROM reviews WHERE number = ? AND author_outside IS NULL",
       number,
       number,
     )
@@ -3120,6 +3142,7 @@ function selectNextSweepDue(sql: SqlStorage): number | null {
 
 export type {
   MergedAs,
+  MergedHere,
   PullRow,
   ReviewRow,
   ReviewCommentRow,
@@ -3180,7 +3203,7 @@ function selectMergedBy(
       "SELECT p.number, p.merged_oid AS mergedOid, p.merged_by_id AS mergedById, " +
         "p.merged_by_owner_id AS mergedByOwnerId, i.body, p.merge_method AS mergeMethod, p.head_oid AS headOid " +
         "FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) AND p.merged_by_id IS NOT NULL",
+        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) AND p.merged_by_id <> 0",
       JSON.stringify(oids),
     )
     .toArray();
@@ -3248,11 +3271,18 @@ function selectPullsAt(
 /**
  * The commits review comments were made on that still carry diff text (a hunk), for removing a
  * commit for good (packs/removal-ops.ts): a hunk of a commit that descends from it may quote it.
- * SELECTs of `oid` run inside packs' SQL, as ROOTS are; never roots for reclaim.
+ * SELECTs of `oid` run inside packs' SQL, as ROOTS are; never roots for reclaim. The ones written here:
+ * those copied from GitHub are looked at after them (COPIED_COMMENT_ROOTS), since most of their commits were
+ * never here, and an answer names only its first 500 it couldn't read.
  */
 const COMMENT_ROOTS: readonly string[] = [
-  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != ''",
+  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != '' AND github_id IS NULL",
   "SELECT rowid AS k, commit_oid AS oid FROM pending_comments WHERE diff_hunk != ''",
+];
+
+/** The same, for the comments copied from GitHub. */
+const COPIED_COMMENT_ROOTS: readonly string[] = [
+  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != '' AND github_id IS NOT NULL",
 ];
 
 /**
@@ -3263,12 +3293,21 @@ const HUNKS_AT =
   "diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR root_id IN " +
   "(SELECT comment_id FROM review_comments WHERE original_commit_oid IN (SELECT value FROM json_each(?1))))";
 
-/** Whether any comment still carries a hunk: COMMENT_ROOTS has a root. */
+/** Every review comment and draft of one: what each query below reads, since a removal is too rare to index for. */
+function countComments(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT (SELECT count(*) FROM review_comments) + (SELECT count(*) FROM pending_comments) AS n",
+    )
+    .one().n;
+}
+
+/** Whether any comment written here still carries a hunk: COMMENT_ROOTS has a root. */
 function hasCommentRoots(sql: SqlStorage): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM review_comments WHERE diff_hunk != '' UNION ALL SELECT 1 FROM pending_comments WHERE diff_hunk != '' LIMIT 1",
+        "SELECT 1 FROM review_comments WHERE diff_hunk != '' AND github_id IS NULL UNION ALL SELECT 1 FROM pending_comments WHERE diff_hunk != '' LIMIT 1",
       )
       .toArray().length > 0
   );
@@ -3291,11 +3330,14 @@ function clearHunksAt(sql: SqlStorage, oids: string): number {
   );
 }
 
-/** How many comments with a hunk were made on any of `oids` (a JSON array). */
+/**
+ * How many comments with a hunk were made on any of `oids` (a JSON array): those made here. Copied ones are on
+ * commits that mostly never were (countCopiedHunks).
+ */
 function countHunksAt(sql: SqlStorage, oids: string): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT (SELECT count(*) FROM review_comments WHERE " +
+      "SELECT (SELECT count(*) FROM review_comments WHERE github_id IS NULL AND " +
         HUNKS_AT +
         ") + (SELECT count(*) FROM pending_comments WHERE diff_hunk != '' AND commit_oid IN (SELECT value FROM json_each(?1))) AS n",
       oids,
@@ -3303,17 +3345,35 @@ function countHunksAt(sql: SqlStorage, oids: string): number {
     .one().n;
 }
 
-/** Whether a removal let go of pull `number`'s commits: it can't be reopened then. */
-function isLetGo(sql: SqlStorage, number: number): boolean {
-  return (
-    sql
-      .exec(
-        "SELECT 1 FROM pulls WHERE number = ? AND let_go_at IS NOT NULL",
-        number,
-      )
-      .toArray().length > 0
-  );
+/** How many line comments copied from GitHub still carry a hunk. It reads the copied ones alone. */
+function countCopiedHunks(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM review_comments WHERE github_id IS NOT NULL AND diff_hunk != ''",
+    )
+    .one().n;
 }
+
+/**
+ * Why pull `number` holds no commits here, so it has no diff and can't be reopened: a removal let go of them,
+ * or it was copied without them. Undefined while it holds them.
+ */
+function letGoWhy(
+  sql: SqlStorage,
+  number: number,
+): Pulls.CommitsGone | undefined {
+  const [row] = sql
+    .exec<{ why: "copied" | null }>(
+      "SELECT let_go_why AS why FROM pulls WHERE number = ? AND let_go_at IS NOT NULL",
+      number,
+    )
+    .toArray();
+  return row === undefined ? undefined : (row.why ?? "removed");
+}
+
+/** Whether pull `number` holds no commits here, for either reason. */
+const isLetGo = (sql: SqlStorage, number: number): boolean =>
+  letGoWhy(sql, number) !== undefined;
 
 /**
  * A removal lets go of closed or merged pull `number`'s commits, at `at`: it keeps none reachable
@@ -3393,7 +3453,7 @@ function keepVerdictsFrom(
       authorId: number;
       state: string;
     }>(
-      "SELECT review_id AS reviewId, number, author_id AS authorId, state FROM reviews WHERE review_id > ? ORDER BY review_id LIMIT ?",
+      "SELECT review_id AS reviewId, number, author_id AS authorId, state FROM reviews WHERE review_id > ? AND author_outside IS NULL ORDER BY review_id LIMIT ?",
       after,
       limit,
     )
@@ -3447,11 +3507,15 @@ export {
   ROOTS,
   OPEN_ROOTS,
   selectPullsAt,
-  letGo,
   isLetGo,
+  letGo,
+  letGoWhy,
   COMMENT_ROOTS,
+  COPIED_COMMENT_ROOTS,
+  countComments,
   hasCommentRoots,
   clearHunksAt,
+  countCopiedHunks,
   countHunksAt,
   DONE_ROOTS,
   selectHeads,
@@ -3513,6 +3577,7 @@ export {
   insertReview,
   selectReviewRow,
   selectReviews,
+  selectOpenedHereAt,
   selectReviewerVerdicts,
   selectReview,
   selectDraft,
