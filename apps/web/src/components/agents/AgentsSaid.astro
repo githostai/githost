@@ -13,10 +13,10 @@ import Follow from "../Follow.astro";
 import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
-import type { Writing } from "../../lib/account/steer-row";
+import type { Sent, Writing } from "../../lib/account/steer-row";
 import type { Question } from "../../lib/home/ready";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { asksYou, byDay, idleForYou, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -48,7 +48,7 @@ interface Props {
   /** An answer to an agent's goal just given on this page (lib/account/goal-row.ts), for its row to say. */
   called?: GoalActed | null;
   /** Writing to an agent from its line (lib/account/steer-row.ts): the row whose box is open, whether a comment there is public, and who was just written to. */
-  steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: string | null };
+  steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: Sent | null };
 }
 
 const { page, links, askedIn = NONE_ASKED, stopped, questions = [], before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
@@ -63,7 +63,7 @@ const steerOf = (a: Spoke) => ({
   href: `${here({ ...(before !== undefined ? { before } : {}), write: a.login })}#a-${agentShown(a.login, ownerOf(a.login))}`,
   open: steer.open !== null && same(steer.open.agent, a.login) ? steer.open : null,
   anyone: steer.anyone,
-  sent: steer.sent !== null && same(steer.sent, a.login),
+  sent: steer.sent !== null && same(steer.sent.agent, a.login) ? steer.sent : null,
 });
 /** What came of closing a question from here (QuestionActs). */
 const note = flash(Astro.url);
@@ -146,7 +146,10 @@ const NAMED = 4;
 /** Those that have stopped until they're answered, before those that asked and go on (githost#157). */
 const stoppedFirst = (of: readonly Spoke[]) => [...of].sort((x, y) => Number(x.working) - Number(y.working));
 // One that stopped with a goal of theirs not done waits for a word too, after those that can't go on without an answer, as on Home (githost#834).
-const asking = before === undefined && selfId !== null ? [...stoppedFirst([...answers, ...askedOnly]), ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r) && !askedOnly.includes(r))] : [];
+// One they've just answered from here leads them until the page is opened afresh, before the list has heard of the answer
+// and after, so it doesn't move by itself and the next to answer is under it (githost#388).
+const answered = rows.filter((r) => before === undefined && selfId !== null && steer.sent?.as === "message" && same(steer.sent.agent, r.login) && (r.wroteBack?.id === selfId || justAnswered(r, selfId, steer.sent.at)));
+const asking = before === undefined && selfId !== null ? [...answered, ...stoppedFirst([...answers, ...askedOnly].filter((r) => !answered.includes(r))), ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r) && !askedOnly.includes(r) && !answered.includes(r))] : [];
 /** One waits for the reader's word, or has it and hasn't gone on yet: the newest page keeps up while it's looked at (githost#746). */
 const following = before === undefined && called === null && rows.some((r) => r.trouble === null && ((selfId !== null && waitsOnYou(r, selfId, self) !== null) || r.wroteBack !== null));
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);

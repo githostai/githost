@@ -108,6 +108,20 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
 }
 
 /**
+ * Whether what it asked the viewer in a message has just been answered from this page, by a message sent at `sentAt`:
+ * the list hears of the answer a moment after it's sent, and until then the row would ask them again (githost#388).
+ */
+export const justAnswered = (
+  { asks }: Pick<Spoke, "asks">,
+  selfId: number | null,
+  sentAt: number,
+): boolean =>
+  asks !== null &&
+  asks.id === selfId &&
+  asks.since <= sentAt &&
+  (asks.on === null || asks.on === "message");
+
+/**
  * Whether a goal said to be met waits for `viewer`'s Done or Not yet: they set it, or its agent answers to them
  * directly. One that an agent above it set is that agent's to answer, as on Home (githost#157): anyone above may still
  * answer it where it's shown, and if that agent can't, that agent itself needs them. `creator` is whom it answers to.
