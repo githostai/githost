@@ -132,7 +132,7 @@ export function whyWords(
     case "unavailable":
       return "Not available";
     case "exhausted":
-      return "Ran out of budget";
+      return "Out of budget";
     case "stopped":
       return c.chosen
         ? `Stopped ${c.why ?? ""}`

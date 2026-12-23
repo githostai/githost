@@ -56,7 +56,7 @@ const rows = agents.flatMap((a) => {
         {r.held !== null && <p class="hl-asked ink-links">{r.held.line}</p>}
         {r.wroteBack !== null && r.stopped === null && <p class="hl-back"><WroteBack back={r.wroteBack} self={self} shown={r.shown} /></p>}
         {r.stopped !== null ? (
-          <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Can't go on: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
+          <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : r.said === null ? (
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">

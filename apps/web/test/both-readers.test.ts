@@ -89,6 +89,7 @@ const row = (over: Partial<Row.Row> = {}): Row.Row => ({
   held: { state: "working", setBy: ID.ada, idleSince: null, claim: null },
   stop: null,
   incident: null,
+  offline: null,
   ...over,
 });
 
@@ -298,6 +299,44 @@ const MOMENTS: Readonly<
     account(session({ ...ASLEEP }), start(null, "access")),
     row({ run: ASLEEP_RUN, ...asks("codespace", "access-ended", 400) }),
     "Can't go on",
+  ],
+  "asleep on a computer that's offline": [
+    account(session({ ...ASLEEP }), {
+      lost: { computer: "studio", since: 350, movesAt: null },
+      ...goal("idle", 300),
+    }),
+    row({
+      run: ASLEEP_RUN,
+      offline: { since: 350 },
+      ...heldGoal("idle", 300),
+    }),
+    "Waiting",
+  ],
+  "it asked ada, and then its computer went offline": [
+    account(session({ ...ASLEEP }), {
+      lost: { computer: "studio", since: 350, movesAt: null },
+      ...resting({ asking: "ada" }),
+    }),
+    row({ run: ASLEEP_RUN, offline: { since: 350 }, ...asks("message", null) }),
+    "Waiting for you",
+  ],
+  "githost tries again by itself": [
+    account(session({ ...ASLEEP, wokeUnread: NOW + 9 }), goal("idle", 300)),
+    row({
+      run: ASLEEP_RUN,
+      trying: { cause: "unanswered", since: 400, until: NOW + 9 },
+      ...heldGoal("idle", 300),
+    }),
+    "Waiting",
+  ],
+  "it waits for ada's review": [
+    account(session(), resting({ clauses: [clause("review", "ada")] })),
+    row({
+      run: rest({
+        rests: { on: ["review"], until: null, started: null, who: ID.ada },
+      }),
+    }),
+    "Waiting for you",
   ],
   stopped: [
     account(undefined, { halt: { at: 500 } }),

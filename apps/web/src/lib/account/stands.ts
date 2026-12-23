@@ -97,7 +97,13 @@ function holdOf(a: AccountRead): StandingHold | null {
   if (live.queued) return { cause: "no-place", since: live.since, until: null };
   if (live.state !== "asleep") return null;
   if (lost !== null)
-    return { cause: "machine-lost", since: live.since, until: lost.movesAt };
+    return {
+      cause: "machine-lost",
+      since: lost.since,
+      until: lost.movesAt,
+      // It goes on when its computer is back, whether or not it may move.
+      passes: true,
+    };
   if (live.asleepWhy !== null)
     return {
       cause: causeIn(live.asleepWhy.cause),

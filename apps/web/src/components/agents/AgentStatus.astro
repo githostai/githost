@@ -191,7 +191,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ) : (
             <p>{MONTHLY.has(trouble.cause)
               ? <><strong>Waiting: {causeWords(trouble.cause, trouble.until, trouble.asleep)}</strong>{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</>
-              : <><strong>Can't go on: {fault?.why}{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
+              : <><strong>{trouble.cause === "budget" ? "Out of budget" : `Can't go on: ${fault?.why ?? ""}`}{trouble.since !== null && <>, <Time at={trouble.since} format="words" /></>}.</strong>{fault !== null && fault.remedy !== null && <> {fault.remedy}.</>}</>}{trouble.until !== null && <> It goes on by itself where it left off, <Time at={trouble.until} format="words" />.</>}</p>
           )}
           {mention !== undefined && mention !== null && <p><a href={accountPath(mention.login, "agent")}>{agentShown(mention.login, owner)}</a>, <Time at={mention.at} format="words" />: “{mention.words}”</p>}
           {mention === null && act !== "wait" && act !== "renew" && <p>No other agent has mentioned it since.</p>}

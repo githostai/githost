@@ -176,7 +176,7 @@ void test("asleep, it says what's in its way, and what goes on by itself waits",
   const lost = { computer: "studio", since: 400, movesAt: 2_000 };
   assert.deepEqual(asleep({}, { lost }), ["Waiting", 400]);
   assert.deepEqual(asleep({}, { lost: { ...lost, movesAt: null } }), [
-    "Can't go on",
+    "Waiting",
     400,
   ]);
 });
