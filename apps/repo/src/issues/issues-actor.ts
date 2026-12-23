@@ -52,6 +52,7 @@ function receiveIssuesSweep(
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + SWEEP_RETRY_MS,
+      failing: true,
     });
   }
 }

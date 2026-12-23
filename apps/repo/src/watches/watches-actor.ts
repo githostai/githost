@@ -80,6 +80,7 @@ async function receiveWatchesMessage(
     QueueSql.enqueue(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + retry,
+      failing: true,
     });
   }
 }

@@ -351,6 +351,7 @@ function retry(
         CLOSING_RETRY_MS * 2 ** Math.min(failed.attempts - 1, 10),
         CLOSING_RETRY_MAX_MS,
       ),
+    failing: failed.failingSince,
   });
 }
 

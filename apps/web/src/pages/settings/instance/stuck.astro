@@ -1,0 +1,63 @@
+---
+// What's stuck in this githost (site administrators, githost/githost#854): the steps that must not be lost and have
+// failed for half an hour or more, by what each may mean to people, the worst first (lib/stuck.ts, which asks auth
+// who's asking). Home's line and the notice link here.
+import { STUCK_MAX } from "@githost/directory/stuck";
+import PageHeader from "../../../components/PageHeader.astro";
+import Time from "../../../components/Time.astro";
+import SettingsLayout from "../../../layouts/SettingsLayout.astro";
+import { people } from "../../../lib/repo/collab";
+import { accountsIn, readStuck, saysOf, stuckGroups } from "../../../lib/stuck";
+import { plural } from "../../../lib/format";
+
+const { services, me } = Astro.locals;
+if (!me?.admin) return Astro.rewrite("/404");
+const { steps, unseen } = await readStuck(services);
+const groups = stuckGroups(steps, await people(services, accountsIn(steps)));
+/** Where whoever makes githost hears of a fault in it. */
+const REPORT = "https://githost.ai/githost/githost/issues";
+---
+<SettingsLayout title="What's stuck" current="instance-stuck">
+  <PageHeader title="What's stuck">
+    {groups.length > 0 && <Fragment slot="description">Each step here has failed for half an hour or more. githost has kept every one, and tries each again within six hours.</Fragment>}
+  </PageHeader>
+  <div class="stack-lg">
+    {groups.length === 0 ? (
+      <div class="set-sheet"><p class="set-empty">{unseen.length > 0 ? "Nothing is known to be stuck." : "Nothing is stuck."} If a step that githost must not lose fails for half an hour, this page says which, and your Home says what it may mean.</p></div>
+    ) : (
+      <>
+        {groups.map((g, i) => (
+          <section class="set-sec" aria-labelledby={`stuck-${i}`}>
+            <h2 id={`stuck-${i}`}>{g.says}</h2>
+            <ul class="set-sheet set-rows" aria-labelledby={`stuck-${i}`}>
+              {g.kinds.map((k) => (
+                <li class="set-row">
+                  <div class="set-row-main">
+                    <p class="set-row-h">In {k.places.join(", ")}{k.more > 0 && ` and ${plural(k.more, "other place")}`}</p>
+                    <p class="set-row-d">Failing since <Time at={k.since} format="moment" />. The step is <code>{k.step}</code>.</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {steps.length >= STUCK_MAX && <p class="stuck-note">These are the {STUCK_MAX} that have been stuck the longest. There may be more.</p>}
+        <p class="stuck-note">A step that's still here after a day has probably met a fault in githost itself. <a href="/settings/instance/version">A newer version</a> may have fixed the fault. If not, <a href={REPORT}>report it</a> with the step's name.</p>
+      </>
+    )}
+    {unseen.length > 0 && (
+      <section class="set-sec" aria-labelledby="unseen-h">
+        <h2 id="unseen-h">What this page can't see yet</h2>
+        <p class="stuck-note">githost can't tell when {unseen.length === 1 ? "this step is" : "these steps are"} stuck, so nobody is told. If {unseen.length === 1 ? "it is" : "one is"}, this is what it may mean.</p>
+        <ul class="set-sheet set-rows" aria-labelledby="unseen-h">
+          {unseen.map((u) => (
+            <li class="set-row"><div class="set-row-main"><p class="set-row-h">{saysOf(u.means)}</p><p class="set-row-d">The step is <code>{u.step}</code>.</p></div></li>
+          ))}
+        </ul>
+      </section>
+    )}
+  </div>
+</SettingsLayout>
+<style>
+  .stuck-note { margin-bottom: 0; padding-inline: var(--head-inset); max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

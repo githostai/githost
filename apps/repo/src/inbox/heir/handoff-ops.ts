@@ -65,6 +65,7 @@ function arm(
         (failed === 0
           ? 0
           : Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_CAP_MS)),
+      failing: failed > 0 ? true : undefined,
     },
   );
 }

@@ -26,7 +26,11 @@ function queue(sql: SqlStorage, at: number, attempt = 0): void {
     QueueSql.ensure(
       sql,
       { type: "audit/deliver", attempt },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: at,
+        failing: attempt > 0 ? true : undefined,
+      },
     );
 }
 

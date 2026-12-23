@@ -1,0 +1,45 @@
+---
+/**
+ * What an agent with nothing to run on needs, before anybody presses Start (githost#870): each way open to this
+ * reader (lib/ways.ts), the likeliest first, each a button. They open beside the page, so what's typed
+ * there stays.
+ *
+ * @example <WaysToRun ways={ways} short="tide-reader" />
+ */
+import Icon from "../Icon.astro";
+import { needsAWay } from "../../lib/account/agent-state";
+import type { Way } from "../../lib/ways";
+
+interface Props {
+  ways: readonly Way[];
+  short: string;
+}
+const { ways, short } = Astro.props;
+---
+<div class="ways" data-sf-ways>
+  <p class="ways-h">{needsAWay(short)}</p>
+  <ul>
+    {ways.map((w) => (
+      <li>
+        <Icon name={w.icon} />
+        <div><p class="ways-where">{w.where}</p><p class="ways-how">{w.how}</p></div>
+        <a class="btn btn-sm" href={w.href} target="_blank" rel="noopener">{w.act}</a>
+      </li>
+    ))}
+  </ul>
+  <p class="hint">{ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Come back here when you're done.</p>
+</div>
+<style>
+  .ways { display: grid; gap: var(--space-parts); }
+  .ways p { margin: 0; }
+  .ways-h { font-weight: var(--fw-semibold); }
+  .ways ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-muted); border-radius: var(--radius-container); }
+  .ways li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-inline) var(--space-parts); padding: var(--space-parts); color: var(--fg-muted); }
+  .ways li + li { border-top: 1px solid var(--border-muted); }
+  .ways-where { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .ways-how { font-size: var(--text-sm); }
+  @media (max-width: 600px) {
+    .ways li { grid-template-columns: 1.25rem minmax(0, 1fr); align-items: start; }
+    .ways li > a { grid-column: 2; justify-self: start; }
+  }
+</style>

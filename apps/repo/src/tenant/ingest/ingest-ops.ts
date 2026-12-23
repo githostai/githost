@@ -34,6 +34,7 @@ import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
@@ -1115,6 +1116,15 @@ function applyEvent(
         ReachAskersOps.changed(context);
         context.entity = TenantSql.select(sql) ?? context.entity;
         ViewsOps.deletionChanged(context, Date.now());
+        // Other people's private forks of its private repositories go with it, or come back.
+        OrgStandsActor.queue(sql, {
+          org: e.accountId,
+          at: e.deletion?.at ?? e.at,
+          deletion:
+            e.deletion === null
+              ? null
+              : { by: e.deletion.by, until: e.deletion.until },
+        });
       }
       return true;
     case "account/caps":

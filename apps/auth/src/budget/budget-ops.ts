@@ -446,6 +446,7 @@ async function receiveTell(
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + newsRetryMs(tries),
+      failing: true,
     },
   );
 }

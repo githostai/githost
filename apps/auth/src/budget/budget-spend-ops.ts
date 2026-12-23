@@ -1230,6 +1230,7 @@ async function tellRaised(
     {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + BudgetOps.newsRetryMs(tries),
+      failing: true,
     },
   );
 }

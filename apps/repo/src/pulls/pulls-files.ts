@@ -78,7 +78,9 @@ function enqueue(
     { type: "pulls/files", number, tries } satisfies PullsFilesMessage,
     {
       priority: Queue.PRIORITY_BACKGROUND,
-      ...(tries === 0 ? {} : { scheduled: Date.now() + FILES_RETRY_MS }),
+      ...(tries === 0
+        ? {}
+        : { scheduled: Date.now() + FILES_RETRY_MS, failing: true }),
     },
   );
 }

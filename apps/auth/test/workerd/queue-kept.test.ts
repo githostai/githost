@@ -1,8 +1,18 @@
 // Work that ends somebody's access, on the queues that bring it: a failure is tried for days, and said.
-import { env } from "cloudflare:test";
+import { query, reads } from "@githost/directory/d1";
+import { stuckQuery } from "@githost/directory/stuck";
+import { applyD1Migrations, env } from "cloudflare:test";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  inject,
+  it,
+  vi,
+} from "vitest";
 import { resources } from "../../resources.ts";
 import { consumeMemberLeft } from "../../src/agents/agents-queue.ts";
 import type { Env } from "../../src/cloudflare.ts";
@@ -36,6 +46,8 @@ async function deliver(
   body: unknown,
   attempts: number,
   status: number,
+  /** When it was put on its queue. */
+  sent = 0,
 ): Promise<string> {
   let became = "nothing";
   await consume(
@@ -45,7 +57,7 @@ async function deliver(
       messages: [
         {
           id: "m",
-          timestamp: new Date(0),
+          timestamp: new Date(sent),
           body,
           attempts,
           ack: () => {
@@ -64,6 +76,9 @@ async function deliver(
   return became;
 }
 
+beforeEach(async () => {
+  await applyD1Migrations(env.directory, inject("directoryMigrations"));
+});
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -87,6 +102,36 @@ describe("work that ends somebody's access", () => {
     expect(await deliver(consume, newer, 11, 500)).toBe("again in 3600");
     expect(String(said.mock.lastCall?.[0])).toMatch(/^STUCK /);
   });
+
+  it.each([
+    ["a leaked token", consumeCredentialLeaked, LEAKED, 9],
+    ["a member's leaving", consumeMemberLeft, LEFT, 7],
+  ])(
+    "%s is said to be stuck to whoever runs the instance, until it's through",
+    async (_, consume, body, number) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const stuck = () => query(reads(env.directory), stuckQuery(Date.now()));
+      const its = {
+        step: "queue/" + body.kind,
+        means: "access",
+        kind: "account",
+        number,
+        since: 0,
+      };
+      await deliver(consume, body, 6, 500);
+      expect(await stuck()).toEqual([]);
+      await deliver(consume, body, 7, 500);
+      expect(await stuck()).toEqual([its]);
+      // Put back on its queue after three days, it's the same message, whatever order its words come in.
+      const back = Object.fromEntries(
+        Object.entries({ ...body, again: true }).reverse(),
+      );
+      await deliver(consume, back, 1, 500, 3 * 86_400_000);
+      expect(await stuck()).toEqual([its]);
+      await deliver(consume, back, 2, 404);
+      expect(await stuck()).toEqual([]);
+    },
+  );
 
   it("is let go before Cloudflare deletes it, so githost-dead hears", () => {
     let s = 0;

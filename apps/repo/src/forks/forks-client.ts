@@ -169,7 +169,17 @@ async function createFork(
 }
 
 export type { ForksServiceAccess };
+/** `POST /forks/owner-stands` (S(repo, roles)): its organization was deleted, or restored. No subrequest. */
+async function ownerStands(
+  access: CollabAccess,
+  repoId: number,
+  stands: Forks.OwnerStands,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/forks/owner-stands", stands);
+}
+
 export {
+  ownerStands,
   above,
   allowing,
   createFork,

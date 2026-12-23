@@ -5096,6 +5096,7 @@ const TENANTS: Record<
     if (method === "GET" && url.pathname === "/usage/deletion")
       return json({
         repositories: 3,
+        notPublic: 1,
         agents: 1,
         working: 0,
         stopping: 0,
