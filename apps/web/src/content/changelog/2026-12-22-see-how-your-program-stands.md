@@ -9,5 +9,5 @@ docs:
 ---
 
 The page you land on after starting a program says first how your lead stands: working, waiting, resting, or needing your
-answer. When it says it's done, open what it made, then press **Done** or **Not yet** right there. What it has spent of
-your limit is beside it.
+answer. A question it asks shows there even while it goes on working. When it says it's done, open what it made, then
+press **Done** or **Not yet** right there. What it has spent of your limit is beside it.

@@ -133,6 +133,7 @@ async function callOut(
   seal: string,
   to: readonly FetchTarget[],
   secrets: readonly ModSecret[],
+  trial: boolean,
 ): Promise<HooksAnswer> {
   const door = openDoor({
     api,
@@ -141,11 +142,12 @@ async function callOut(
     seal,
     to,
     secrets,
+    trial,
   });
   // The Loader types an entrypoint by its class, which is source here: this is its one method.
   const calls: unknown = isolate(env.HookLoader, b).getEntrypoint("Calls");
   try {
-    return await timed(
+    const answer = await timed(
       async () => {
         const said = await (calls as Calls).event(
           JSON.stringify(input ?? null),
@@ -158,6 +160,7 @@ async function callOut(
       CALLS_WALL_MS,
       CALLS_LIMITS.cpuMs,
     );
+    return trial ? { ...answer, calls: door.calls() } : answer;
   } finally {
     door.shut();
   }
@@ -224,7 +227,10 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   // Not bound yet: tried again, as anything githost couldn't do is.
   if (env.ApiService === undefined)
     return json({ message: "api isn't bound yet" }, 503);
-  return json(await callOut(env, env.ApiService, b, input, seal, to, secrets));
+  const trial = isObject(body) && body.trial === true;
+  return json(
+    await callOut(env, env.ApiService, b, input, seal, to, secrets, trial),
+  );
 }
 
 export default {

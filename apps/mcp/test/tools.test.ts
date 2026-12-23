@@ -1253,6 +1253,7 @@ function repoAnswer(s: Sent): Answer {
         suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
+        missing: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };

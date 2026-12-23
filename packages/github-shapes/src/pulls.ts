@@ -184,6 +184,24 @@ export interface PullShaping extends Shaping {
     | undefined;
 }
 
+/** A review's state as GitHub's webhooks write it: in lower case, where the REST API has capitals. */
+export type HookReviewState =
+  | "pending"
+  | "commented"
+  | "approved"
+  | "changes_requested"
+  | "dismissed";
+
+export const HOOK_REVIEW_STATE: Readonly<
+  Record<ReviewFacts["state"], HookReviewState>
+> = {
+  PENDING: "pending",
+  COMMENTED: "commented",
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes_requested",
+  DISMISSED: "dismissed",
+};
+
 /** Pulls.ReviewVal. */
 export interface ReviewFacts {
   readonly reviewId: number;

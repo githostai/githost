@@ -360,7 +360,9 @@ export interface EventBodies {
   };
   pull_request_review: Edited & {
     /** Its state in lower case, as GitHub's webhooks write it: `changes_requested`. */
-    readonly review: Omit<Review, "state"> & { readonly state: string };
+    readonly review: Omit<Review, "state"> & {
+      readonly state: HookReviewState;
+    };
     readonly pull_request: PullRequest;
   };
   pull_request_review_comment: Edited & {
@@ -1263,6 +1265,13 @@ export type Review =
       submitted_at?: string | null;
       commit_id: string;
     };
+/** A review's state as GitHub's webhooks write it: in lower case, where the REST API has capitals. */
+export type HookReviewState =
+  | "pending"
+  | "commented"
+  | "approved"
+  | "changes_requested"
+  | "dismissed";
 export type ReviewComment =
   | {
       reach?: never;

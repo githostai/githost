@@ -939,7 +939,29 @@ function mergeBox(
       access.context.entity.settings.allowUpdateBranch && isBehind(g),
     codeOwners: ownersNow(access, number),
     doneWith: writer ? doneWith(access, number) : null,
+    missing: missing(access, number),
   };
+}
+
+/** The deleted branch a closed pull waits for to be reopened (Merge.MergeBox.missing), as reopening asks (issues-ops.ts mayReopen). */
+function missing(access: Repo.ContextAccess, number: number): string | null {
+  const { sql, entity } = access.context;
+  const pull = PullsSql.selectRow(sql, number);
+  if (
+    pull === undefined ||
+    pull.mergedAt !== null ||
+    IssuesSql.selectRow(sql, number)?.state !== "closed"
+  )
+    return null;
+  const gone = (branch: string): boolean =>
+    RefsSql.select(sql, "refs/heads/" + branch) === undefined;
+  if (
+    pull.topic === null &&
+    pull.headRepoId === entity.repoId &&
+    gone(pull.headRef)
+  )
+    return pull.headRef;
+  return gone(pull.baseRef) ? pull.baseRef : null;
 }
 
 /** The merged pull's head branch while it can go (Merge.MergeBox.doneWith). */
