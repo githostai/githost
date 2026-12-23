@@ -57,7 +57,7 @@ interface ListingRun {
   readonly resting: number | null;
   /**
    * While it's `resting`: what it waits on. Absent where that isn't known, which isn't a no (githost#981), and while
-   * it isn't resting.
+   * it isn't resting. Withheld, as `asks` is, from whoever isn't told why it waits.
    */
   readonly rests?: ListingRests | undefined;
   /**
@@ -586,6 +586,16 @@ const RUN_WITHHELD: ListingRun = {
   last: null,
 };
 
+/** `run` for a reader: nothing of it where all they're told is that it isn't available, and what it waits on only where they're `told` why. */
+function runTo(
+  { rests, ...run }: ListingRun,
+  told: boolean,
+  unavailable: boolean,
+): ListingRun {
+  if (unavailable) return RUN_WITHHELD;
+  return told && rests !== undefined ? { ...run, rests } : run;
+}
+
 const RESTS_ON = /^[a-z_]{1,32}$/;
 const MAX_RESTS_ON = 16;
 const isCount = (v: unknown): v is number =>
@@ -649,7 +659,7 @@ export {
   isLiveRun,
   isRunState,
   restsOf,
-  RUN_WITHHELD,
+  runTo,
 };
 export { LED_SCAN, QUIET_MS };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
