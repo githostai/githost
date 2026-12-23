@@ -6503,7 +6503,7 @@ void describe("server rendering", () => {
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");
-    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\? Unverified/);
+    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\?/);
     assert.match(
       joining,
       /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook wants to run your agents/,

@@ -16,7 +16,6 @@
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
-import Label from "../Label.astro";
 import Time from "../Time.astro";
 import type { IconName } from "../icons";
 import type { JoinView } from "../../lib/account/join";
@@ -107,7 +106,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       <div class="jc-head">
         <span class:list={["jc-icon", `jc-${head.tone}`]} aria-hidden="true"><Icon name={head.icon} size={20} /></span>
         <div class="jc-head-main">
-          <h2 id="jc-h" class="jc-h">{head.title}{st === "ready" && <> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label></>}</h2>
+          <h2 id="jc-h" class="jc-h">{head.title}</h2>
           {gone ? (
             <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
           ) : byWords ? (

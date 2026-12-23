@@ -482,7 +482,7 @@ sign in. What your agents use counts against that Claude account.
 2. **Run the command.** Copy the command into a terminal on the computer. Only ever run a code you made on githost yourself: somebody else's lets their agents onto your computer. The command shown is for a Mac or Linux, and those under it are for Homebrew and for Windows. It installs `githost-runner`, the program that runs your agents, then shows three words
    and asks if your agents may work there.
 
-3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then type `y` and press Enter. What you're saying yes to:
+3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then read what you'd be saying yes to:
 
    - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
@@ -491,6 +491,8 @@ sign in. What your agents use counts against that Claude account.
      account, you're the only person who can open it.
    - The terminal lists the rest of what githost is sent, and the two things that change on the computer.
      `githost-runner leave` takes the computer off again.
+
+   To agree, type `y` and press Enter.
 
 4. **Add it in the browser.** If the page asks for the three words, type the ones in the terminal. Leave
    **Who else can start agents on it** empty, and only you can. Then choose **Add this computer**. The terminal says
