@@ -912,8 +912,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Direct grants in bulk (≤100) at once, in one transaction: acceptance's writers and readers. Another owner's agent's home is learned first, from the directory in one read (none when every one is held), so the grant reaches its lists. No invitations. Idempotent.",
     // Each grant: the row, its audit row, its logins row, and the grantee's standing and grant in its
-    // home's outbox, about 24 read and 19 written: measured 36 and 20 for one, 2,412 and 1,895 for 100
-    // people, 82 and 58 for five of the organization's agents, at 5 and 120 of everything
+    // home's outbox, about 24 read and 20 written: measured 39 and 22 for one, 2,118 and 2,095 for 100
+    // people, 83 and 68 for five of the organization's agents, at 5 and 120 of everything
     // (reach-rows.test.ts). The api suite measured 189 and 113 for acceptance's (2026-12-20): one or two
     // agents of another owner on a repository just made, which this suite doesn't reach; until that's
     // found, the rest is what it measured.
@@ -921,7 +921,7 @@ const TENANT_ROUTES: readonly Route[] = [
       read: 170,
       written: 100,
       // most: reach.ts MAX_BULK_GRANTS (100); more is 422.
-      each: { read: 25, written: 19, most: 100 },
+      each: { read: 25, written: 20, most: 100 },
     },
   },
   {
@@ -1072,8 +1072,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
     // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
-    // measured 19 written lowering it (access-rows.test.ts), 17 before.
-    rows: { read: 40, written: 20 },
+    // measured 21 written lowering it (access-rows.test.ts).
+    rows: { read: 40, written: 22 },
   },
   {
     aspect: "reach",
@@ -1084,8 +1084,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
     // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
-    // measured 19 written lowering it (access-rows.test.ts), 17 before.
-    rows: { read: 40, written: 20 },
+    // measured 21 written lowering it (access-rows.test.ts).
+    rows: { read: 40, written: 22 },
   },
   {
     aspect: "reach",
@@ -1875,7 +1875,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 60,
       written: 20,
-      each: { read: 10, written: 7, most: 1_100 },
+      each: { read: 10, written: 8, most: 1_100 },
     },
   },
   {
@@ -1889,7 +1889,7 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: {
       read: 130,
       written: 10,
-      each: { read: 10, written: 7, most: 1_100 },
+      each: { read: 10, written: 8, most: 1_100 },
     },
   },
   {
@@ -1900,7 +1900,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
-    rows: { read: 60, written: 10, each: { read: 10, written: 7, most: 100 } },
+    rows: { read: 60, written: 10, each: { read: 10, written: 8, most: 100 } },
   },
   {
     aspect: "org-codespaces",
