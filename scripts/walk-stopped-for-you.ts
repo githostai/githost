@@ -70,20 +70,10 @@ export default async function walk(w: Walk): Promise<void> {
     name: "tide-lead",
     may_start: true,
   });
-  const leads = await call(
-    "POST",
-    "/api/v3/users/mara%2Ftide-lead/tokens",
-    seed.session,
-    {
-      name: "walk",
-      permissions: { contents: "write", issues: "write", agents: "write" },
-      repositories: "all",
-    },
-  );
   check(
     "her lead, that may start agents",
-    lead.status === 201 && leads.status < 300,
-    { lead: lead.body, token: leads.status },
+    lead.status === 201 && typeof lead.body.token === "string",
+    lead.status,
   );
 
   /** An agent her lead makes, up on her computer and in its first turn. */
@@ -91,7 +81,7 @@ export default async function walk(w: Walk): Promise<void> {
     const made = await call(
       "POST",
       "/api/v3/user/agents",
-      String(leads.body.token),
+      String(lead.body.token),
       { name },
     );
     check(`the lead makes ${name}`, made.status === 201, made.body);
