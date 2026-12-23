@@ -244,8 +244,9 @@ await machineWalk(async (w) => {
     await page.waitForTimeout(300);
     await shot("new-file");
     await press("Control+s", 2000);
-    const got = await file("notes.md");
-    if (got.trim() !== "Tide notes") w.fail(`notes.md is ${got}`);
+    // Beside the file that shows, as its box says.
+    const got = await file("src/notes.md");
+    if (got.trim() !== "Tide notes") w.fail(`src/notes.md is ${got}`);
     await press("Control+p", 700);
     await page.keyboard.type("how.md");
     await page.waitForTimeout(800);
