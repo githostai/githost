@@ -216,7 +216,18 @@ async function agentKeyUses(
     toRepos === null
       ? null
       : throughOf(
-          toRepos,
+          // One it was given by name it has everywhere, there too.
+          {
+            ...toRepos,
+            given: toRepos.given.filter(
+              (g) =>
+                !accounts.some(
+                  (a) =>
+                    a.accountId === context.entity.tenantId &&
+                    a.keys.some((k) => k.number === g.number),
+                ),
+            ),
+          },
           new Map(
             writes.flatMap(({ repoId }) => {
               const repo = DirectorySql.selectRepo(sql, repoId);

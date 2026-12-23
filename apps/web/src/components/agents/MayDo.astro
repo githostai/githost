@@ -6,26 +6,31 @@
  * Whoever manages it adds a repository in place (githost#665): a link to the same page with the form open, then a post
  * that gives it the role chosen there (ADD_ROLES, githost#894). Each repository it has a role in is taken away after a confirmation in place
  * (`?confirm=take-away&repo=<name>`): its role there goes, as removing a collaborator does, and the agents below it
- * lose it too, as the confirmation says. Whether it starts agents is changed the same way, by whoever holds its switch.
+ * lose it too, as the confirmation says. A role is changed on the repository's Collaborators page, whose form keeps the
+ * branches and folders it's limited to: a link there for whoever may, where the role was given there (githost#902). Whether it starts agents is changed the same way, by whoever holds its switch.
  *
- * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902).
+ * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902). After those
+ * it was given come those it has only while it works in a repository its organization gave them to.
  *
- * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
+ * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { ADD_ROLES, MAY_REPOS, nowHas, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
+import { ROLE_NAME } from "../../lib/people";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
 import Confirm from "../Confirm.astro";
 import Time from "../Time.astro";
-import { dateValue, longDate, repoPath } from "../../lib/format";
+import { dateValue, longDate, plural, repoPath, repoSettingsPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Sentence from "./MaySentence.astro";
 
 interface Props {
   /** Its name without its owner's. */
   short: string;
+  /** Its whole name, `ines/builder-7`, as a repository's Collaborators page finds it by. */
+  login: string;
   may: MayDo;
   /** The repositories it has a role in that the viewer reads (its Repositories tab's first page). */
   rows: readonly AgentRepoRow[];
@@ -56,12 +61,20 @@ interface Props {
   giveKey: string | null;
   agentId: number;
 }
-const { short, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
+const { short, login, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
 const { keys } = uses;
 // Nothing to list, and nowhere left to look.
 const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
 const writesSomewhere = rows.some((r) => writes(r.role));
-const DOES: Record<AgentRepoRow["role"], string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
+/** Those it has only while it works in a repository they were given to. */
+const through = uses.through?.keys ?? [];
+/** Where githost can't name every one of those. */
+const others = org !== null && writesSomewhere && (uses.through === null || uses.through.more);
+/** Repositories a key's row names; its own page has the rest. */
+const FEW = 3;
+const either = new Intl.ListFormat("en-US", { type: "disjunction" });
+const whileIn = (at: readonly { readonly fullName: string }[]): string =>
+  either.format([...at.slice(0, FEW).map((x) => x.fullName), ...(at.length > FEW ? [plural(at.length - FEW, "other repository", "other repositories")] : [])]);
 const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
 /** The one just taken away, said at the list's place with a way to add it back. */
@@ -88,17 +101,17 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
       <p class="may-says">{short} has no role in {took} now. <a href={`${page}?${new URLSearchParams({ add: "1", repo: took })}`}>Add it again</a></p>
     </li>
   )}
-  {shown.map(({ name: r, role }) => manages && r.toLowerCase() === away?.toLowerCase() ? (
+  {shown.map(({ name: r, role, isPublic, mayChange }) => manages && r.toLowerCase() === away?.toLowerCase() ? (
     <li>
       <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
         <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If {r} is public, anyone can still read it.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : " You can add it again here, and choose its role."}
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding it again gives it back to ${short} alone.` : " You can add it again here, and choose its role."}
       </Confirm>
     </li>
   ) : (
     <li class="set-row may-row">
-      <div class="set-row-main"><a class="mono may-repo" href={repoPath(r)}>{r}</a> <span class="may-role">{DOES[role]}</span></div>
-      {manages && <div class="set-row-side"><Button size="sm" href={`${page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take away… ${r} from ${short}`}>Take away…</Button></div>}
+      <div class="set-row-main"><a class="mono may-repo" href={repoPath(r)}>{r}</a> <span class="may-role">{ROLE_NAME[role]}</span></div>
+      {(manages || mayChange) && <div class="set-row-side may-acts">{mayChange && <Button size="sm" href={`${repoSettingsPath(r, "access")}?${new URLSearchParams({ edit: login })}#grant`} aria-label={`Change… ${short}'s role in ${r}`}>Change…</Button>}{manages && <Button size="sm" href={`${page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take away… ${r} from ${short}`}>Take away…</Button>}</div>}
     </li>
   ))}
   {rows.length > shown.length && repositories !== null && (
@@ -136,8 +149,8 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {keys !== null && (
     <li class="set-row may-row" id="may-keys">
       <div class="set-row-main">
-        <p class="may-says">{none ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
-        {org !== null && writesSomewhere && <p class="set-row-d">{none ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
+        <p class="may-says">{none && through.length === 0 ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
+        {others && <p class="set-row-d">{none && through.length === 0 ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
       </div>
       {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give it a key… (${short})`}>Give it a key…</Button></div>}
     </li>
@@ -151,6 +164,17 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
           <p class="set-row-d">{k.givenBy !== null && <>Given by {k.givenBy === Astro.locals.me?.name ? "you" : k.givenBy} · </>}{k.lastUsedAt === null ? "Never used" : <>Last used <Time at={k.lastUsedAt} /></>}{k.until !== null && <> · Until <time datetime={dateValue(k.until)}>{longDate(k.until)}</time></>}</p>
         </div>
         {k.href !== null && k.mayTakeAway !== false && <div class="set-row-side"><Button size="sm" href={`${k.href}?${new URLSearchParams({ confirm: "take", agent: String(agentId) })}#take`} aria-label={`Take away… ${k.name}, ${where}, from ${short}`}>Take away…</Button></div>}
+      </li>
+    );
+  })}
+  {through.map((k) => {
+    const [only, ...more] = k.at;
+    return (
+      <li class="set-row may-row">
+        <div class="set-row-main">
+          <p class="may-key">{k.href === null ? <span class="mono may-repo">{k.name}</span> : <a class="mono may-repo" href={k.href}>{k.name}</a>} <span class="may-role">{org}'s, only while it works in {whileIn(k.at)}</span></p>
+          {more.length === 0 && only !== undefined && only.until !== null && <p class="set-row-d">Until <time datetime={dateValue(only.until)}>{longDate(only.until)}</time></p>}
+        </div>
       </li>
     );
   })}

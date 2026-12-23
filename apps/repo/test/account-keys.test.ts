@@ -321,6 +321,14 @@ describe("a person's key", () => {
       (await ok(throughOf(agent, person(OWNER), "?after=1"))).through,
     ).toBe(null);
     expect((await throughOf(agent, person(WRITER))).status).toBe(404);
+    // Given to it by name as well, it has it everywhere: said once.
+    await ok(at(ORG, "PUT", usersPath(key, agent), { ownerId: ORG }));
+    await sendAll(ORG);
+    const both = await ok(throughOf(agent));
+    expect(both.accounts[0]?.keys).toMatchObject([{ number: key.number }]);
+    expect(both.through?.keys).toEqual([]);
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await ok(throughOf(agent))).through?.keys).toHaveLength(1);
     // Taken away from the repository, it's the agent's no more.
     await ok(at(ORG, "DELETE", reposPath(key, here)));
     expect((await ok(throughOf(agent))).through?.keys).toEqual([]);

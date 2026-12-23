@@ -74,8 +74,17 @@ export default async function walk(w: Walk): Promise<void> {
 
   // One agent, one repository.
   await open("/agents/harbor/box-trial-9");
-  await says("its page says it administers", /harbor\/host Administers/);
+  await says("its page says it administers", /harbor\/host Admin/);
   await four("agent");
+  await press(/^Change… box-trial-9's role in harbor\/host/);
+  check(
+    "Change… opens its role there",
+    (await page.inputValue("#grant [name=login]")) === "harbor/box-trial-9" &&
+      (await page.inputValue("#grant [name=permission]")) === "admin",
+    page.url(),
+  );
+  await four("agent-change");
+  await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
   await four("agent-asked");
   await press(/^Take harbor\/host away/);

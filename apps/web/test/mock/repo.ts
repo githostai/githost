@@ -5837,6 +5837,8 @@ const TENANTS: Record<
             tenantId: 102,
             role: "admin",
             effective: true,
+            isPublic: false,
+            mayChange: false,
           },
         ],
         next: null,
@@ -6054,7 +6056,16 @@ const TENANTS: Record<
       url.searchParams.get("accountId") === "101"
     )
       return json({
-        repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
+        repos: [
+          {
+            repoId: 10,
+            tenantId: 101,
+            role: "admin",
+            effective: true,
+            isPublic: false,
+            mayChange: false,
+          },
+        ],
         next: null,
         every: null,
       });
@@ -6341,6 +6352,7 @@ const TENANTS: Record<
       return json({
         accounts: [],
         moreAccounts: false,
+        through: null,
         repos: [
           {
             repoId: 7,
@@ -6389,8 +6401,22 @@ const TENANTS: Record<
         ? json({ type: "not-found", message: "No such agent here" }, 404)
         : json({
             repos: [
-              { repoId: 7, tenantId: 1, role: "read", effective: false },
-              { repoId: 10, tenantId: 101, role: "write", effective: true },
+              {
+                repoId: 7,
+                tenantId: 1,
+                role: "read",
+                effective: false,
+                isPublic: true,
+                mayChange: false,
+              },
+              {
+                repoId: 10,
+                tenantId: 101,
+                role: "write",
+                effective: true,
+                isPublic: false,
+                mayChange: true,
+              },
             ],
             next: null,
             every: null,
