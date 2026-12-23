@@ -1,7 +1,7 @@
 ---
 title: "See how a picture changed"
 date: "2026-12-22"
-order: 12
+order: 13
 added: "2026-12-22T18:16:01Z"
 docs:
   label: "Read it"
