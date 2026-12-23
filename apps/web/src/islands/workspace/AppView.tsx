@@ -16,10 +16,11 @@ import {
   useState,
 } from "react";
 import { machineUrl, shutFor, type Whose } from "../../lib/machine-view";
+import { RENEWING } from "../../lib/newer";
 import {
+  Doing,
   type FromView,
   keyFor,
-  MachineClock,
   modsOf,
   sizeFor,
   type Width,
@@ -58,6 +59,12 @@ interface Place {
   readonly y: number;
 }
 
+const LATE: Readonly<Record<string, string>> = {
+  press: "your press wasn't done",
+  typed: "the last of what you typed didn't go in",
+  scroll: "your scrolling wasn't done",
+};
+
 const onMac = (): boolean => /mac|iphone|ipad/i.test(navigator.platform);
 
 export function AppView({
@@ -85,14 +92,14 @@ export function AppView({
   const keys = useRef<HTMLTextAreaElement>(null);
   const line = useRef<HTMLInputElement>(null);
   const sock = useRef<WebSocket | null>(null);
-  const clock = useRef(new MachineClock());
+  const doing = useRef(new Doing());
+  /** What's typed goes nowhere until they press in the app again, as `doing` has it. */
+  const [stopped, setStopped] = useState(false);
   /** The app's page as the machine was last told it: its size, and how sharp. */
   const size = useRef<readonly [number, number, number]>([0, 0, 1]);
   const path = useRef("/");
   /** This view's name, for its page to find the same Chrome again. */
   const view = useRef("");
-  /** What was refused as late, until the person has read so and does something again. */
-  const refused = useRef<number | undefined>(undefined);
   const copying = useRef<((words: string) => void) | undefined>(undefined);
   const wants = useRef(width);
   wants.current = width;
@@ -105,21 +112,28 @@ export function AppView({
     ws.send(JSON.stringify(what));
     return true;
   }, []);
-  /** Something the person did, with when: the machine does nothing that comes late. */
+  /** Something the person did, or typed, with when: the machine does nothing that comes late. */
   const does = useCallback(
-    (what: object): boolean => {
-      const at = clock.current.at(performance.now());
-      if (at === undefined) return false;
-      if (refused.current !== undefined) {
-        send({ heard: refused.current });
-        refused.current = undefined;
-      }
-      // Going on is having read it.
-      setSaid(undefined);
-      return send({ ...what, at });
+    (what: object, how: "does" | "types" | "scrolls" = "does"): boolean => {
+      const all = doing.current[how](what, performance.now());
+      // Going on is having read it. Scrolling isn't: a trackpad coasts on by itself.
+      if (all.length > 0 && how !== "scrolls") setSaid(undefined);
+      return all.length > 0 && all.every(send);
     },
     [send],
   );
+  const goesOn = useCallback((): void => {
+    doing.current.goesOn();
+    setStopped(false);
+    keys.current?.focus({ preventScroll: true });
+  }, []);
+
+  // While it's here the page isn't read anew by itself for a newer githost: what they've done in the app would go.
+  useEffect(() => {
+    const stay = (e: Event): void => e.preventDefault();
+    document.addEventListener(RENEWING, stay);
+    return () => document.removeEventListener(RENEWING, stay);
+  }, []);
 
   const measured = useCallback((): readonly [number, number, number] => {
     const el = stage.current;
@@ -199,10 +213,36 @@ export function AppView({
               : was,
           );
       };
+      // It's on its way once more. What's drawn may be of long ago until a picture comes (draw).
+      const shows = (): void =>
+        setState((was) =>
+          was.is === "nothing" || was.is === "odd" ? { is: "opening" } : was,
+        );
+      /** The connection is gone: said at once, and another made in a while. */
+      const lost = (): void => {
+        sock.current = null;
+        window.clearTimeout(silent);
+        doing.current.dropped();
+        setStopped(true);
+        setState({ is: "lost" });
+        again = window.setTimeout(
+          () => {
+            if (seen()) connect();
+          },
+          Math.min(AGAIN_MS, 1000 * 2 ** tries++),
+        );
+      };
+      // From the start, so one that opens and says nothing is given up too. On a dead line the browser may wait long
+      // for the other side to close, so this doesn't wait for `onclose`.
       const hears = (): void => {
         window.clearTimeout(silent);
-        silent = window.setTimeout(() => ws.close(), SILENT_MS);
+        silent = window.setTimeout(() => {
+          if (over || sock.current !== ws) return;
+          lost();
+          ws.close();
+        }, SILENT_MS);
       };
+      hears();
       ws.onmessage = (m) => {
         tries = 0;
         hears();
@@ -212,18 +252,18 @@ export function AppView({
         }
         const told = JSON.parse(String(m.data)) as FromView;
         if (told.now !== undefined) {
-          clock.current.heard(told.now, performance.now());
+          doing.current.heard(told.now, performance.now());
           send({ here: true });
         }
         if (told.at !== undefined) {
           path.current = told.at;
           setWhere(told.at);
-          setState({ is: "open" });
+          shows();
           setAsks(undefined);
         }
         if (told.away !== undefined) {
           setWhere(told.away);
-          setState({ is: "open" });
+          shows();
         }
         if (told.nothing === true) setState({ is: "nothing" });
         if (told.odd === true) setState({ is: "odd" });
@@ -231,17 +271,17 @@ export function AppView({
           setSaid(
             `${told.kept} wasn't downloaded: files don't come through this view. See the app in your own browser for that.`,
           );
-        if (told.said !== undefined) setSaid(`The app says: ${told.said}`);
+        if (told.said !== undefined)
+          setSaid(`localhost:${String(port)} says: ${told.said}`);
         if (told.asks !== undefined) setAsks(told.asks);
         if (told.types !== undefined) setTypes(told.types);
         if (told.copied !== undefined) copying.current?.(told.copied);
         if (told.late !== undefined) {
-          // What's typed next would go in without what was refused, so the keyboard is given back, and nothing is
-          // taken there until they press or type again.
-          refused.current = told.late;
-          keys.current?.blur();
+          // The keyboard stays where it is: given back in the middle of a word, the rest would go to this page.
+          doing.current.late(told.late);
+          setStopped(true);
           setSaid(
-            "The connection was slow, and the last thing you did there wasn't done. Look at the app, then go on.",
+            `The connection was slow, and ${LATE[told.what ?? ""] ?? "the last thing you did there wasn't done"}. Look at the app, then press where you want to go on.`,
           );
         }
         if (told.ended !== undefined) {
@@ -255,24 +295,12 @@ export function AppView({
       };
       ws.onclose = (e) => {
         if (over || sock.current !== ws) return;
-        sock.current = null;
-        window.clearTimeout(silent);
-        clock.current.forget();
-        refused.current = undefined;
-        keys.current?.blur();
+        lost();
         const shut = shutFor(e);
-        if (shut !== undefined) {
-          over = true;
-          setState({ is: "ended", why: shut, again: false });
-          return;
-        }
-        setState({ is: "lost" });
-        again = window.setTimeout(
-          () => {
-            if (seen()) connect();
-          },
-          Math.min(AGAIN_MS, 1000 * 2 ** tries++),
-        );
+        if (shut === undefined) return;
+        over = true;
+        window.clearTimeout(again);
+        setState({ is: "ended", why: shut, again: false });
       };
     };
     const looked = (): void => {
@@ -331,7 +359,7 @@ export function AppView({
       send({ bye: true });
       const ws = sock.current;
       sock.current = null;
-      clock.current.forget();
+      doing.current.dropped();
       ws?.close();
     };
   }, [whose, port, pressed, reach === "stopped" || reach === "offline"]);
@@ -364,7 +392,7 @@ export function AppView({
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (moved !== undefined) send({ mouse: moved });
-        if (wheel !== undefined) does({ wheel });
+        if (wheel !== undefined) does({ wheel }, "scrolls");
         moved = undefined;
         wheel = undefined;
       });
@@ -410,7 +438,7 @@ export function AppView({
       }
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
-      keys.current?.focus({ preventScroll: true });
+      goesOn();
       press(e, "down");
     };
     const move = (e: PointerEvent): void => {
@@ -439,6 +467,8 @@ export function AppView({
         return;
       }
       if (finger?.far === false) {
+        doing.current.goesOn();
+        setStopped(false);
         press(e, "down");
         press(e, "up");
       }
@@ -468,7 +498,7 @@ export function AppView({
       el.removeEventListener("wheel", wheeled);
       el.removeEventListener("contextmenu", menu);
     };
-  }, [does, send]);
+  }, [does, goesOn, send]);
 
   /** The keys down in the app, let go of when the keyboard leaves it. */
   const held = useRef(new Map<string, object>());
@@ -489,7 +519,7 @@ export function AppView({
       .catch(() => setSaid("Your browser didn't let that be copied."));
   };
   const written = (el: HTMLTextAreaElement): void => {
-    if (el.value !== "") does({ text: el.value });
+    if (el.value !== "") does({ text: el.value }, "types");
     el.value = "";
   };
 
@@ -500,6 +530,7 @@ export function AppView({
       aria-label={`${name}, on port ${String(port)}`}
       data-width={width}
       data-is={state.is}
+      data-stopped={stopped ? "" : undefined}
       onKeyDown={(e) => {
         // What's pressed here is the app's, and none of the workspace's own keys.
         if (e.target === keys.current) e.stopPropagation();
@@ -532,14 +563,18 @@ export function AppView({
             const to = where.startsWith("/") ? where : `/${where}`;
             setWhere(to);
             does({ go: to });
-            keys.current?.focus({ preventScroll: true });
+            goesOn();
           }}
         >
           <label className="sr-only" htmlFor={id}>
             Where in the app
           </label>
           <span aria-hidden="true">
-            {where.startsWith("/") ? `:${String(port)}` : ""}
+            {where.startsWith("/") && (
+              <>
+                <span className="ws-appv-host">localhost</span>:{port}
+              </>
+            )}
           </span>
           <input
             id={id}
@@ -601,11 +636,12 @@ export function AppView({
               return;
             }
             if (key === "copy" || key === "cut") {
+              if (doing.current.stopped) return;
               copy();
-              if (key === "cut") does({ key: CUT });
+              if (key === "cut") does({ key: CUT }, "types");
               return;
             }
-            if (does({ key })) held.current.set(e.code, key);
+            if (does({ key }, "types")) held.current.set(e.code, key);
           }}
           onKeyUp={(e) => {
             const was = held.current.get(e.code);
@@ -661,7 +697,7 @@ export function AppView({
           <form
             className="ws-appv-asks"
             role="alertdialog"
-            aria-label="The app asks"
+            aria-label={`localhost:${String(port)} asks`}
             onSubmit={(e) => {
               e.preventDefault();
               const words = new FormData(e.currentTarget).get("words");
@@ -674,6 +710,8 @@ export function AppView({
               setAsks(undefined);
             }}
           >
+            {/* As a browser does: its words aren't githost's. */}
+            <p className="ws-appv-asker">localhost:{port} asks</p>
             <p>{asks.words}</p>
             {asks.kind === "prompt" && (
               <input
@@ -725,9 +763,10 @@ export function AppView({
             type="button"
             className="btn btn-sm ws-appv-type"
             data-now={types ? "" : undefined}
-            onClick={() => keys.current?.focus({ preventScroll: true })}
+            onClick={goesOn}
           >
-            Type in it
+            <span>Show the keyboard</span>
+            <span>Type in the app</span>
           </button>
         )}
         <span className="ws-appv-out">

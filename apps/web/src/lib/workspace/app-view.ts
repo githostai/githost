@@ -1,5 +1,5 @@
 // What a person does on an app's picture, as githostd's view takes it (crates/githostd/src/app_view.rs says each
-// message): keys, and when a thing was done by the machine's clock. The picture itself is islands/workspace/AppView.tsx.
+// message): keys, when a thing was done, and what isn't sent. The picture itself is islands/workspace/AppView.tsx.
 
 /** What the view says, one or more of these at a time. */
 export interface FromView {
@@ -16,6 +16,8 @@ export interface FromView {
   };
   readonly now?: number;
   readonly late?: number;
+  /** With `late`: `press`, `typed` or `scroll`, or empty for anything else. */
+  readonly what?: string;
   readonly types?: boolean;
   readonly copied?: string;
   readonly ended?: string;
@@ -102,26 +104,76 @@ export function keyFor(
   };
 }
 
-/**
- * The machine's clock as this page can tell it: what it said, and how long ago by this page's own count. The two clocks
- * are never compared. Behind a picture on a slow line what it says arrives old, which only ever makes this one slow, so
- * the furthest ahead is the best there has been. Undefined until it has said, when nothing can be done yet.
- */
-export class MachineClock {
-  #ahead: number | undefined;
+/** Scrolling this long after the last is a new scroll, not the last one coasting. */
+const STILL_MS = 200;
 
+/**
+ * What a person does in the app, on its way to the machine.
+ *
+ * Each thing says when, by the machine's clock as this page can tell it: what the machine said, and how long ago by
+ * this page's own count. The two clocks are never compared. Behind a picture on a slow line the machine's word arrives
+ * old, which only ever makes this slow, so the furthest ahead is the best there has been.
+ *
+ * What comes late isn't done, and what's typed next would go in without it. So from then on nothing typed is sent,
+ * until the person presses in the app or asks to type in it: they've looked at it then.
+ */
+export class Doing {
+  #ahead: number | undefined;
+  #refused: number | undefined;
+  #stopped = false;
+  #scrolled = -Infinity;
+
+  /** The machine's clock says `now`; `here` is this page's own count. */
   heard(now: number, here: number): void {
     this.#ahead = Math.max(this.#ahead ?? -Infinity, now - here);
   }
 
-  at(here: number): number | undefined {
-    return this.#ahead === undefined
-      ? undefined
-      : Math.round(this.#ahead + here);
+  /** The machine refused something as late, its `late`th refusal. */
+  late(refusal: number): void {
+    this.#refused = refusal;
+    this.#stopped = true;
   }
 
-  forget(): void {
+  /** The connection is gone, and with it any word on whether the last of what was typed went in. */
+  dropped(): void {
     this.#ahead = undefined;
+    this.#refused = undefined;
+    this.#stopped = true;
+  }
+
+  /** The person presses in the app, or asks to type in it. */
+  goesOn(): void {
+    this.#stopped = false;
+  }
+
+  /** Whether what's typed goes nowhere for now. */
+  get stopped(): boolean {
+    return this.#stopped;
+  }
+
+  /** What to send for something the person did. Nothing until the machine has said its time. */
+  does(what: object, here: number): readonly object[] {
+    if (this.#ahead === undefined) return [];
+    const done = { ...what, at: Math.round(this.#ahead + here) };
+    if (this.#refused === undefined) return [done];
+    const heard = this.#refused;
+    this.#refused = undefined;
+    return [{ heard }, done];
+  }
+
+  /** The same, for a key or words. */
+  types(what: object, here: number): readonly object[] {
+    return this.#stopped ? [] : this.does(what, here);
+  }
+
+  /**
+   * The same, for scrolling. A trackpad goes on for about a second after the fingers lift, so after a refusal it
+   * counts as something they did only once it has been still.
+   */
+  scrolls(what: object, here: number): readonly object[] {
+    const coasts = here - this.#scrolled < STILL_MS;
+    this.#scrolled = here;
+    return coasts && this.#refused !== undefined ? [] : this.does(what, here);
   }
 }
 

@@ -1301,7 +1301,7 @@
 .ws-appv[data-is="odd"] canvas {
   visibility: hidden;
 }
-.ws-appv-stage:has(> .ws-appv-keys:focus)::after {
+.ws-appv:not([data-stopped]) .ws-appv-stage:has(> .ws-appv-keys:focus)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1363,6 +1363,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ws-appv-asks .ws-appv-asker {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
 .ws-appv-asks input {
   min-height: var(--control-md);
   padding: 0 var(--space-inline);
@@ -1417,12 +1422,31 @@
 }
 /* How to have the keyboard back, while the app has it. */
 .ws-appv:not(:has(.ws-appv-keys:focus)) .ws-appv-out,
-.ws-appv:has(.ws-appv-keys:focus) .ws-appv-type {
+.ws-appv[data-stopped] .ws-appv-out,
+.ws-appv:not([data-stopped]):has(.ws-appv-keys:focus) .ws-appv-type {
   display: none;
 }
+/* A finger brings up the keyboard with it. With a mouse a press on the app does that, so it's only for who tabs here. */
+.ws-appv-type > :first-child {
+  display: none;
+}
+.ws-appv-type:not(:focus-visible) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
 @media (hover: none) {
-  .ws-appv .ws-appv-out {
+  .ws-appv .ws-appv-out,
+  .ws-appv-type > :last-child {
     display: none;
+  }
+  .ws-appv-type > :first-child {
+    display: inline;
+  }
+  .ws-appv-type:not(:focus-visible) {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 .ws-appv-type[data-now] {
@@ -1446,6 +1470,9 @@
   .ws-appv-h .mc-ico {
     width: 2.75rem;
     height: 2.75rem;
+  }
+  .ws-appv-host {
+    display: none;
   }
   /* It's that wide already. */
   .ws-appv-h .ws-appv-phone {

@@ -21,9 +21,10 @@
 //!   this image has no Chrome, `githosts`, the port is githost's own, `elsewhere`, newer views took its place, or
 //!   `failed`.
 //!   `{"now":ms}`, this machine's clock, now and then, which the page answers
-//!   `{"here":true}`: a WebSocket's own ping is answered on the way and says nothing of the page. `{"late":n,"now":ms}`,
+//!   `{"here":true}`: a WebSocket's own ping is answered on the way and says nothing of the page. `{"late":n,"what":kind,"now":ms}`,
 //!   what the person did came too late and wasn't
-//!   done, nor is anything after it until the page says `{"heard":n}`; `{"types":bool}`, after a press, whether
+//!   done, nor is anything after it until the page says `{"heard":n}` (`kind` is `press`, `typed`, `scroll`, or empty for
+//!   the rest); `{"types":bool}`, after a press, whether
 //!   what's typed goes into something; `{"copied":words}`;
 //!   `{"odd":true}`, something takes the port's connections, but no page comes of it; `{"kept":name}`, a download, which
 //!   isn't made.
@@ -460,22 +461,22 @@ impl View {
     }
 
     /// Whether what a person did `at` is done: not while there's no app yet, nor when it's late.
-    fn may(&mut self, out: &mut Out, at: Option<u64>) -> bool {
+    fn may(&mut self, out: &mut Out, what: &str, at: Option<u64>, now: u64) -> bool {
         if self.tab.is_none() {
             return false;
         }
-        let now = clock();
         if self.refusing.is_none() && at.is_none_or(|at| now.saturating_sub(at) > FRESH_MS) {
             self.refusals += 1;
             self.refusing = Some(self.refusals);
-            out.page
-                .push(told(&json!({ "late": self.refusals, "now": now })));
+            out.page.push(told(
+                &json!({ "late": self.refusals, "what": what, "now": now }),
+            ));
         }
         self.refusing.is_none()
     }
 
     /// What the page said. The answer's second half: whether a person did something.
-    fn page_says(&mut self, text: &str) -> (Out, bool) {
+    fn page_says(&mut self, text: &str, now: u64) -> (Out, bool) {
         let mut out = Out::default();
         // Nothing can be asked of a tab that isn't there yet, except how it's to be.
         let act = match read(text) {
@@ -498,7 +499,7 @@ impl View {
                 false
             }
             Some(Does::Go(path, at)) => {
-                let may = self.may(&mut out, at);
+                let may = self.may(&mut out, "", at, now);
                 if may {
                     self.tries = 0;
                     self.open(&mut out, &path);
@@ -527,7 +528,7 @@ impl View {
                 false
             }
             Some(Does::Copy(at)) => {
-                let may = self.may(&mut out, at);
+                let may = self.may(&mut out, "", at, now);
                 if may {
                     self.ask(&mut out, COPY, SELECTED);
                 }
@@ -540,7 +541,7 @@ impl View {
                 false
             }
             Some(Does::Act(method, params, at)) => {
-                let may = self.may(&mut out, at);
+                let may = self.may(&mut out, kind(method, &params), at, now);
                 if may {
                     if method == "Page.handleJavaScriptDialog" {
                         self.asking = None;
@@ -920,7 +921,7 @@ async fn look(
             },
             said = heard(page) => match said {
                 Some(t) => {
-                    let (out, act) = view.page_says(&t);
+                    let (out, act) = view.page_says(&t, clock());
                     if act {
                         door.note(Use::Act);
                     }
@@ -967,9 +968,25 @@ async fn look(
     }
 }
 
+/// What a person would call it, for saying that it wasn't done.
+fn kind(method: &str, params: &Value) -> &'static str {
+    match method {
+        "Input.dispatchKeyEvent" | "Input.insertText" => "typed",
+        "Input.dispatchMouseEvent" if params["type"] == "mouseWheel" => "scroll",
+        "Input.dispatchMouseEvent" => "press",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl View {
+        fn hears(&mut self, text: &str) -> (Out, bool) {
+            self.page_says(text, clock())
+        }
+    }
 
     fn view() -> View {
         let mut v = View::new(Asked {
@@ -1037,11 +1054,11 @@ mod tests {
         let mut v = view();
         let picture = r#"{"method":"Page.screencastFrame","params":{"data":"/9j/","sessionId":7}}"#;
         assert_eq!(v.chrome_says(picture).unwrap().page.len(), 1);
-        let (out, act) = v.page_says(r#"{"drawn":true}"#);
+        let (out, act) = v.hears(r#"{"drawn":true}"#);
         assert!(!act);
         assert_eq!(out.chrome[0]["params"]["sessionId"], 7);
         // Nothing is left to say was drawn.
-        assert!(v.page_says(r#"{"drawn":true}"#).0.chrome.is_empty());
+        assert!(v.hears(r#"{"drawn":true}"#).0.chrome.is_empty());
         for quiet in [
             r#"{"size":[390,700,2]}"#,
             r#"{"show":false}"#,
@@ -1051,18 +1068,18 @@ mod tests {
             r#"{"nonsense":1}"#,
             "not json",
         ] {
-            assert!(!v.page_says(quiet).1, "{quiet}");
+            assert!(!v.hears(quiet).1, "{quiet}");
         }
-        assert!(v.page_says(&key("a", 0)).1);
+        assert!(v.hears(&key("a", 0)).1);
         let go = json!({ "go": "/two", "at": clock() });
-        assert!(v.page_says(&go.to_string()).1);
+        assert!(v.hears(&go.to_string()).1);
     }
 
     #[test]
     fn a_press_lands_where_the_person_saw_it() {
         let mut v = view();
         let press = json!({ "mouse": { "do": "down", "x": 10, "y": 20.5, "button": "left", "clicks": 1 }, "at": clock() });
-        let (out, _) = v.page_says(&press.to_string());
+        let (out, _) = v.hears(&press.to_string());
         assert_eq!(out.chrome[0]["params"]["x"], 20.0);
         assert_eq!(out.chrome[0]["params"]["y"], 41.0);
         assert_eq!(out.chrome[0]["sessionId"], "S");
@@ -1072,31 +1089,32 @@ mod tests {
     fn whats_late_isnt_done_nor_anything_after_it_until_the_page_has_heard() {
         let mut v = view();
         assert_eq!(
-            methods(&v.page_says(&key("a", 0)).0),
+            methods(&v.hears(&key("a", 0)).0),
             ["Input.dispatchKeyEvent"]
         );
-        let (out, act) = v.page_says(&key("b", FRESH_MS + 1000));
+        let (out, act) = v.hears(&key("b", FRESH_MS + 1000));
         assert!(out.chrome.is_empty() && !act);
         assert_eq!(said(&out)[0]["late"], 1);
+        assert_eq!(said(&out)[0]["what"], "typed");
         // Fresh again, but typed before the page heard: it would go in without what was before it.
-        let (out, act) = v.page_says(&key("c", 0));
+        let (out, act) = v.hears(&key("c", 0));
         assert!(out.chrome.is_empty() && said(&out).is_empty() && !act);
         // A button held down is let go all the same.
         let up = r#"{"mouse":{"do":"up","x":1,"y":1,"button":"left"}}"#;
         assert_eq!(
-            methods(&v.page_says(up).0),
+            methods(&v.hears(up).0),
             ["Input.dispatchMouseEvent", "Runtime.evaluate"]
         );
         // Only that refusal's own answer ends it.
-        v.page_says(r#"{"heard":0}"#);
-        assert!(v.page_says(&key("d", 0)).0.chrome.is_empty());
-        v.page_says(r#"{"heard":1}"#);
+        v.hears(r#"{"heard":0}"#);
+        assert!(v.hears(&key("d", 0)).0.chrome.is_empty());
+        v.hears(r#"{"heard":1}"#);
         assert_eq!(
-            methods(&v.page_says(&key("e", 0)).0),
+            methods(&v.hears(&key("e", 0)).0),
             ["Input.dispatchKeyEvent"]
         );
         // One that doesn't say when is late too.
-        assert_eq!(said(&v.page_says(r#"{"go":"/x"}"#).0)[0]["late"], 2);
+        assert_eq!(said(&v.hears(r#"{"go":"/x"}"#).0)[0]["late"], 2);
     }
 
     #[test]
@@ -1114,7 +1132,7 @@ mod tests {
         assert!(out.chrome.is_empty());
         assert_eq!(said(&out)[0]["asks"]["kind"], "confirm");
         let yes = json!({ "answer": { "yes": true }, "at": clock() }).to_string();
-        assert_eq!(v.page_says(&yes).0.chrome[0]["params"]["accept"], true);
+        assert_eq!(v.hears(&yes).0.chrome[0]["params"]["accept"], true);
     }
 
     #[test]
@@ -1140,13 +1158,13 @@ mod tests {
     #[test]
     fn whats_done_before_the_app_is_there_is_nothing_and_blocks_nothing() {
         let mut v = View::new(view().asked);
-        let (out, act) = v.page_says(r#"{"text":"x"}"#);
+        let (out, act) = v.hears(r#"{"text":"x"}"#);
         assert!(!act && out.page.is_empty() && out.chrome.is_empty());
         v.chrome_says(r#"{"id":1,"result":{"targetId":"T"}}"#)
             .unwrap();
         v.chrome_says(r#"{"id":2,"result":{"sessionId":"S"}}"#)
             .unwrap();
-        assert!(v.page_says(&key("a", 0)).1);
+        assert!(v.hears(&key("a", 0)).1);
     }
 
     #[test]
@@ -1156,7 +1174,7 @@ mod tests {
         v.chrome_says(at).unwrap();
         let asks = r#"{"method":"Page.javascriptDialogOpening","params":{"type":"confirm","message":"Sure?"}}"#;
         v.chrome_says(asks).unwrap();
-        v.page_says(&key("late", FRESH_MS + 1000));
+        v.hears(&key("late", FRESH_MS + 1000));
         assert!(!methods(&v.left()).contains(&"Page.startScreencast"));
         let mut asked = v.asked.clone();
         asked.path = "/".into();
@@ -1165,7 +1183,7 @@ mod tests {
         assert_eq!(said(&out)[1]["asks"]["words"], "Sure?");
         assert!(methods(&out).contains(&"Page.startScreencast"));
         assert!(!methods(&out).contains(&"Page.navigate"));
-        assert!(v.page_says(&key("a", 0)).1);
+        assert!(v.hears(&key("a", 0)).1);
     }
 
     #[test]
@@ -1217,5 +1235,89 @@ mod tests {
         ));
         let (_fourth, _) = enter(page("fourth").0).unwrap();
         assert_eq!(names(), ["third", "fourth"]);
+    }
+
+    /// Somebody types over a line that stalls and comes back, in thousands of orders. Whatever happens, what goes in
+    /// of each stretch typed is its beginning, with nothing missing from the middle, and nothing goes in long after.
+    #[test]
+    fn over_any_line_what_goes_in_has_no_hole_and_isnt_old() {
+        let mut refusals = 0;
+        for seed in 1..=3000u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut random = |below: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % below
+            };
+            let mut v = view();
+            let mut now = 1_000_000u64;
+            // Each way a line, first in, first out: when each thing on it arrives.
+            let mut up = VecDeque::<(u64, String)>::new();
+            let mut down = VecDeque::<(u64, Value)>::new();
+            // The page: how far ahead of its own count the machine's clock is, at best; what was refused; and the
+            // stretch being typed, which ends each time the keyboard is given back.
+            let (mut ahead, mut refused) = (None::<i64>, None::<u64>);
+            let (mut stretch, mut next) = (0u64, 0u64);
+            let mut taken: Vec<Vec<u64>> = vec![Vec::new()];
+            down.push_back((now, json!({ "now": now })));
+            for _ in 0..200 {
+                now += random(400);
+                let slow = if random(12) == 0 {
+                    random(9_000)
+                } else {
+                    random(300)
+                };
+                if random(10) == 0 {
+                    let due = down.back().map_or(0, |d| d.0).max(now + slow);
+                    down.push_back((due, json!({ "now": now })));
+                }
+                while down.front().is_some_and(|d| d.0 <= now) {
+                    let told = down.pop_front().unwrap().1;
+                    if let Some(said) = told["now"].as_i64() {
+                        // The page counts from a zero of its own.
+                        let here = now as i64 - 777;
+                        ahead = Some(ahead.unwrap_or(i64::MIN).max(said - here));
+                    }
+                    if let Some(late) = told["late"].as_u64() {
+                        refused = Some(late);
+                        (stretch, next) = (stretch + 1, 0);
+                        taken.push(Vec::new());
+                    }
+                }
+                if let Some(ahead) = ahead {
+                    let due = up.back().map_or(0, |u: &(u64, String)| u.0).max(now + slow);
+                    if let Some(late) = refused.take() {
+                        up.push_back((due, json!({ "heard": late }).to_string()));
+                    }
+                    let at = now as i64 - 777 + ahead;
+                    let typed = json!({ "text": format!("{stretch} {next} {now}"), "at": at });
+                    up.push_back((due, typed.to_string()));
+                    next += 1;
+                }
+                while up.front().is_some_and(|u| u.0 <= now) {
+                    let (out, _) = v.page_says(&up.pop_front().unwrap().1, now);
+                    for call in &out.chrome {
+                        let words = call["params"]["text"].as_str().unwrap();
+                        let n: Vec<u64> = words.split(' ').map(|n| n.parse().unwrap()).collect();
+                        taken[n[0] as usize].push(n[1]);
+                        // A time told late makes the page's clock slow, so it refuses sooner, never later.
+                        assert!(now - n[2] <= FRESH_MS, "seed {seed}: {} ms old", now - n[2]);
+                    }
+                    for told in said(&out) {
+                        refusals += 1;
+                        let due = down.back().map_or(0, |d| d.0).max(now + slow);
+                        down.push_back((due, told));
+                    }
+                }
+            }
+            for stretch in &taken {
+                assert!(
+                    stretch.iter().copied().eq(0..stretch.len() as u64),
+                    "seed {seed}: {stretch:?}"
+                );
+            }
+        }
+        assert!(refusals > 1000, "{refusals}");
     }
 }
