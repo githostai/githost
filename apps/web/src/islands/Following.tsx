@@ -3,6 +3,7 @@
 // happen, and the agent is given nothing to do for it: the machine tells the page (lib/workspace/follow.ts), and
 // lib/workspace/pace.ts says when each thing shows. The connection is open only while the page is seen.
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -16,6 +17,7 @@ import { sessionPath, sessionsPath } from "../lib/format";
 import {
   type AgentDoing,
   type AskedHere,
+  type SaidBefore,
   isPersons,
   machineUrl,
   shutFor,
@@ -32,6 +34,7 @@ import { howHere } from "../lib/workspace/doing";
 import { Pace, type Sight } from "../lib/workspace/pace";
 import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
+import { Ago } from "./Ago.tsx";
 import { WriteToIt } from "./workspace/WriteToIt.tsx";
 import type { AgentRun } from "./MachineShell.tsx";
 import { Looked } from "./workspace/Looked.tsx";
@@ -114,6 +117,7 @@ export function useFollowing({
   restarted,
   about,
   question,
+  before,
   onTold,
   short,
   to,
@@ -134,6 +138,8 @@ export function useFollowing({
   about: AgentDoing | null | undefined;
   /** What it asked its person and they haven't answered, as githost has it. */
   question: AskedHere | undefined;
+  /** What the two last said before the page was opened. */
+  before: SaidBefore | undefined;
   /** Something was written to it from here. */
   onTold: () => void;
   short: string;
@@ -535,6 +541,7 @@ export function useFollowing({
                 : undefined
           }
           question={question}
+          before={before}
           onTold={onTold}
           proposed={proposed}
           open={talk}
@@ -694,6 +701,7 @@ function WordsSaid({
   state,
   later,
   question,
+  before,
   onTold,
   proposed,
   open,
@@ -711,6 +719,7 @@ function WordsSaid({
   /** What keeps it from reading a message now, and when it will. */
   later: string | undefined;
   question: AskedHere | undefined;
+  before: SaidBefore | undefined;
   onTold: () => void;
   /** Words for the box, put there from elsewhere on the page. */
   proposed: { readonly text: string } | undefined;
@@ -721,11 +730,37 @@ function WordsSaid({
   const list = useRef<HTMLOListElement>(null);
   /** Sent from here and not yet heard: one asleep hears it once it's up, and it's shown as said then. */
   const [sent, setSent] = useState<
-    readonly { readonly text: string; readonly words: string }[]
+    readonly {
+      readonly text: string;
+      readonly words: string;
+      /** The last thing said when it went, by its id: it stays under that, and what's said later goes under it. */
+      readonly after: string | undefined;
+    }[]
   >([]);
   const waiting = sent.filter(
     (m) =>
       !said.some((w) => w.by !== "agent" && w.text.trim() === m.text.trim()),
+  );
+  const sentAfter = (id: string | undefined): ReactNode =>
+    waiting.flatMap((m, i) =>
+      // Its words are kept to the newest: under one that's gone, it was written before all that's left.
+      (said.some((w) => w.id === m.after) ? m.after : undefined) === id
+        ? [
+            <li key={`sent-${String(i)}`} className="fw-to">
+              <p className="fw-t">{m.text.trim()}</p>
+              <p className="fw-who" role="status">
+                {m.words}
+              </p>
+            </li>,
+          ]
+        : [],
+    );
+  /** The machine tells the last of it again as the page opens, and what it asked has a place of its own. */
+  const earlier = (before?.said ?? []).filter(
+    (b) =>
+      ![...said.map((w) => w.text), question?.text ?? ""].some(
+        (text) => text !== "" && text.trim().startsWith(b.text.trim()),
+      ),
   );
   /** The reader is at its newest words, so what makes the list longer keeps them in view. */
   const atEnd = useRef(true);
@@ -757,47 +792,75 @@ function WordsSaid({
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {said.map((w) => (
-          <li key={w.id} className={w.by === "agent" ? "fw-its" : "fw-to"}>
+        {before !== undefined && (
+          <li className="fw-who">
+            <a className="link" href={before.all}>
+              All your messages with {short}
+            </a>
+          </li>
+        )}
+        {earlier.map((b) => (
+          <li key={b.id} className={b.by === "agent" ? "fw-its" : "fw-to"}>
             <p className="fw-who">
-              {w.by === "agent" ? short : `Written to ${short}`}
+              {b.by === "agent" ? short : `You wrote to ${short}`}
+              {b.at !== null && (
+                <>
+                  , <Ago at={b.at} />
+                </>
+              )}
             </p>
-            {to !== undefined && w.session !== undefined && (
-              <Looked
-                agent={to}
-                session={w.session}
-                pictures={w.pictures}
-                onShown={grew}
-              />
+            {b.by === "agent" ? (
+              <Its text={b.text} />
+            ) : (
+              <p className="fw-t">{b.text.trim()}</p>
             )}
-            {to !== undefined && w.untold && (
+            {b.rest !== null && (
               <p className="fw-who">
-                It looked at a picture.{" "}
-                <a
-                  href={
-                    as === undefined ? sessionsPath(to) : sessionPath(to, as)
-                  }
-                >
-                  See it in its session
+                <a className="link" href={b.rest}>
+                  Read the rest in its session
                 </a>
               </p>
             )}
-            {w.by === "agent" ? (
-              <Its text={w.text} />
-            ) : (
-              <p className="fw-t">{w.text.trim()}</p>
-            )}
           </li>
         ))}
-        {waiting.map((m, i) => (
-          <li key={`sent-${String(i)}`} className="fw-to">
-            <p className="fw-t">{m.text.trim()}</p>
-            <p className="fw-who" role="status">
-              {m.words}
-            </p>
-          </li>
+        {sentAfter(undefined)}
+        {said.map((w) => (
+          <Fragment key={w.id}>
+            <li className={w.by === "agent" ? "fw-its" : "fw-to"}>
+              <p className="fw-who">
+                {w.by === "agent" ? short : `Written to ${short}`}
+              </p>
+              {to !== undefined && w.session !== undefined && (
+                <Looked
+                  agent={to}
+                  session={w.session}
+                  pictures={w.pictures}
+                  onShown={grew}
+                />
+              )}
+              {to !== undefined && w.untold && (
+                <p className="fw-who">
+                  It looked at a picture.{" "}
+                  <a
+                    href={
+                      as === undefined ? sessionsPath(to) : sessionPath(to, as)
+                    }
+                  >
+                    See it in its session
+                  </a>
+                </p>
+              )}
+              {w.by === "agent" ? (
+                <Its text={w.text} />
+              ) : (
+                <p className="fw-t">{w.text.trim()}</p>
+              )}
+            </li>
+            {sentAfter(w.id)}
+          </Fragment>
         ))}
         {said.length === 0 &&
+          before === undefined &&
           waiting.length === 0 &&
           question === undefined && (
             <li className="fw-who">
@@ -827,7 +890,7 @@ function WordsSaid({
           later={later}
           proposed={proposed}
           onSent={(text, words) => {
-            setSent((had) => [...had, { text, words }]);
+            setSent((had) => [...had, { text, words, after: said.at(-1)?.id }]);
             onTold();
           }}
         />

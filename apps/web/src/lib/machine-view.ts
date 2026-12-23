@@ -371,6 +371,21 @@ export interface AskedHere {
 }
 
 /** An agent at work in a person's own codespace, as its page shows it. */
+/** What a person and an agent last said to each other, before the page was opened. */
+export interface SaidBefore {
+  /** Where all of their messages are. */
+  readonly all: string;
+  /** Oldest first. */
+  readonly said: readonly {
+    readonly id: string;
+    readonly by: "you" | "agent";
+    readonly text: string;
+    readonly at: number | null;
+    /** Where the rest of it is, for one that's cut short. */
+    readonly rest: string | null;
+  }[];
+}
+
 export interface AgentThere {
   readonly session: string;
   readonly login: string;

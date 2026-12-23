@@ -54,6 +54,7 @@ import {
   refusalOf,
   splitPath,
   type Whose,
+  type SaidBefore,
 } from "../lib/machine-view";
 import { stillLittle } from "../lib/memory-words";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
@@ -108,6 +109,8 @@ interface Props {
   unsaved?: MachineUnsaved | null | undefined;
   /** Who's at work in one's own codespace, on its page and in each one's place there. */
   agents?: readonly AgentThere[] | undefined;
+  /** In an agent's place there: what its person and it last said to each other. */
+  before?: SaidBefore | undefined;
   /** In an agent's place in a codespace of one's own (`whose.as`): what the codespace is called. */
   codespaceName?: string | undefined;
   /** In the folder an agent left there (`isLeft`): what's known of it. */
@@ -1397,6 +1400,7 @@ function Open({
   unsaved = null,
   agents = [],
   codespaceName,
+  before,
   limitedAt: limitedAtFirst,
   computer: arrivedOn,
   left,
@@ -1476,6 +1480,7 @@ function Open({
     trouble: trouble !== null || up.kind === "offline",
     about: itself?.doing,
     question: itself?.question ?? undefined,
+    before,
     onTold: here.look,
     mark: (
       <span
@@ -1798,6 +1803,11 @@ function Open({
                         : "Show me the app.",
                     ),
                 }
+          }
+          askToPush={
+            (whose.agent ?? itself?.login) === undefined
+              ? undefined
+              : { short, ask: following.propose }
           }
           asking={following.asking}
           onSession={setAtSession}
