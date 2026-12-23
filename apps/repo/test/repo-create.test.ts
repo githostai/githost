@@ -113,6 +113,7 @@ function fakeTenant(): FakeTenant {
       approvers: () => Promise.resolve([]),
       owns: async () => false,
       madeBy: () => Promise.resolve(null),
+      hasMember: async () => false,
       issueTypes: async () => [],
     },
   };
