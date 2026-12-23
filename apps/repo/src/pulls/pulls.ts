@@ -260,8 +260,8 @@ interface PullStored extends PullDef, Repo.Versioned {
   readonly issue: Issues.Val;
   /** Null for a head in this repository. */
   readonly headCopy: PullHeadCopy | null;
-  /** Null while its commits are here. Without them it has no diff and can't be reopened. */
-  readonly commitsGone: PullCommitsGone | null;
+  /** Only where its commits aren't here: it has no diff then, and can't be reopened. */
+  readonly commitsGone?: PullCommitsGone | undefined;
   readonly maintainerCanModify: boolean;
   /** A merged pull is closed too (its issue part's state). */
   readonly merged: PullMerged | null;

@@ -1004,6 +1004,9 @@ describe("copying a GitHub repository's pull requests", () => {
       for (const number of [1, 2])
         expect(PullsSql.letGoWhy(context.sql, number)).toBe("copied");
       expect(pullAt(context, 4)).toBeUndefined();
+      // Said only where they're gone: an object on older code says nothing, and its pull requests are whole.
+      expect(pullAt(context, 1)?.commitsGone).toBe("copied");
+      expect(pullAt(context, 3)).not.toHaveProperty("commitsGone");
     });
   });
 
@@ -1054,7 +1057,7 @@ describe("copying a GitHub repository's pull requests", () => {
       moved(context, "main", oid(900), ms(3));
       await copied(context);
       expect(pullAt(context, 3)).toBeUndefined();
-      expect(viewOf(context).elsewhere.map((x) => x.number)).toEqual([3, 4]);
+      expect(viewOf(context).elsewhere?.map((x) => x.number)).toEqual([3, 4]);
     });
   });
 

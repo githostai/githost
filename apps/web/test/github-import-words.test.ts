@@ -45,6 +45,8 @@ void test("says how many more are open on GitHub than it names", () => {
     2,
   );
   assert.equal(moreElsewhere({ missed: {}, elsewhere: [] }), 0);
+  // From an object that doesn't copy pull requests yet.
+  assert.equal(moreElsewhere({ missed: { "pull-requests": 3 } }), 0);
 });
 
 void test("says what a stopped copy hadn't read yet", () => {

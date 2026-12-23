@@ -679,7 +679,7 @@ function fromPullRow(
             ...(row.headKeptAt === null ? {} : { missing: null }),
           },
     base: { ref: row.baseRef, oid: row.baseOid, repoId },
-    commitsGone: row.commitsGone,
+    ...(row.commitsGone === null ? {} : { commitsGone: row.commitsGone }),
     draft: row.draft !== 0,
     maintainerCanModify: row.maintainersAct !== null,
     issue,

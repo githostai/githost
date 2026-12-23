@@ -71,12 +71,15 @@ interface GithubImportView {
   readonly stopped: GithubImportStopped | null;
   readonly came: GithubImportCounts<List>;
   readonly missed: GithubImportCounts<GithubImportMissed>;
-  /** Whether its pull requests were read; false for a copy that can go on for them. */
-  readonly pulls: boolean;
+  /**
+   * Whether its pull requests were read; false for a copy that can go on for them. This and the two below are
+   * missing from what a repository's object answers until it has the code that copies them.
+   */
+  readonly pulls?: boolean | undefined;
   /** How many pull requests' reviews were read, of those that came. */
-  readonly reviewed: number;
+  readonly reviewed?: number | undefined;
   /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */
-  readonly elsewhere: readonly GithubImportElsewhere[];
+  readonly elsewhere?: readonly GithubImportElsewhere[] | undefined;
 }
 
 interface GithubImportElsewhere {

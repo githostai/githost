@@ -55,7 +55,8 @@ const came = copied === undefined ? [] : cameWords(copied.came);
 const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 // A copy made before pull requests came can go on for them.
-const lacksPulls = copied?.state === "done" && !copied.pulls;
+const lacksPulls = copied?.state === "done" && copied.pulls !== true;
+const elsewhere = copied?.elsewhere ?? [];
 const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacksPulls);
 const more = copied === undefined ? 0 : moreElsewhere(copied);
 const title = copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
@@ -111,12 +112,12 @@ const has = (found.view.openIssues ?? 0) > 0;
                 </dl>
               </section>
             )}
-            {copied.elsewhere.length > 0 && (
+            {elsewhere.length > 0 && (
               <section aria-labelledby="gi-open">
                 <h2 id="gi-open">Still open on GitHub</h2>
                 <p class="gi-p gi-lead sec-sub">Somebody has to finish these there, or push their branches here and open them again.</p>
                 <ul class="set-sheet gi-list gi-open">
-                  {copied.elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
+                  {elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
                   {more > 0 && <li><a href={`${there}/pulls`}>{count(more, "more on GitHub", "more on GitHub")}</a></li>}
                 </ul>
               </section>

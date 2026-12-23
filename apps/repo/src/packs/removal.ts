@@ -102,7 +102,7 @@ type RemovalState =
       readonly letGo: number;
       readonly commentsCleared: number;
       readonly commentsUnchecked: number;
-      readonly commentsCopied: number;
+      readonly commentsCopied?: number | undefined;
     }
   /**
    * Gone from this repository: once reclaim settled, the engine found it in none of its listed packs. Not wiped everywhere: a clone made earlier still has it, and a
@@ -117,7 +117,7 @@ type RemovalState =
       readonly letGo: number;
       readonly commentsCleared: number;
       readonly commentsUnchecked: number;
-      readonly commentsCopied: number;
+      readonly commentsCopied?: number | undefined;
     };
 
 /** POST /refs/kept/removals's body: the commit to remove, by its full id. */

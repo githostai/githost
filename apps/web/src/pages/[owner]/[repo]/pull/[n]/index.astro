@@ -524,11 +524,11 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <div class="stack">
             <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
-            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone == null} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
+            {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>
         </div>}
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}
-        {!me && composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone == null} can={can} />}
+        {!me && composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} />}
       </div>
       <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} assigning={Astro.url.searchParams.get("assign") === "1"} pull>
         {pull.additions != null && pull.deletions != null && (

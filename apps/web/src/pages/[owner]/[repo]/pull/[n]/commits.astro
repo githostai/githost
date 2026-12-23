@@ -52,7 +52,7 @@ const data = await load(Astro, async () => {
   let brought = 0;
   const head = stored.head.oid;
   const changes = await pullChanges(
-    { number: num, open: stored.issue.state === "open" && stored.merged === null, base: stored.base, gone: stored.commitsGone !== null },
+    { number: num, open: stored.issue.state === "open" && stored.merged === null, base: stored.base, gone: stored.commitsGone !== undefined },
     Astro.locals.me !== null,
     (base) => moreWindow(
       (page) =>

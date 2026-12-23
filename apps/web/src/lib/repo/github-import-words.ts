@@ -39,7 +39,7 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
 /** What it's reading now: "Reading comments". GitHub gives one pull request's reviews at a time, so those say how far. */
 export const readingWords = ({
   list,
-  reviewed,
+  reviewed = 0,
   came,
 }: Pick<GithubImport.View, "list" | "reviewed" | "came">): string =>
   list === "reviews"
@@ -49,7 +49,7 @@ export const readingWords = ({
 /** Those still open on GitHub that this copy doesn't name: it keeps the first of them. */
 export const moreElsewhere = ({
   missed,
-  elsewhere,
+  elsewhere = [],
 }: Pick<GithubImport.View, "missed" | "elsewhere">): number =>
   Math.max(0, (missed["open-pull-requests"] ?? 0) - elsewhere.length);
 

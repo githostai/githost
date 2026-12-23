@@ -100,6 +100,7 @@ const status: Record<Removal.State["state"], string> = {
   refused: "Not a commit stored here",
   failed: "Failed",
 };
+const copied = r.state === "gone" ? (r.commentsCopied ?? 0) : 0;
 ---
 <Layout title={`${title} · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
   <Follow on={underWay(r)} now={status[r.state].replace(/…$/, "")}><div data-live-part="removal" data-standing={r.state}>
@@ -198,7 +199,7 @@ const status: Record<Removal.State["state"], string> = {
           {r.letGo > 0 && ` ${heldIt(r.letGo)}`}
           {r.commentsCleared > 0 && ` ${n(r.commentsCleared, "review comment")} lost ${r.commentsCleared === 1 ? "its" : "their"} diff text.`}
           {r.commentsUnchecked > 0 && <> At least {n(r.commentsUnchecked, "review comment")} on commits that couldn't be read {r.commentsUnchecked === 1 ? "keeps its" : "keep their"} diff text: look at them.</>}
-          {r.commentsCopied > 0 && ` ${n(r.commentsCopied, "comment")} copied from GitHub ${r.commentsCopied === 1 ? "still has" : "still have"} diff text, on commits that may never have been here. If what you removed was a secret, look through them too.`}
+          {copied > 0 && ` ${n(copied, "comment")} copied from GitHub ${copied === 1 ? "still has" : "still have"} diff text, on commits that may never have been here. If what you removed was a secret, look through them too.`}
         </Flash>
       </>
     )}
