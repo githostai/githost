@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Older } from "@githost/lib/older";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -1626,14 +1627,16 @@ async function tenantAgentWrites(
   ref: Tenant.Ref,
   among: readonly number[],
 ): Promise<Views.Writes> {
-  return (
+  const writes = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/views/writes" + query({ among: among.join(",") }),
     )
-  ).json<Views.Writes>();
+  ).json<Older<Views.Writes, "only">>();
+  // A home on the release before doesn't say, which chooses nothing.
+  return { ...writes, only: writes.only ?? null };
 }
 
 /** `GET /views/public` (web, for anyone), at the agent's home: the public repositories it last acted in. */
