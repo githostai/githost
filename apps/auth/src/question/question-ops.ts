@@ -387,6 +387,8 @@ async function open(
       session: live.id,
       live: session === null ? body.live : null,
       askedAt: now,
+      firstAskedAt:
+        before === undefined ? null : (before.firstAskedAt ?? before.askedAt),
     });
     wrote(context, now);
     return { moved: false, id, held: true, allowed: false };

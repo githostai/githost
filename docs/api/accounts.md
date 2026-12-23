@@ -484,6 +484,9 @@ answered here. **A yes allows it once, and it runs at once**, so read all of `in
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
 what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
 
+`asked_at` is when it was last asked. A question can be asked again, as when the agent's computer slept for so long that
+githost gave the question up. Then `first_asked_at` is when it was first asked; otherwise it's `null`.
+
 **A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
 of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked
 (`multiSelect`). `replies` has one entry for each, in the same order: `picked`, the options by their place from 0, the

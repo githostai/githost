@@ -509,6 +509,8 @@ describe("an agent's question, answered on githost", () => {
   it("is over, its words gone, when its session sleeps, somebody takes the agent over, or nothing more is heard", async () => {
     await inboxSays("now", "now");
     const slept = await asked();
+    const first = await kept(slept);
+    expect(first).toMatchObject({ firstAskedAt: null });
     await moveTo("asleep");
     expect(await kept(slept)).toMatchObject({ ended: "left", input: null });
     expect(await askingOf("person")).toBeNull();
@@ -522,10 +524,19 @@ describe("an agent's question, answered on githost", () => {
     const again = await asked();
     expect(again).not.toBe(slept);
     expect(await kept(slept)).toBeUndefined();
-    expect(await kept(again)).toMatchObject({ ended: null, input: INPUT });
+    expect(await kept(again)).toMatchObject({
+      ended: null,
+      input: INPUT,
+      firstAskedAt: first?.askedAt,
+    });
+    // However often its computer sleeps, the agent has been held up since the first time.
+    await moveTo("asleep");
+    await moveTo("running");
+    const third = await asked();
+    expect(await kept(third)).toMatchObject({ firstAskedAt: first?.askedAt });
     // Not one that the plugin ended: the same step is the same question.
-    await over(again, "refused_there");
-    expect(await asked()).toBe(again);
+    await over(third, "refused_there");
+    expect(await asked()).toBe(third);
 
     // Taken, and never a word of how it ended: gone in five minutes, and put right if it's heard after all.
     const quiet = await asked({ step: "toolu_2" });
