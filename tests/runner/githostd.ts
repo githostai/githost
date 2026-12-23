@@ -1065,7 +1065,7 @@ async function main(): Promise<void> {
         const goneIn = Math.round((Date.now() - cutAt) / 1000);
         must(
           gone.subject.title ===
-            `${name} went offline: 2 of your agents stopped with it`,
+            `${name} went offline. 2 of your agents go on when it's back`,
           `the line says ${JSON.stringify(gone)}`,
         );
         must(gone.unread, "the line is read already");
@@ -1956,6 +1956,17 @@ async function main(): Promise<void> {
         })
           ? true
           : undefined;
+      }).catch((e: unknown) => {
+        // What this computer did with each instead: how its retirement ended is in no other place.
+        const lines = readFileSync(join(home, "records.jsonl"), "utf8").split(
+          "\n",
+        );
+        const did = made.map((login) =>
+          lines.filter((l) => l.includes(login)).slice(-8),
+        );
+        throw new Error(
+          `${String(e)}; the computer's records: ${JSON.stringify(did)}`,
+        );
       });
       must(wrong.length === 0, wrong.join("; "));
     },

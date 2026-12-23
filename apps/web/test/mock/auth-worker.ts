@@ -328,7 +328,12 @@ function sessions(
       since: at - 1_200_000,
       cause: "disconnected",
     },
-    setup: { failed: "postCreateCommand failed", size: "standard-4" },
+    setup: {
+      failed: "postCreateCommand failed",
+      size: "standard-4",
+      settings:
+        "This repository's Claude Code settings aren't used, because it's a fork of somebody else's.",
+    },
     failedTurn: null,
     usage: {
       activity: "working",

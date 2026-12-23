@@ -2554,6 +2554,7 @@ async function fakeTenant(
             held: null,
             stop: null,
             incident: null,
+            offline: null,
             spend: null,
             choice: {
               model: null,
