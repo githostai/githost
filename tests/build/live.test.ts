@@ -230,6 +230,22 @@ void describe("a walk of a deployed githost", () => {
     signedOut();
   });
 
+  void it("names the step that failed, and not the cleaning up after it", async () => {
+    const { out } = await live(`
+      const open = async (path) => { await page.goto(base + path); };
+      step("opens a page");
+      try {
+        await open("/settings/profile");
+        step("opens another");
+        await open("/breaks");
+      } finally {
+        step("cleans up");
+        await api("GET", "/user");
+      }`);
+    assert.match(out, /stopped at "opens another"/);
+    signedOut();
+  });
+
   void it("masks what a walk prints itself, an error of route.fetch's included", async () => {
     const { out } = await live(`
       let caught;

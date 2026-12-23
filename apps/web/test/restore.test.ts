@@ -32,7 +32,11 @@ void test("a new branch for a restored tip is named for its branch and commit", 
 });
 
 /** A client whose restore answers `status` (or succeeds), recording what it was asked. */
-function fake(status: number | null, body: Record<string, unknown> = {}) {
+function fake(
+  status: number | null,
+  body: Record<string, unknown> = {},
+  message = "refused",
+) {
   const asked: unknown[] = [];
   const api = {
     restoreArchived: (_r: string, b: unknown) => {
@@ -40,7 +44,7 @@ function fake(status: number | null, body: Record<string, unknown> = {}) {
       if (status === null)
         return Promise.resolve({ ref: "refs/heads/feature/x", sha: SHA });
       return Promise.reject(
-        Object.assign(new Error("refused"), { status, body }),
+        Object.assign(new Error(message), { status, body }),
       );
     },
     // These cases never look for a free name; one that did would fail loudly here.
@@ -84,6 +88,29 @@ void test("a restore to a new branch names it", async () => {
     true,
   );
   assert.deepEqual(asked, [{ archive: NAME, ref: "refs/heads/rescued" }]);
+});
+
+void test("a deleted branch is restored only while its name is free", async () => {
+  const asked = form({ archive: NAME, sha: SHA, to: "here", deleted: "1" });
+  const free = fake(null);
+  await restoreAction(free.api, "o/r", asked, done, true);
+  assert.deepEqual(free.asked, [{ archive: NAME, absent: true }]);
+  const taken = fake(
+    409,
+    {},
+    `refs/heads/feature/x exists again: it's at ${SHA}`,
+  );
+  const r = await restoreAction(taken.api, "o/r", asked, done, true);
+  assert.ok("refusal" in r);
+  assert.match(
+    r.refusal.text,
+    /The name feature\/x is in use again.*left as it is.*Activity/,
+  );
+  assert.equal(r.refusal.offer?.branch, "feature/x-restored-4f2a9c1");
+  // Refused for something else that changed: nothing is said of the name.
+  const other = await restoreAction(fake(409).api, "o/r", asked, done, true);
+  assert.ok("refusal" in other);
+  assert.match(other.refusal.text, /changed while this restore/);
 });
 
 void test("each refusal is a sentence with the next step", async () => {

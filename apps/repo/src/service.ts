@@ -232,7 +232,11 @@ class RepoService extends WorkerEntrypoint<Env> {
       case "githost-mod-runs":
         return await ModRuns.processBatch(this.env, batch);
       case "githost-dead":
-        return await Dead.processBatch(batch, Dead.lostWakesPort(this.env));
+        return await Dead.processBatch(
+          batch,
+          Dead.lostWakesPort(this.env),
+          Dead.putBackPort(this.env),
+        );
       default:
         // Retried, so nothing is lost, and dead-lettered past the limit; returning would ack it.
         console.error("repo: no consumer for queue " + batch.queue);

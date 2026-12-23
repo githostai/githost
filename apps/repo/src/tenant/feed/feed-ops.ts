@@ -285,6 +285,7 @@ function events(
   const lacks = EventPermissions.missing(as);
   const ranks = new Map<number, FeedSql.RepoRank>();
   const out: Feed.Item[] = [];
+  const kinds = q.kinds === undefined ? null : new Set(q.kinds);
   let scanned = 0;
   const acted =
     q.actorId === null
@@ -311,8 +312,11 @@ function events(
     for (const r of rows) {
       scanned++;
       before = r.seq;
-      // One about a deleted issue is passed over, as one the reader can't see is.
-      const item = there.has(r) ? shown(context.sql, r, granted, lacks) : null;
+      // One about a deleted issue is passed over, as one the reader can't see is, and one of another kind.
+      const item =
+        there.has(r) && (kinds === null || kinds.has(r.kind))
+          ? shown(context.sql, r, granted, lacks)
+          : null;
       if (item !== null) out.push(item);
       if (out.length === q.limit) break;
     }
@@ -618,6 +622,7 @@ async function pull(
         limit: q.limit,
         actorId: q.actorId,
         repoId: q.repoId,
+        kinds: q.kinds,
       });
       return {
         ...page,

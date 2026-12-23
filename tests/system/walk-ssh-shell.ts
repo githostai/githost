@@ -205,6 +205,45 @@ async function walkIn(
   const [last = 0, now = 0] = wrote.split("\n").map(Number);
   check("and what ran goes on", now - last < 5e9, wrote);
   fourth.cut();
+
+  // A command, in a terminal and without one, ends too: gh would otherwise wait for it, saying nothing.
+  for (const flags of [["-tt"], []]) {
+    const again = await lendToken(base, session);
+    const p = spawn(
+      ghPath(),
+      [
+        ...["codespace", "ssh", "-c", codespace, "--", ...flags],
+        "while :; do echo cmd-$((n+=1)); sleep 0.2; done",
+      ],
+      {
+        env: { ...env, GH_ENTERPRISE_TOKEN: again.token },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    let out = "";
+    const hears = (d: Buffer): void => void (out += d.toString());
+    p.stdout.on("data", hears);
+    p.stderr.on("data", hears);
+    const ended = new Promise<string>((done) => {
+      p.on("close", (exit) => {
+        done(`gh ended with ${String(exit)}`);
+      });
+    });
+    for (let i = 0; i < 600 && !out.includes("cmd-3"); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const since = Date.now();
+    await again.revoke();
+    const how = await Promise.race([
+      ended,
+      new Promise<string>((r) => setTimeout(r, 90_000, "still open")),
+    ]);
+    check(
+      `a command ${flags.length > 0 ? "in a terminal" : "with none"} says why and ends, after ${String(Date.now() - since)} ms (${how})`,
+      how !== "still open" && out.includes(why),
+      out,
+    );
+    p.kill();
+  }
 }
 
 /** A second token of the person's own, and the tokens page's way to revoke it. */

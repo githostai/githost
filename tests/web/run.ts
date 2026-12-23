@@ -6259,7 +6259,7 @@ jobs:
       );
       const after = await b.get(branches);
       expect(
-        after.html.includes("No branches deleted in the last 90 days"),
+        after.html.includes("No deleted branches to restore"),
         "nothing left deleted",
       );
 
