@@ -5716,11 +5716,41 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
       const again = await start(AGAIN);
       expect(again.status, JSON.stringify(again.body)).toBe(202);
       expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      // Somebody pressed for it, which is what has its computer tell it to carry on (githost#844).
       expect((await jobs()).slice(queued)).toMatchObject([
-        { spec: { kind: "wake", session: id } },
+        { spec: { kind: "wake", session: id, pressed: true } },
       ]);
     },
   );
+
+  it("its page's Wake says that somebody pressed it, and a wake githost makes in somebody's name doesn't", async () => {
+    const id = await stoppedOn("turn-refused");
+    const woken = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woken.status, JSON.stringify(woken.body)).toBeLessThan(300);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "wake", session: id, by: "mona", pressed: true },
+    });
+    // Told of another goal, it hears of that itself.
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    const set = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { text: "The docs build." }, message: null },
+    );
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const last = (await jobs()).at(-1);
+    expect(last).toMatchObject({ spec: { kind: "wake", session: id } });
+    expect(JSON.stringify(last)).not.toContain("pressed");
+  });
 
   it("hears what the start says, and keeps the goal it has", async () => {
     const id = await stoppedOn("turn-refused");

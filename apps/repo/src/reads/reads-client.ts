@@ -166,6 +166,9 @@ async function readAssignable(
           name: q.name,
           q: q.q,
           ...(q.reviewersQ === undefined ? {} : { reviewers: q.reviewersQ }),
+          ...(q.first === undefined || q.first.length === 0
+            ? {}
+            : { first: q.first.join(",") }),
           limit: q.limit,
         }),
     )
