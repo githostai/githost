@@ -1,0 +1,189 @@
+// What the person who may answer hears when a question of their agent's has stood for a while (githost/githost#841):
+// one notice an agent, to their phone too, until none of its questions is open. It says what kind of step the agent
+// wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words.
+//
+// Whom to tell is kept in the same step as what it's about, and the queue holds only the person: `tell` reads what's
+// kept as it runs, so a send tried again can't bring old news (owed-ops.ts does the same, for what went wrong).
+import { askedTool } from "@githost/lib/asked-tool";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Account from "../account/account.ts";
+import { agentPage } from "../account/names.ts";
+import * as Machine from "../machine/machine.ts";
+import * as MachineSql from "../machine/machine-sql.ts";
+import * as SessionOps from "../session/session-ops.ts";
+import * as Session from "../session/session.ts";
+import * as TellingOps from "../session/telling-ops.ts";
+import * as Question from "./question.ts";
+import * as QuestionSql from "./question-sql.ts";
+
+/**
+ * Who hears of what it asks in `live`: the person it answers to, where they may answer it as things stand here
+ * (QuestionOps.requireAnswerer). Undefined where only somebody else may, or nobody: it says so on its page.
+ */
+function hearerOf(
+  context: Account.Context,
+  live: Session.Val,
+): number | undefined {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return undefined;
+  const person = SessionOps.personOf(context, entity);
+  if (!SessionOps.mayStillOpen(context, person)) return undefined;
+  if (live.place === "githost") return person;
+  if (Machine.onMachine(live.runner))
+    return MachineSql.selectSessionMachine(sql, live.accountId, live.id)
+      ?.askedId === person
+      ? person
+      : undefined;
+  // Its organization's computer is nobody's in particular.
+  return live.runnerOwnerId === person || live.runnerOwnerId === entity.ownerId
+    ? person
+    : undefined;
+}
+
+/** What it wants, for a locked screen: "It wants to run a command on studio". */
+function titleOf(
+  context: Account.Context,
+  live: Session.Val,
+  q: Question.Val,
+): string {
+  const { kind, wants } = askedTool(q.tool, null);
+  const on = Machine.onMachine(live.runner)
+    ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
+        ?.name
+    : undefined;
+  return (
+    "It wants to " +
+    (kind === "other" ? "use a tool" : wants) +
+    (on === undefined ? "" : " on " + on)
+  );
+}
+
+/** When a question nobody has answered is to be told of, if it still stands. */
+const tellAt = (q: Question.Val): number => q.askedAt + Question.TELL_AFTER_MS;
+
+function queueTell(context: Account.Context, person: number): void {
+  QueueSql.ensure(
+    context.sql,
+    { type: "question/tell", person },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
+  );
+}
+
+/**
+ * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, the oldest
+ * first. In the caller's transaction (QuestionOps.settle).
+ */
+function look(
+  context: Account.Context,
+  live: Session.Val | undefined,
+  waiting: readonly Question.Val[],
+  now: number,
+): void {
+  const { sql } = context;
+  const person =
+    live === undefined || waiting.length === 0
+      ? undefined
+      : hearerOf(context, live);
+  let told = false;
+  for (const n of QuestionSql.selectNotices(sql)) {
+    if (n.over) continue;
+    if (n.person === person) {
+      told = true;
+      continue;
+    }
+    QuestionSql.setNotice(sql, { ...n, over: true });
+    queueTell(context, n.person);
+  }
+  if (told || live === undefined || person === undefined) return;
+  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
+  const due = waiting.find(
+    (q) => now >= tellAt(q) && Question.stateOf(q, now) !== "sending",
+  );
+  if (due === undefined) return;
+  QuestionSql.setNotice(sql, {
+    person,
+    at: now,
+    title: titleOf(context, live, due),
+    sent: false,
+    over: false,
+  });
+  queueTell(context, person);
+}
+
+/**
+ * The question/tell message: tell `person` how it stands now (1). Never throws: a send that may pass later queues its
+ * own successor with backoff, and one refused for good is let go.
+ */
+async function tell(
+  context: Account.Context,
+  person: number,
+  attempt: number,
+): Promise<void> {
+  const { entity: agent, sql } = context;
+  const notice = QuestionSql.selectNotices(sql).find(
+    (n) => n.person === person,
+  );
+  if (agent.type !== "Bot" || notice === undefined) return;
+  if (notice.sent && !notice.over) return;
+  const deliver = (
+    title: string,
+    kind: string,
+    at: number,
+    how: TellingOps.How,
+  ): Promise<void> =>
+    TellingOps.deliverAbout(
+      { context, rid: crypto.randomUUID() },
+      agent,
+      person,
+      { title, url: agentPage(agent.login) },
+      kind,
+      at,
+      { incident: "question:" + String(agent.accountId) },
+      notice.at,
+      how,
+    );
+  // A newer one kept meanwhile stands, and has a message of its own.
+  const same = (): boolean =>
+    QuestionSql.selectNotices(sql).some(
+      (n) =>
+        n.person === person && n.at === notice.at && n.over === notice.over,
+    );
+  const done = (): void => {
+    if (!same()) return;
+    if (notice.over) QuestionSql.deleteNotice(sql, person);
+    else QuestionSql.setNotice(sql, { ...notice, sent: true });
+  };
+  try {
+    // Settled whether or not its send was heard to arrive: where there's no line, this makes none.
+    await (notice.over
+      ? deliver(
+          agent.login + " isn't waiting for you any more",
+          "question-over",
+          Date.now(),
+          { settled: true },
+        )
+      : deliver(notice.title, "question", notice.at, {
+          push: agent.login + " is waiting for you",
+        }));
+    done();
+  } catch (error) {
+    const refused = SessionOps.isFinalRefusal(error);
+    console.error("question/tell: " + (refused ? "refused" : "failed"), error);
+    if (refused) {
+      done();
+      return;
+    }
+    QueueSql.enqueue(
+      sql,
+      { type: "question/tell", person, attempt: attempt + 1 },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
+      },
+    );
+  }
+}
+
+export { look, tell, tellAt };

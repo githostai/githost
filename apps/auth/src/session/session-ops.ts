@@ -115,6 +115,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as QuestionOps from "../question/question-ops.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
@@ -655,10 +656,13 @@ function recompact(
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const open =
+  let open =
     known !== undefined && SessionSql.isLive(known)
       ? known
       : SessionSql.selectOpen(sql, accountId);
+  // A question asked where the agent no longer is, is over with it.
+  if (QuestionOps.settle(context, open, Date.now()))
+    open = SessionSql.selectOpen(sql, accountId);
   const next = SessionSql.compactOf(sql, accountId, open);
   const computer =
     open === undefined || next.state === "none" || next.state === "stopping"
@@ -1702,6 +1706,8 @@ async function keptDays(
 /**
  * Queue a wake for `session` on its runner, by `by` (the agent itself, for one githost wakes). `asked`:
  * it's `by`'s own act just now, not githost's in their name, so in a codespace they stopped it goes on.
+ * `pressed`: the wake is all they asked for (Wake, or Start it again), so its computer gives the agent words to
+ * carry on with, whatever stopped it (githost#844). One told of a change hears that from its line instead.
  */
 async function enqueueWake(
   access: RunnerAccess,
@@ -1709,8 +1715,13 @@ async function enqueueWake(
   by: Pick<Principal, "id" | "login">,
   {
     asked,
+    pressed,
     cut,
-  }: { readonly asked: boolean; readonly cut?: string | undefined },
+  }: {
+    readonly asked: boolean;
+    readonly pressed?: boolean | undefined;
+    readonly cut?: string | undefined;
+  },
 ): Promise<void> {
   const { context } = access;
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
@@ -1741,6 +1752,7 @@ async function enqueueWake(
         agent: jobAgentOf(context, agent),
         session: session.id,
         by: by.login,
+        ...(pressed === true ? { pressed: true as const } : {}),
         ...(cut === undefined ? {} : { cut }),
       },
       agentId: agent.accountId,
@@ -4509,7 +4521,10 @@ async function wakeHeld(
   by: Pick<Principal, "id" | "login">,
   was: { readonly asked: boolean },
 ): Promise<Session.Started> {
-  await enqueueWake(access, live, by, was);
+  await enqueueWake(access, live, by, {
+    asked: was.asked,
+    pressed: was.asked,
+  });
   const woken = SessionSql.select(access.context.sql, live) ?? live;
   return {
     ...viewFor(access, woken),
@@ -6144,7 +6159,7 @@ async function wakeSession(
     if (moved !== undefined) return;
   }
   try {
-    await enqueueWake(access, live, by, { asked: true });
+    await enqueueWake(access, live, by, { asked: true, pressed: true });
   } catch (error) {
     throw refusalOf(error);
   }
@@ -10248,7 +10263,7 @@ async function tellLink(
         Date.now(),
         line,
         told.since,
-        true,
+        { settled: true },
       );
       SessionSql.setLinkTold(sql, accountId, null);
       return;
@@ -10651,6 +10666,7 @@ function putListed(
 export type {
   RunnerAccess,
   HandedOver,
+  MachineOpener,
   SessionRenewed as Renewed,
   SessionRoleAsk as RoleAsk,
 };
@@ -10668,6 +10684,7 @@ export {
   recompact,
   requireRunnable,
   personOf,
+  mayStillOpen,
   goOnAfterStop,
   chainOf,
   enqueueRestedWake,
@@ -10678,6 +10695,7 @@ export {
   portsAnswered,
   wakeMachine,
   codespaceOf,
+  recordNow,
   requireMachineOpener,
   requireMachineOpenerFor,
   tunnelOf,

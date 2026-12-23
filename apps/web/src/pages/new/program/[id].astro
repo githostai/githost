@@ -19,7 +19,7 @@ import { agentPath, issuePath, pullPath, repoPath, sessionPath, settingsPath } f
 import { usd } from "../../../lib/money";
 import { load } from "../../../lib/page";
 import { restsWithPerson, type Stands } from "../../../lib/program-stands";
-import { anotherName, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
+import { anotherName, doneCloses, startedPath, startProgramPath, titleFrom, whoReads } from "../../../lib/start-program";
 import { HttpError } from "@githost/lib/http-error";
 
 const { services, me } = Astro.locals;
@@ -241,7 +241,7 @@ const progress =
                 <p class="fm-made">{made === undefined ? "Your lead points to" : "Your lead also points to"} {pointed.map((e, i) => <>{i > 0 && ", "}<a href={e.href}>{shownRef(e.ref)}</a></>)}</p>
               )}
               {stands === "says-done" && goal !== null && goal.mayCall && (
-                <GoalForms of="program" reads={reads} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
+                <GoalForms of="program" reads={reads} closes={doneCloses(now.issueNow)} goal={{ state: "says_done", sentence: goal.sentence, setBy: goal.mine ? viewer.login : "somebody else", version: goal.version, mayCall: true }} login={now.lead} agentId={now.agentId} shown={lead} viewer={viewer.login.toLowerCase()} mayChange={false} session="asleep" action={here} acted={answer} />
               )}
             </div></section>
           )}

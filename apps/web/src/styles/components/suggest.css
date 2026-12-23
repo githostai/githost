@@ -31,7 +31,7 @@
   box-shadow: var(--shadow-card);
 }
 /* A sheet clips what's in it to its corners, which would cut the list off at its foot: not while one is open. */
-.set-sheet:has(.suggest:not([hidden])) {
+:is(.set-sheet, .panel, .box):has(.suggest:not([hidden])) {
   overflow: visible;
 }
 .set-sheet:has(.suggest:not([hidden])) > .set-foot {
@@ -63,6 +63,22 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* An agent offered for a repository: its name, and under it what it last said it's doing. */
+.suggest-a {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.suggest-h {
+  margin-inline-start: var(--space-inline);
+  color: var(--fg-muted);
+}
+.suggest-d {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
 }
 .suggest-n {
   flex: none;

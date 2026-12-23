@@ -18,6 +18,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import type { IssueUpdate, IssueWrites } from "../collab-forms";
 import { bodies, onRepo } from "../repo/collab";
 import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
@@ -32,6 +33,7 @@ import {
 } from "../program-stands";
 import {
   answerWords,
+  doneCloses,
   leadNameWrong,
   repoNameWrong,
   shownOf,
@@ -103,6 +105,11 @@ export interface StartedPage {
     readonly full: string;
     readonly lead: string;
     readonly issue: number;
+    /** Whether that issue is open, and how many of its sub-issues are; null when it can't be read. */
+    readonly issueNow: {
+      readonly open: boolean;
+      readonly under: number;
+    } | null;
     /** Whether anyone can read the issue, as the repository is now; null when that can't be read. */
     readonly isPublic: boolean | null;
     /** Null while its start waits for something to run on, or couldn't be made once there was. */
@@ -413,6 +420,14 @@ export async function startedPage(
       full,
       lead: login,
       issue,
+      issueNow:
+        page === null
+          ? null
+          : {
+              open: page.issue.state === "open",
+              under:
+                page.issue.subIssues.total - page.issue.subIssues.completed,
+            },
       isPublic,
       session: detail?.id ?? sessionId,
       ways,
@@ -463,22 +478,42 @@ export async function startedPage(
   };
 }
 
-/** What the person says about it, as a comment on their issue that names the lead (2 calls). */
+/** Closes the issue, or opens it again. One that refuses stays as it is: the words beside it matter more. */
+async function turnIssue(
+  issue: IssueWrites,
+  to: Pick<IssueUpdate, "state" | "state_reason">,
+): Promise<void> {
+  try {
+    await issue.update(to);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    console.error("program: its issue couldn't be closed or opened", e);
+  }
+}
+
+/**
+ * What the person says about it, as a comment on their issue that names the lead (2 calls). Said once it's finished, it's
+ * what's next, so the issue Done closed opens again first (1).
+ */
 export async function tellLead(
   s: Services,
   now: NonNullable<StartedPage["now"]>,
   repoId: number,
   text: string,
 ): Promise<void> {
-  await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
-    `@${now.lead} ${text}`,
-  );
+  const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
+  if (now.goal?.state === "done" && now.issueNow?.open === false)
+    await turnIssue(issue, { state: "open" });
+  await issue.comment(`@${now.lead} ${text}`);
 }
 
 /**
  * What its person wrote with Done or Not yet, as their comment on the issue, where the page says their answers stay
  * (2 calls). It names nobody: the lead hears the answer itself, and a mention would wake one that's done. False where
  * the issue didn't take it.
+ *
+ * Done closes the issue too (1 call), since githost opened it for the program: left open, it says the work goes on. One
+ * with sub-issues still open stays, as does one that can't be closed: nothing on the page says it was.
  */
 export async function keepAnswer(
   s: Services,
@@ -487,17 +522,21 @@ export async function keepAnswer(
   verdict: "done" | "not_yet",
   why: string,
 ): Promise<boolean> {
+  const issue = repoIssueWrites(s, { repoId, full: now.full }, now.issue);
+  let kept = true;
   try {
-    await repoIssueWrites(s, { repoId, full: now.full }, now.issue).comment(
+    await issue.comment(
       answerWords(verdict, why),
       // A second press of one answer adds no second comment: whatever was said last tells one answer from the next.
       `answer-${String(now.agentId)}-${String(now.remarks.at(-1)?.id ?? 0)}`,
     );
-    return true;
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
-    return false;
+    kept = false;
   }
+  if (verdict === "done" && doneCloses(now.issueNow))
+    await turnIssue(issue, { state: "closed", state_reason: "completed" });
+  return kept;
 }
 
 /** `plan` with the name typed where a taken one stopped it; or what's wrong with that name. */
