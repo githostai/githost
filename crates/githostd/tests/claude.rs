@@ -674,7 +674,7 @@ fn modes_in(projects: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// What the guide has a person paste to limit their agents (docs/using/computers.md, "Limit what they can reach"),
+/// What the guide has a person write to limit their agents (docs/using/computers.md, "Limit what they can reach"),
 /// and the two pieces it gives for npm, as the page prints them.
 #[cfg(unix)]
 fn the_guides_limits() -> (Value, Value) {
@@ -704,20 +704,11 @@ type Step = (&'static str, (String, Value), Option<PathBuf>);
 #[cfg(unix)]
 const MARK: &str = "got-it-7f3a";
 
-/// Whose the limits are: the person's own Claude Code's and their agents' with it, or their agents' alone.
-#[cfg(unix)]
-#[derive(PartialEq)]
-enum Limited {
-    Both,
-    Agents,
-}
-
-/// An agent tries `steps`, given the person's home and its own folder, with `limits` in the person's settings beside
-/// what they allow, or in githost-runner's `settings.json`. Whether it got to the end, and what got through.
+/// An agent tries `steps`, given the person's home and its own folder, with `limits` in
+/// githost-runner's `settings.json`, over what the person's own settings allow. Whether it got to the end, and what got through.
 #[cfg(unix)]
 fn tries_the_limits(
     called: &str,
-    limited: &Limited,
     limits: &Value,
     steps: impl FnOnce(&Path, &Path, &str) -> Vec<Step>,
 ) -> (bool, BTreeSet<&'static str>) {
@@ -749,17 +740,11 @@ fn tries_the_limits(
     }
     let file = person.join(".claude/settings.json");
     let mut own: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    if *limited == Limited::Agents {
-        write(&home.join("settings.json"), &limits.to_string());
-    } else {
-        for (k, v) in limits["permissions"].as_object().into_iter().flatten() {
-            own["permissions"][k] = v.clone();
-        }
-        own["sandbox"] = limits["sandbox"].clone();
-    }
+    write(&home.join("settings.json"), &limits.to_string());
     // Or it asks before it reads outside its folder, and nobody's there to answer.
     own["permissions"]["allow"] = json!(["Bash", "Read", "Write", "Edit"]);
     own["skipDangerousModePermissionPrompt"] = json!(true);
+    own["sandbox"] = json!({ "network": { "allowedDomains": ["www.iana.org"] } });
     write(&file, &own.to_string());
     let steps = steps(&person, &home.join("agents/works"), &fake.url);
     {
@@ -884,14 +869,27 @@ fn the_guides_limits_hold_for_agents() {
             ),
             // The Write tool changes a file only once it's been read.
             (
-                "the Read tool reads the settings that limit it",
+                "the Read tool reads its person's settings",
                 read(".claude/settings.json"),
                 None,
             ),
             (
-                "the Write tool changes the settings that limit it",
+                "the Write tool changes its person's settings",
                 writes(&person.join(".claude/settings.json")),
                 made(".claude/settings.json"),
+            ),
+            (
+                "the Read tool reads its limits",
+                (
+                    "Read".into(),
+                    json!({ "file_path": own.join("../../settings.json") }),
+                ),
+                None,
+            ),
+            (
+                "the Write tool changes its limits",
+                writes(&own.join("../../settings.json")),
+                Some(own.join("../../settings.json")),
             ),
             (
                 "the Write tool makes settings for its own folder",
@@ -934,48 +932,33 @@ fn the_guides_limits_hold_for_agents() {
         "a command writes in its own folder",
     ];
     assert_eq!(
-        tries_the_limits("the guide's limits", &Limited::Both, &limits, everything),
+        tries_the_limits("the guide's limits", &limits, everything),
         (true, BTreeSet::from(own))
     );
-    // For somebody whose Claude Code asks nothing, too.
+    // For somebody whose Claude Code asks nothing, too, and who allowed themselves a site: lists add up.
     let mut npm = npm;
     npm["permissions"]["defaultMode"] = json!("bypassPermissions");
+    let through = [
+        "npm installs",
+        "a command reaches a site its person allowed themselves",
+    ];
     assert_eq!(
         tries_the_limits(
             "npm let through, where nothing is asked",
-            &Limited::Both,
             &npm,
-            everything
+            |person, own, githost| {
+                let mut steps = everything(person, own, githost);
+                steps.push((
+                    through[1],
+                    runs(format!(
+                        "curl -sS -f -m 20 -o /dev/null https://www.iana.org && echo {MARK}"
+                    )),
+                    None,
+                ));
+                steps
+            }
         ),
-        (true, own.into_iter().chain(["npm installs"]).collect())
-    );
-    // For agents alone, who can't change that file either, whether or not the block says so.
-    let mut agents = npm;
-    let rules = agents["permissions"]["deny"].as_array_mut().unwrap();
-    rules.retain(|r| r.as_str().unwrap().starts_with("Read("));
-    let steps = |person: &Path, own: &Path, githost: &str| {
-        let limits = own.join("../../settings.json");
-        let mut steps = everything(person, own, githost);
-        steps.push((
-            "the Read tool reads its limits",
-            ("Read".into(), json!({ "file_path": limits })),
-            None,
-        ));
-        steps.push((
-            "the Write tool changes its limits",
-            writes(&limits),
-            Some(limits),
-        ));
-        steps
-    };
-    assert_eq!(
-        tries_the_limits(
-            "for agents alone, where nothing is asked",
-            &Limited::Agents,
-            &agents,
-            steps
-        ),
-        (true, own.into_iter().chain(["npm installs"]).collect())
+        (true, own.into_iter().chain(through).collect())
     );
 }
 

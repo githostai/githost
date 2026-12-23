@@ -135,7 +135,7 @@ Claude Code settings let it. On githost it works under its own name: its commits
 - **Whether it asks before it acts** is decided as it is for you: by the mode you, your organization or the repository
   set (`permissions.defaultMode`), or Claude Code's `auto` where nobody did. When you change yours, an agent follows at
   its next wake. A mode that asks before it acts makes your agents wait for an answer too. To give them another mode
-  than your own, set `permission_mode` in githost-runner's `config.json`.
+  than your own, set `permissions.defaultMode` in [their own settings](#limit-what-they-can-reach).
 - **Its environment** is the one Claude Code's background service (`claude --bg`) started with, except that a GitHub token
   exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by accident. To give your agents one, set
   it in your Claude Code settings, under `env`.
@@ -144,27 +144,17 @@ Claude Code settings let it. On githost it works under its own name: its commits
 
 ### Limit what they can reach
 
-Your agents work with your own Claude Code settings. If you'd like them kept to less, on a Mac or Linux those settings
-can close folders to them and choose which websites their commands reach.
+Your agents work with your own Claude Code settings. To set something for them alone, write it in
+`~/.githost-runner/settings.json`, in the same format as
+[Claude Code's own](https://code.claude.com/docs/en/settings). It comes on top of your settings for your agents, and changes
+nothing for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
 
-**These settings are your own Claude Code's too.** It won't read those folders for you either, and the commands in your
-sessions will reach only the sites you name. For git with GitHub, name `github.com` and use HTTPS addresses, since SSH
-doesn't work in the sandbox. Where the sandbox can't run, Claude Code won't start, for you or for your agents. That
-includes Windows, where Claude Code has no sandbox.
-
-Add this to `~/.claude/settings.json`, beside whatever is there already, and put your own folders in place of
-`~/Documents` and `~/.ssh`:
+If you'd like your agents kept to less than you, for example, this closes two folders to them and keeps their commands off
+other websites, on a Mac or Linux. Put your own folders in place of `~/Documents` and `~/.ssh`:
 
 ```json
 {
-  "permissions": {
-    "deny": [
-      "Read(~/Documents/**)",
-      "Read(~/.ssh/**)",
-      "Edit(~/.claude/settings.json)",
-      "Edit(.claude/settings*.json)"
-    ]
-  },
+  "permissions": { "deny": ["Read(~/Documents/**)", "Read(~/.ssh/**)"] },
   "sandbox": {
     "enabled": true,
     "allowUnsandboxedCommands": false,
@@ -176,14 +166,16 @@ Add this to `~/.claude/settings.json`, beside whatever is there already, and put
 
 With it:
 
-- **Nothing in those folders can be read,** by Claude Code or by a command it runs. Name each folder
-  you want closed.
-- **These settings can't be changed by an agent,** nor by your own Claude Code: you edit them yourself.
-- **Commands write only in the agent's own folder,** and a few others, such as a temporary one. Claude Code's own editing
-  follows your permission rules instead.
-- **Commands reach githost and no other website.** To allow more, name them under `network`, as in
-  `"allowedDomains": ["registry.npmjs.org"]`. `npm install` also needs its own folder: add
-  `"filesystem": { "allowWrite": ["~/.npm"] }` under `sandbox`, and make that folder if it isn't there.
+- **They can't read anything in those folders,** in Claude Code or with a command they run. Name each folder you want closed.
+- **They can't change these settings.** You edit the file yourself.
+- **Their commands write only in the agent's own folder,** and a few others, such as a temporary one. Claude Code's own
+  editing follows your permission rules instead.
+- **Their commands reach githost and the sites you've allowed yourself, and no others.** To allow more, name them under
+  `network`, as in `"allowedDomains": ["registry.npmjs.org"]`. `npm install` also needs its own folder: add
+  `"filesystem": { "allowWrite": ["~/.npm"] }` under `sandbox`, and make that folder if it isn't there. For git with
+  GitHub, name `github.com` and use HTTPS addresses, since SSH doesn't work in the sandbox.
+- **Where the sandbox can't run, no agent starts,** and the computer's page says why. That includes Windows, where Claude
+  Code has no sandbox.
 
 Claude Code's pages on [its sandbox](https://code.claude.com/docs/en/sandboxing) and
 [permission rules](https://code.claude.com/docs/en/permissions) have the rest.
