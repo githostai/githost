@@ -1121,8 +1121,10 @@ all the same: a stream at what its text comes to (a token for every three charac
 can't be read at all at the most it could have written (its `max_tokens`).
 
 githost reads there how each call ran too, and prices it so: fast mode, a run in the US alone, a prompt long enough
-to cost more (Claude Haiku 5.5's past 100,000 tokens), and each web search. A plugin reports a turn's calls added
-up, which don't say those, so anywhere else a call is at its model's ordinary price and web searches aren't counted.
+to cost more (Claude Haiku 5.5's past 100,000 tokens), and each web search. Anywhere else a plugin reports a turn's
+calls added up, with what those with a long prompt used said apart (`long_prompts`), so they're priced so there too.
+Claude Code doesn't tell a plugin about the other three: a call in fast mode, which costs twice as much, or in the US
+alone is at its model's ordinary price there, and web searches aren't counted.
 
 A session reports for itself, and late for one of its agent's sessions that has ended: what an earlier
 session used and couldn't report before it ended. Late reports are taken until 200 newer
@@ -1141,6 +1143,9 @@ once, under the session it was used in.
 
 - `ephemeral_1h_input_tokens` is the part of `cache_creation_input_tokens` written to the one-hour
   cache, which costs 2× input where the five-minute one costs 1.25×. Left out, it's none.
+- `long_prompts`, with the same five counts, is the part of them from calls whose whole prompt was over 100,000
+  tokens, what was read from the cache and written to it included. Claude Haiku 5.5 charges five times as much for
+  all of such a call. Left out, there was none.
 - Up to 20 turns a call, naming at most 8 models between them (subagents may use another model). A
   plugin that couldn't send keeps what was used for later calls, however long githost was away.
 - A `turn` id of the form `<writer>.<n>` counts once however late it's sent again: `writer` is 12

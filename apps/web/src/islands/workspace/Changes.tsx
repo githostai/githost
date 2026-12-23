@@ -179,9 +179,9 @@ export function Changes({
       {some.map((c) => {
         const loose = c.files.filter((f) => !f.committed);
         const held = c.files.filter((f) => f.committed);
-        // Somebody else may be halfway through theirs: what you typed in is ticked, and everything only when you've
-        // typed in nothing here, as after a change made in the terminal. Once yours are committed, theirs stay out.
-        // In an agent's place what you didn't type is the agent's, and goes in only by a tick.
+        // Somebody else may be halfway through theirs: what you changed on this page is ticked, and everything only
+        // when you've changed nothing here, as after a change made in the terminal. Once yours are committed, theirs stay out.
+        // In an agent's place what you didn't change is the agent's, and goes in only by a tick.
         const at = (f: ChangedFile): string => joinPath(c.path, f.path);
         const ticked = (path: string): boolean =>
           picked.get(path) ??

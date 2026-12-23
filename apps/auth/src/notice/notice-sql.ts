@@ -62,12 +62,15 @@ function selectLast(sql: SqlStorage, prefix: string): NoticeRow | undefined {
     .toArray()[0];
 }
 
-/** Drop what's past the newest MAX_NOTICES. */
+/**
+ * Drop what's past the newest MAX_NOTICES. A notice is only ever added, at the time it's added, and dropped
+ * here from the oldest, so SQLite's own row numbers run in the notices' order with no gaps: it reads the
+ * last number and what it drops, not every notice kept (githost#737).
+ */
 function pruneNotices(sql: SqlStorage): void {
   sql
     .exec(
-      "DELETE FROM Notice WHERE noticeKey IN (SELECT noticeKey FROM Notice ORDER BY at DESC, noticeKey DESC " +
-        "LIMIT -1 OFFSET ?) RETURNING noticeKey",
+      "DELETE FROM Notice WHERE rowid <= (SELECT MAX(rowid) FROM Notice) - ? RETURNING noticeKey",
       MAX_NOTICES,
     )
     .toArray();

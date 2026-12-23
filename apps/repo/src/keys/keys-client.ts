@@ -186,6 +186,15 @@ async function decline(
   await call(access, home, "DELETE", "/asks/" + String(id), body);
 }
 
+/** DELETE /asks/:id/agent: the agent the claim is for has ended, and its ask with it. */
+async function askerGone(
+  access: KeysAccess,
+  home: Keys.Home,
+  id: number,
+): Promise<void> {
+  await call(access, home, "DELETE", "/asks/" + String(id) + "/agent");
+}
+
 /** GET /keys/:number/uses?after=: the record of use, a page. */
 const used = async (
   access: KeysAccess,
@@ -467,6 +476,7 @@ export {
   askAnswer,
   asks,
   there,
+  askerGone,
   decline,
   told,
   change,
