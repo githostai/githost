@@ -932,6 +932,8 @@ function resume(a: Parsed, target: string): number {
       };
       rows.push(r);
     }
+    // It goes on where it's resumed from, wherever it began, that folder gone or not (tried with 2.1.354).
+    r.cwd = process.cwd();
     // Launch flags carry over a resume by full id; flags given again replace them.
     r.flags = { ...r.flags, ...a.flags };
     // Remote Control lasts one run: a resume that doesn't ask for it again runs without it.
