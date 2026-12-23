@@ -1762,6 +1762,35 @@ describe("MergePath", () => {
     expect(out.by).not.toBeNull();
   });
 
+  it("merge/auto merges nothing once auto-merge is turned off, though the engine is already merging", async () => {
+    const out = await withCollab(async (base) => {
+      let off = (): void => {};
+      const w = world(base, () => {
+        off();
+        return merged();
+      });
+      const n = openPull(w.access);
+      const by = acting(OWNER, "admin");
+      MergeOps.enableAutoMerge(w.access, by, n, { method: "merge" }, T0);
+      const context = w.access.context;
+      await MergeActor.receive(
+        { context },
+        { type: "merge/compute", number: n },
+      );
+      off = () => {
+        MergeOps.disableAutoMerge(w.access, by, n, null, T0 + 1);
+      };
+      await MergeActor.receive({ context }, { type: "merge/auto", number: n });
+      return {
+        merged: PullsSql.selectRow(context.sql, n)?.mergedAt,
+        tip: tipOf(w.access),
+        engine: w.calls.map((c) => c.action),
+      };
+    });
+    expect(out.engine).toContain("merge");
+    expect([out.merged, out.tip]).toEqual([null, A]);
+  });
+
   it("auto-merge goes again after a failure, and a later cause isn't kept from trying (githost#858)", async () => {
     const out = await withCollab(async (base) => {
       let down = true;

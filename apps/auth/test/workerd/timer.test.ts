@@ -33,11 +33,14 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
 async function put(
   body: object,
   as: "agent" | "person" = "agent",
+  // The session its token is of, as a runner's is.
+  session: string | null = null,
 ): Promise<{ status: number; body: unknown }> {
   const response = await stubOf("agent").fetch("https://auth/timers", {
     method: "PUT",
     headers: {
-      Authorization: "Bearer " + (await principalSeal(as, "session")),
+      Authorization:
+        "Bearer " + (await principalSeal(as, "session", false, session)),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -62,16 +65,17 @@ const hourly = (more: Partial<Timer.Listed> = {}): Timer.Listed =>
     repeats: true,
     ...more,
   });
-/** What a Claude Code process says it holds. */
+const liveId = () =>
+  inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? null);
+const runsOn = (place: string | null) =>
+  inAgent((c) => c.sql.exec("UPDATE Session SET place = ?", place));
+/** What a Claude Code process says it holds, in the session a runner started. */
 const holds = async (
   process: string,
   timers: readonly Timer.Listed[],
   gone: readonly string[] = [],
 ) => {
-  const session = await inAgent(
-    (c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? null,
-  );
-  return await put({ process, session, timers, gone });
+  return await put({ process, timers, gone }, "agent", await liveId());
 };
 
 const kept = () => inAgent((c) => TimerSql.selectAll(c.sql));
@@ -137,6 +141,7 @@ beforeEach(async () => {
   expect(answer.status).toBe(202);
   await runDurableObjectAlarm(stubOf("agent"));
   await moveTo("running", Date.now() - HOUR);
+  await runsOn("githost");
 });
 
 describe("an agent's own timers", () => {
@@ -337,11 +342,14 @@ describe("an agent's own timers", () => {
 
   it("hears only the window the agent is live in, and keeps one timer as two take turns", async () => {
     await holds("p1", [hourly(), timer()]);
-    const elsewhere = await put({
-      process: "p9",
-      session: "0123456789abcdef0123",
-      timers: [timer({ id: "other", words: "Not mine." })],
-    });
+    const elsewhere = await put(
+      {
+        process: "p9",
+        timers: [timer({ id: "other", words: "Not mine." })],
+      },
+      "agent",
+      "0123456789abcdef0123",
+    );
     expect(elsewhere.body).toMatchObject({ moved: true, restore: [] });
     expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
     // The second sets them again under ids of its own; back in the first, which still holds them, they're the same two.
@@ -354,6 +362,70 @@ describe("an agent's own timers", () => {
     const back = await holds("p1", [hourly(), timer()]);
     expect(back.body).toMatchObject({ restore: [] });
     expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
+    expect(await said()).toEqual([]);
+  });
+
+  it("knows a runner's session by its token, whatever deploy 56's plugin takes for its id", async () => {
+    // Deploy 56's plugin sent GITHOST_SESSION, which isn't a session's id (githost#861).
+    const body = {
+      process: "p1",
+      session: "5f".repeat(24),
+      live: null,
+      timers: [timer()],
+      gone: [],
+    };
+    expect((await put(body, "agent", await liveId())).body).toMatchObject({
+      moved: false,
+      refused: [],
+      wakes: true,
+    });
+    expect((await kept()).map((t) => t.id)).toEqual(["one"]);
+    // A token of the session before, after a renewal.
+    const before = await put(
+      { ...body, timers: [] },
+      "agent",
+      "0123456789abcdef0123",
+    );
+    expect(before.body).toMatchObject({ moved: true });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it("keeps none off githost's own machines without word that no data rule applies", async () => {
+    const says = async (process: string, noRule: boolean, more: object) =>
+      await put(
+        { process, timers: [], gone: [], noRule, ...more },
+        "agent",
+        await liveId(),
+      );
+    for (const place of ["computer", "codespace", null]) {
+      await runsOn(place);
+      expect(await holds("p1", [timer()])).toMatchObject({
+        status: 409,
+        body: { type: "data-rule-unsaid" },
+      });
+    }
+    expect(await kept()).toEqual([]);
+    // With no rule they're kept. Under one, a later process is given them back, and githost keeps nothing.
+    await says("p1", true, { timers: [timer(), hourly()] });
+    expect(await kept()).toHaveLength(2);
+    const back = await says("p2", false, {});
+    expect(back.body).toMatchObject({
+      restore: [{ id: "one" }, { id: "hourly" }],
+    });
+    // Set again under other ids, they go on by those, and none of the words is said.
+    const { words: _, ...again } = hourly({ id: "new2" });
+    const unheld = { ...again, id: "nobodys" };
+    const on = await says("p2", false, {
+      timers: [{ ...again, was: "hourly" }, unheld],
+      gone: ["hourly"],
+    });
+    expect(on.body).toMatchObject({ refused: ["nobodys"] });
+    expect(await kept()).toMatchObject([
+      { id: "one", process: "p1" },
+      { id: "new2", process: "p2", held: true, words: hourly().words },
+    ]);
+    await says("p2", false, { gone: ["one", "new2"] });
+    expect(await kept()).toEqual([]);
     expect(await said()).toEqual([]);
   });
 

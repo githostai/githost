@@ -8,6 +8,7 @@ import * as RunnerOps from "../runner/runner-ops.ts";
 import { signService } from "../sign.ts";
 import * as WaitingStart from "./waiting-start.ts";
 import * as WaitingStartClient from "./waiting-start-client.ts";
+import * as WaitingStartQueue from "./waiting-start-queue.ts";
 import * as WaitingStartSql from "./waiting-start-sql.ts";
 
 /**
@@ -29,8 +30,10 @@ async function tryPage(
   );
   if (again.length > 0) await env.ModStartQueue.sendBatch(again);
   context.storage.transactionSync(() => {
-    for (const { agentId, live } of page)
-      if (!live) WaitingStartSql.end(sql, agentId, null, null);
+    const gone = page.filter(({ live }) => !live);
+    for (const { agentId } of gone)
+      WaitingStartSql.end(sql, agentId, null, null);
+    if (gone.length > 0) WaitingStartQueue.say(context, false);
   });
   return page.length === limit ? page.at(-1)?.agentId : undefined;
 }

@@ -128,6 +128,7 @@ import * as OnMachineOps from "./on-machine-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionClient from "./session-client.ts";
 import type * as WaitingStart from "../waiting-start/waiting-start.ts";
+import * as WaitingStartClient from "../waiting-start/waiting-start-client.ts";
 import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as SessionSql from "./session-sql.ts";
@@ -7273,6 +7274,29 @@ function waitsOnFor(access: Account.ContextAccess): Session.WaitsOn | null {
   };
 }
 
+/** Whether its organization's owners have heard that it waits (1). When that can't be read, the page doesn't say so. */
+async function ownersTold(access: Account.ContextAccess): Promise<boolean> {
+  const { entity, env } = access.context;
+  if (entity.type !== "Bot") return false;
+  try {
+    const token = await signService({
+      keys: env.SERVICE_KEYS,
+      purpose: "session",
+      aud: ["auth"],
+      acting: { for: entity.accountId },
+      rid: access.rid,
+    });
+    const { told } = await WaitingStartClient.told(
+      { AccountDomain: env.AccountDomain, token },
+      { accountId: entity.ownerId },
+    );
+    return told;
+  } catch (error) {
+    console.error("session/list: whether the owners were told:", error);
+    return false;
+  }
+}
+
 /** GET /session/list?before=&limit=: a page of its sessions, the one not ended first, then newest first. */
 async function listSessions(
   access: Account.ContextAccess,
@@ -7316,6 +7340,7 @@ async function listSessions(
     open === undefined
       ? resumable(context.sql, context.entity.accountId, { resume: true })
       : undefined;
+  const waits = WaitingStartSql.selectHere(context.sql)[0];
   return {
     sessions: page.flatMap((row, i) => {
       const detail = details[i];
@@ -7331,8 +7356,9 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     timer: TimerOps.next(access, open, Date.now()),
-    waitsToStart: WaitingStartSql.selectHere(context.sql)[0]?.at ?? null,
+    waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
+    ownersTold: waits !== undefined && (await ownersTold(access)),
     next,
   };
 }

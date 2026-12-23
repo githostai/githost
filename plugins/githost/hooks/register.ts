@@ -2052,6 +2052,14 @@ export interface LostTimer {
 const saying = (words: string): string =>
   LOOP_MARK.test(words.trim()) ? LOOP_WORDS : words;
 
+/** Whether a conversation goes to githost. */
+export interface Goes {
+  /** Whether a data rule keeps it here: `unasked` on githost's own machines. */
+  readonly rule: Rules | "unasked";
+  /** Its person's yes to sharing it, in a window they opened; undefined until githost has said. */
+  readonly shared: boolean | undefined;
+}
+
 /** The dealings with Claude Code and githost that Timers needs. */
 export interface TimerDock {
   /** What Claude Code holds now. */
@@ -2060,11 +2068,16 @@ export interface TimerDock {
   set(timer: LostTimer): Promise<string | undefined>;
   /** End one; it may be gone already. */
   end(id: string): Promise<unknown>;
+  /** Whether what's said here goes to githost, as a timer's words come from it. */
+  goes(): Promise<Goes>;
   /**
    * `keep_timers`, naming where this is. Undefined: this isn't an agent's session, so nothing is kept. Rejects
    * where githost can't be asked, or hasn't said yet whose session this is.
    */
   keep(args: Obj): Promise<unknown>;
+  /** Says it to the agent, in a turn of its own. */
+  tell(text: string): Promise<unknown>;
+  now(): number;
 }
 
 const processName = (): string => `p${Math.random().toString(36).slice(2, 12)}`;
@@ -2074,7 +2087,10 @@ const cronAt = (at: Date): string =>
   `${at.getMinutes()} ${at.getHours()} ${at.getDate()} ${at.getMonth() + 1} *`;
 
 /** Claude Code's own timers, and githost's keeping of them. */
-const timerDock = ($: Host): TimerDock => ({
+const timerDock = (
+  $: Host,
+  kept: { held(): Promise<boolean>; shared(): Promise<boolean | undefined> },
+): TimerDock => ({
   list: async () => {
     const r = await $.tool.call({ tool: "CronList" });
     if (r.deny !== undefined || r.isError === true)
@@ -2091,17 +2107,27 @@ const timerDock = ($: Host): TimerDock => ({
     return isObj(r.result) ? str(r.result, "id") : undefined;
   },
   end: (id) => $.tool.call({ tool: "CronDelete", id }),
+  goes: async () => {
+    const inWindow = ((await $.env.get("GITHOST_SESSION")) ?? "") === "";
+    const shared = inWindow ? await kept.shared() : true;
+    // A runner names the file for them only on a person's computer or in their codespace.
+    if (!inWindow && ((await $.env.get("GITHOST_DATA_RULES")) ?? "") === "")
+      return { rule: "unasked", shared };
+    return {
+      rule: (await kept.held()) ? "held" : await dock($).rules(),
+      shared,
+    };
+  },
+  tell: (text) => submitOwn($, text),
+  now: () => Date.now(),
   keep: async (args) => {
     if (courier?.forPerson === true) return undefined;
     if (courier?.isAgent !== true) throw new Error("not known whose session");
-    const session = (await $.env.get("GITHOST_SESSION")) ?? "";
+    // A session a runner started has a token that names it: GITHOST_SESSION isn't its id.
+    const inWindow = ((await $.env.get("GITHOST_SESSION")) ?? "") === "";
     return await callWithin($, ANSWER_MS, KEEP_TIMERS, {
       ...args,
-      ...(session !== ""
-        ? { session }
-        : courier.live === undefined
-          ? {}
-          : { live: courier.live }),
+      ...(inWindow && courier.live !== undefined ? { live: courier.live } : {}),
     });
   },
 });
@@ -2141,16 +2167,36 @@ export class Timers {
   private gone: string[] = [];
   private said: string | undefined;
   private wakes = true;
+  /** githost has said that it keeps what it was last told. */
+  private keeps = false;
   /** The agent is in another window. */
   private away = false;
   private refused: ReadonlySet<string> = new Set();
   private last: Promise<unknown> = Promise.resolve();
   /** The last look didn't reach githost. */
   private owes = false;
+  /** Those the agent set in this process. */
+  private readonly own = new Set<string>();
+  /** Those whose words githost has, so saying them again tells it nothing new. */
+  private readonly known = new Set<string>();
+  /** Those whose words never go: set while what's said here stayed here. */
+  private readonly stayed = new Set<string>();
+  /** Those seen while Claude Code didn't say whether a data rule applies. */
+  private readonly unsure = new Set<string>();
+  /** The id githost knows one by, where it was set again here and githost hasn't heard yet. */
+  private readonly was = new Map<string, string>();
+  /** Claude Code has said. */
+  private answered = false;
+  /** A data rule has applied, so what's said here stays here for good. */
+  private ruled = false;
+  /** githost is to stop keeping some for that, which the agent hasn't heard. */
+  private stops = false;
   private readonly dock: TimerDock;
+  private readonly launched: number;
 
   constructor(dock: TimerDock) {
     this.dock = dock;
+    this.launched = dock.now();
   }
 
   /** What Claude Code holds, the soonest due first; none where it can't say. */
@@ -2178,29 +2224,84 @@ export class Timers {
     if (this.owes) void this.look().catch(() => undefined);
   }
 
+  /**
+   * Sorts what Claude Code holds. A timer's words go where the conversation goes: not under a data rule, nor
+   * without its person's yes in a window they opened, and not later either for one set meanwhile. What githost has
+   * the words of already goes on by its id alone, but under a rule.
+   */
+  private sort(held: readonly HeldTimer[], { rule, shared }: Goes): void {
+    if (rule === "unknown") {
+      for (const { id } of held) if (!this.known.has(id)) this.unsure.add(id);
+      return;
+    }
+    // As for the conversation (RulesSaid): only a first answer, soon after the start, is for what came before it.
+    const late =
+      this.answered || this.dock.now() - this.launched > FIRST_ANSWER_MS;
+    if (rule !== "unasked") this.answered = true;
+    for (const { id } of held)
+      if (
+        !this.known.has(id) &&
+        rule !== "unasked" &&
+        // One from before this process: githost says, as it answers, whether it has it.
+        (this.ruled ||
+          shared !== true ||
+          !this.own.has(id) ||
+          (late && this.unsure.has(id)))
+      )
+        this.stayed.add(id);
+    this.unsure.clear();
+  }
+
   private async tell(again = true): Promise<HeldTimer[]> {
     const held = await this.dock.list();
-    const timers = held.map((t) => ({
-      id: t.id,
-      words: saying(this.whole.get(t.id) ?? t.words),
-      cron: t.cron,
-      every: t.every,
-      repeats: t.repeats,
-      due_at: new Date(t.dueAt).toISOString(),
-    }));
-    const news = JSON.stringify(timers);
     if (this.away) return held;
+    // After the list, so that a rule in force by now holds all that's in it.
+    const goes = await this.dock.goes();
+    if (goes.shared === undefined) {
+      if (goes.rule === "unknown") this.sort(held, goes);
+      throw new Error("not known yet whether this conversation is shared");
+    }
+    if (goes.rule === "held") this.ruled = true;
+    // Under a rule, githost is to have none, and the agent hears so once githost has.
+    if (this.ruled && this.known.size > 0) {
+      this.gone.push(...this.known);
+      this.known.clear();
+      this.stops = true;
+    }
+    this.sort(held, goes);
+    const timers = held
+      .filter(
+        ({ id }) =>
+          this.known.has(id) || !(this.stayed.has(id) || this.unsure.has(id)),
+      )
+      .map((t) => ({
+        id: t.id,
+        words: saying(this.whole.get(t.id) ?? t.words),
+        cron: t.cron,
+        every: t.every,
+        repeats: t.repeats,
+        due_at: new Date(t.dueAt).toISOString(),
+      }));
+    const news = JSON.stringify(timers);
     if (news === this.said && this.gone.length === 0) return held;
     const gone = this.gone;
     const answer = await this.dock.keep({
       process: this.process,
-      timers,
+      timers: timers.map(({ words, ...t }) => {
+        if (!this.known.has(t.id)) return { ...t, words };
+        const was = this.was.get(t.id);
+        return was === undefined ? t : { ...t, was };
+      }),
       ...(gone.length === 0 ? {} : { gone }),
+      ...(goes.rule === "clear" && !this.ruled ? { no_data_rule: true } : {}),
     });
+    this.keeps = isObj(answer) && !isMoved(answer);
     // Live in another window by now, which has them (left).
     if (isMoved(answer)) return held;
     this.said = news;
     this.gone = this.gone.filter((id) => !gone.includes(id));
+    if (this.stops) void this.dock.tell(NO_MORE).catch(() => undefined);
+    this.stops = false;
     if (isObj(answer)) {
       this.wakes = answer.wakes !== false;
       const refused: unknown = answer.refused;
@@ -2210,12 +2311,30 @@ export class Timers {
           : [],
       );
     }
+    // Set again below, or said with its words, where githost turns out not to have it.
     let set = 0;
+    for (const { id } of timers) {
+      this.was.delete(id);
+      if (!this.refused.has(id)) this.known.add(id);
+      else if (this.known.delete(id)) {
+        this.said = undefined;
+        set++;
+      }
+    }
     for (const lost of lostTimers(answer)) {
-      const id = await this.dock.set(lost).catch(() => undefined);
+      // Claude Code has it still, as after a resume.
+      const here = held.some((t) => t.id === lost.id);
+      const id = here
+        ? lost.id
+        : await this.dock.set(lost).catch(() => undefined);
       if (id === undefined) continue;
       this.whole.set(id, lost.words);
-      this.gone.push(lost.id);
+      this.known.add(id);
+      this.stayed.delete(id);
+      if (!here) {
+        this.was.set(id, lost.id);
+        this.gone.push(lost.id);
+      }
       set++;
     }
     return set > 0 && again ? await this.tell(false) : held;
@@ -2223,13 +2342,14 @@ export class Timers {
 
   /**
    * The agent went on in another window, which is given what githost keeps: here they end, or both would run
-   * them (githost#315).
+   * them (githost#315). Those githost doesn't keep are nowhere else, so they stay.
    */
   left(): void {
     this.away = true;
     this.last = this.last.then(async () => {
       for (const { id } of await this.dock.list().catch(() => []))
-        if (this.away) await this.dock.end(id).catch(() => undefined);
+        // Back already or not: `back` has githost give them all again, so one left here would run twice.
+        if (this.known.has(id)) await this.dock.end(id).catch(() => undefined);
     });
   }
 
@@ -2279,21 +2399,33 @@ export class Timers {
       : tool === "CronDelete" && id !== undefined
         ? [id]
         : [];
-    this.gone.push(...ended);
-    if (words !== undefined) for (const i of set) this.whole.set(i, words);
+    for (const i of ended) {
+      this.known.delete(i);
+      this.gone.push(i);
+    }
+    for (const i of set) {
+      this.own.add(i);
+      if (words !== undefined) this.whole.set(i, words);
+    }
     try {
       await this.look();
     } catch {
       return { result, note: set.length === 0 ? undefined : NOT_KEPT };
     }
     const note =
-      set.length === 0
+      set.length === 0 || this.away
         ? undefined
-        : set.some((i) => this.refused.has(i))
-          ? REFUSED
-          : this.wakes
-            ? undefined
-            : NO_WAKE;
+        : set.some((i) => this.unsure.has(i))
+          ? UNSAID
+          : set.some((i) => this.stayed.has(i))
+            ? STAYS
+            : set.some((i) => this.refused.has(i))
+              ? REFUSED
+              : this.wakes
+                ? this.keeps
+                  ? KEPT
+                  : NOT_KEPT
+                : NO_WAKE;
     return { result, note };
   }
 }
@@ -2317,6 +2449,14 @@ const TIMER_TOOLS = ["CronCreate", "CronDelete", "ScheduleWakeup"];
 export const timersSet = (e: unknown): boolean =>
   isObj(e) && Array.isArray(e.session_crons) && e.session_crons.length > 0;
 
+const KEPT =
+  "githost: githost keeps this timer too. If you're asleep when it's due, githost wakes you for it.";
+const STAYS =
+  "githost: what's said in this conversation stays where it's running, so githost doesn't keep this timer and can't wake you for it. It runs only while you're awake. If somebody is counting on it, tell them so.";
+const UNSAID =
+  "githost: Claude Code hasn't said whether a data rule covers this conversation, so githost doesn't keep this timer and can't wake you for it. It runs only while you're awake. Claude Code may never say, as with an API key or a gateway. If somebody is counting on the timer, tell them so.";
+const NO_MORE =
+  "githost: a data rule now keeps what's said here where it's running, so githost has stopped keeping your timers and can't wake you for them. They run only while you're awake. If somebody is counting on one, tell them so.";
 const NOT_KEPT =
   "githost: this timer couldn't be kept on githost just now, so for the moment it runs only while you're awake. It's tried again as each turn ends. If somebody is counting on it, tell them.";
 const REFUSED =
@@ -4513,6 +4653,11 @@ export class RulesSaid {
     this.say = say;
   }
 
+  /** Whether a rule has applied to this session. */
+  get isHeld(): boolean {
+    return this.held;
+  }
+
   /** Every second: one at a time. */
   look(): Promise<void> {
     this.running ??= this.read()
@@ -6370,6 +6515,12 @@ export class Shipper {
     if (own === undefined || own.rules === "held") return false;
     const s = await this.sent(id, own);
     return !s.done && isOpen(s);
+  }
+
+  /** Whether its person's yes to sharing it stands, as last heard. */
+  async saidYes(id: string): Promise<boolean> {
+    const own = await this.kept(id);
+    return own !== undefined && (await this.sent(id, own)).yes !== undefined;
   }
 
   /** A session's own record as it stands in the store now, which may be another process's doing. */
@@ -8652,7 +8803,19 @@ export function register(on: On): void {
         $.ui.invalidate("ui.render");
       };
       // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
-      timers = new Timers(timerDock($));
+      timers = new Timers(
+        timerDock($, {
+          // Once a rule has applied, it holds the conversation for good.
+          held: async () =>
+            rulesSaid?.isHeld === true ||
+            (shipping !== undefined &&
+              (await shipping.shipper.kept(shipping.id))?.rules === "held"),
+          shared: async () =>
+            shipping === undefined
+              ? undefined
+              : await shipping.shipper.saidYes(shipping.id),
+        }),
+      );
       c.onLeft = () => {
         timers?.left();
         askedOnLeaving = turning;

@@ -763,6 +763,7 @@ function accountAnswer(s: Sent): Answer {
         afresh: false,
         timer: null,
         waitsToStart: null,
+        ownersTold: false,
         waitsOn: null,
         held: null,
         lost: null,
@@ -5292,38 +5293,19 @@ describe("the merge tools", () => {
     expect(w.repoCalls().length).toBeLessThanOrEqual((tool?.bound ?? 0) + 1);
   });
 
-  it("cancel_merge turns auto-merge off, or takes the pull out of the merge queue", async () => {
+  it("cancel_merge stops it whichever way it waits: out of the merge queue, and auto-merge off", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const off = await callTool(w, w.accounts.person.token, "cancel_merge", {
       repo: "mona/kiosk",
       number: 7,
-      from: "auto",
     });
     expect(at(off.body, "result", "isError")).toBeUndefined();
     expect(
       w
         .repoCalls()
-        .filter((c) => c.path === "/pulls/7/auto-merge")
-        .map((c) => c.method),
-    ).toEqual(["DELETE"]);
-    const queue = await callTool(w, w.accounts.person.token, "cancel_merge", {
-      repo: "mona/kiosk",
-      number: 7,
-      from: "queue",
-    });
-    expect(at(queue.body, "result", "isError")).toBeUndefined();
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.path === "/pulls/7/queue")
-        .map((c) => c.method),
-    ).toEqual(["DELETE"]);
-    const neither = await callTool(w, w.accounts.person.token, "cancel_merge", {
-      repo: "mona/kiosk",
-      number: 7,
-      from: "everything",
-    });
-    expect(at(neither.body, "result", "isError")).toBe(true);
+        .filter((c) => c.method === "DELETE")
+        .map((c) => c.path),
+    ).toEqual(["/pulls/7/queue", "/pulls/7/auto-merge"]);
   });
 });
 
@@ -5877,6 +5859,7 @@ describe("the supervisor tools", () => {
                 afresh: false,
                 timer: null,
                 waitsToStart: null,
+                ownersTold: false,
                 waitsOn: null,
                 held: null,
                 lost: null,
@@ -5960,6 +5943,7 @@ describe("the supervisor tools", () => {
                   afresh: false,
                   timer: null,
                   waitsToStart: null,
+                  ownersTold: false,
                   waitsOn: null,
                   held: null,
                   lost: null,
@@ -6040,6 +6024,7 @@ describe("the supervisor tools", () => {
                   afresh: false,
                   timer: null,
                   waitsToStart: null,
+                  ownersTold: false,
                   waitsOn: null,
                   held,
                   lost: null,
@@ -8213,7 +8198,16 @@ describe("keep_timers", () => {
     });
     const args = {
       process: "p1",
-      timers: [{ ...timer, due_at: "2026-12-22T21:55:00Z" }],
+      timers: [
+        { ...timer, due_at: "2026-12-22T21:55:00Z" },
+        {
+          ...timer,
+          id: "ef56",
+          words: undefined,
+          was: "ab11",
+          due_at: "2026-12-22T21:55:00Z",
+        },
+      ],
       gone: ["cd34"],
     };
     const r = await callTool(w, w.accounts.agent.token, "keep_timers", args);
@@ -8238,9 +8232,12 @@ describe("keep_timers", () => {
         "/timers",
         {
           process: "p1",
-          session: null,
+          noRule: false,
           live: null,
-          timers: [{ ...timer, dueAt }],
+          timers: [
+            { ...timer, was: null, dueAt },
+            { ...timer, id: "ef56", words: null, was: "ab11", dueAt },
+          ],
           gone: ["cd34"],
         },
       ],
