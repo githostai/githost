@@ -1,0 +1,51 @@
+---
+// Those one press restarted (needs.astro, githost#388), while they come back: the heading says how they stand, and keeps
+// up by itself. One that doesn't come back is still here, with what's wrong and Restart beside it.
+import AgentStatus from "../../components/agents/AgentStatus.astro";
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import Flash from "../../components/Flash.astro";
+import Follow from "../../components/Follow.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import { agentsRestarted, sinceOf } from "../../lib/account/needing";
+import { sinceWords } from "../../lib/account/restart-words";
+import { needsPath } from "../../lib/format";
+import { flash } from "../../lib/page";
+import { pressedAt } from "../../lib/press";
+import Layout from "../../layouts/Layout.astro";
+
+const { services, me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
+const logins = Astro.url.searchParams.getAll("agent").filter((x) => /^[^/\s]+\/[^/\s]+$/.test(x));
+if (logins.length === 0) return Astro.redirect("/agents", 303);
+const { agents, unread, links } = await agentsRestarted(services, logins, me.name);
+const self = me.name.toLowerCase();
+const words = sinceWords(agents.map((f) => ({ name: f.agent.login.slice(f.agent.login.indexOf("/") + 1), since: sinceOf(f, unread) })));
+// One that runs again and still gets nothing is known about a minute after, so for a while an answer isn't the last.
+const follows = agents.some((f) => sinceOf(f, unread) !== "back") || pressedAt(Astro.url) !== undefined;
+const note = flash(Astro.url);
+const NOT_HEARD = needsPath("unheard", "late");
+---
+<Layout title="Restarted · Agents" barTitle="Agents" section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: "Not getting messages", href: NOT_HEARD }, { label: "Restarted" }]} />
+  {note && <div class="rs-did"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "The rest are fine." : "Not all of them."} focus>{note.text}</Flash></div>}
+  {agents.length === 0 ? (
+    <>
+      <PageHeader title="Agents" />
+      <Blankslate icon="cpu" title="None of your agents by that name" level={2}><a href="/agents">All your agents</a> are on Agents.</Blankslate>
+    </>
+  ) : (
+    <Follow on={follows} now={words.title}>
+      <div data-live-part="restarted">
+        <PageHeader title={words.title} description={words.detail} />
+        <ol class="said-list" aria-label="Agents">
+          {agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restarted />)}
+        </ol>
+        {unread.length > 0 && <p class="hint">What {new Intl.ListFormat("en-US").format(unread)}'s agents are doing couldn't be read just now.</p>}
+      </div>
+    </Follow>
+  )}
+</Layout>
+<style>
+  .rs-did { margin-block-end: var(--gap-rows); }
+</style>

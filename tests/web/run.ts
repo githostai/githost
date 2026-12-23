@@ -5255,6 +5255,7 @@ jobs:
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
         "/agents/needs?need=unheard",
+        "/agents/restarted?agent=ada/ada-bot",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));

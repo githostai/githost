@@ -64,6 +64,8 @@ interface Props {
   restUnderMore?: boolean;
   /** The viewer may start and fund it. */
   mayAct?: boolean;
+  /** Just restarted for not getting messages: where it doesn't get them again, it won't come back by itself. */
+  restarted?: boolean;
   /** Its goal's line under the words, where the list shows goals: the viewer, lowercase, where its answers post, and what came of one just given. */
   goals?: { readonly viewer: string; readonly action: string; readonly acted: GoalActed | null } | undefined;
   /**
@@ -75,7 +77,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: Sent | null }
     | undefined;
 }
-const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, inboxAsk, viewer, selfId = null, askedIn = NONE_ASKED, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, restarted = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -91,7 +93,7 @@ const named = said === null ? 0 : statusLinks(said, links).length;
 const namedInView = said === null ? 0 : statusLinks(said, links, inView).length;
 // Running and not getting what's sent: starting it again is the way out until a session can recover by itself (#470).
 /** It stopped hearing only minutes ago. */
-const soon = trouble?.kind === "unheard" && trouble.since !== null && unheardWhy(trouble.since, Date.now()) === "recent";
+const soon = !restarted && trouble?.kind === "unheard" && trouble.since !== null && unheardWhy(trouble.since, Date.now()) === "recent";
 const act = trouble?.kind === "fault" ? actOf(trouble.cause, trouble.until) : trouble?.kind === "unheard" ? "renew" : "wait";
 // Starting it again on the key Claude refused would be refused again: a new one comes first, and wakes one that's asleep.
 const keyRefused = trouble?.kind === "fault" && trouble.cause === "key-refused";

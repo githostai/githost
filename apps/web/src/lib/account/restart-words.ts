@@ -1,8 +1,9 @@
 // What one press for several agents that hear nothing came to (needing.ts restartUnheard, githost#388), and how the page
-// says it.
+// after it says so while they come back (pages/agents/restarted.astro).
 
 /** What a press for several came to, by the names people read. */
 export interface Restarted {
+  /** By login: the page after the press looks them up. */
   readonly restarting: readonly string[];
   /** Those that weren't, and why, in auth's words. */
   readonly refused: readonly { readonly name: string; readonly why: string }[];
@@ -12,14 +13,9 @@ export interface Restarted {
 
 const list = new Intl.ListFormat("en-US");
 
-/** The same, said: what happened, then who was left as they are, then who wasn't restarted and why. */
-export function restartedWords(r: Restarted): string {
+/** Who wasn't restarted: those left as they are, then the rest, and why; "" where everyone was. */
+export function leftWords(r: Restarted): string {
   const parts = [
-    ...(r.restarting.length === 0
-      ? []
-      : [
-          `Restarting ${list.format(r.restarting)}. ${r.restarting.length === 1 ? "It goes" : "They go"} on with the same conversation, and ${r.restarting.length === 1 ? "reads what was sent to it" : "read what was sent to them"} meanwhile.`,
-        ]),
     ...(r.fine.length === 0
       ? []
       : [
@@ -28,4 +24,60 @@ export function restartedWords(r: Restarted): string {
     ...r.refused.map((x) => `${x.name} wasn't restarted: ${x.why}.`),
   ];
   return parts.join(" ");
+}
+
+/** How one stands since the press: still starting, running again, or not. */
+export type Since = "starting" | "back" | "not";
+
+/** What the page after the press is headed: how those restarted stand now, by the names people read. */
+export function sinceWords(
+  agents: readonly { readonly name: string; readonly since: Since }[],
+): { readonly title: string; readonly detail: string } {
+  const of = (since: Since): readonly string[] =>
+    agents.flatMap((a) => (a.since === since ? [a.name] : []));
+  const [starting, back, not] = [of("starting"), of("back"), of("not")];
+  const n = agents.length;
+  const goesOn =
+    n === 1
+      ? "It goes on with the same conversation, and reads what was sent to it meanwhile."
+      : "They go on with the same conversation, and read what was sent to them meanwhile.";
+  const are = (k: number): string => (k === 1 ? "is" : "are");
+  if (starting.length > 0)
+    return {
+      title: `Restarting ${n === 1 ? list.format(starting) : `${String(n)} agents`}`,
+      detail:
+        starting.length === n
+          ? goesOn
+          : `${list.format([
+              ...(back.length === 0
+                ? []
+                : [`${String(back.length)} ${are(back.length)} running again`]),
+              `${String(starting.length)} ${are(starting.length)} still starting`,
+              ...(not.length === 0
+                ? []
+                : [
+                    `${String(not.length)} ${not.length === 1 ? "isn't" : "aren't"} back`,
+                  ]),
+            ])}.`,
+    };
+  if (not.length === 0)
+    return {
+      title:
+        n === 1
+          ? `${list.format(back)} is running again`
+          : `${n === 2 ? "Both" : `All ${String(n)}`} agents are running again`,
+      detail: goesOn,
+    };
+  return {
+    title:
+      not.length === 1
+        ? `${list.format(not)} isn't back`
+        : `${String(not.length)} of ${String(n)} agents aren't back`,
+    detail:
+      back.length === 0
+        ? n === 1
+          ? "What's wrong is said below."
+          : "What's wrong is said beside each."
+        : `${list.format(back)} ${are(back.length)} running again.`,
+  };
 }

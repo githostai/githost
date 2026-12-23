@@ -140,24 +140,31 @@ export default async function walk(w: Walk): Promise<void> {
     await four("restart-all", `${deaf}&confirm=restart#restart`);
     const named = await page.locator('input[name="agent"]').count();
     await page.locator(".confirm button[type=submit]").click();
-    await page.waitForURL(/(done|failed)=/);
-    const said = (await page.locator(".flash").first().innerText()).replace(
-      /\s+/g,
-      " ",
-    );
-    check("it says what came of it", said.includes("Restarting"), {
-      named,
-      said,
-    });
-    const over = await page.locator("h1").innerText();
+    await page.waitForURL(/\/agents\/restarted\?/);
+    const heading = page.locator("h1");
+    const first = await heading.innerText();
+    const rows = await page.locator(".said-list > li").count();
     check(
-      "and that nobody listed needs it now",
-      over === "None of them needs a restart now",
-      over,
+      "the page after it says they're restarting, and has each of them",
+      first === `Restarting ${String(named)} agents` && rows === named,
+      { named, rows, first },
     );
     await shot("restarted-all-1440-light");
     await page.setViewportSize({ width: 390, height: 900 });
     await shot("restarted-all-390-light");
+    // Nothing runs them here, so in the end the page has to say that they aren't back, by itself.
+    const then: string[] = [first];
+    for (let left = 60; left > 0; left--) {
+      await page.waitForTimeout(3000);
+      const now = await heading.innerText();
+      if (now !== then.at(-1)) then.push(now);
+      if (now.includes("back")) break;
+    }
+    console.log(`headings, in turn: ${JSON.stringify(then)}`);
+    await four(
+      "restarted-later",
+      new URL(page.url()).pathname + new URL(page.url()).search,
+    );
   }
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }
