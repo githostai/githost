@@ -10,6 +10,7 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type * as Codespace from "@githost/auth/codespace";
 import type * as Question from "@githost/auth/question";
 import type * as Session from "@githost/auth/session";
 import type { Starts } from "@githost/auth/agents";
@@ -52,6 +53,22 @@ let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
 
+/** A question of its own is answered or closed (githost/githost#948). */
+const CAN_REPLY = ["reply", "no"] as const;
+
+/** A yes to a command it doesn't wait for (githost/githost#918). */
+const YES = {
+  held: false,
+  rule: "Bash(make deploy:*)",
+  input: JSON.stringify({ command: "make deploy ENV=staging" }),
+  answer: "yes" as const,
+  answeredBy: 101,
+};
+const YES_AT = (now: number) => ({
+  answeredAt: now - 600_000,
+  goodUntil: now + 85_800_000,
+  endedAt: now - 60_000,
+});
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -68,6 +85,78 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     can: ["no"],
   },
   off: { hidden: "off", input: "", can: [] },
+  rule: { hidden: "rule", tool: "", input: "", folder: null, can: [] },
+  unsaid: { hidden: "unsaid", tool: "", input: "", folder: null, can: [] },
+  question: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "Which database should the harbor table live in?",
+          header: "Database",
+          multiSelect: false,
+          options: [
+            {
+              label: "Postgres (Recommended)",
+              description:
+                "It's already running for the index, so there's nothing new to look after.",
+            },
+            {
+              label: "SQLite",
+              description: "One file beside the app. Simple, with one writer.",
+              preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
+            },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
+  questions: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "How long should tide readings be kept?",
+          multiSelect: false,
+          options: [
+            { label: "30 days", description: "Enough for the charts." },
+            { label: "A year (Recommended)", description: "Compares seasons." },
+          ],
+        },
+        {
+          question: "Who should hear when a reading is missing?",
+          multiSelect: true,
+          options: [
+            { label: "The harbor team" },
+            { label: "Whoever is on call" },
+            { label: "Nobody" },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
+  // On githost's own machine, where it goes on meanwhile (githost/githost#918).
+  went: {
+    held: false,
+    rule: "Bash(make deploy:*)",
+    input: JSON.stringify({
+      command: "make deploy ENV=staging",
+      description: "Deploys to staging",
+    }),
+    saidNo: {
+      by: 101,
+      // Read as the page asks: the clock stands at 0 while the worker loads.
+      get at() {
+        return Date.now() - 7_200_000;
+      },
+    },
+  },
+  kept: { ...YES, state: "allowed", can: ["back"] },
+  ran: { ...YES, state: "over", ended: "allowed" },
+  back: { ...YES, state: "over", ended: "taken_back" },
+  unused: { ...YES, state: "over", ended: "expired" },
   steps: {
     input: JSON.stringify({
       command: `sed -i 's/teh harbor/the harbor/' README.md && git diff --stat && git add README.md && git -c user.name="mara/scout" -c user.email="1+mara.scout@noreply.githost.ai" commit -q -m "Fix typo: teh -> the in README
@@ -78,7 +167,7 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEA
   },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
-let answer: { yes: boolean; at: number; id: string } | null = null;
+let answer: { said: Question.Answer; at: number; id: string } | null = null;
 let firstRead = 0;
 /** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
 function askedList(which: string): Question.List {
@@ -124,7 +213,11 @@ function askedList(which: string): Question.List {
     endedAt: at,
   });
   const all = [
-    { ...open("q1", "pnpm test --filter index -- --run"), ...ASKS[which] },
+    {
+      ...open("q1", "pnpm test --filter index -- --run"),
+      ...ASKS[which],
+      ...(["kept", "ran", "back", "unused"].includes(which) ? YES_AT(now) : {}),
+    },
     open("q2", "git push origin index-speed"),
   ].map((q): Question.View => {
     if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
@@ -132,19 +225,23 @@ function askedList(which: string): Question.List {
     if (answer === null || answer.id !== q.id) return q;
     const given: Question.View = {
       ...q,
-      answer: answer.yes ? "yes" : "no",
+      answer: answer.said,
       answeredBy: 101,
       answeredAt: answer.at,
       can: [],
     };
     const ms = now - answer.at;
     return which === "missed"
-      ? { ...given, state: "missed", can: ["yes", "no"] }
+      ? { ...given, state: "missed", can: q.can }
       : ms < 3_000
         ? { ...given, state: "sending" }
         : ms < 6_000
           ? { ...given, state: "taken" }
-          : over(given, answer.yes ? "allowed" : "refused", answer.at + 6_000);
+          : over(
+              given,
+              answer.said === "no" ? "refused" : "allowed",
+              answer.at + 6_000,
+            );
   });
   return {
     open: all.filter((q) => q.state !== "over"),
@@ -157,6 +254,44 @@ const json = (body: string, status = 200): Response =>
     status,
     headers: { "content-type": "application/json" },
   });
+
+/** What two of ada's codespaces had that was never pushed (githost#925): one deleted, and one that goes in two days. */
+function savedDownloads(): readonly Codespace.DownloadSeen[] {
+  const now = Date.now();
+  const of = (id: number, over: Partial<Codespace.DownloadSeen>) => ({
+    id,
+    runner: "r-old",
+    codespace: "old-harbor",
+    name: `left-1x${String(id)}.zip`,
+    bytes: 48_213,
+    files: 2,
+    commits: 3,
+    missing: 0,
+    filesOnly: false,
+    path: "agents/builder-7/atlas",
+    agent: "ada/builder-7",
+    repository: "acceptance/atlas",
+    repoId: 1,
+    repoOwnerId: 2,
+    madeAt: now,
+    goesAt: now + 27 * 86_400_000,
+    there: null,
+    ...over,
+  });
+  const loose = { path: null, repository: null, commits: 0 };
+  return [
+    of(1, {
+      runner: "r-week",
+      codespace: "week numbers",
+      agent: null,
+      commits: 1,
+      files: 0,
+      there: "week-numbers-3333333333333333",
+    }),
+    of(2, {}),
+    of(3, { ...loose, agent: null, files: 14, missing: 2, bytes: 3_412_004 }),
+  ];
+}
 
 /**
  * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
@@ -442,6 +577,8 @@ function ownCodespaces(
             ]
           : []),
       ];
+  if (path === "/codespaces/downloads")
+    return json(JSON.stringify(none ? [] : savedDownloads()));
   if (path === "/codespaces") {
     const repo = url.searchParams.get("repo");
     const here = all.filter(
@@ -852,19 +989,18 @@ export class AccountDomain {
     const answering = /^\/questions\/([^/]+)\/answer$/.exec(path);
     if (answering !== null) {
       const body: unknown = await request.json();
-      const pressed =
-        typeof body === "object" &&
-        body !== null &&
-        Reflect.get(body, "answer") === "yes"
-          ? "yes"
-          : "no";
+      const sent: unknown =
+        typeof body === "object" && body !== null
+          ? Reflect.get(body, "answer")
+          : null;
+      const pressed = sent === "yes" || sent === "reply" ? sent : "no";
       const q = askedList(this.env.ASK).open.find((o) => o.id === answering[1]);
       if (q === undefined || !q.can.includes(pressed))
         return json(
           JSON.stringify({ type: "answered", message: "answered already" }),
           409,
         );
-      answer = { yes: pressed === "yes", at: Date.now(), id: q.id };
+      answer = { said: pressed, at: Date.now(), id: q.id };
       return json(JSON.stringify({ question: q, there: true }));
     }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.

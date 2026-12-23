@@ -1,7 +1,7 @@
 // The org-codespaces aspect's queued work: when something changes that decides who may use codespaces
 // here, the Accounts of the codespaces it may touch are told to ask the rule again. The message carries
 // no answer: Cloudflare's queue can deliver twice and out of order, and an old "no" arriving last would
-// stand. repo never calls auth, so it goes on `githost-member-left`, a page of codespaces a run.
+// stand. repo tells auth by queue, so it goes on `githost-member-left`, a page of codespaces a run.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { CodespaceLookMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";

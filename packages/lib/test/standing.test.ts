@@ -112,6 +112,10 @@ void test("what holds it says whether it goes on by itself; what somebody chose 
   assert.equal(standsOf(late, 99 + LATE_MS).is, "stuck");
   const month = { cause: "machine-limit", since: 70, until: 99 } as const;
   assert.deepEqual(is({ hold: month }), ["stuck", "stuck", 70]);
+  assert.equal(
+    standingWords(standsOf(facts({ hold: month }), 80), null).label,
+    "At its machine limit",
+  );
 });
 
 void test("a reader who isn't told what keeps it from running reads that, and never that it ended", () => {

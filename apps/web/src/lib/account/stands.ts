@@ -5,6 +5,7 @@ import * as Ending from "@githost/auth/ending";
 import type * as Session from "@githost/auth/session";
 import { isCause } from "@githost/lib/causes";
 import {
+  ranOut,
   standingWords,
   standsOf,
   type Standing,
@@ -254,7 +255,7 @@ export function standsLabel(
   const state =
     yours && (s.is === "asking" || s.is === "says-done" || s.is === "waiting")
       ? "asking"
-      : s.is === "stuck" && (s.cause === "budget" || s.cause === "limit")
+      : s.is === "stuck" && ranOut(s.cause)
         ? "exhausted"
         : MARKS[s.is];
   return { state, label };

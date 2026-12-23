@@ -1473,22 +1473,7 @@ async function makeOwned(
     );
   };
   if (held === undefined) {
-    const most = CapsOps.capOf(context, "agents");
-    if (
-      lineage.byAdmin !== true &&
-      AgentsSql.selectLiveCount(context.sql) >= most
-    )
-      throw new HttpError({
-        status: 422,
-        type: "too_many_agents",
-        message:
-          owner.login +
-          " has " +
-          String(most) +
-          " agents, as many as one owner may on this githost: retire one first, or ask a site " +
-          "administrator to raise the limit for " +
-          owner.login,
-      });
+    if (lineage.byAdmin !== true) requireRoom(context, null);
     if (AgentsSql.retiredNameHeld(context.sql, body.name))
       throw new HttpError({
         status: 422,
@@ -1497,7 +1482,11 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    if (lineage.byAdmin !== true) PlanOps.requireAgentRoom(context);
+    if (lineage.byAdmin !== true)
+      PlanOps.requireAgentRoom(
+        context,
+        AgentsSql.selectWorkingCount(context.sql),
+      );
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -2304,6 +2293,54 @@ function parseListedMark(body: unknown): Agents.ListedMark {
 }
 
 /**
+ * An owner has room for one more agent that can work, under this githost's limit: 422 `too_many_agents` otherwise.
+ * `back`: the revoked one that would come back, which isn't counted even where this list hasn't heard it's revoked.
+ */
+function requireRoom(context: Account.Context, back: number | null): void {
+  const most = CapsOps.capOf(context, "agents");
+  if (othersWorking(context, back) < most) return;
+  const { login } = context.entity;
+  throw new HttpError({
+    status: 422,
+    type: "too_many_agents",
+    message:
+      login +
+      " has " +
+      String(most) +
+      " agents, as many as one owner may on this githost: retire one first" +
+      (back === null ? "" : ", then restore this one") +
+      ", or ask a site administrator to raise the limit for " +
+      login,
+  });
+}
+
+/** How many of the owner's agents can work, `back` (never a retired one) left out. */
+function othersWorking(context: Account.Context, back: number | null): number {
+  const count = AgentsSql.selectWorkingCount(context.sql);
+  const own =
+    back === null ? undefined : AgentsSql.selectOwned(context.sql, back);
+  return own?.revokedAt === null ? count - 1 : count;
+}
+
+/**
+ * GET /tree/room, at the owner: whether the revoked agent auth acts for may come back, under the owner's limits. Two
+ * asked at once may both come back at the last place: nothing is held for either, and the next one is refused.
+ */
+function requireRoomBack(access: Account.ContextAccess): void {
+  const { caller, context } = access;
+  if (
+    caller.kind !== "claims" ||
+    caller.opened.iss !== "auth" ||
+    caller.opened.claims.kind !== "service" ||
+    caller.opened.claims.acting.kind !== "for"
+  )
+    throw forbidden();
+  const back = caller.opened.claims.acting.id;
+  requireRoom(context, back);
+  PlanOps.requireAgentRoom(context, othersWorking(context, back));
+}
+
+/**
  * PUT /agents/listed, at the owner: the agent auth acts for marks its row in the owner's list (its
  * tree/step saga). The directory's row takes the mark first (1: revoked or live again, and a
  * retirement, ordered by the mark's time), so a front never resolves a retired name to it again
@@ -2360,6 +2397,7 @@ export {
   recordTokenAgent,
   replaceTokens,
   requireMayStart,
+  requireRoomBack,
   requireStartsSetter,
   putStarts,
   requireLimitsWithin,

@@ -743,3 +743,28 @@ void test("Restart says what it keeps, and a session that couldn't go on with it
   assert.equal(beganFresh("tern", { ...s, resumed: null }, 2_000), null);
   assert.equal(beganFresh("tern", { ...s, resumes: null }, 2_000), null);
 });
+
+void test("a start that failed before Claude Code ran says what was wrong, so it isn't only pressed again", () => {
+  const failed = (said: string) =>
+    agentState({
+      compact: { state: "none", since: null, session: null },
+      newest: Object.assign(session(null), {
+        state: "ended",
+        endedAt: 9,
+        endedBy: null,
+        endedWhy: said,
+        stopCause: "start-failed",
+        place: "codespace",
+        deletedWith: null,
+      }),
+      budget: null,
+      gone: null,
+    });
+  const s = failed("failed: the key isn't in the form of\nAnthropic's keys.");
+  assert.equal(s.label, "Failed");
+  assert.equal(
+    s.why,
+    "Couldn't start: the key isn't in the form of Anthropic's keys",
+  );
+  assert.ok((failed(`failed: ${"x".repeat(900)}`).why ?? "").length < 430);
+});

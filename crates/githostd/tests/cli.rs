@@ -358,6 +358,8 @@ fn a_credential_in_the_environment_isnt_a_computers() {
     );
     let left = String::from_utf8_lossy(&left.stdout).into_owned();
     assert!(left.contains("No agent left anything here."), "{left}");
+    // Run from a build's own folder, which none of its installers use, it doesn't guess at how to delete it.
+    assert!(!left.contains("still installed"), "{left}");
     assert!(!left.contains("agents' folders are"), "{left}");
     assert!(!home.join("agents").exists());
     let calls: Vec<String> = heard.try_iter().collect();
@@ -366,4 +368,36 @@ fn a_credential_in_the_environment_isnt_a_computers() {
         !calls.iter().any(|c| c.contains("ghn_anothers")),
         "{calls:?}"
     );
+}
+
+/// Whoever takes githost off a computer is told that the program is still there, and what deletes it, by the path
+/// their terminal finds it at (githost#267). While another computer there is joined, that one needs it.
+#[cfg(unix)]
+#[test]
+fn leaving_ends_with_how_to_delete_the_program() {
+    for another in [false, true] {
+        let (p, _) = Person::joined(if another { "leaves-one" } else { "leaves-all" });
+        let bin = p.0.join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let program = bin.join("githost-runner");
+        std::fs::copy(env!("CARGO_BIN_EXE_githost-runner"), &program).unwrap();
+        if another {
+            let project = p.0.join(".githost-runner/projects/40438a6cd9303da5-harbor");
+            std::fs::create_dir_all(&project).unwrap();
+            std::fs::write(project.join("runner-token"), "ghn_made-up").unwrap(); // secrets-ok
+        }
+        let left = Command::new(&program)
+            .args(["leave", "--without-saving"])
+            .env_clear()
+            .env("HOME", &p.0)
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(&p.0)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&left.stdout).into_owned();
+        let last = "githost-runner itself is still installed. To delete it, run: rm ~/.local/bin/githost-runner";
+        assert_eq!(said.lines().last() == Some(last), !another, "{said}");
+        assert_eq!(said.contains("still installed"), !another, "{said}");
+    }
 }

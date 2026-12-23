@@ -1,11 +1,44 @@
 // The question whether an agent may run something, as its person's page shows it (githost/githost#841).
 import type * as Question from "@githost/auth/question";
+import { askedTool } from "@githost/lib/asked-tool";
 
 /** Who gave an answer, for a sentence: "You allowed this", and through what where it wasn't githost's own page. */
 interface AnsweredBy {
   readonly you: boolean;
   /** "with the token laptop-gh", "through the app Claude"; null for the page itself. */
   readonly through: string | null;
+}
+
+/** Why a yes that waited is over with nothing run on it. */
+const UNUSED = [
+  "expired",
+  "signed_out",
+  "no_access",
+  "suspended",
+  "left",
+] as const;
+type Unused = (typeof UNUSED)[number];
+
+/** Its reason, after "It was allowed yesterday". */
+function unusedWhy(why: Unused, by: AnsweredBy, short: string): string {
+  switch (why) {
+    case "expired":
+      return ", and a yes is good for a day";
+    case "signed_out":
+      return !by.you
+        ? ", and the sign-in that yes was given on has ended"
+        : by.through === null
+          ? ", and your yes ended when you signed out"
+          : `, ${by.through}, and your yes ended with that`;
+    case "no_access":
+      return by.you
+        ? `, and your yes ended because you can't open ${short}'s machine any more`
+        : `, and that yes ended because whoever gave it can't open ${short}'s machine any more`;
+    case "suspended":
+      return `, and that yes ended when ${short} was suspended`;
+    case "left":
+      return ", and that yes has ended";
+  }
 }
 
 /** What became of it, as far as githost knows now. */
@@ -21,6 +54,29 @@ type Stands =
   | {
       readonly kind: "allowed" | "refused";
       readonly at: number;
+      readonly by: AnsweredBy;
+    }
+  /** Allowed, for the agent to use when it gets to it (githost/githost#918): nothing has run, and it can be taken back. */
+  | {
+      readonly kind: "kept";
+      readonly at: number;
+      readonly until: number;
+      readonly by: AnsweredBy;
+    }
+  /** It ran on a yes that waited, which was given at `allowedAt`. */
+  | {
+      readonly kind: "ran";
+      readonly at: number;
+      readonly allowedAt: number;
+      readonly by: AnsweredBy;
+    }
+  /** The yes that waited was taken back before it was used. */
+  | { readonly kind: "taken-back"; readonly at: number }
+  /** The yes that waited wasn't used in its day, or something ended it first. */
+  | {
+      readonly kind: "unused";
+      readonly allowedAt: number;
+      readonly why: Unused;
       readonly by: AnsweredBy;
     }
   /** Answered, and it didn't get there; still open. */
@@ -53,11 +109,24 @@ interface AskedToRun {
   readonly folder: string | null;
   /** Which of the agent's helpers asks; null for the agent itself. */
   readonly helper: string | null;
+  /** False: the agent was refused and went on, so nothing of it waits, and a yes is kept for it (githost/githost#918). */
+  readonly held: boolean;
+  /** Its repository's rule that had it ask; null where Claude Code named none. */
+  readonly rule: string | null;
+  /** Somebody said no to the very same step before. */
+  readonly saidNo: { readonly you: boolean; readonly at: number } | null;
   /** Why not all of it is here: a secret masked, too long to carry, or answering here is off in that window. */
   readonly hidden: Question.Hidden | null;
   readonly since: number;
   /** What may be answered here now, as the write will judge it. */
-  readonly may: { readonly allow: boolean; readonly refuse: boolean };
+  readonly may: {
+    readonly allow: boolean;
+    readonly refuse: boolean;
+    /** A question of the agent's own, answered with choices and words. */
+    readonly reply: boolean;
+    /** A yes that waits, taken back. */
+    readonly back: boolean;
+  };
   /** The reader's own answer, just now, wasn't taken: somebody's was first, or what it asks changed. */
   readonly tried: boolean;
   readonly stands: Stands;
@@ -67,6 +136,8 @@ interface AskedToRun {
 interface Asked {
   readonly ask: AskedToRun;
   readonly more: number;
+  /** Other yeses that wait to be used: what each is for, by the question's id. */
+  readonly kept: readonly { readonly id: string; readonly what: string }[];
   /**
    * Why an answer given here now would reach nobody: the agent's computer isn't connected (`offline`), or nothing there
    * is listening for one (`unheard`). Null where one may, or where githost can't tell.
@@ -124,6 +195,9 @@ function standsOf(
     | "answer"
     | "answeredBy"
     | "answeredAt"
+    | "takenAt"
+    | "goodUntil"
+    | "held"
     | "through"
   >,
   viewerId: number | null,
@@ -138,10 +212,32 @@ function standsOf(
     case "sending":
       return { kind: "sending", got: false, at: q.answeredAt ?? at };
     case "taken":
-      return { kind: "sending", got: true, at: q.answeredAt ?? at };
+      // A yes that waited may be hours old: what's on its way began when it was used.
+      return {
+        kind: "sending",
+        got: true,
+        at: (q.held ? q.answeredAt : q.takenAt) ?? at,
+      };
+    case "allowed":
+      return {
+        kind: "kept",
+        at: q.answeredAt ?? at,
+        until: q.goodUntil ?? at,
+        by: byOf(q, viewerId),
+      };
     case "over":
   }
+  if (!q.held && q.answer === "yes" && q.answeredAt !== null) {
+    const allowedAt = q.answeredAt;
+    if (q.ended === "allowed")
+      return { kind: "ran", at, allowedAt, by: byOf(q, viewerId) };
+    const why = UNUSED.find((u) => u === q.ended);
+    if (why !== undefined)
+      return { kind: "unused", allowedAt, why, by: byOf(q, viewerId) };
+  }
   switch (q.ended) {
+    case "taken_back":
+      return { kind: "taken-back", at };
     case "allowed":
     case "refused":
       return { kind: q.ended, at, by: byOf(q, viewerId) };
@@ -165,6 +261,12 @@ function standsOf(
   }
 }
 
+/** What a step does, on one line: its command, or the file it changes. */
+function whatOf(tool: string, input: string | null): string {
+  const runs = askedTool(tool, input);
+  return runs.path ?? runs.shown[0]?.text ?? runs.wants;
+}
+
 /**
  * The question to show: the one `named` in the address, for as long as it's worth reading, so that no other ever takes
  * its place under somebody's finger; else, or with NEXT, the oldest that waits. Asked for the next with none waiting,
@@ -178,7 +280,9 @@ function shownOf(
   offline: boolean,
   now: number,
 ): Asked | null {
-  const [oldest] = list.open;
+  const waiting = list.open.filter((o) => o.state !== "allowed");
+  const kept = list.open.filter((o) => o.state === "allowed");
+  const [oldest] = waiting;
   const byName =
     named === NEXT
       ? oldest === undefined
@@ -189,7 +293,7 @@ function shownOf(
     byName?.endedAt != null &&
     now - byName.endedAt > SAID_FOR_MS &&
     oldest === undefined;
-  const q = byName ?? oldest;
+  const q = byName ?? oldest ?? kept.at(-1);
   if (q === undefined || stale) return null;
   const tried = viewer.tried && q === byName;
   return {
@@ -202,13 +306,28 @@ function shownOf(
       helper: q.helper,
       hidden: q.hidden,
       since: q.askedAt,
-      may: { allow: q.can.includes("yes"), refuse: q.can.includes("no") },
+      held: q.held,
+      rule: q.rule,
+      saidNo:
+        q.saidNo === null
+          ? null
+          : { you: q.saidNo.by === viewer.id, at: q.saidNo.at },
+      may: {
+        allow: q.can.includes("yes"),
+        refuse: q.can.includes("no"),
+        reply: q.can.includes("reply"),
+        back: q.can.includes("back"),
+      },
       tried,
       stands: standsOf(q, viewer.id, tried),
     },
-    more: list.open.filter((o) => o !== q).length,
+    more: waiting.filter((o) => o !== q).length,
+    kept: kept
+      .filter((o) => o !== q)
+      .map((o) => ({ id: o.id, what: whatOf(o.tool, o.input) })),
+    // An answer to one that nothing holds needs nobody there.
     away:
-      list.there === true
+      !q.held || list.there === true
         ? null
         : offline
           ? "offline"
@@ -216,6 +335,39 @@ function shownOf(
             ? "unheard"
             : null,
   };
+}
+
+/**
+ * What goes with the conversation `session` when somebody deletes it, as a sentence for its confirmation: what the
+ * agent asked there and went on without, and yeses it hasn't used (githost/githost#918). Null for neither.
+ */
+function goesWith(
+  open: Question.List["open"],
+  session: string,
+  viewerId: number | null,
+  short: string,
+): string | null {
+  const its = open.filter((q) => !q.held && q.session === session);
+  const yeses = its.filter((q) => q.state === "allowed");
+  const asks = its.filter((q) => q.state === "open").length;
+  const yours = yeses.every((q) => q.answeredBy === viewerId);
+  const parts = [
+    ...(asks === 0
+      ? []
+      : [asks === 1 ? "open question" : `${String(asks)} open questions`]),
+    ...(yeses.length === 0
+      ? []
+      : [
+          `${yeses.length === 1 ? "the yes" : `the ${String(yeses.length)} yeses`} ${yours ? "you gave" : "it was given"}`,
+        ]),
+  ];
+  const [first] = parts;
+  if (first === undefined) return null;
+  const all =
+    asks === 0
+      ? first.slice(0, 1).toUpperCase() + first.slice(1)
+      : `${short}'s ${parts.join(" and ")}`;
+  return `${all} ${asks + yeses.length === 1 ? "goes" : "go"} with it.`;
 }
 
 /** Something written to the agent, as its page's stream has it (profile.ts StreamEntry). */
@@ -246,5 +398,13 @@ function readBefore(
   return last === null ? null : last.text;
 }
 
-export { NEXT, looksAgainAt, readBefore, shownOf, standsOf };
+export {
+  NEXT,
+  goesWith,
+  looksAgainAt,
+  readBefore,
+  shownOf,
+  standsOf,
+  unusedWhy,
+};
 export type { Asked, AskedToRun, AnsweredBy, Stands };

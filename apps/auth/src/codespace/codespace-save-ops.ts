@@ -33,7 +33,7 @@ async function give(
     if (
       CodespaceOps.livePerson(context) === undefined ||
       c === undefined ||
-      Codespace.shutBy(c) !== undefined
+      Codespace.closedBy(c) !== undefined
     )
       throw new HttpError({
         status: 404,

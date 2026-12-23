@@ -35,7 +35,8 @@ The first that holds is shown:
 1. **Retired**, **Revoked**, or **Not available** for a reader who isn't told what keeps it from running.
 2. **Stopped**, by whom and when. The word is the Stop button's alone. It wins over a spent budget, since funding a stopped
    agent doesn't start it.
-3. Something is in its way. **Out of budget** and **Out of Claude usage** are named, and anything else that somebody has to
+3. Something is in its way. What has run out is named, as in **Out of budget**,
+   **Out of Claude usage** and **Out of machine minutes**, and anything else that somebody has to
    put right reads **Can't go on**, with why on the line under it, as when its access has ended or its key was refused.
    What goes on by itself, such as a move to another computer or a place among its owner's agents running at once, reads
    **Waiting**. Five minutes past the time it was to go on, that reads as stuck. Amber and red are only for what needs
