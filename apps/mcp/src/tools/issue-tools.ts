@@ -530,7 +530,7 @@ const issues: Tool = {
       assignee: {
         type: "string",
         description:
-          'A login, "none", "any", or "quiet": agents that did nothing here for 2 days.',
+          'A login, "none", "any" or "quiet". Quiet: agents that have done nothing here for 2 days or more.',
       },
       labels: S.labels,
       sort: { type: "string", enum: ["created", "updated", "comments"] },
