@@ -17,6 +17,7 @@ const CAME: Readonly<Record<List, readonly [string, string]>> = {
   pulls: ["pull request", "pull requests"],
   "line-comments": ["comment on lines of code", "comments on lines of code"],
   reviews: ["review", "reviews"],
+  releases: ["release", "releases"],
 };
 
 /** What came, the most telling first, leaving out what there was none of. */
@@ -26,6 +27,7 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
       "issues",
       "pulls",
       "reviews",
+      "releases",
       "comments",
       "line-comments",
       "labels",
@@ -87,10 +89,25 @@ const MISSED: Readonly<
     "comments without their issues",
     "The issue was deleted on GitHub, or didn't come.",
   ],
+  "release-files": [
+    "file attached to a release",
+    "files attached to releases",
+    "They stay on GitHub, and each release here links to its own there.",
+  ],
+  tags: [
+    "release without its tag here",
+    "releases without their tags here",
+    "Their notes are here. Push the repository's tags, and each release finds its own.",
+  ],
+  "draft-releases": [
+    "draft release",
+    "draft releases",
+    "Only releases that were published come.",
+  ],
   taken: [
-    "issue or milestone",
-    "issues or milestones",
-    "Something made here had the number or the title first.",
+    "issue, milestone or release",
+    "issues, milestones or releases",
+    "Something made here had the number, the title or the tag first.",
   ],
   unread: [
     "thing githost couldn't read",
@@ -120,6 +137,9 @@ export const missedWords = (
       "other-commits",
       "pull-request-comments",
       "no-issue",
+      "draft-releases",
+      "tags",
+      "release-files",
       "taken",
       "unread",
       "assignees",
@@ -148,6 +168,7 @@ const ORDER: readonly List[] = [
   "issues",
   "comments",
   "line-comments",
+  "releases",
   "reviews",
 ];
 
@@ -178,7 +199,7 @@ export const STOPPED: Readonly<
   token:
     "GitHub stopped accepting the token. It may have ended or been revoked. Going on takes another.",
   forbidden:
-    "GitHub refused to show githost this repository's issues or pull requests. Going on takes a token that may read both.",
+    "GitHub refused to show githost this repository. Going on takes a token that may read its contents, issues and pull requests.",
   "not-found":
     "GitHub no longer shows that repository. If it's private now, going on takes a token that may read it.",
   gone: "The repository's issues were turned off on GitHub.",

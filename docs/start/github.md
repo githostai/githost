@@ -35,11 +35,11 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
 
-### Its issues and pull requests
+### Its issues, pull requests and releases
 
 Bring them once the repository and its branches are here, and before anyone opens one in it: **Settings**, then
-**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues
-and pull requests, with their reviews, comments, labels and milestones.
+**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues,
+pull requests and releases, with their reviews, comments, labels and milestones.
 
 - **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
   repository with no issues, pull requests or milestones of its own. You can open new ones while it
@@ -54,6 +54,9 @@ and pull requests, with their reviews, comments, labels and milestones.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
+- **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
+  Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
+  the release's page links to them there. Drafts don't come.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
   comments on lines were resolved, so none of them is marked. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
@@ -61,12 +64,11 @@ and pull requests, with their reviews, comments, labels and milestones.
   githost asks GitHub once for each pull request's reviews, and without a token GitHub answers at most 60
   requests an hour, so 1,000 pull requests take about 17 hours. With one they take well under an hour. The
   reviews come last, after everything else, and the page says how far they are.
-- **A private repository** takes a fine-grained token for that repository with **Issues** and **Pull
-  requests** set to read-only. githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
+- **A private repository** takes a fine-grained token for that repository with **Contents**, **Issues** and
+  **Pull requests** set to read-only. githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
 - **If it stops,** the page says why. What came stays, and it goes on from there.
 
-Releases don't come yet. A copy made before githost brought pull requests can go on for them from the same
-page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
+A copy made before githost brought pull requests or releases can go on for them from the same page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
 a copy from one moment: what changes on GitHub afterward isn't brought over.
 
 ## What works

@@ -1,7 +1,7 @@
-// Copying a GitHub repository's issues and pull requests here (githost#605). `start` looks at the newest issue there, in the
+// Copying a GitHub repository's issues, pull requests and releases here (githost#605). `start` looks at the newest issue there, in the
 // request, so whoever asked hears at once of a wrong name or token. Then one queued message reads a page
-// and writes it, and queues itself for the next (github-import/step): two calls a step, however large the
-// repository is.
+// and writes it, and queues itself for the next (github-import/step): three calls a step at
+// most, however large the repository is.
 //
 // - **Numbers stay the same,** so it begins only where nothing has one. From then on whatever is opened
 //   here is numbered after GitHub's newest, and its pull requests' numbers are kept for them.
@@ -28,6 +28,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
+import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -66,7 +67,7 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
   token: "GitHub doesn't accept that token. It may have ended or been revoked.",
   // Said with a token and without: GitHub refuses some addresses that send none.
   forbidden:
-    "GitHub refused to show githost that repository's issues or pull requests. Give a token that may read both.",
+    "GitHub refused to show githost that repository. Give a token that may read its contents, issues and pull requests.",
   "not-found":
     "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
   gone: "That repository has its issues turned off on GitHub.",
@@ -107,6 +108,7 @@ function view(context: Repo.Context): GithubImport.View | null {
     came: countsOf(row.came),
     missed: countsOf(row.missed),
     pulls: row.pulls === 1,
+    releases: row.releases === 1,
     reviewed: row.reviewed,
     elsewhere: elsewhereOf(row.elsewhere),
   };
@@ -142,12 +144,12 @@ function mustBeFree(
       type: "running",
       message: `An import from ${row.repository} is running here already.`,
     });
-  // One made before pull requests came goes on for them.
-  if (row.state === "done" && row.pulls === 1)
+  // One made before pull requests or releases came goes on for them.
+  if (row.state === "done" && row.pulls === 1 && row.releases === 1)
     throw new HttpError({
       status: 409,
       type: "done",
-      message: `This repository's issues and pull requests were already copied from ${row.repository}. A copy is made once.`,
+      message: `This repository's issues, pull requests and releases were already copied from ${row.repository}. A copy is made once.`,
     });
   if (row.repository.toLowerCase() !== asked.toLowerCase())
     throw new HttpError({
@@ -213,7 +215,9 @@ async function start(
     const [top] = newest.items;
     if (before === undefined && top !== undefined)
       IssuesCopied.reserveThrough(sql, top.number, top.isPull, now);
-    if (before?.state === "done") GithubImportSql.again(sql, FIRST);
+    if (before?.state === "done")
+      if (before.pulls === 1) GithubImportSql.onToReleases(sql);
+      else GithubImportSql.again(sql, FIRST);
     GithubImportSql.putRun(
       sql,
       {
@@ -419,6 +423,29 @@ function writeComments(
   };
 }
 
+function writeReleases(
+  context: Repo.Context,
+  releases: readonly GithubRead.Release[],
+): Tally {
+  const published = releases.filter((r) => r.publishedAt !== null);
+  // Newest first there. Of two made at once, the one GitHub lists first is newer here too.
+  const put = published.toReversed().map((release) => ({
+    release,
+    ...ReleasesCopied.putRelease(context.sql, context.entity.repoId, release),
+  }));
+  const copied = put.filter((p) => p.put !== "taken");
+  return {
+    came: put.filter((p) => p.put === "came").length,
+    missed: {
+      "draft-releases": releases.length - published.length,
+      "release-files": countOf(copied, (p) => p.release.files),
+      tags: copied.filter((p) => !p.tagged).length,
+      taken: put.length - copied.length,
+      reactions: countOf(copied, (p) => p.release.reactions),
+    },
+  };
+}
+
 /** Each list's page written. In the caller's transaction. */
 const WRITE: {
   readonly [L in GithubRead.List]: (
@@ -443,6 +470,7 @@ const WRITE: {
   comments: writeComments,
   pulls: writePulls,
   "line-comments": writeLineComments,
+  releases: writeReleases,
   reviews: (context, reviews, _now, pull) => ({
     came: reviews.filter((r) => PullsCopied.putReview(context.sql, pull, r))
       .length,
@@ -468,14 +496,23 @@ async function page<L extends GithubRead.List>(
   const url =
     row.next ??
     (list === "reviews"
-      ? reviewsAfter(0)
+      ? // Read already, in a copy that went on for its releases alone.
+        row.reviewed > 0
+        ? null
+        : reviewsAfter(0)
       : GithubRead.firstPage(repository, list));
-  // Reviews are the last list, and no pull request came.
+  // Reviews are the last list, and there are none to read.
   if (url === null)
     return storage.transactionSync(() => {
       end(context, row.run, null);
     });
-  const got = await GithubRead.readPage(send, list, url, token, Date.now());
+  const read = await GithubRead.readPage(send, list, url, token, Date.now());
+  // Which is the latest isn't said in the list. Asked once they're all here.
+  const latest =
+    list === "releases" && read.kind === "page" && read.next === null
+      ? await GithubRead.readLatest(send, repository, token, Date.now())
+      : undefined;
+  const got = latest?.kind === "wait" ? latest : read;
   storage.transactionSync(() => {
     const now = Date.now();
     if (got.kind === "refused") return end(context, row.run, got.why);
@@ -505,6 +542,8 @@ async function page<L extends GithubRead.List>(
       now,
       pull,
     );
+    if (latest?.kind === "latest" && latest.tag !== undefined)
+      ReleasesCopied.markLatest(sql, latest.tag);
     // A pull request's reviews are read; the next one's follow.
     const reviewed = list === "reviews" && got.next === null;
     const next = reviewed ? reviewsAfter(pull) : got.next;
@@ -515,6 +554,8 @@ async function page<L extends GithubRead.List>(
       came: add(at.came, { [list]: came }),
       missed: add(at.missed, { ...missed, unread: got.unread }),
       pulls: at.pulls === 1 || (list === "pulls" && next === null) ? 1 : 0,
+      releases:
+        at.releases === 1 || (list === "releases" && next === null) ? 1 : 0,
       reviewed: at.reviewed + (reviewed ? 1 : 0),
       elsewhere: JSON.stringify(
         [...elsewhereOf(at.elsewhere), ...(elsewhere ?? [])].slice(
@@ -544,7 +585,7 @@ async function mayGoOn(
   }
 }
 
-/** github-import/step: the next page. Two calls: may they still, and GitHub. */
+/** github-import/step: the next page. Three calls at most: may they still, and GitHub (page). */
 async function step(
   access: Repo.ContextAccess,
   message: GithubImportStepMessage,

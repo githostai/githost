@@ -215,6 +215,7 @@ const keptOf = (r: ReleasesSql.Row) => ({
   draft: r.draft !== 0,
   prerelease: r.prerelease !== 0,
   authorId: r.authorId,
+  ...(r.authorOutside === null ? {} : { authorOutside: r.authorOutside }),
   createdAt: r.createdAt,
   publishedAt: r.publishedAt,
 });
@@ -339,7 +340,7 @@ function settleTag(
   );
 }
 
-/** `GET /releases`: newest first by id; drafts and uploading assets only to a caller who may write. */
+/** `GET /releases`: newest first; drafts and uploading assets only to a caller who may write. */
 async function listReleases(
   access: Repo.ContextAccess,
   q: {

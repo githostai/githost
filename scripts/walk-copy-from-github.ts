@@ -139,6 +139,45 @@ const lines = [
   updated_at: day(16 + c.id),
 }));
 
+const RELEASES = [
+  {
+    tag_name: "v1.1.1",
+    target_commitish: "main",
+    name: "1.1.1",
+    body: "A fix for readers who can't move to 2.0 yet.",
+    draft: false,
+    prerelease: false,
+    author: by(1),
+    assets: [],
+    created_at: day(95),
+    published_at: day(95),
+  },
+  {
+    tag_name: "v2.0.0",
+    target_commitish: "main",
+    name: "2.0: every southern harbor",
+    body: "## What's new\n\n- Tide times for the southern harbors (#6), thanks to @mara\n- Dates before 1970 read as they should\n\n`read()` now takes a station **and** a zone.",
+    draft: false,
+    prerelease: false,
+    author: by(0),
+    assets: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    created_at: day(90),
+    published_at: day(90),
+  },
+  {
+    tag_name: "v2.0.0-beta.1",
+    target_commitish: "main",
+    name: null,
+    body: null,
+    draft: false,
+    prerelease: true,
+    author: null,
+    assets: [],
+    created_at: day(80),
+    published_at: day(80),
+  },
+];
+
 /** What the made-up GitHub does to the next page of comments. */
 type Mood = "answer" | "hold" | "limit" | "gone";
 
@@ -171,7 +210,9 @@ export default async function walk(w: Walk): Promise<void> {
             issues,
             "issues/comments": comments,
             "pulls/comments": lines,
+            releases: RELEASES,
           }[list ?? ""];
+    if (list === "releases/latest") return send(200, RELEASES[1]);
     if (all === undefined) return send(404, {});
     const page = Number(url.searchParams.get("page") ?? "1");
     const per = Number(url.searchParams.get("per_page"));
@@ -244,6 +285,11 @@ export default async function walk(w: Walk): Promise<void> {
     };
     await ask("POST", `/api/v3/repos${repo}/git/refs`, {
       ref: "refs/heads/zones",
+      sha: first.commit.sha,
+    });
+    // Its other releases' tags weren't pushed.
+    await ask("POST", `/api/v3/repos${repo}/git/refs`, {
+      ref: "refs/tags/v2.0.0",
       sha: first.commit.sha,
     });
     const second = await put("zones.txt", "zones");
@@ -380,6 +426,26 @@ export default async function walk(w: Walk): Promise<void> {
     await both("16-open");
     await page.goto(`${base}${repo}/pull/42/files`);
     await both("17-open-files");
+    await page.goto(`${base}${repo}/releases`);
+    const latest = page.locator(".release", {
+      has: page.getByText("Latest", { exact: true }),
+    });
+    check(
+      "the latest is GitHub's, not the one published last",
+      await latest.getByRole("link", { name: /^2\.0/ }).isVisible(),
+    );
+    await both("18-releases");
+    await page.goto(`${base}${repo}/releases/tag/v2.0.0`);
+    check(
+      "its files are on GitHub",
+      (await page
+        .getByRole("link", { name: "3 files on GitHub" })
+        .getAttribute("href")) ===
+        "https://github.com/tides/reader/releases/tag/v2.0.0",
+    );
+    await both("19-release");
+    await page.goto(`${base}${repo}/releases/tag/v2.0.0-beta.1`);
+    await both("20-release-no-tag");
     const heard = (await (
       await ask("GET", "/api/v3/notifications?all=true")
     ).json()) as { repository: { name: string } }[];

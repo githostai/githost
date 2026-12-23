@@ -19,8 +19,9 @@ import Time from "../../../../../components/Time.astro";
 import Who from "../../../../../components/Who.astro";
 import Layout from "../../../../../layouts/Layout.astro";
 import { nested } from "../../../../../lib/nest";
-import { archivePath, bytes, commitPath, editReleasePath, releasePath, releasesPath, repoParam, subject, treePath } from "../../../../../lib/format";
+import { archivePath, bytes, commitPath, editReleasePath, githubImportPath, plural, releasePath, releasesPath, repoParam, subject, treePath } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
+import { kindOf } from "../../../../../lib/collab";
 import { flash, load } from "../../../../../lib/page";
 import { deleteRelease } from "../../../../../lib/repo/release-writes";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -46,6 +47,9 @@ const { release: r, commit } = data;
 const title = r.name || r.tag;
 const here = releasePath(name, r.tag);
 const note = failed === undefined ? flash(Astro.url) : { kind: "bad" as const, text: failed };
+// One copied from GitHub: its files are there (githost#605).
+const copied = r.author.outside === undefined ? undefined : found.view.copied;
+const there = copied === undefined ? "" : `https://github.com/${copied.repository}/releases/tag/${r.tag.split("/").map(encodeURIComponent).join("/")}`;
 const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
 ---
 <Layout title={`${title} · Releases · ${name}`} repo={{ name, tab: "code", code: "releases", detail: found.detail, openPulls: found.openPulls }}>
@@ -56,7 +60,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
         {r.draft && <Label size="sm">Draft</Label>}
         {r.prerelease && <Label size="sm">Pre-release</Label>}
         <span class="ref"><Icon name="tag" /><span class="ref-t">{r.tag}</span></span>
-        <Who name={r.author.login} kind={r.author.kind} size={16} you />
+        <Who name={r.author.login} kind={kindOf(r.author)} size={16} you />
         {r.publishedAt !== null ? <span>released <Time at={r.publishedAt} /></span> : <span>drafted <Time at={r.createdAt} /></span>}
         {commit && <span><Icon name="git-commit" /> <Oid oid={commit.oid} href={commitPath(name, commit.oid)} /> <span class="muted">{subject(commit.message)}</span></span>}
       </span>
@@ -69,6 +73,7 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
     )}
   </PageHeader>
   <div class="stack-lg">
+    {copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{copied.repository} on GitHub</a> <Time at={copied.startedAt} />.</p>}
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} {...(note.kind === "ok" ? {} : { title: "Not deleted." })} focus>{note.text}</Flash>}
     {deleting && (
       <Confirm id="delete" title={`Delete ${r.draft ? "this draft" : `the release ${title}`}?`} action={here} value="delete" confirm={r.draft ? "Delete draft" : "Delete release"} cancel={here} level={2}>
@@ -97,7 +102,8 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
             <li><a href={archivePath(name, `refs/tags/${r.tag}`, "tar.gz")} class="icon-text"><Icon name="file-diff" />Source code (tar.gz)</a></li>
           </>
         )}
-        {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : r.assets.length === 0 && <li class="muted">No assets.</li>)}
+        {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : r.assets.length === 0 && r.outsideFiles === 0 && <li class="muted">No assets.</li>)}
+        {r.outsideFiles > 0 && copied !== undefined && <li><a href={there} class="icon-text"><Icon name="link-external" />{plural(r.outsideFiles, "file")} on GitHub</a> <span class="muted small">Attached to this release there, and not copied</span></li>}
       </ul>
       {commit && <p class="panel-pad small"><a href={treePath(name, `refs/tags/${r.tag}`)}>Browse the files at {r.tag}</a></p>}
     </section>
