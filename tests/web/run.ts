@@ -17178,6 +17178,10 @@ jobs:
         "adding an option lost another",
       );
       const gone = await b.get(`${priority}?confirm=delete`);
+      expect(
+        gone.status === 200 && shows(gone.html, "You can restore it until"),
+        `before deleting a field: ${gone.status}, or it doesn't say how long it can be restored`,
+      );
       v = await audit(`${priority}?confirm=delete`, gone.html);
       expect(v.length === 0, v.join("\n    "));
       const after = await fieldForm(priority, { op: "delete" });
