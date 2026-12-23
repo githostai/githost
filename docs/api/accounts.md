@@ -75,6 +75,8 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
   back when it's restored, and the fork's administrators, and anyone with open work in it, are told both times;
 - its name stays taken, and forks of its public repositories that others own stay.
 
+A week before the 90 days end, each owner gets a notification with the last day and where to restore it.
+
 Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
 comes back as it was, except that each agent the deletion stopped waits for someone to start it, with a
 new token, and each computer is added again by somebody at it. An agent that was revoked before stays revoked. After 90 days it answers `404`.
