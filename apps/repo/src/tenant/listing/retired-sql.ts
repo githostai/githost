@@ -110,6 +110,32 @@ function fromRow(ownerId: number, r: Row): Listing.Row {
   };
 }
 
+const FROM_RETIRED =
+  "SELECT r.account_id AS accountId, a.login, a.name, a.chain, a.retired_at AS retiredAt, " +
+  "a.revoked_at AS revokedAt, s.seq AS statusId, s.text, s.issue_repo_id AS repoId, " +
+  "s.issue_repo AS repo, s.issue_number AS number, r.said_at AS at ";
+const JOINED =
+  "CROSS JOIN accounts a ON a.account_id = r.account_id " +
+  "CROSS JOIN status s ON s.seq = r.status_id ";
+
+/** One retired agent's row; undefined for one that isn't retired, or never said anything. Three primary-key reads. */
+function select(
+  sql: SqlStorage,
+  ownerId: number,
+  accountId: number,
+): Listing.Row | undefined {
+  const row = sql
+    .exec<Row>(
+      FROM_RETIRED +
+        "FROM agent_retired r " +
+        JOINED +
+        "WHERE r.account_id = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : fromRow(ownerId, row);
+}
+
 /** The next `limit` before (`at`, `id`), newest first: one index range, then each one's account and status. */
 function page(
   sql: SqlStorage,
@@ -119,12 +145,9 @@ function page(
 ): Listing.Row[] {
   return sql
     .exec<Row>(
-      "SELECT r.account_id AS accountId, a.login, a.name, a.chain, a.retired_at AS retiredAt, " +
-        "a.revoked_at AS revokedAt, s.seq AS statusId, s.text, s.issue_repo_id AS repoId, " +
-        "s.issue_repo AS repo, s.issue_number AS number, r.said_at AS at " +
+      FROM_RETIRED +
         "FROM agent_retired r INDEXED BY agent_retired_said " +
-        "CROSS JOIN accounts a ON a.account_id = r.account_id " +
-        "CROSS JOIN status s ON s.seq = r.status_id " +
+        JOINED +
         "WHERE (r.said_at, r.account_id) < (?, ?) " +
         "ORDER BY r.said_at DESC, r.account_id DESC LIMIT ?",
       before.at,
@@ -135,4 +158,4 @@ function page(
     .map((r) => fromRow(ownerId, r));
 }
 
-export { chainOf, page, place, remove };
+export { chainOf, page, place, remove, select };

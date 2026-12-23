@@ -138,8 +138,12 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
     <script>
       import { landOnTab } from "../lib/tab-strip.ts";
       import { sayTyped } from "../lib/typed-fields.ts";
+      import { freshWhenBack } from "../lib/went-back.ts";
       // Every form says what was typed in it as it's sent, so a save that's refused can give it back.
-      sayTyped(document.body.dataset["answered"] !== undefined);
+      const answered = document.body.dataset["answered"] !== undefined;
+      sayTyped(answered);
+      // Gone back to after a change, a page is read again: the browser would show it as it was.
+      freshWhenBack(answered);
       // Progressive enhancement only: every menu (a popover) and the drawer (a <dialog>) work
       // without this.
       // 1. After a form post redirects back, move focus to its outcome (data-focus-on-load), so
