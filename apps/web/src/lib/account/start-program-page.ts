@@ -22,7 +22,7 @@ import type { Services } from "../services/request";
 import {
   choiceOf,
   EITHER_PLACE,
-  ON_GITHOST,
+  usualPlace,
   whereChoices,
   type ClaudeHere,
   type WhereChoice,
@@ -177,26 +177,6 @@ async function taken(s: Services, login: string): Promise<boolean> {
 }
 
 /**
- * Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. Never a place that
- * would refuse it: the form then asks.
- */
-function usual(
-  choices: readonly WhereChoice[],
-  claude: ClaudeHere | null,
-  online: readonly string[],
-): string {
-  const githost = choices.some((c) => c.value === ON_GITHOST);
-  if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
-  const on = choices.find((c) => online.includes(c.value));
-  return (
-    on?.value ??
-    (githost
-      ? ON_GITHOST
-      : (choices.find((c) => c.refused !== true)?.value ?? ""))
-  );
-}
-
-/**
  * Whether the owner has a repository by that name (1 call), so a name that's taken is said here, before anything is made.
  * One taken meanwhile stops the start, which says the same.
  */
@@ -323,8 +303,8 @@ export async function programPage(
       ? (choices.find(
           (c) =>
             JSON.stringify(choiceOf(c.value)) === JSON.stringify(plan.place),
-        )?.value ?? usual(choices, claude, online))
-      : usual(choices, claude, online);
+        )?.value ?? usualPlace(choices, claude, online))
+      : usualPlace(choices, claude, online);
   const repoName = target?.name ?? draft.name;
   draft = {
     ...draft,
