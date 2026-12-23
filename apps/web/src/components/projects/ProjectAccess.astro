@@ -15,6 +15,7 @@ import IdentityMark from "../IdentityMark.astro";
 import PageHeader from "../PageHeader.astro";
 import { ROLES, type AccessPage } from "../../lib/projects/project-access";
 import { accountPath, orgPath, profilePath } from "../../lib/format";
+import { moreByBase, moreThanGiven } from "../../lib/projects/role-held";
 import { flash } from "../../lib/page";
 
 interface Props {
@@ -22,13 +23,20 @@ interface Props {
   url: URL;
 }
 const { page, url } = Astro.props;
-const { read, teams, base, here } = page;
+const { read, teams, inside, base, here } = page;
 const note = flash(url);
 const q = url.searchParams;
 const project = read?.project;
 const org = project?.ownerType === "Organization";
 /** A person's own Project: its owner, and the agents they made, have every right here, whatever role is given. */
 const owns = (login: string): boolean => !org && login === project?.ownerLogin;
+/** What the organization gives beyond the role given here, which then holds nobody back. */
+const more = (c: NonNullable<typeof read>["collaborators"][number]): string | undefined =>
+  project === undefined ? undefined : moreThanGiven(c.person, c.role, project.baseRole, project.ownerLogin, inside);
+const teamMore = (role: (typeof ROLES)[number]["key"]): string => {
+  const by = project === undefined ? undefined : moreByBase(role, project.baseRole, project.ownerLogin);
+  return by === undefined ? "" : ` They can do more here: ${by}.`;
+};
 const removing = q.get("confirm") === "remove" ? read?.collaborators.find((c) => c.person.login === q.get("login") && !owns(c.person.login)) : undefined;
 const unteaming = q.get("confirm") === "team-remove" ? teams?.find((t) => t.slug === q.get("team")) : undefined;
 const crumbs = [
@@ -80,7 +88,7 @@ const crumbs = [
                         <IdentityMark name={c.person.login} kind={c.person.type} size={32} />
                         <div class="set-row-main">
                           <p class="set-row-h"><a href={accountPath(c.person.login, c.person.type)} class="set-name">{c.person.login}</a> <span class="set-kind">{c.person.type === "Bot" ? "agent" : "user"}</span></p>
-                          <p class="set-row-d">{owns(c.person.login) ? `Owns it, and can do everything here. So can ${c.person.login}'s own agents, whatever role one is given here.` : ROLES.find((r) => r.key === c.role)?.hint}</p>
+                          <p class="set-row-d">{owns(c.person.login) ? `Owns it, and can do everything here. So can ${c.person.login}'s own agents, whatever role one is given here.` : ROLES.find((r) => r.key === c.role)?.hint}{org && more(c) !== undefined && ` ${more(c)}`}</p>
                         </div>
                       </div>
                       {removing !== c && !owns(c.person.login) && (
@@ -148,7 +156,7 @@ const crumbs = [
                           <IdentityMark name={t.slug} kind="Organization" size={32} />
                           <div class="set-row-main">
                             <p class="set-row-h"><a href={`${orgPath(project.ownerLogin)}/teams/${encodeURIComponent(t.slug)}`} class="set-name">{t.name}</a> <span class="set-kind">team</span></p>
-                            <p class="set-row-d">Its members {(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}</p>
+                            <p class="set-row-d">Its members {(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}{teamMore(t.role)}</p>
                           </div>
                         </div>
                         {unteaming !== t && (
