@@ -1340,9 +1340,12 @@ export class Meter {
     await this.close("working", usage);
   }
 
-  /** The session is known now: what was used meanwhile goes to it, not a turn later. */
+  /**
+   * The session is known now: what waited for it goes to it, not a turn later. A turn that used nothing goes too:
+   * Claude refused it, and githost would otherwise not hear that the session's hooks run at all (githost#915).
+   */
   async known(): Promise<void> {
-    if (this.pending.some(used)) await this.send();
+    if (this.pending.length > 0) await this.send();
   }
 
   /** What's been used and not yet counted by githost, in token units. */
@@ -9347,6 +9350,41 @@ export function cdGitRefusal(command: unknown, deny: string): string {
   return `${deny}\n${CD_GIT_HINT}`;
 }
 
+/**
+ * Said when Claude Code refuses its own question tool in a session a runner started, as it does on githost's machines
+ * (`dontAsk`): it offers the tool there all the same (tried on 2.1.354), and an agent refused it has put its question
+ * where nobody hears of it (githost#923).
+ */
+export const ASK_ON_GITHOST_HINT =
+  "githost: your question can't be shown to anybody here, so ask on githost instead. `comment` on the issue you're working on and @name your person, or `send` them a message if there's no issue. Give the choices and the one you'd take, and add `asks: true` if you can't go on without the answer. That puts it on their list, which a status doesn't. Meanwhile do what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here.";
+
+/**
+ * Said when a step was refused because a rule in Claude Code's settings there, such as a repository's own, asks a
+ * person first and none can be asked (githost#942). Its team wants somebody to decide, so it says not to look for a
+ * way round, and the hint for a cd and git, which gives one, is left out.
+ */
+export const askRuleHint = (rule: string): string =>
+  `githost: a rule in the Claude Code settings here, \`${rule}\`, asks a person before this, and nobody can be asked here. Don't look for another way to do it. Tell your person what you'd run and why, in a \`comment\` on the issue you're working on that @names them, or with \`send\` if there's no issue, and add \`asks: true\` if you can't go on without it. They can run it themselves, or change the rule. Meanwhile do what doesn't depend on it.`;
+
+/** The rules that asked for a person where none can be asked, by the step's id: the latest few. */
+const askRules = new Map<string, string>();
+const ASK_RULES_KEPT = 50;
+
+/** `tool.check`'s verdict on a step, kept where it's such a rule's. */
+function keepAskRule(id: string, approver: unknown, verdict: unknown): void {
+  if (approver === "person" || !isObj(verdict) || verdict.decision !== "ask")
+    return;
+  const rule = str(verdict, "rule");
+  if (rule === undefined) return;
+  askRules.set(id, rule);
+  for (const old of askRules.keys())
+    if (askRules.size > ASK_RULES_KEPT) askRules.delete(old);
+}
+
+/** The rule that had this step refused, where one did. */
+const askRuleOf = (e: unknown): string | undefined =>
+  askRules.get((isObj(e) ? str(e, "tool_use_id") : undefined) ?? "");
+
 /** What a cd and git came back as has been logged, once a session. */
 let shapeLogged = false;
 
@@ -10155,7 +10193,12 @@ export function register(on: On): void {
     if (!isObj(e) || id === undefined) return await next(e);
     questions?.began(id, str(e, "tool") ?? "", str(e, "agentId"), e);
     try {
-      return await next(e);
+      const done = await next(e);
+      const rule = runs === true ? askRuleOf(e) : undefined;
+      const refused = rule === undefined ? undefined : refusalOf(done);
+      return rule === undefined || refused === undefined
+        ? done
+        : { deny: `${refused}\n${askRuleHint(rule)}` };
     } finally {
       questions?.ended(id);
     }
@@ -10163,12 +10206,14 @@ export function register(on: On): void {
   on("tool.check", { tool: ASKED_TOOLS }, async (_$, e, next) => {
     const verdict = await next(e);
     const id = isObj(e) ? str(e, "tool_use_id") : undefined;
-    if (isObj(e) && id !== undefined)
+    if (isObj(e) && id !== undefined) {
+      keepAskRule(id, e.approver, verdict);
       questions?.checked(
         id,
         e.approver === "person" && isObj(verdict) && verdict.decision === "ask",
         e.input,
       );
+    }
     return verdict;
   });
   on("tool.run", { tool: ASKED_TOOLS }, async (_$, e, next) => {
@@ -10295,12 +10340,25 @@ export function register(on: On): void {
       });
     }
     const refused = refusalOf(done);
-    if (refused === undefined) return done;
+    if (refused === undefined || askRuleOf(e) !== undefined) return done;
     const deny = cdGitRefusal(command, refused);
     if (deny === refused) return done;
     $.ui.log(`a refused cd and git, answered with how to write it`, {
       to: "debug",
     });
     return { deny };
+  });
+
+  // Claude Code's own question, refused where nobody can be asked, says where to ask instead. A person who dismissed
+  // it at their terminal is no refusal of Claude Code's (refusalOf), and hears nothing of this.
+  on("tool.call", { tool: "AskUserQuestion" }, async ($, e, next) => {
+    const done = await next(e);
+    if (runs !== true) return done;
+    const refused = refusalOf(done);
+    if (refused === undefined) return done;
+    $.ui.log(`a refused question, answered with how to ask on githost`, {
+      to: "debug",
+    });
+    return { deny: `${refused}\n${ASK_ON_GITHOST_HINT}` };
   });
 }

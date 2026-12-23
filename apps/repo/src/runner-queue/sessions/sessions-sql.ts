@@ -1,6 +1,7 @@
 // The sessions aspect's tables: the queue's view of the sessions on its runner, and the agents'
 // folders the runner last reported. Only this module writes them.
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -8,6 +9,7 @@ import migration0004 from "../../../migrations/runner-queue/sessions/0004-tables
 import migration0005 from "../../../migrations/runner-queue/sessions/0005-link.sql";
 import migration0006 from "../../../migrations/runner-queue/sessions/0006-cause.sql";
 import asking0001 from "../../../migrations/runner-queue/session-asking/0001-asking.sql";
+import failedTurn0001 from "../../../migrations/runner-queue/session-failed-turn/0001-failed-turn.sql";
 import setup0001 from "../../../migrations/runner-queue/session-setup/0001-setup.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import type { Migration } from "@githost/lib/migrate";
@@ -34,6 +36,16 @@ const askingMigrations: readonly Migration[] = [
 /** What its machine's setup is kept in, here and in the outbox's moves, likewise after both. */
 const setupMigrations: readonly Migration[] = [
   { aspect: "session-setup", version: 1, name: "setup", sql: setup0001 },
+];
+
+/** What a running session's refused turn is kept in, here and in the outbox's moves, likewise after both. */
+const failedTurnMigrations: readonly Migration[] = [
+  {
+    aspect: "session-failed-turn",
+    version: 1,
+    name: "failed-turn",
+    sql: failedTurn0001,
+  },
 ];
 
 /** Most sessions not ended on one runner (live ones, and those starting or stopping). */
@@ -66,12 +78,14 @@ type SessionRow = {
   readonly asking: string | null;
   /** How its machine's setup went, as kept (a SessionSetup's JSON); null for nothing to say. */
   readonly setup: string | null;
+  /** How its last turn ended, where Claude refused it, as kept (a SessionFailedTurn's JSON); null for no such thing. */
+  readonly failedTurn: string | null;
 };
 
 const COLUMNS =
   "session_id AS id, agent_id AS agentId, agent_login AS agentLogin, state, " +
   "native_id AS nativeId, since, why, cause, cuts, limit_waits AS limitWaits, " +
-  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, setup";
+  "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, asking, setup, failed_turn AS failedTurn";
 
 const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   id: r.id,
@@ -264,6 +278,25 @@ function setSetup(
     .toArray()[0];
 }
 
+/** Note how a running session's last turn failed, or that it didn't: the session, only when that's new to it. */
+function setFailedTurn(
+  sql: SqlStorage,
+  id: string,
+  failed: SessionFailedTurn | null,
+): SessionRow | undefined {
+  const said = failed === null ? null : JSON.stringify(failed);
+  return sql
+    .exec<SessionRow>(
+      "UPDATE sessions SET failed_turn = ? " +
+        "WHERE session_id = ? AND failed_turn IS NOT ? RETURNING " +
+        COLUMNS,
+      said,
+      id,
+      said,
+    )
+    .toArray()[0];
+}
+
 /** A link's state, as a row keeps it. */
 function linkOfRow(link: string | null): RemoteControlLink | null {
   return link === null ? null : (remoteControlLinkOf(JSON.parse(link)) ?? null);
@@ -388,6 +421,8 @@ export type { SessionRow };
 export {
   askingMigrations,
   setupMigrations,
+  failedTurnMigrations,
+  setFailedTurn,
   setAsking,
   setSetup,
   changes,

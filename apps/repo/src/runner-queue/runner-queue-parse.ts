@@ -12,6 +12,7 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { sessionAskingOf } from "@githost/lib/session-asking";
+import { sessionFailedTurnOf } from "@githost/lib/session-failed-turn";
 import { sessionSetupOf } from "@githost/lib/session-setup";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
@@ -759,6 +760,7 @@ function parseReport(body: Json): Report {
         ran: ranOnOf(s.ran),
         asking: sessionAskingOf(s.asking),
         setup: sessionSetupOf(s.setup),
+        failed_turn: sessionFailedTurnOf(s.failed_turn),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,
