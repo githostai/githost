@@ -436,6 +436,6 @@ fn files_that_came_while_git_was_busy_dont_show_as_changed() {
     };
     assert_eq!(bring(&t, &clone), lfs::Came::All(11));
     held.join().unwrap();
-    assert_eq!(t.git(&clone, &["diff", "--name-only"]), "b.png");
-    assert_eq!(t.git(&clone, &["diff", "--cached", "--name-only"]), "");
+    // Not `git diff`, which looks inside and leaves out what's the same.
+    assert_eq!(t.git(&clone, &["status", "--porcelain"]), " M b.png");
 }
