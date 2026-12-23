@@ -600,7 +600,7 @@ const seconds = (ms: number | null): number | null =>
  * A push's `repository`, which GitHub writes as it did before its API: times in seconds since the
  * epoch, the owner with a name and an email, and the default branch as `master_branch` too.
  */
-function pushedRepository(s: Shaping, r: HookRepoFacts) {
+export function pushedRepository(s: Shaping, r: HookRepoFacts) {
   const whole = repositoryObject(s, r);
   const owner = s.people(r.ownerId);
   return {
@@ -624,7 +624,7 @@ export function deliveryBody(
   ev: EventFacts,
   w: WebhookEvent,
   repo: HookRepoFacts,
-  shaped: Readonly<Record<string, unknown>> | null,
+  shaped: object | null,
 ): Record<string, unknown> {
   const { action } = w;
   const owner = s.people(repo.ownerId);
@@ -673,7 +673,19 @@ export function changesOf(
   return { ...c };
 }
 
-const head = (action: string | null, changes: unknown) => ({
+/** What an edit replaced, by what was edited: `changes.title.from`. */
+export interface Changes {
+  readonly title?: { readonly from: string } | undefined;
+  readonly body?: { readonly from: string } | undefined;
+  readonly [edited: string]: unknown;
+}
+/** What an edit replaced, where each kind of thing edited has its own fields. */
+type AnyChanges = Readonly<Record<string, unknown>>;
+
+const head = <C extends AnyChanges>(
+  action: string | null,
+  changes: C | undefined,
+) => ({
   ...(action !== null ? { action } : {}),
   ...(changes !== undefined ? { changes } : {}),
 });
@@ -683,7 +695,7 @@ export function issueCommentPayload<C, I>(
   action: string | null,
   comment: C,
   issue: I,
-  changes?: unknown,
+  changes?: Changes,
 ) {
   return { ...head(action, changes), comment, issue };
 }
@@ -693,18 +705,22 @@ export function reviewCommentPayload<C, P>(
   action: string | null,
   comment: C,
   pull: P,
-  changes?: unknown,
+  changes?: Changes,
 ) {
   return { ...head(action, changes), comment, pull_request: pull };
 }
 
 /** `issues`: `{action, changes?, issue}`. */
-export function issuesPayload<I>(action: string, issue: I, changes?: unknown) {
+export function issuesPayload<I>(action: string, issue: I, changes?: Changes) {
   return { ...head(action, changes), issue };
 }
 
 /** `label`: `{action, changes?, label}`. */
-export function labelPayload<L>(action: string, label: L, changes?: unknown) {
+export function labelPayload<L>(
+  action: string,
+  label: L,
+  changes?: AnyChanges,
+) {
   return { ...head(action, changes), label };
 }
 
@@ -712,7 +728,7 @@ export function labelPayload<L>(action: string, label: L, changes?: unknown) {
 export function milestonePayload<M>(
   action: string,
   milestone: M,
-  changes?: unknown,
+  changes?: AnyChanges,
 ) {
   return { ...head(action, changes), milestone };
 }
@@ -742,7 +758,7 @@ export function pullRequestPayload<P>(
   action: string,
   number: number,
   pull: P,
-  changes?: unknown,
+  changes?: Changes,
 ) {
   return { ...head(action, changes), number, pull_request: pull };
 }

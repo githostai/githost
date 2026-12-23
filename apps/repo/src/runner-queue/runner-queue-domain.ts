@@ -752,6 +752,23 @@ class RunnerQueueDomain extends DurableObject<Env> {
           );
         return noContent();
       }
+      case "POST /unsaved": {
+        const body = Parse.parseUnsaved(await readObject(request));
+        const { kind: machine, ownerId, runnerId } = context.entity;
+        if (machine !== "codespace")
+          throw new HttpError({
+            status: 400,
+            message: "Only a codespace's disk is saved",
+          });
+        // Not kept here: one that isn't sent is an error, and the engine says it again.
+        await context.ports.sendMachine({
+          kind: "runner/codespace-unsaved",
+          ownerId,
+          runner: runnerId,
+          ...body,
+        });
+        return noContent();
+      }
       case "POST /ended": {
         const { cut, failed, crash, ran } = Parse.parseEnded(
           await readObject(request),

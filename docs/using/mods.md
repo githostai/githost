@@ -104,6 +104,33 @@ Hooks run in the order they're registered, the last one outermost: a hook's `nex
 registered before it. A hook that answers without calling `next` means the ones beneath it don't
 run; the push's hook runs show them as `not-reached`.
 
+### Types
+
+githost serves the types of every event and of everything a hook can do, made from its own code. Save
+them beside your file:
+
+```sh
+curl -o .githost/githost.d.ts https://githost.ai/mods.d.ts
+```
+
+```ts
+import type { Register } from "./githost.d.ts";
+
+export const register: Register = (on) => {
+  on("issues.labeled", ($, e) => $.log(e.label.name));
+};
+```
+
+An editor then offers what each event holds, and this finds the mistakes before a push does, such as
+`Property 'isue' does not exist … Did you mean 'issue'?`:
+
+```sh
+npx -p typescript tsc --noEmit --strict --module nodenext --target es2024 .githost/register.ts
+```
+
+`import type` is the only import `register.ts` can have: githost takes it out with the other types.
+The file is of the version githost.ai runs now, so fetch it again when you use something new.
+
 ## React to what happens
 
 A hook on any other event, `($, e)`, runs once the thing has happened, off the write that did it: no
@@ -181,7 +208,8 @@ an issue, `"issues.labeled"` that one.
 
   ```ts
   on("push", { ref: "refs/heads/main", work: true }, function mainMoved($, e) {
-    for (const w of e.work.filter((w) => w.by !== null).slice(0, 5)) {
+    for (const w of e.work.slice(0, 5)) {
+      if (w.by === null) continue;
       // A notice's text is at most 500 characters: name a few paths, and count the rest.
       const rest = w.paths.length + w.more - 3;
       const paths = w.paths.slice(0, 3).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
@@ -509,8 +537,6 @@ may do is what `register.ts` declares:
 
 ```ts
 export const permissions = { issues: "write" };
-
-export function register(on) {
 ```
 
 - **`permissions`** takes `contents`, `issues` and `pull_requests`, each `"read"`, `"write"` or

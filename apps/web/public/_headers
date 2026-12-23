@@ -3,3 +3,7 @@
 /*
   X-Frame-Options: DENY
   Content-Security-Policy: frame-ancestors 'none'
+
+# TypeScript, which a browser would otherwise take for a video (.ts).
+/mods.d.ts
+  Content-Type: text/plain; charset=utf-8

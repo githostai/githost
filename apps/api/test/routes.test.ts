@@ -4448,6 +4448,7 @@ const CASES: readonly Case[] = [
       ["POST", "/api/runner/claude/used", undefined, true],
       ["POST", "/api/runner/ended", undefined, true],
       ["POST", "/api/runner/ran", undefined, true],
+      ["POST", "/api/runner/unsaved", undefined, true],
       // A login call that doesn't verify stops at auth's standing: its bound is a standing agent's.
       ["POST", "/api/runner/claude-login", LOGIN_ASK, false],
       ["PUT", "/api/runner/claude-login", LOGIN_PUT, false],
@@ -6781,6 +6782,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
+      "POST /api/runner/unsaved": 2,
       "POST /api/runner/limited": 3,
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,

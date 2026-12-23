@@ -19,6 +19,7 @@
     "./contract": "./src/contract.ts",
     "./door": "./src/door.ts",
     "./client": "./src/client.ts",
+    "./mods": "./src/mods.ts",
     "./sandbox": "./src/sandbox.ts",
     "./types": "./src/types.ts"
   },

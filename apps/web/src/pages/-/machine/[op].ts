@@ -191,6 +191,28 @@ async function crashes(
 }
 
 /**
+ * `GET /-/machine/unsaved?codespace=`: whether the disk of the viewer's own codespace can't be saved now;
+ * `{"unsaved": null}` where it can. Bounds: 1.
+ */
+async function unsaved(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  return Response.json(
+    { unsaved: c.unsaved },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
+
+/**
  * `GET /-/machine/limit?codespace=`: the month's limit the viewer's own account has reached, for the open page of one of
  * their codespaces; `{"limit": null}` where it hasn't. Bounds: 1.
  */
@@ -242,6 +264,8 @@ async function settle(
 
 const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
+  if (op === "unsaved" && request.method === "GET")
+    return await unsaved(url, request, locals);
   if (op === "crashes" && request.method === "GET")
     return await crashes(url, request, locals);
   if (op === "limit" && request.method === "GET")

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  leftDeleting,
   leftLead,
   leftSays,
   leftSize,
@@ -78,8 +79,13 @@ void test("says which files were left out, where the rest was saved", () => {
   );
   assert.equal(
     leftLead([large]),
-    "Some of its files couldn't be saved to githost. You can download it here.",
+    "Some of its files couldn't be saved to githost. You can download them here.",
   );
+  assert.equal(
+    leftDeleting(large).ask,
+    "Delete its files left out of mona/site?",
+  );
+  assert.equal(leftDeleting(row()).ask, "Delete its work for mona/site?");
   assert.match(leftLead([large, row()]), /^What it hadn't pushed/);
 });
 

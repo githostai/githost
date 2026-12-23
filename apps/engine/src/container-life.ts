@@ -30,6 +30,7 @@ import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import type { Cause } from "@githost/lib/causes";
 import * as AgentGithost from "./agent-githost.ts";
 import { lostWords } from "@githost/lib/machine-crash";
+import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
 import * as CodespaceAwake from "./codespace-awake.ts";
 
 /** How often a running container's work is checked. */
@@ -61,6 +62,15 @@ const INACTIVE_MS = 10 * 60_000;
 const SIGTERM = 15;
 /** How often a codespace in use has its disk saved, so one that dies without warning loses no more than this. */
 const SAVE_EVERY_MS = 30 * 60_000;
+/** Saves in a row that fail before a codespace's person hears of it: one that the next check puts right is nothing to say. */
+const UNSAVED_TELL = 2;
+/** How long a codespace is kept up past its sleep, unsaved, before its person is told wherever they are. */
+const KEPT_UP_MS = 60 * 60_000;
+/**
+ * How long after it was said that goes on being said, and its end once more: what githost takes can still be lost on its
+ * way to the person's Account, as while a deploy has old and new code meet.
+ */
+const UNSAVED_AGAIN_MS = 10 * 60_000;
 /** How it ended, when nothing here saw it. */
 const STOPPED = "its container stopped";
 /**
@@ -127,6 +137,21 @@ interface LifeRecord {
     | undefined;
   /** The month's limit (LifeView's limitedAt) githost has heard will stop this container, ms. */
   readonly limitTold?: number | undefined;
+  /**
+   * A codespace's saves are failing (githost/githost#882): since when, how many in a row, and since when that has kept
+   * it from its sleep. Absent: the last one was fine.
+   */
+  readonly unsaved?:
+    | {
+        readonly since: number;
+        readonly tries: number;
+        readonly keptUpSince?: number | undefined;
+      }
+    | undefined;
+  /** What githost last heard of that, as JSON, or null that it's over, and when; absent: nothing, or that twice. */
+  readonly unsavedTold?:
+    | { readonly said: string | null; readonly at: number }
+    | undefined;
 }
 
 /** When a container ran, ms: its start, and the stretch that's still to be charged. */
@@ -769,13 +794,103 @@ class ContainerLife {
 
   /** Save a codespace's disk; false when it couldn't be, and then nothing may end its container. */
   async #saved(of: AgentGithost.MachineOf): Promise<boolean> {
+    const start = this.#ports.read()?.start;
+    const note = (failed: boolean): void => {
+      const now = this.#ports.read();
+      if (now === undefined || now.start !== start || !now.up) return;
+      const { unsaved } = now;
+      if (failed)
+        this.#ports.write({
+          ...now,
+          unsaved: {
+            ...unsaved,
+            since: unsaved?.since ?? this.#ports.now(),
+            tries: (unsaved?.tries ?? 0) + 1,
+          },
+        });
+      else if (unsaved !== undefined)
+        this.#ports.write({ ...now, unsaved: undefined });
+    };
     try {
       await this.#ports.codespace?.save();
+      note(false);
       return true;
     } catch (error) {
       console.error("codespace disk: not saved", of.runnerId, error);
+      note(true);
       return false;
     }
+  }
+
+  /**
+   * Its person hears that a codespace's disk can't be saved, and that it's saved again (githost/githost#882): as each
+   * changes, at the next check where githost didn't take it, and again UNSAVED_AGAIN_MS later. One call, or none.
+   */
+  async #tellUnsaved(): Promise<void> {
+    const ports = this.#ports;
+    const record = ports.read();
+    if (record === undefined || !record.up || "agentId" in record.of) return;
+    const savedAt = ports.codespace?.saved()?.at ?? null;
+    // githostd asks for saves too: one of those may have gone through since.
+    const unsaved =
+      savedAt !== null && savedAt > (record.unsaved?.since ?? Infinity)
+        ? undefined
+        : record.unsaved;
+    const stopping =
+      record.stopping !== null ||
+      (record.sleeping !== undefined &&
+        !CodespaceAwake.isAsleepWhy(record.sleeping.why));
+    const said: MachineUnsaved | null =
+      unsaved === undefined || (unsaved.tries < UNSAVED_TELL && !stopping)
+        ? null
+        : {
+            since: unsaved.since,
+            savedAt,
+            stopping,
+            keptUp:
+              ports.now() - (unsaved.keptUpSince ?? Infinity) >= KEPT_UP_MS,
+          };
+    const telling = said === null ? null : JSON.stringify(said);
+    const told = record.unsavedTold;
+    if (unsaved !== record.unsaved) ports.write({ ...record, unsaved });
+    if (telling === (told?.said ?? null)) {
+      if (told === undefined || ports.now() - told.at < UNSAVED_AGAIN_MS)
+        return;
+    }
+    try {
+      const response = await AgentGithost.callAs(
+        ports.githost,
+        record.of,
+        "POST",
+        "/api/runner/unsaved",
+        {
+          at: ports.now(),
+          unsaved:
+            said === null
+              ? null
+              : {
+                  since: said.since,
+                  saved_at: said.savedAt,
+                  stopping: said.stopping,
+                  kept_up: said.keptUp,
+                },
+        },
+      );
+      await response.body?.cancel();
+      if (!response.ok) return;
+    } catch (error) {
+      console.error("codespace unsaved: telling", record.of.runnerId, error);
+      return;
+    }
+    const after = ports.read();
+    if (after?.start === record.start)
+      ports.write({
+        ...after,
+        unsavedTold:
+          telling === null && told?.said === null
+            ? undefined
+            : { said: telling, at: ports.now() },
+      });
   }
 
   /**
@@ -785,6 +900,7 @@ class ContainerLife {
    */
   #toSleep(record: LifeRecord, why: string): Promise<void> {
     this.#sleep ??= this.#restSaveStop(record, why)
+      .then(() => this.#tellUnsaved())
       .catch((error: unknown) => {
         // The next check tries again: the record still says it's going to sleep.
         console.error("codespace sleep", record.of.runnerId, error);
@@ -826,6 +942,14 @@ class ContainerLife {
       (!CodespaceAwake.isAsleepWhy(why) && now.sleeping === undefined);
     // `sleeping` stays till the next check, which has it rise again in case this one isn't heard.
     if (wanted) ports.write({ ...now, used: last });
+    else if (now.unsaved !== undefined)
+      ports.write({
+        ...now,
+        unsaved: {
+          ...now.unsaved,
+          keptUpSince: now.unsaved.keptUpSince ?? from,
+        },
+      });
     if (wanted || !saved) await codespace?.rise();
     else this.#signalStop(now, why, {});
   }
@@ -1035,8 +1159,9 @@ class ContainerLife {
     if (stopping !== null) {
       const checks =
         view.revokedAt === null ? STOP_CHECKS : REVOKED_STOP_CHECKS;
-      if (stopping >= checks && (await this.#saved(record.of)))
-        await container.destroy();
+      if (stopping < checks) return;
+      if (await this.#saved(record.of)) await container.destroy();
+      else await this.#tellUnsaved();
       return;
     }
     const now = this.#ports.read();
@@ -1045,7 +1170,13 @@ class ContainerLife {
     else {
       // It was going to sleep and somebody came back, or this object restarted on the way.
       if (record.sleeping !== undefined) await this.#ports.codespace?.rise();
+      if (now.unsaved?.keptUpSince !== undefined)
+        this.#ports.write({
+          ...now,
+          unsaved: { ...now.unsaved, keptUpSince: undefined },
+        });
       if (this.#saveDue(now)) await this.#saved(now.of);
+      await this.#tellUnsaved();
     }
   }
 
@@ -1111,6 +1242,8 @@ export {
   ContainerLife,
   IDLE_CHECKS,
   INACTIVE_MS,
+  KEPT_UP_MS,
+  UNSAVED_AGAIN_MS,
   REFUSED_CALLS,
   REVOKED_STOP_CHECKS,
   SILENT_BUSY_MS,

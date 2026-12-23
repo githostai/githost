@@ -163,7 +163,14 @@ What you're starting on, ending in something they'll be able to look at.
 
 They can put any of it right in one sentence, and they don't have to answer anything. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.
 
-Then carry on without waiting, unless they asked to be asked first ("tell me before you start if anything is unclear", say) and something is. Then a guess isn't enough: ask your questions in that comment, mentioning them, say under the second heading what you'll start once they answer, and end your turn. Their answer wakes you. What they say arrives on the issue. When it changes what you understood, answer with a new comment under the same two headings: the page they're looking at shows the newest.
+Then carry on without waiting, unless they asked to be asked first ("tell me before you start if anything is unclear", say) and something is. Then a guess isn't enough: ask your questions in that comment, mentioning them, with \`asks: true\`, say under the second heading what you'll start once they answer, and end your turn. Their answer wakes you. What they say arrives on the issue. When it changes what you understood, answer with a new comment under the same two headings: the page they're looking at shows the newest.
+
+When you need something from them later on, ask in a comment of its own that mentions them, with \`asks: true\`, under one heading, and go on with what doesn't need it:
+
+### What I need from you
+What to do or decide, where, and what waits for it.
+
+Mention them only when you ask: their page then says you have a question for them.
 
 When it's done, write one more comment, under one heading:
 
