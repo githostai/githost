@@ -57,7 +57,7 @@ const them = left.total === 1 ? "it" : "them";
         </Flash>
       )}
       {left.mayDiscard && discarding ? (
-        <Confirm neutral level={4} title={`Discard the ${pages} ${short} left?`} action={here} value="discard-wiki" confirm="Discard" cancel={`${here}#wiki-left`}>
+        <Confirm neutral level={4} title={`Discard the ${left.total === 1 ? "wiki page" : pages} ${short} left?`} action={here} value="discard-wiki" confirm="Discard" cancel={`${here}#wiki-left`}>
           <input slot="fields" type="hidden" name="wiki" value={left.wiki} />
           <input slot="fields" type="hidden" name="branch" value={left.branch} />
           The wiki stays as it is. For 90 days, the wiki's Branches page can restore what {short} left.
@@ -67,7 +67,8 @@ const them = left.total === 1 ? "it" : "them";
           <input type="hidden" name="wiki" value={left.wiki} />
           <input type="hidden" name="branch" value={left.branch} />
           <input type="hidden" name="tip" value={left.tip} />
-          <Button type="submit" name="action" value="publish-wiki">Publish</Button>
+          {/* Refused a moment ago: it would be again, until the two are merged. */}
+          {clash === null && <Button type="submit" name="action" value="publish-wiki">Publish</Button>}
           {left.mayDiscard && <a href={`${here}?confirm=discard-wiki#wiki-left`}>Discard…</a>}
         </form>
       )}

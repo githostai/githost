@@ -14923,7 +14923,7 @@ export function register(on) {
       v = await audit(`${page}?confirm=discard-wiki`, asks.html);
       expect(
         v.length === 0 &&
-          plain(asks.html).includes("Discard the 1 wiki page ada-runs left?"),
+          plain(asks.html).includes("Discard the wiki page ada-runs left?"),
         `${page}?confirm=discard-wiki: ${v.join("\n    ")}`,
       );
       // The same lines changed since: both are linked, and the agent can be asked.
