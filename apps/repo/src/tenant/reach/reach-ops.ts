@@ -23,6 +23,7 @@ import {
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import { matchesAny } from "../../repo/patterns.ts";
 import type * as Repo from "../../repo/repo.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -3470,6 +3471,38 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
   a.agent !== b.agent ? a.agent > b.agent : keyAfter(a, b);
 
 /**
+ * Whether each of `everyone` who can write here can write to `ref`: neither their own limit on refs nor that of an
+ * agent above them leaves it out, as GET /reach/role holds them. `everyone` is all who hold a role here, so whoever
+ * isn't among them holds no limit. A limit does nothing where another source gives write (narrowing).
+ */
+function writingTo(
+  sql: SqlStorage,
+  ref: string,
+  everyone: readonly Person[],
+): (p: Person) => boolean {
+  const write = ReachSql.rankOf("write");
+  const keptOut = new Set(
+    everyone
+      .filter(
+        (p) =>
+          p.refs !== null &&
+          !matchesAny(ref, p.refs) &&
+          !p.sources.some(
+            (x) => x.kind !== "direct" && ReachSql.rankOf(x.role) >= write,
+          ),
+      )
+      .map((p) => p.accountId),
+  );
+  return (p) =>
+    ReachSql.rankOf(p.role) >= write &&
+    (keptOut.size === 0 ||
+      ![
+        p.accountId,
+        ...(AccessSetSql.selectLineage(sql, p.accountId)?.chain ?? []),
+      ].some((id) => keptOut.has(id)));
+}
+
+/**
  * `GET /reach/people/by-role`: a repository's people by role, highest first, and within a role
  * people before agents, each by login (Members). Without `role`, each group's first GROUP_FIRST and a
  * cursor for the rest; with it, that group alone, `limit` a page after `after`. Either way one window
@@ -3478,7 +3511,8 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * are on the first page however many agents it has. A group's `total` is counted in the window from
  * the start, on its later pages too, so it's null past ROLE_WINDOW people rather than a read that
  * grows with them. With `find`, it's all of that for the logins it's in, and with `everywhere` for agents with a role on
- * every repository: how somebody finds one agent among hundreds to change (githost#902). Who may ask, and what they see: peopleReader.
+ * every repository: how somebody finds one agent among hundreds to change (githost#902). With `ref`, how many can write
+ * to it, and with `writesRef` those alone: who could have pushed to the default branch. Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -3536,8 +3570,13 @@ async function peopleByRole(
   const isEverywhere = (p: Person): boolean =>
     p.sources.some((x) => x.kind === "all");
   // One given a role here too is here by that one, which decides alone (ReachSql.agentRank).
-  const acting = (await actingAsHere(context, r, rows)).filter(
-    (p) => !everywhere || isEverywhere(p),
+  const everyone = await actingAsHere(context, r, rows);
+  const writes =
+    q.ref === undefined ? undefined : writingTo(r.sql, q.ref, everyone);
+  const acting = everyone.filter(
+    (p) =>
+      (!everywhere || isEverywhere(p)) &&
+      (q.writesRef !== true || writes === undefined || writes(p)),
   );
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
@@ -3567,9 +3606,18 @@ async function peopleByRole(
       : [{ role, people: page, next, total: whole ? all.length : null }];
   });
   const you = ownSources(access, r);
+  const writers = everyone.filter(
+    (p) => ReachSql.rankOf(p.role) >= ReachSql.rankOf("write"),
+  );
+  const there =
+    writes === undefined || !whole || find !== undefined || everywhere
+      ? null
+      : writers.filter(writes).length;
   return {
     groups,
     everywhere: whole ? acting.filter(isEverywhere).length : null,
+    writers:
+      there === null ? null : { ref: there, elsewhere: writers.length - there },
     shutOut,
     trimmed: r.trimmed,
     ...(you === undefined ? {} : { you }),

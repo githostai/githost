@@ -964,7 +964,9 @@ it("each use that reads up to a cap, at it", async () => {
   }
   // Who has access, among 2,200 readers; then with ROLE_WINDOW agents ahead of them, each with a row of its own.
   const page = get(`/reach/people?repoId=${String(REPO)}&limit=100`);
-  const byRole = get(`/reach/people/by-role?repoId=${String(REPO)}`);
+  const byRole = get(
+    `/reach/people/by-role?repoId=${String(REPO)}&ref=refs/heads/main`,
+  );
   // Nobody has it in theirs, so every login is looked at.
   const found = get(`/reach/people/by-role?repoId=${String(REPO)}&find=zzzz`);
   const list = async (what: string): Promise<void> => {

@@ -4707,6 +4707,72 @@ describe("lists", () => {
     ]);
   });
 
+  it("counts who can write to a branch, an agent held by the limits of the one that made it (githost#902)", async () => {
+    const o = tenantName("org");
+    const LEAD = 2 ** 40 + 21;
+    const HELPER = 2 ** 40 + 22;
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        seeded(state, () => {
+          for (const [id, name, chain, refs] of [
+            [LEAD, "lead", [A.person], ["refs/heads/docs/*"]],
+            [HELPER, "helper", [LEAD, A.person], null],
+          ] as const) {
+            sql.exec(
+              "INSERT OR REPLACE INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'Bot', '', ?, ?)",
+              id,
+              name,
+              A.org,
+              JSON.stringify(chain),
+            );
+            sql.exec(
+              "INSERT OR REPLACE INTO logins (account_id, login_lc, holds) VALUES (?, ?, 1)",
+              id,
+              name,
+            );
+            ReachSql.putAccess(
+              sql,
+              REPOS.orgRepo,
+              id,
+              { role: "write", refs, paths: null },
+              Date.now(),
+            );
+          }
+        });
+      },
+    );
+    const asked = async (q: string): Promise<Reach.PeopleByRoleAnswer> =>
+      (await ok(
+        o,
+        "GET",
+        "/reach/people/by-role?repoId=" + String(REPOS.orgRepo) + q,
+        as("person"),
+      )) as Reach.PeopleByRoleAnswer;
+    const ids = (a: Reach.PeopleByRoleAnswer) =>
+      a.groups.flatMap((g) => g.people.map((p) => p.accountId));
+    const main = "&ref=refs/heads/main";
+    const all = await asked("");
+    expect(all.writers).toBeNull();
+    expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
+    // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
+    const there = await asked(main);
+    expect(there.writers?.elsewhere).toBe(2);
+    expect(ids(there)).toEqual(ids(all));
+    const only = await asked(main + "&writesRef=1");
+    expect(only.writers).toEqual(there.writers);
+    expect(ids(only)).toHaveLength(there.writers?.ref ?? -1);
+    expect(ids(only)).not.toEqual(expect.arrayContaining([LEAD]));
+    expect(ids(only)).not.toEqual(expect.arrayContaining([HELPER]));
+    expect((await asked("&ref=refs/heads/docs/tides")).writers).toEqual({
+      ref: (there.writers?.ref ?? 0) + 2,
+      elsewhere: 0,
+    });
+    // Asked for a name, it wasn't everyone, so nothing is counted.
+    expect((await asked(main + "&find=lead")).writers).toBeNull();
+  });
+
   it("lists the Users by login: where each stands, and the repositories a grant gives more on, filtered for a non-owner", async () => {
     const o = tenantName("org");
     // A second private repository, 503.
