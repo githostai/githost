@@ -57,6 +57,7 @@ import {
   type User,
   type Viewer,
   type WaitingOn,
+  teamsSaid,
 } from "../collab";
 import { alreadyFound } from "../already-found";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
@@ -252,6 +253,8 @@ export function issueIds(i: Issues.Val): number[] {
 export function waitingOf(
   w: Pulls.Stored["waitingOn"],
   who: People,
+  /** The teams it waits on too, as a sentence names them. */
+  teams: readonly string[] = [],
 ): WaitingOn {
   const on = w.accounts.map(who);
   const cant = on.flatMap((u) =>
@@ -261,6 +264,7 @@ export function waitingOf(
     kind: w.kind,
     logins: on.map((u) => u.login),
     ...(cant.length === 0 ? {} : { cant }),
+    ...(teams.length === 0 ? {} : { teams }),
   };
 }
 
@@ -380,6 +384,10 @@ export function pullOf(
   teams: TeamNames = new Map(),
 ): Pull {
   const i = p.issue;
+  const requestedTeams = p.requestedTeams.map((id) => ({
+    id,
+    named: teams.get(id),
+  }));
   return {
     number: p.number,
     state: i.state,
@@ -392,10 +400,7 @@ export function pullOf(
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
     assignees: i.assignees.map(who),
     requested_reviewers: p.requestedReviewers.map(who),
-    requested_teams: p.requestedTeams.map((id) => ({
-      id,
-      named: teams.get(id),
-    })),
+    requested_teams: requestedTeams,
     head: {
       ref: p.head.ref.replace(/^refs\/heads\//, ""),
       sha: p.head.oid,
@@ -430,7 +435,11 @@ export function pullOf(
     topic: null,
     merge_method: p.merged?.method ?? null,
     conflicts: null,
-    waiting_on: waitingOf(p.waitingOn, who),
+    waiting_on: waitingOf(
+      p.waitingOn,
+      who,
+      p.waitingOn.kind === "reviewers" ? teamsSaid(requestedTeams) : [],
+    ),
     // A list row's place in its base's queue is the list item's own `queue` (the page reads it); a
     // pull's own page sets its entry (readPull, pull/[n]).
     merge_queue_entry: null,

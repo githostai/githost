@@ -14,10 +14,20 @@ const starts = (content: string, e: CiTriggers.TriggerEvent) =>
 const unstarted = (content: string) =>
   CiAsks.unstarted(CiAsks.stored(CiTriggers.listeningOf(content)?.asks ?? []));
 
+/** A workflow whose every event starts it. */
+const STARTED = {
+  canStart: true,
+  onEvents: true,
+  called: false,
+  unsupportedEvents: [],
+};
+
 describe("CiTriggers", () => {
   it("names the events and types that start nothing, and says when that's all there is", () => {
     const never = (...unsupportedEvents: string[]) => ({
       canStart: false,
+      onEvents: false,
+      called: false,
       unsupportedEvents,
     });
     expect(unstarted("on: workflow_run")).toEqual(never("workflow_run"));
@@ -29,20 +39,34 @@ describe("CiTriggers", () => {
     );
     expect(
       unstarted("on: { pull_request: { types: [opened, labeled] }, watch: }"),
-    ).toEqual({ canStart: true, unsupportedEvents: ["watch"] });
-    const fine = { canStart: true, unsupportedEvents: [] };
+    ).toEqual({ ...STARTED, unsupportedEvents: ["watch"] });
+    const fine = STARTED;
     for (const on of [
       "push",
       "[push, pull_request, merge_group, workflow_dispatch]",
       "{ push: { branches: [main] }, issues: , issue_comment: { types: [created] } }",
       "{ schedule: [{ cron: '0 4 * * *' }] }",
       "{ release: { types: [published, released] } }",
-      "workflow_call",
     ])
       expect(unstarted("on: " + on), on).toEqual(fine);
     // What can't be read isn't judged here: its run says what's wrong.
     expect(unstarted("on: [")).toEqual(fine);
     expect(unstarted("on: { issues: { types: [1] } }")).toEqual(fine);
+  });
+
+  it("tells a workflow somebody runs by hand, or another one calls, from one events start", () => {
+    const only = { ...STARTED, onEvents: false };
+    expect(unstarted("on: workflow_dispatch")).toEqual(only);
+    expect(unstarted("on: workflow_call")).toEqual({ ...only, called: true });
+    expect(unstarted("on: [workflow_call, push]")).toEqual({
+      ...STARTED,
+      called: true,
+    });
+    expect(unstarted("on: [workflow_call, watch]")).toEqual({
+      ...only,
+      called: true,
+      unsupportedEvents: ["watch"],
+    });
   });
 
   it("starts an issue's and a comment's every type that has an event here", () => {

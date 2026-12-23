@@ -1215,6 +1215,9 @@ type IssueFormField =
       }[];
     });
 
+/** The most Projects one form adds its issues to: each is a write of its own (New issue's MAX_ADDED_TO). */
+const MAX_TEMPLATE_PROJECTS = 5;
+
 interface IssueTemplate {
   /** Its file's name in the folder, as `?template=` names it. */
   readonly file: string;
@@ -1226,6 +1229,8 @@ interface IssueTemplate {
   readonly assignees: readonly string[];
   /** The issue type it asks for, by name; null for none. */
   readonly type: string | null;
+  /** The Projects a YAML form adds its issues to, each as `owner/number`, at most MAX_TEMPLATE_PROJECTS. */
+  readonly projects: readonly string[];
   /** The text it starts with, after its front matter; "" for a YAML form, whose fields make the text. */
   readonly body: string;
   /** A YAML form's fields; null for a Markdown template. */
@@ -1258,6 +1263,16 @@ interface IssueTemplates {
   readonly wrong: readonly { readonly file: string; readonly why: string }[];
   /** The folder held more than was looked through. */
   readonly more: boolean;
+  /** What the template asked about (`?sets=`) would set here; absent when none was, or it isn't one. */
+  readonly sets?: IssueTemplateSets | undefined;
+}
+
+/** What of a template's labels, assignees and type is here to be set: the rest is left out. */
+interface IssueTemplateSets {
+  readonly labels: readonly string[];
+  /** The logins that may be assigned here, as the template writes them. */
+  readonly assignees: readonly string[];
+  readonly type: string | null;
 }
 
 /**
@@ -1288,6 +1303,7 @@ export type {
   IssueReactorsVal as ReactorsVal,
   IssueTemplate as Template,
   IssueTemplates as Templates,
+  IssueTemplateSets as TemplateSets,
   IssueFromTemplate as FromTemplate,
   IssueFormField as FormField,
   IssueContactLink as ContactLink,
@@ -1386,6 +1402,7 @@ export {
   SUBSCRIBED_BY,
   NOBODY,
   MAX_ASSIGNEES,
+  MAX_TEMPLATE_PROJECTS,
   MAX_BODY,
   MAX_ITEM,
   MAX_FINISHED,

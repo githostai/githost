@@ -408,6 +408,8 @@ export type WaitingOn = {
   logins: string[];
   /** The agents among them that can't act now; absent where all can. */
   cant?: readonly CantAct[] | undefined;
+  /** The teams it waits on too, as a sentence names them (teamsSaid); absent for none. */
+  teams?: readonly string[] | undefined;
 } | null;
 /** Another branch or pull request changing some of a pull request's files (V3 overlap; …/pulls/:n/page). */
 export interface PullOverlap {
@@ -1013,10 +1015,12 @@ export function teamsSaid(teams: readonly AskedTeam[]): string[] {
   const known = teams.flatMap((t) =>
     t.named === undefined ? [] : [t.named.name],
   );
-  const rest = teams.length - known.length;
-  if (rest === 0) return known;
-  return [...known, rest === 1 ? "a team" : `${String(rest)} teams`];
+  return [...known, ...teamsCounted(teams.length - known.length)];
 }
+
+/** `n` teams the reader can't be told the names of, as a sentence has them: "a team", or "2 teams". */
+export const teamsCounted = (n: number): string[] =>
+  n === 0 ? [] : [n === 1 ? "a team" : `${String(n)} teams`];
 
 const conflictAt = (p: Pull) =>
   `${p.head.sha.slice(0, 8)} conflicts with \`${p.base.ref}\``;

@@ -91,6 +91,7 @@ function parsePull(v: unknown): Reviews.Pull | null {
   if (typeof waitingOn !== "object" || waitingOn === null) return null;
   const waitKind: unknown = Reflect.get(waitingOn, "kind");
   const waitAccounts: unknown = Reflect.get(waitingOn, "accounts");
+  const waitTeams: unknown = Reflect.get(waitingOn, "teams");
   if (
     typeof baseRef !== "string" ||
     typeof draft !== "boolean" ||
@@ -137,6 +138,7 @@ function parsePull(v: unknown): Reviews.Pull | null {
     waitingOn: {
       kind: waitKind,
       accounts: waitAccounts.filter((x): x is number => typeof x === "number"),
+      ...(isCount(waitTeams) && waitTeams > 0 ? { teams: waitTeams } : {}),
     },
     additions,
     deletions,

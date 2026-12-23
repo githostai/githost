@@ -21,6 +21,7 @@ interface Read {
   readonly title: string;
   readonly labels: unknown;
   readonly assignees: unknown;
+  readonly projects: unknown;
   readonly type: string;
   readonly fields: readonly Issues.FormField[];
 }
@@ -214,6 +215,7 @@ function formOf(text: string): Read | Why {
     title: textOf(doc, "title"),
     labels: doc["labels"],
     assignees: doc["assignees"],
+    projects: doc["projects"],
     type: lineOf(doc, "type"),
     fields,
   };

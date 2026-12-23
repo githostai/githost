@@ -107,6 +107,40 @@ export async function projectByNumber(
   return row === undefined ? undefined : project(row);
 }
 
+/** A Project as a file names it: its owner's login and its number. */
+export interface ProjectName {
+  readonly owner: string;
+  readonly number: number;
+}
+
+/** The most Projects one projectsNamed asks for. */
+const MAX_NAMED = 20;
+
+/** The Projects `names` name, in that order; one not there is left out. One subrequest. */
+export async function projectsNamed(
+  r: Reads,
+  names: readonly ProjectName[],
+): Promise<readonly DirectoryProject[]> {
+  if (names.length === 0) return [];
+  if (names.length > MAX_NAMED)
+    throw new Error("projectsNamed takes at most " + String(MAX_NAMED));
+  const rows = await query<ProjectRow>(r, {
+    sql:
+      "SELECT " +
+      COLUMNS +
+      " FROM accounts a JOIN projects p ON p.owner_id = a.id WHERE " +
+      names.map(() => "(a.login_lc = ? AND p.number = ?)").join(" OR "),
+    params: names.flatMap((n) => [n.owner.toLowerCase(), n.number]),
+  });
+  const at = (owner: string, number: number): string =>
+    owner.toLowerCase() + "/" + String(number);
+  const found = new Map(rows.map((row) => [at(row.login, row.number), row]));
+  return [...new Set(names.map((n) => at(n.owner, n.number)))].flatMap((n) => {
+    const row = found.get(n);
+    return row === undefined ? [] : [project(row)];
+  });
+}
+
 /** The Project by its id, or undefined. One subrequest. */
 export async function projectById(
   r: Reads,

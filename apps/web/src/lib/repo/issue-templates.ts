@@ -10,10 +10,12 @@ import { onRepo } from "./collab";
 export async function readTemplates(
   s: Services,
   repoId: number,
+  /** A template by its file's name, to be told what it would set here (3 more inside repo). */
+  sets?: string,
 ): Promise<Issues.Templates | null> {
   try {
     return await onRepo(s, "issue templates", (a) =>
-      IssuesClient.templates(a, repoId),
+      IssuesClient.templates(a, repoId, sets),
     );
   } catch {
     return null;

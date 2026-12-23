@@ -54,6 +54,15 @@ void test("moveOf: whose move their own pull request is, said to them", () => {
     words: "Waiting for a review",
     yours: false,
   });
+  // A team can still review it when nobody was asked by name.
+  assert.equal(
+    says(1, { kind: "reviewers", logins: [], teams: ["a team"] }).words,
+    "Waiting for a team to review",
+  );
+  assert.equal(
+    says(1, { kind: "reviewers", logins: ["mara"], teams: ["a team"] }).words,
+    "Waiting for mara and a team to review",
+  );
   assert.deepEqual(
     says(
       1,

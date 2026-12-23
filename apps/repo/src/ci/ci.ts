@@ -55,6 +55,10 @@ interface WorkflowVal extends WorkflowRef {
   readonly state: WorkflowState;
   /** Whether anything its `on:` asks for on the default branch starts it. */
   readonly canStart: boolean;
+  /** Whether an event there does, past running it by hand and another workflow calling it. */
+  readonly onEvents: boolean;
+  /** Whether another workflow's job may call it: a reusable workflow. */
+  readonly called: boolean;
   /** What it asks for there that starts nothing here: `release`, `pull_request: labeled`. */
   readonly unsupportedEvents: readonly string[];
   readonly createdAt: Repo.Millis;
