@@ -153,6 +153,18 @@ void test("a trial says whom it would tell, what it would open, and that it foun
       "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
     past: null,
   });
+  // A push refused is what the mod is for, and no failure of the mod's.
+  assert.deepEqual(
+    wouldHave(tried({ outcome: "refuse", message: "a.mov is 48 MB" }), "mona"),
+    {
+      did: [
+        { what: "Refuses the push", text: "a.mov is 48 MB", markdown: false },
+      ],
+      more: false,
+      failed: null,
+      past: null,
+    },
+  );
   assert.equal(
     wouldHave(tried({ outcome: "timeout", message: "timed out." }), "mona")
       .failed,

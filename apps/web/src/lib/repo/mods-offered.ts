@@ -145,6 +145,9 @@ export function wouldHave(
     const stop = h.calls.find((c) => c.stopped);
     const said = written(stop?.body ?? null);
     return [
+      ...(h.outcome === "refuse"
+        ? [{ what: "Refuses the push", text: h.message, markdown: false }]
+        : []),
       ...h.notices.map((n) => ({
         what: `Notifies ${n.to.map((t) => (t === viewer ? "you" : t)).join(", ")}`,
         text: n.text,
@@ -184,7 +187,10 @@ export function wouldHave(
     ];
   });
   const broke = trial.hooks.find(
-    (h) => h.message !== null && !h.calls.some((c) => c.stopped),
+    (h) =>
+      h.message !== null &&
+      h.outcome !== "refuse" &&
+      !h.calls.some((c) => c.stopped),
   );
   return {
     failed: broke === undefined ? null : failedAs(broke),
