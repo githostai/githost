@@ -24,7 +24,7 @@ import type { Outran } from "../../lib/account/spend-since";
 import LostComputer from "./LostComputer.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
-import { agentPath, codespacesPath, dayOf, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
@@ -50,7 +50,7 @@ interface Props {
   creator: string | null;
   /** Its newest session, if it has had one. */
   newest?: Started | undefined;
-  /** What it may use; `keys: null` where the viewer may not see its keys. */
+  /** Whether it holds the viewer's Claude login. */
   uses?: AgentKeys | null | undefined;
   /** Its next start runs on the viewer's own Claude login, for Remote Control (auth's session list).
    * Undefined: not known. */
@@ -188,25 +188,19 @@ const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== n
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
-// What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
-const keys = uses?.keys ?? null;
+// Whether it holds the viewer's Claude login now. Its keys are under What it may do (MayDo.astro).
 const holds = uses?.claudeLogin?.holds === true;
 // Not holding it now, it runs on it when it next starts: said too, so whose login it is can turn that off before then.
 const willHold = !holds && nextOnYourLogin === true;
 // Taken back: githost gives it the login no more, and its lease goes once its machine next asks, or runs out (minutes).
 const givingBack = holds && nextOnYourLogin === false;
-// Where "Give it a key…" saves one: the repository its session's goal is in, else one a key it has came from. Keys are a
-// repository's, and that repository decides who may save one there and give it.
-const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
-const giveIn = goalRepo ?? keys?.find((k) => k.repository !== null)?.repository ?? null;
-const beyond = uses !== null && uses.next !== null;
 const left = budget !== null ? Math.max(0, budget.headroom ?? (budget.budget ?? 0) - budget.spent - budget.allotted) : 0;
 // Running low, what's left has a line of its own, with about how long that is (githost/program#304).
 const low = budget !== null && !halted ? lowWords(budget, state.state === "running") : null;
 // A slot the page fills with a conditional is "there" even when it renders nothing: count what it renders.
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
-const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
+const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (holds || willHold));
 const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
@@ -341,9 +335,9 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
               {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a><p class="ah-end-note">If somebody else may have its token: all its tokens end at once. You can restore the agent.</p></li>}
               {mayRetire && !retired && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a><p class="ah-end-note">For good: nobody can start it again. What it did stays.</p></li>}
             </ul>
-            {!gone && (keys !== null || holds || willHold) && (
+            {!gone && (holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
-                <p class="ah-uses-h" id="ah-uses-h">What it may use</p>
+                <p class="ah-uses-h" id="ah-uses-h">Your Claude login</p>
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
@@ -357,17 +351,6 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
                       {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
-                  {keys !== null && keys.map((k) => (
-                    <li class="ah-key">
-                      <span class="ah-key-what"><span class="mono">{k.name}</span>{k.repository !== null && <> in {k.repository}</>}{k.givenBy !== null && <>, given by {who(k.givenBy)}</>}<span class="ah-key-when"> · {k.lastUsedAt !== null ? <>last used <Time at={k.lastUsedAt} /></> : "never used"}</span></span>
-                      {k.href !== null && <a class="ah-key-act" href={k.href} aria-label={`Change ${k.name}${k.repository !== null ? ` in ${k.repository}` : ""}`}>Change</a>}
-                    </li>
-                  ))}
-                  {keys !== null && keys.length === 0 && <li class="ah-key ah-key-none">It has no saved keys.</li>}
-                  {keys !== null && (giveIn !== null
-                    ? <li class="ah-key"><a class="ah-key-act" href={`${repoSettingsPath(giveIn, "keys")}/new?${new URLSearchParams({ agent: login }).toString()}`}>Give it a key…</a><span class="ah-key-when"> in {giveIn}</span></li>
-                    : <li class="ah-key ah-key-none">To give it a key, save one in a repository's Keys settings.</li>)}
-                  {beyond && <li class="ah-key ah-key-none">More, in repositories past these, on each repository's Keys settings.</li>}
                 </ul>
               </div>
             )}
@@ -438,7 +421,6 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
   .ah-key { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-parts); padding: var(--space-pair) var(--space-inline); font-size: var(--text-sm); }
   .ah-key-what { min-width: 0; overflow-wrap: anywhere; }
   .ah-key-when { color: var(--fg-muted); }
-  .ah-key-none { color: var(--fg-muted); }
   .ah-key-act { flex-shrink: 0; }
   :global(.ah-more-panel) { max-width: min(24rem, calc(100vw - 2 * var(--space-4))); }
   @media (max-width: 47.99rem) {

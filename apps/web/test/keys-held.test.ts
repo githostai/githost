@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  beforeTakingAll,
   type KeyHolder,
   type KeyRepository,
   notSetText,
@@ -93,4 +94,43 @@ void test("passedText: names a few, counts more, and counts when one's name is g
   assert.equal(passedText(to("ada/a", "ada/b")), "ada/a and ada/b");
   assert.equal(passedText(to("ada/a", "ada/b", "ada/c", "ada/d")), "4 agents");
   assert.equal(passedText(to("ada/a", undefined)), "2 agents");
+});
+
+void test("beforeTakingAll: who used it this week, passed on or not, and same-named keys it leaves, each once", () => {
+  const now = 30 * 24 * 60 * 60_000;
+  const used = (daysAgo: number) => [
+    { at: now - daysAgo * 24 * 60 * 60_000, in: { kind: "none" } as const },
+  ];
+  const near = {
+    level: "repository",
+    of: "ada/atlas",
+    href: undefined,
+  } as const;
+  const lead: KeyHolder = {
+    ...agent(1, null),
+    used: used(8),
+    passedTo: [
+      {
+        agentId: 2,
+        login: "ada/agent-2",
+        from: "ada/agent-1",
+        passedOn: false,
+        stopped: false,
+        used: used(1),
+      },
+    ],
+    instead: [near],
+  };
+  const other: KeyHolder = {
+    ...agent(3, null),
+    instead: [near, { ...near, of: undefined }],
+  };
+  assert.deepEqual(beforeTakingAll([lead, other], now), {
+    lately: 1,
+    others: ["ada/atlas", "a repository you can't open"],
+  });
+  assert.deepEqual(beforeTakingAll([], now), {
+    lately: undefined,
+    others: [],
+  });
 });

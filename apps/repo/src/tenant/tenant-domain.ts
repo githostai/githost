@@ -2741,6 +2741,12 @@ class TenantDomain extends DurableObject<Env> {
           KeysParse.readDecline(await readOptionalObject(request)),
         );
         return noContent();
+      case "POST /account-keys/take":
+        await AccountKeysOps.takeUses(
+          access,
+          KeysParse.readTake(await readObject(request)),
+        );
+        return noContent();
       case "GET /account-keys/:key":
         return json(await AccountKeysOps.view(access, named));
       case "GET /account-keys/:key/uses":
