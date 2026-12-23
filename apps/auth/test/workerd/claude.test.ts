@@ -655,8 +655,9 @@ describe("a start's pick", () => {
     );
     expect(refused.status).toBe(422);
     expect(field(refused.body, "type")).toBe("no-runner");
-    expect(refused.text).toContain("ANTHROPIC_API_KEY");
-    expect(refused.text).toContain("Add a computer");
+    expect(refused.text).toContain("needs a way to use Claude");
+    for (const way of ["your own computer", "a codespace", "Anthropic API key"])
+      expect(refused.text).toContain(way);
   });
 });
 
