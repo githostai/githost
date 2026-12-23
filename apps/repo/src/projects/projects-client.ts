@@ -252,10 +252,49 @@ async function deleteField(
   access: Projects.ProjectAccess,
   projectId: number,
   fieldId: number,
-): Promise<Projects.FramedField> {
+): Promise<Projects.FieldRemoved> {
   return (
     await callProject(access, projectId, "DELETE", "/fields/" + seg(fieldId))
-  ).json<Projects.FramedField>();
+  ).json<Projects.FieldRemoved>();
+}
+
+/** The deleted fields that can be restored, to whoever can edit the Project. */
+async function deletedFields(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.DeletedFields> {
+  return (
+    await callProject(access, projectId, "GET", "/fields/deleted")
+  ).json<Projects.DeletedFields>();
+}
+
+async function restoreField(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  fieldId: number,
+): Promise<Projects.FieldRestored> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "POST",
+      "/fields/" + seg(fieldId) + "/restore",
+    )
+  ).json<Projects.FieldRestored>();
+}
+
+/** A deleted field gone for good: a person's, who can edit the Project. */
+async function endField(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  fieldId: number,
+): Promise<void> {
+  await callProject(
+    access,
+    projectId,
+    "DELETE",
+    "/fields/" + seg(fieldId) + "/deleted",
+  );
 }
 
 async function listItems(
@@ -1093,6 +1132,9 @@ export {
   createField,
   createProject as create,
   deleteField,
+  deletedFields,
+  restoreField,
+  endField,
   deleteItem,
   deleteProject as remove,
   getDeleted as deleted,
