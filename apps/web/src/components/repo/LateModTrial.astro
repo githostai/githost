@@ -44,7 +44,7 @@ const did: readonly Would[] = got !== null && "did" in got ? got.did : [];
 const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
 const failed = got === null ? null : "refused" in got ? got.refused : got.failed;
 const shown: { title: string | null; items: readonly Would[] } | null =
-  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: "An example of what it writes", items: [mod.example] } : null;
+  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: mod.starts ? "An example of what it starts" : "An example of what it writes", items: [mod.example] } : null;
 ---
 {got === null ? <CouldntRead what="what it would do" href={page} /> : (
   <div class="trials">

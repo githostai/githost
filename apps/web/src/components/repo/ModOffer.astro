@@ -43,7 +43,7 @@ const lines = code.trimEnd().split("\n").length;
   </section>
   <div>
     <dl class="offer-facts">
-      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
+      <div><dt>{mod.starts ? "What it starts" : "What it writes"}</dt><dd>{mod.writes}</dd></div>
       <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
     </dl>
   </div>
