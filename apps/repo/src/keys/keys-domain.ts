@@ -20,6 +20,7 @@ import * as Audit from "@githost/lib/audit";
 import * as AsksTell from "./keys-asks-tell.ts";
 import * as KeysAlarm from "./keys-alarm.ts";
 import * as KeysAudit from "./keys-audit.ts";
+import * as KeysCount from "./keys-count.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as KeysOps from "./keys-ops.ts";
 import * as KeysParse from "./keys-parse.ts";
@@ -344,7 +345,7 @@ class KeysDomain extends DurableObject<Env> {
 
   /**
    * Copies of the audit log, a page an alarm (keys-audit.ts), what agents' homes haven't heard of their keys
-   * (keys-homes.ts), and how one ask ended (keys-asks-tell.ts).
+   * (keys-homes.ts), how one ask ended (keys-asks-tell.ts), and how many keys a repository has (keys-count.ts).
    */
   override async alarm(): Promise<void> {
     const { storage } = this.ctx;
@@ -354,6 +355,11 @@ class KeysDomain extends DurableObject<Env> {
       await KeysHomes.sendWords(this.env, storage, this.name());
     if (this.keysSchema.built())
       await AsksTell.sendOver(this.env, storage, this.name());
+    const scope = Codespaces.scopeOf(this.name());
+    if (this.keysSchema.built() && scope?.kind === "repository")
+      await KeysCount.sendCount(this.env, storage, scope.repoId, () =>
+        this.keysSchema.built(),
+      );
     await this.sayStuck();
   }
 
@@ -376,6 +382,11 @@ class KeysDomain extends DurableObject<Env> {
           type: "keys/homes",
           means: "tidying",
           failing: KeysHomes.failing(storage),
+        },
+        {
+          type: "keys/count",
+          means: "tidying",
+          failing: KeysCount.failing(storage),
         },
         // The agent that asked may be waiting to hear.
         {
@@ -407,6 +418,8 @@ class KeysDomain extends DurableObject<Env> {
     if (this.keysSchema.built())
       await KeysHomes.ensureSending(this.ctx.storage);
     if (this.keysSchema.built()) await AsksTell.ensureSending(this.ctx.storage);
+    if (this.keysSchema.built())
+      await KeysCount.ensureSending(this.ctx.storage);
   }
 
   private async answer(
