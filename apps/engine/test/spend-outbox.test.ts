@@ -160,7 +160,9 @@ void describe("SpendOutbox", () => {
     const outbox = g.over(kv);
     g.says = "away";
     outbox.keep(OF, used("c1"));
+    assert.equal(outbox.failing(), undefined);
     for (let i = 0; i < 6; i++) await outbox.drain();
+    assert.equal(outbox.failing(), true);
     assert.deepEqual(
       g.wakes,
       [15_000, 30_000, 60_000, 120_000, 120_000, 120_000],
@@ -169,6 +171,7 @@ void describe("SpendOutbox", () => {
     outbox.keep(OF, used("c2"));
     await outbox.drain();
     assert.deepEqual(g.counted, ["c1", "c2"]);
+    assert.equal(outbox.failing(), false);
   });
 
   void it("drops what githost refuses, and goes on to the next", async () => {
