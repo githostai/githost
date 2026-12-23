@@ -272,6 +272,25 @@ const rechain = {
   match: [],
 } satisfies Fixture<Agents.RechainBody, unknown>;
 
+const below = {
+  name: "one below an agent somebody took over says it stopped",
+  method: "POST",
+  route: "/tree/below",
+  path: "/tree/below",
+  account: "agent",
+  caller: { kind: "service", iss: "auth", purpose: "tree", for: "stranger" },
+  body: {
+    to: ACCOUNTS.person,
+    login: "mona/helper",
+    stopped: true,
+    remote: false,
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Agents.BelowBody, unknown>;
+
 const markListed = {
   name: "an agent marks its row in its owner's list, which must have made it",
   method: "PUT",
@@ -476,6 +495,7 @@ const AGENTS_FIXTURES = {
   child,
   making,
   rechain,
+  below,
   markListed,
   code,
 };

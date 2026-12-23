@@ -82,6 +82,8 @@ interface LoginEgress {
   readonly githost: AgentGithost.Githost;
   /** Whether `person`'s sign-in may be in its machine, which then opens for them alone (ContainerDomain's). */
   readonly holdsLoginOf: (person: number) => Promise<boolean>;
+  /** Whose sign-in is in its machine, as noted when it went in; undefined when none is (ContainerDomain's). */
+  readonly loginOf: () => Promise<number | undefined>;
   /** Work that goes on after the answer: learning whose pair it gave. */
   readonly afterwards: (work: Promise<unknown>) => void;
 }
@@ -402,16 +404,33 @@ async function learn(
   );
 }
 
-/** The lease given back, for this container start. */
-async function letGo(egress: LoginEgress): Promise<void> {
+/** Whose sign-in is in its machine. Undefined where that can't be asked: githost goes by the agent's person then. */
+async function lenderOf(egress: LoginEgress): Promise<number | undefined> {
+  try {
+    return await egress.loginOf();
+  } catch (error) {
+    console.error("agent-login: whose it holds", egress.of.agentId, error);
+    return undefined;
+  }
+}
+
+/**
+ * The lease given back, for this container start, at the person whose sign-in it is. The agent may answer to another
+ * by now, whose keys never lent it one. githost's answer.
+ */
+async function letGo(
+  egress: LoginEgress,
+  personId: number | undefined,
+): Promise<Response> {
   const response = await AgentGithost.callAs(
     egress.githost,
     egress.of,
     "DELETE",
     "/api/runner/claude-login/lease",
-    { boot: egress.boot },
+    { boot: egress.boot, ...(personId === undefined ? {} : { personId }) },
   );
   await response.body?.cancel();
+  return response;
 }
 
 /** A lease call's answer, for the container (runner-box's #116 reads exactly these). */
@@ -426,7 +445,7 @@ async function heldAnswer(
     (kind === "held" || kind === "reseeded") &&
     !(await egress.holdsLoginOf(personOf(answer)))
   ) {
-    await letGo(egress);
+    await letGo(egress, personOf(answer));
     return json({ lost: true }, 409);
   }
   switch (kind) {
@@ -442,6 +461,10 @@ async function heldAnswer(
     case "gone":
       return json({ gone: true }, 410);
     default:
+      // It may hold it no longer. The refusal is what takes the file away, so it goes back whatever comes of this.
+      await letGo(egress, await lenderOf(egress)).catch((error: unknown) => {
+        console.error("agent-login: letting go", egress.of.agentId, error);
+      });
       return notHere();
   }
 }
@@ -489,7 +512,7 @@ async function login(
           return false;
         });
       if (!noted) {
-        await letGo(egress);
+        await letGo(egress, personOf(answer));
         return json({ message: "It's given in the next start" }, 421);
       }
       // After the answer, so a start never waits for Claude's API, nor fails with it.
@@ -542,14 +565,7 @@ async function login(
         false,
       );
     case "DELETE /claude-login/lease": {
-      const response = await AgentGithost.callAs(
-        githost,
-        of,
-        "DELETE",
-        "/api/runner/claude-login/lease",
-        { boot: egress.boot },
-      );
-      await response.body?.cancel();
+      const response = await letGo(egress, await lenderOf(egress));
       if (!response.ok)
         throw away("githost answered " + String(response.status));
       return new Response(null, { status: 204 });
