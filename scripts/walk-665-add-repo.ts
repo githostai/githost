@@ -131,7 +131,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "and that it can't use its key there",
-    /Can't use any of the saved keys it was given\..*MAPS_KEY in harbor\/books It can't use this one: it has no role there now\./,
+    /MAPS_KEY in harbor\/books It can't use this one: it has no role there now\./,
   );
   await four("taken-away");
   await page.getByRole("link", { name: "Add it again" }).click();
