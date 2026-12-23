@@ -1432,6 +1432,7 @@ function applyReceive(
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);
+    const closing = closingLines(context, applied);
     return {
       unpack: "ok",
       refs: [
@@ -1445,6 +1446,7 @@ function applyReceive(
       ],
       ...(hookLines.length +
         bypassed.length +
+        closing.length +
         told.lines.length +
         fanout.lines.length +
         ignored.length +
@@ -1455,6 +1457,7 @@ function applyReceive(
             messages: [
               ...gone.map(() => "warning: deleting a non-existent ref"),
               ...bypassed,
+              ...closing,
               ...hookLines,
               ...fanout.lines,
               ...ignored,
@@ -1465,6 +1468,40 @@ function applyReceive(
       ...(links.length === 0 ? {} : { links }),
     };
   }
+}
+
+/** Pull requests of one deleted branch named to whoever deleted it. */
+const CLOSING_NAMED = 5;
+/** Deleted branches of one push whose pull requests are named. */
+const CLOSING_BRANCHES = 5;
+
+/** What deleting branches closes, said to whoever pushed it: they may not have known of the pull requests. */
+function closingLines(
+  context: Repo.Context,
+  applied: readonly Refs.Command[],
+): string[] {
+  return applied
+    .filter((u) => u.new === ZERO_OID && u.name.startsWith(HEADS))
+    .slice(0, CLOSING_BRANCHES)
+    .flatMap((u) => {
+      const branch = u.name.slice(HEADS.length);
+      const open = PullsSql.selectOpenPullsWithHead(
+        context.sql,
+        context.entity.repoId,
+        branch,
+        CLOSING_NAMED + 1,
+      );
+      if (open.length === 0) return [];
+      const named = open.slice(0, CLOSING_NAMED).map((n) => "#" + String(n));
+      return [
+        "closing " +
+          named.join(", ") +
+          (open.length > CLOSING_NAMED ? " and more" : "") +
+          ", which came from " +
+          branch +
+          ". To reopen, push the branch again first.",
+      ];
+    });
 }
 
 /** Whether the update is known to leave every workflow file as it was: all its paths are listed, and none is one. */

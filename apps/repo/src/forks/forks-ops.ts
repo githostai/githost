@@ -24,6 +24,7 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import { MAX_TRACKING } from "../pulls/pulls-ops.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as PullsApplied from "../pulls/pulls-applied.ts";
+import * as MergeHeadGone from "../merge/merge-head-gone.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { isStray } from "../packs/plan.ts";
 import type * as Refs from "../refs/refs.ts";
@@ -320,12 +321,25 @@ async function lend(
   countItems(packs.length);
   const keys = packs.map((p) => p.key);
   if (ref === null) return { keys };
+  // Saved work this reader isn't shown is a branch that isn't here.
+  const tip = hidden
+    ? null
+    : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null);
+  const move =
+    track === null || tip === null
+      ? undefined
+      : RefsSql.selectLastMove(context.sql, HEADS + ref, tip);
   return {
     keys,
-    // Saved work this reader isn't shown is a branch that isn't here.
-    tip: hidden
-      ? null
-      : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null),
+    tip,
+    ...(move === undefined
+      ? {}
+      : {
+          tipBy: ActsSql.tell(
+            context.sql,
+            ActsSql.select(context.sql, move.act),
+          ),
+        }),
     packs,
     ...(track === null
       ? {}
@@ -681,8 +695,7 @@ interface ForksSyncOutgoingMessage {
 
 /**
  * A ref write moved branch `ref` here (RefsOps.apply, in its transaction): when bases have pulls
- * from it, one forks/sync-outgoing tells them. Synchronous, no subrequest. A deleted branch moves no
- * pull's head, as for a branch in the base itself.
+ * from it, one forks/sync-outgoing tells them. Synchronous, no subrequest. A deleted branch's close there.
  */
 function headPushed(
   sql: SqlStorage,
@@ -695,7 +708,7 @@ function headPushed(
   act: Acts.Def,
   applies?: Pulls.AppliesIn,
 ): void {
-  if (push.after === ZERO_OID || !ForksSql.hasOutgoing(sql, ref)) return;
+  if (!ForksSql.hasOutgoing(sql, ref)) return;
   const message: ForksSyncOutgoingMessage = {
     type: "forks/sync-outgoing",
     ref,
@@ -762,7 +775,8 @@ async function syncOutgoingStep(
 
 /**
  * POST /forks/synchronized, in a base: head repository `body.head`'s branch moved. When it heads
- * open pulls here, one forks/follow is queued: each follows it while its author reads the head.
+ * open pulls here, one forks/follow is queued: each follows it while its author reads the head. Deleted,
+ * they close (merge/head-gone).
  * No subrequest.
  */
 function synchronized(
@@ -780,7 +794,14 @@ function synchronized(
     // Each open pull found is its rows read: the route's `each`, ≤ MAX_TRACKING.
     countItems(open);
     const { act, ...push } = body;
-    if (open > 0)
+    if (body.after === ZERO_OID)
+      MergeHeadGone.headDeleted(
+        context.sql,
+        body.head,
+        body.ref,
+        ActsSql.hear(context.sql, act),
+      );
+    else if (open > 0)
       QueueSql.enqueue<ForksFollowMessage>(
         context.sql,
         {
@@ -918,6 +939,88 @@ async function followStep(
     );
     for (const number of follows) ForksCopy.askCopy(context, number, now);
   });
+}
+
+/** Where a fork's branch is, and who last moved it there: a required review asks who pushed last, so it's never left out. */
+interface Moved {
+  readonly tip: Repo.Oid;
+  readonly by: Acts.Told;
+}
+
+/**
+ * Pull `number` is about to be reopened: its fork's branch now, asked as the pull's author (≤ 1 call), which
+ * the fork also records again, to tell this repository of its pushes. Undefined where there's nothing to
+ * follow, or nobody said to have moved it: a branch here, an open or merged pull, a fork that's deleted, or one its author can't read now. 422 when
+ * the branch is gone.
+ */
+async function reopening(
+  context: Repo.Context,
+  number: number,
+): Promise<Moved | undefined> {
+  const { sql } = context;
+  const pull = PullsSql.selectRow(sql, number);
+  if (
+    pull === undefined ||
+    pull.mergedAt !== null ||
+    pull.topic !== null ||
+    pull.headGoneAt !== null ||
+    pull.headRepoId === context.entity.repoId ||
+    IssuesSql.selectRow(sql, number)?.state !== "closed"
+  )
+    return undefined;
+  let lent: Forks.Lent;
+  try {
+    lent = await headKeys(
+      context,
+      pull.headRepoId,
+      pull.headRef,
+      ActsSql.select(sql, PullsSql.selectAct(sql, number)),
+      null,
+    );
+  } catch (error) {
+    if (
+      error instanceof HttpError &&
+      (error.status === 422 || error.status === 404)
+    )
+      return undefined;
+    throw error;
+  }
+  const { tip, tipBy } = lent;
+  if (tip === null)
+    throw new HttpError({
+      status: 422,
+      type: "validation",
+      message:
+        pull.headRef +
+        " was deleted from the fork: push it again before reopening this pull request",
+    });
+  return tip === undefined || tipBy === undefined
+    ? undefined
+    : { tip, by: tipBy };
+}
+
+/** Pull `number` was reopened, its fork's branch moved so (reopening): it follows it there, as from that push. */
+function reopened(
+  context: Repo.Context,
+  number: number,
+  moved: Moved | undefined,
+): void {
+  const pull = PullsSql.selectRow(context.sql, number);
+  if (moved === undefined || pull === undefined || pull.headOid === moved.tip)
+    return;
+  QueueSql.enqueue<ForksFollowMessage>(
+    context.sql,
+    {
+      type: "forks/follow",
+      head: pull.headRepoId,
+      ref: pull.headRef,
+      before: pull.headOid,
+      after: moved.tip,
+      forced: true,
+      act: ActsSql.put(context.sql, ActsSql.hear(context.sql, moved.by)),
+    },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
 }
 
 /**
@@ -1504,6 +1607,8 @@ export {
   headGoneStep,
   headPushed,
   synchronized,
+  reopened,
+  reopening,
   syncOutgoingStep,
   headKeys,
   initFork,
