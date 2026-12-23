@@ -82,6 +82,7 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
+import { spentFrom } from "./team";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
@@ -96,7 +97,15 @@ import {
   savedOn,
   type LeftWork,
 } from "./left-work";
-import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
+import { askedThere } from "./asked-there";
+import {
+  restAsLeft,
+  restIds,
+  restPlaces,
+  restRepos,
+  restShown,
+  type RestShown,
+} from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -331,7 +340,15 @@ export async function personRepoRows(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   const reads = await readableOf(
     s,
@@ -416,6 +433,9 @@ export interface AgentRepoRow {
   readonly role: Tenant.Reach.Role;
   /** Its role there; false: as granted there, its people page says more. */
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /** Whether the viewer changes its role on the repository's Collaborators page. */
+  readonly mayChange: boolean;
 }
 
 /** A token of the agent's as its Credentials card lists it. */
@@ -582,6 +602,8 @@ export interface AgentProfile {
   readonly tasks: Session.List["tasks"];
   /** Its computer went offline under it, from the same list (auth's `lost`); null for none. */
   readonly lost: Session.Lost | null;
+  /** The computer it sleeps on is offline, from the same list; null where it isn't, or githost couldn't ask. */
+  readonly offline: Session.Offline | null;
   /** It has never had a session here, one since let go included. */
   readonly neverRan: boolean;
   /** Nothing shows it was ever at work, here or anywhere else (auth's `begun`). */
@@ -1082,6 +1104,7 @@ async function profileOf(
         sessions: SESSIONS_LISTED,
         ledger: tab === "sessions" ? LEDGER_LISTED : 1,
         tokens: tab === "overview",
+        spentSince: spentFrom(),
       }),
     ),
     listPlaces(s, { id: agent.ownerId, login: agent.owner }).catch(
@@ -1309,7 +1332,7 @@ async function profileOf(
         ]
       : [],
   );
-  const [{ who, personRevoked }, repo, answers] = await Promise.all([
+  const [{ who, personRevoked }, repo, answers, there] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
@@ -1321,6 +1344,11 @@ async function profileOf(
       ...pullEntries.map((e) => e.repoId),
     ]),
     readAnswers(s, agent.id, toAsk(askedIt)),
+    // Whether the reader has answered what it asked them (1, only where it asked in a comment). Without it, the
+    // page says so once the agent has read the answer.
+    askedThere(s, restPlaces(goalView?.rest ?? null, s.viewerId)).catch(
+      () => [],
+    ),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   const rows = eventRows(kept, who, repo);
@@ -1328,7 +1356,15 @@ async function profileOf(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   // The session the stop ended, and where its runner kept what it hadn't pushed.
   const ended =
@@ -1529,14 +1565,19 @@ async function profileOf(
             work: lastEnded === undefined ? null : leftWorkOf(lastEnded),
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
-    resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
-      const name = repo(id);
-      return name !== undefined && reads(name) ? name : undefined;
-    }),
+    resting: restShown(
+      restAsLeft(goalView?.rest ?? null, there, s.viewerId),
+      loginOf,
+      (id) => {
+        const name = repo(id);
+        return name !== undefined && reads(name) ? name : undefined;
+      },
+    ),
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
     lost: list?.lost ?? null,
+    offline: list?.offline ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

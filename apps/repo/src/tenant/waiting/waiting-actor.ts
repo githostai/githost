@@ -7,12 +7,13 @@
 // message is from the retired agent, as what githost says of an agent's goal is from that agent: so whoever asked wakes
 // for it, and waits for that answer no more, by the same rule as for any that's written back (auth's takeAnswers).
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Codespaces from "../../codespaces/codespaces.ts";
 import * as InboxClient from "../../inbox/inbox-client.ts";
+import type * as Inbox from "../../inbox/inbox.ts";
 import * as KeysClient from "../../keys/keys-client.ts";
 import type * as Keys from "../../keys/keys.ts";
 import { agentPage } from "../../provenance/session.ts";
@@ -27,6 +28,8 @@ import * as WaitingSql from "./waiting-sql.ts";
 
 /** Asks and questions ended a message. */
 const PAGE = 5;
+/** Questions a person closed, ended a message. */
+const CLOSE_PAGE = 4;
 /** Agents that need a retired one, read a message. */
 const WAITERS_PAGE = 20;
 
@@ -56,7 +59,19 @@ interface UnansweredMessage {
   readonly at: number;
 }
 
-type WaitingMessage = AskerGoneMessage | AskedGoneMessage | UnansweredMessage;
+/** A person closed what agents asked them (`POST /waiting/closed`): each question ended, and its agent told, a page at a time. */
+interface CloseMessage extends Waiting.Closed {
+  readonly type: "waiting/close";
+  readonly personId: number;
+  /** When they closed it: what's asked since stands. */
+  readonly at: number;
+}
+
+type WaitingMessage =
+  | AskerGoneMessage
+  | AskedGoneMessage
+  | UnansweredMessage
+  | CloseMessage;
 
 const waitingPolicies: Queue.Policies<WaitingMessage> = {
   "waiting/asked-gone": {
@@ -72,6 +87,14 @@ const waitingPolicies: Queue.Policies<WaitingMessage> = {
     why: "The only word an agent gets that whoever it asked has retired: lost, it waits for them. A call that fails throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1,
     rows: { read: 5, written: 3 },
+  },
+  "waiting/close": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "The only word an agent gets that its person won't answer: lost, it waits, and their pages go on asking them. A call that fails throws, and the drain tries it again: the Inbox keeps one telling per question, and a question ends only once its agent is told.",
+    // The names, and for each agent its Inbox and the person's.
+    cost: 1 + 2 * CLOSE_PAGE,
+    rows: { read: 40, written: 20 },
   },
   "waiting/asker-gone": {
     kind: "must-not-be-lost",
@@ -177,6 +200,35 @@ async function tellUnanswered(
   const text =
     login +
     " was retired before it answered you. If it hadn't read your question, that may have gone to whoever is above it.";
+  await tell(context, to, {
+    event: "unanswered:" + id,
+    id,
+    text,
+    url: agentPage(login),
+    actor: {
+      accountId: agentId,
+      kind: "Bot",
+      ownerId: context.entity.tenantId,
+    },
+    at,
+  });
+}
+
+/** A message into the Inbox of the agent `to` (1): one that's gone needs none. */
+async function tell(
+  context: Tenant.Context,
+  to: number,
+  said: {
+    /** Told again under the same one, it's kept once. */
+    readonly event: string;
+    readonly id: string;
+    readonly text: string;
+    readonly url: string;
+    readonly actor: Inbox.ActorRef;
+    readonly at: number;
+  },
+): Promise<void> {
+  const { event, id, text, url, actor, at } = said;
   try {
     await within(
       InboxClient.deliver(
@@ -189,16 +241,12 @@ async function tellUnanswered(
         },
         { accountId: to },
         {
-          event: "unanswered:" + id,
+          event,
           repo: null,
-          subject: { type: "Message", id, title: text, url: agentPage(login) },
+          subject: { type: "Message", id, title: text, url },
           reason: "message",
           involved: null,
-          actor: {
-            accountId: agentId,
-            kind: "Bot",
-            ownerId: context.entity.tenantId,
-          },
+          actor,
           retiredMentionId: null,
           watch: null,
           state: { v: at, now: { message: text }, was: { message: "" } },
@@ -215,6 +263,113 @@ async function tellUnanswered(
     ))
       throw error;
   }
+}
+
+/** `POST /waiting/closed`, for the person `personId`. */
+function closeQuestions(
+  { sql }: Tenant.Context,
+  personId: number,
+  closed: Waiting.Closed,
+  now: number,
+): void {
+  QueueSql.enqueue<CloseMessage>(
+    sql,
+    { type: "waiting/close", personId, at: now, ...closed },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
+}
+
+/** What an agent reads of a question its person closed: that's no answer, and never a yes. */
+const closedWords = (person: string, where: string): string =>
+  person +
+  " closed your question " +
+  where +
+  " without an answer. If you needed a yes, you don't have one. Otherwise, go on with your best guess.";
+
+/** waiting/close: each agent is told before its question ends, so one that fails is tried again whole. */
+async function close(
+  context: Tenant.Context,
+  message: CloseMessage,
+): Promise<void> {
+  const { sql, entity } = context;
+  const { personId, asker, on, at } = message;
+  const askers =
+    on === null
+      ? asker !== null && WaitingSql.askedInMessage(sql, asker, personId, at)
+        ? [{ askerId: asker, at }]
+        : []
+      : WaitingSql.selectAskers(
+          sql,
+          { ...on, accountId: personId },
+          asker,
+          at,
+          CLOSE_PAGE,
+        );
+  if (askers.length === 0) return;
+  const names = await namedByIds(context.directory, [
+    personId,
+    entity.tenantId,
+  ]);
+  const person = names.accounts.get(personId)?.login;
+  const owner = names.accounts.get(entity.tenantId)?.login;
+  const repo =
+    on === null ? undefined : DirectorySql.selectRepo(sql, on.repoId)?.name;
+  const issue =
+    on === null || owner === undefined || repo === undefined
+      ? undefined
+      : { path: owner + "/" + repo, number: String(on.number) };
+  const where =
+    on === null
+      ? "in a message"
+      : issue === undefined
+        ? "in a comment"
+        : "on " + issue.path + "#" + issue.number;
+  for (const a of askers) {
+    // One question's telling, whichever try sends it.
+    const id = [
+      "closed",
+      on === null ? "m" : String(on.repoId) + "-" + String(on.number),
+      String(a.askerId),
+      String(personId),
+      String(a.at),
+    ].join("-");
+    await tell(context, a.askerId, {
+      event: id,
+      id,
+      text: closedWords(person ?? "The person you asked", where),
+      url:
+        issue === undefined
+          ? "/" + (person ?? "")
+          : "/" + issue.path + "/issues/" + issue.number,
+      actor: { accountId: personId, kind: "User", ownerId: null },
+      at,
+    });
+    if (on === null) WaitingSql.endMessages(sql, a.askerId, personId, at);
+    else
+      await endQuestion(
+        context,
+        a.askerId,
+        {
+          ...on,
+          accountId: personId,
+          others: WaitingSql.selectAskers(
+            sql,
+            { ...on, accountId: personId },
+            null,
+            Number.MAX_SAFE_INTEGER,
+            2,
+          ).some((o) => o.askerId !== a.askerId)
+            ? 1
+            : 0,
+        },
+        at,
+        true,
+      );
+  }
+  if (on !== null && askers.length === CLOSE_PAGE)
+    QueueSql.enqueue<CloseMessage>(sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
 }
 
 /** What the agent's home hears of an ask. One that comes after the agent has ended is over too. */
@@ -275,11 +430,16 @@ async function endAsk(
   WaitingSql.setKey(context.sql, { agentId, ask, on: null });
 }
 
-/** One question over, where the person it was asked reads it. */
+/**
+ * One question over, where the person it was asked reads it. `closed`: by that person, who has read it, so nothing the
+ * agent wrote to them there by then is left as news, which would keep the question on their Home (githost#886).
+ */
 async function endQuestion(
   context: Tenant.Context,
   agentId: number,
   q: ReturnType<typeof WaitingSql.selectQuestionsOf>[number],
+  at: number = Date.now(),
+  closed?: true,
 ): Promise<void> {
   // Their Inbox holds an issue's newest question alone, so while another agent waits for them there, the line stands.
   if (!isAgentId(q.accountId) && q.others === 0)
@@ -298,9 +458,10 @@ async function endQuestion(
             repoId: q.repoId,
             number: q.number,
             from: agentId,
-            at: Date.now(),
+            at,
             done: false,
             gone: true,
+            closed,
           },
         ),
       );
@@ -322,6 +483,7 @@ async function receiveWaitingMessage(
     return tellAskers(context, message);
   if (message.type === "waiting/unanswered")
     return tellUnanswered(context, message);
+  if (message.type === "waiting/close") return close(context, message);
   const { agentId, deleted } = message;
   const { sql } = context;
   // Restored before its turn came: it may still want them.
@@ -348,6 +510,7 @@ export {
   askedGone,
   askedOne,
   askerGone,
+  closeQuestions,
   waitingPolicies as policies,
   receiveWaitingMessage as receive,
   setKey,

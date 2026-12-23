@@ -87,9 +87,13 @@ function heard(
 const prune = (sql: SqlStorage, now: number): boolean =>
   SpentSql.prune(sql, now, PRUNED) === PRUNED;
 
-/** `?at=`: 2 to MAX_DAYS + 1 rising instants on quarter hours, the first within the days kept. */
-function boundsOf(params: URLSearchParams, now: number): number[] {
-  const at = (params.get("at") ?? "").split(",").map(Number);
+/** `?at=`, or `name`: 2 to MAX_DAYS + 1 rising instants on quarter hours, the first within the days kept. */
+function boundsOf(
+  params: URLSearchParams,
+  now: number,
+  name: "at" | "month" = "at",
+): number[] {
+  const at = (params.get(name) ?? "").split(",").map(Number);
   const ok =
     at.length >= 2 &&
     at.length <= MAX_DAYS + 1 &&
@@ -105,7 +109,8 @@ function boundsOf(params: URLSearchParams, now: number): number[] {
       status: 422,
       type: "invalid",
       message:
-        "at: 2 to " +
+        name +
+        ": 2 to " +
         String(MAX_DAYS + 1) +
         " rising instants on quarter hours, within the days kept",
     });
@@ -190,6 +195,22 @@ function sinceOf(text: string, now: number): number {
 }
 
 /**
+ * What the agents below `accountId` spent since `at`, as spentSince counts it for the page that lists them. 2 rows
+ * read. Who may read it is the caller's to say.
+ */
+const belowSince = (
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+): Spent.Below => ({
+  microUsd: sumIn(SpentSql.belowOf(sql, accountId), [
+    at,
+    Number.POSITIVE_INFINITY,
+  ]).microUsd,
+  since: SpentSql.since(sql),
+});
+
+/**
  * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, and
  * what each of `listed` spent of it itself, for the page that lists them (githost#388). 2 rows read, and one each.
  * Who may read it is the caller's to say.
@@ -225,6 +246,12 @@ function read(
   return readOf(access.context.sql, bounds, day, now);
 }
 
+/** What the whole team spent on each day between `bounds`: a row read. */
+const teamDays = (
+  sql: SqlStorage,
+  bounds: readonly number[],
+): readonly number[] => sumIn(SpentSql.team(sql), bounds).days;
+
 function readOf(
   sql: SqlStorage,
   all: readonly number[],
@@ -250,6 +277,7 @@ function readOf(
 }
 
 export {
+  belowSince,
   MAX_DAYS,
   READ_ROWS,
   SHOWN,
@@ -262,4 +290,5 @@ export {
   sinceOf,
   spentSince,
   stepRows,
+  teamDays,
 };

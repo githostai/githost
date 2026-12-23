@@ -60,9 +60,14 @@ export interface Spoke {
   } | null;
   /**
    * Whom it asked has written back, by account id, and it hasn't gone on yet: `asks` is null then. Nothing says
-   * it's the answer. Null where nobody has, or not told.
+   * it's the answer. Null where nobody has, or not told. `answered` false: they put the question away instead, as the
+   * reader's own Inbox has it.
    */
-  readonly wroteBack: { readonly id: number; readonly at: number } | null;
+  readonly wroteBack: {
+    readonly id: number;
+    readonly at: number;
+    readonly answered?: boolean | undefined;
+  } | null;
   readonly retired: boolean;
   readonly trouble: Trouble | null;
   /** The goal it was set, while it has one; null with none, or where its statuses are withheld. */
@@ -334,6 +339,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (t?.kind === "fault") {
     if (t.cause === "budget" || t.cause === "budget-spent")
       return "It's out of budget. It reads this once it's funded.";
+    if (t.cause === "machine-lost" && t.asleep)
+      return "Its computer is offline. It reads this once that's back, or when it starts somewhere else.";
     return t.until !== null
       ? "It's stopped for now. It reads this when it goes on."
       : "It's stopped. It reads this when it's started again.";
@@ -346,10 +353,11 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   if (a.working) return "It reads this after the step it's on.";
   if (a.waiting)
     return "It's waiting for a place to run in. It reads this once it starts.";
+  // A list doesn't ask each agent's computer whether it's on, so it says what would keep it asleep (githost#926).
   if (a.asleep)
     return a.asks !== null
-      ? "It's waiting for an answer. This brings it back."
-      : "It's resting. This brings it back.";
+      ? "It's waiting for an answer. This wakes it, unless its computer is off."
+      : "It's resting. This wakes it, unless its computer is off.";
   return "It isn't running. It reads this when it next starts.";
 }
 
@@ -434,13 +442,16 @@ export function byDay(
   return undated.length === 0 ? days : [...days, { name: null, rows: undated }];
 }
 
-/** The one act beside a stop: fund it, start it, or nothing while githost does it by itself. */
+/** The one act beside a stop: fund it, wake it, start it, or nothing while githost does it by itself. */
 export const actOf = (cause: string, until: number | null) =>
   until !== null
     ? ("wait" as const)
     : cause === "budget"
       ? ("fund" as const)
-      : ("start" as const);
+      : // Up or asleep, it goes on where it was (githost#915).
+        cause === "turn-refused"
+        ? ("wake" as const)
+        : ("start" as const);
 
 /** What another agent said about a stopped one, and when. */
 export interface Mention {

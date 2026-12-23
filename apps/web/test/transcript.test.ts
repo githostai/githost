@@ -744,7 +744,7 @@ void test("what a subagent did reads as a conversation, and says what was left o
     rows.map((r) => ("text" in r ? [r.kind, r.text] : [r.kind])),
     [
       ["told", "Look for the tables."],
-      ["note", "This is too long to keep whole: 3.0 MB is left out here."],
+      ["note", "This is too long to keep whole: 3.1 MB is left out here."],
       ["said", "Found."],
       // Its answer to whoever started it, which it gives with a call.
       ["said", "They're in **src/tides**."],

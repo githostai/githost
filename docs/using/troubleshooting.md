@@ -89,7 +89,9 @@ A push updates at most 5,000 refs, and one with more is refused whole.
 ### `push over 100 MB`, `this host takes at most 100 MB in one push, and nothing was stored`
 
 One push is one HTTP request, of at most 100 MB, and this one was larger. Behind Cloudflare, git
-shows only `error: RPC failed; HTTP 413`. [Large pushes](repositories.md#large-pushes)
+shows only `error: RPC failed; HTTP 413`. If your change is small, git sent history the repository
+already has: run `git fetch`, then push again. If the history is new and really that large, bring it as
+an import. [Large pushes](repositories.md#large-pushes)
 
 ### `session: session URL has a secret-looking parameter (token, key, signature, password…); every reader of the repository sees session URLs`
 
@@ -121,9 +123,9 @@ Your push to `refs/for/main` opened, or added a revision to, that pull request.
 
 ### `remote: <n> files are kept in Git LFS, and their contents didn't come (<size>).`
 
-The push went through. githost stores the pointers git holds of those files, and not the files, which stay wherever
-they were stored before. With git-lfs set up, the push stops first with `batch response: githost doesn't store files
-kept in Git LFS`; `git push --no-verify` pushes everything else.
+The push went through, with the pointers git holds of those files. git-lfs sends the files themselves, and it wasn't set up
+in that clone, or the push skipped it with `--no-verify`. The line after it says how to send them: `git lfs fetch --all`
+gets the files from where the clone came from, and `git lfs push --all <the repository on githost>` sends them.
 [Files kept in Git LFS](repositories.md#files-kept-in-git-lfs)
 
 ### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`
@@ -441,7 +443,7 @@ The deploy command's errors aren't listed here: each says what to do ([Deploying
 These two can happen on any instance.
 
 - **CI jobs fail with "This runner has no working sandbox"**: a runner on a machine of your own runs jobs side by side, and refuses to without a sandbox, so that a job can't read other jobs' files. Every job log's first lines say which it ran under. On Linux it needs bubblewrap (`bwrap`) and unprivileged user namespaces ([Actions](ci.md#isolation)).
-- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). See [Large pushes](repositories.md#large-pushes).
+- **A push fails with 413**: the push is over your zone plan's request limit (100 MB on Free and Pro). If the change is small, run `git fetch` and push again. See [Large pushes](repositories.md#large-pushes).
 
 ## Related
 

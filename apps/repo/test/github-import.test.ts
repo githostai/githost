@@ -35,6 +35,7 @@ let nextRepo = 9700;
 /** A new repository, empty, and `fn` run in it. */
 async function inNew<T>(
   fn: (context: Repo.Context) => T | Promise<T>,
+  visibility: "public" | "private" = "public",
 ): Promise<T> {
   nextRepo += 1;
   const repoId = nextRepo;
@@ -58,7 +59,7 @@ async function inNew<T>(
       ownerId: OWNER,
       tenantId: OWNER,
       name: "copy" + String(repoId),
-      visibility: "public",
+      visibility,
     }),
   });
   expect(made.status).toBe(201);
@@ -1212,6 +1213,66 @@ describe("copying a GitHub repository's pull requests", () => {
         type: "done",
       });
     });
+  });
+});
+
+describe("who may see how a copy went", () => {
+  it("takes reading the issues and the pull requests, whose titles it says", async () => {
+    let repoId = 0;
+    await inNew(async (context) => {
+      repoId = context.entity.repoId;
+      const github = githubOf(HELLO);
+      await start(context, github);
+      await finish(context, github);
+    }, "private");
+    const ask = async (
+      scopes: Readonly<Record<string, "read">>,
+      path = "/github-import",
+    ): Promise<Response> =>
+      env.RepoDomain.getByName("r" + String(repoId)).fetch(
+        "https://repo" + path,
+        {
+          headers: {
+            authorization:
+              "Bearer " +
+              (await testSeal({
+                iss: "auth",
+                key: TEST_KEYS.authPrivate,
+                sub: {
+                  kind: "user",
+                  id: OWNER,
+                  login: "owner",
+                  owner: null,
+                  chain: [],
+                  token: {
+                    id: "t1",
+                    scopes,
+                    repos: "all",
+                    refs: null,
+                    paths: null,
+                    expiresAt: null,
+                    agentsOrg: null,
+                  },
+                  grantVersion: null,
+                  credential: { kind: "signed-in" },
+                  session: null,
+                },
+              })),
+          },
+        },
+      );
+    const both = await ask({ issues: "read", pull_requests: "read" });
+    expect(both.status).toBe(200);
+    expect(await both.text()).toContain('"elsewhere":[{"number":2');
+    const one = await ask({ issues: "read" });
+    expect(one.status).toBe(403);
+    expect(await one.text()).toContain("pull_requests");
+    // The repository's own answer counts them, for whoever may only see it.
+    const own = await ask({ metadata: "read" }, "/");
+    expect(own.status).toBe(200);
+    const text = await own.text();
+    expect(text).toContain('"open-pull-requests":1');
+    expect(text).not.toContain("Issue 2");
   });
 });
 

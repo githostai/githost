@@ -16,6 +16,7 @@ import type { MachineUnpushed } from "@githost/lib/machine-unpushed";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { SessionAsking } from "@githost/lib/session-asking";
+import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import type { RunnerVersions } from "@githost/lib/runner-versions";
@@ -279,6 +280,8 @@ interface Placement {
   readonly room: number;
   /** What stops every agent from starting on it now, whatever room it has: a start waits there. */
   readonly cannotStart: CannotStart | null;
+  /** While it isn't online: what it's called, and when it was last connected (ms). Null: it's online, or never was. */
+  readonly gone: { readonly name: string; readonly at: number } | null;
 }
 
 /** How a self-hosted runner's socket closed: §8's `ShuttingDown`/`Shutdown`, or `Failed`. */
@@ -358,6 +361,8 @@ interface KeptWork {
   readonly notes?: readonly string[] | undefined;
   /** A retire's, on githost's own machine: the download made of what couldn't be saved. */
   readonly download?: Inbound.LeftDownload | undefined;
+  /** How many files of it weren't saved with the rest: too large, or past what a save takes. */
+  readonly left_out?: number | undefined;
 }
 
 /**
@@ -387,6 +392,12 @@ interface JobMovedFrom {
    * codespace next starts. Absent where its session's end saved it.
    */
   readonly saves?: "now" | "next-start" | undefined;
+  /** Some of it couldn't be saved as that session ended, and is still in its folder there. */
+  readonly unsaved?: true | undefined;
+  /** The branches that session's end saved it on, by repository. */
+  readonly saved?:
+    | readonly { readonly repo: string; readonly ref: string }[]
+    | undefined;
   /** It was a codespace, deleted since with what the agent had only there (githost#860). */
   readonly deleted?: DeletedWith | undefined;
 }
@@ -435,6 +446,8 @@ interface Job {
     | undefined;
   /** Whose act queued it; none for a wake a delivery asked for. */
   readonly by?: string | undefined;
+  /** A stop's: nobody asked for it. Its agent went on somewhere else while this computer was offline (githost#237). */
+  readonly moved?: true | undefined;
   /** A remove's: the folder to remove, relative to the agent's folder (`<root>/<login>`), inside it. */
   readonly path?: string | undefined;
   /** A remove's: the account of whoever asked, who hears its answer. */
@@ -704,6 +717,8 @@ interface Report {
     readonly asking?: SessionAsking | undefined;
     /** How its machine's setup went, where there's something to say. */
     readonly setup?: SessionSetup | undefined;
+    /** Running, and Claude refused its last turn: how that ended. */
+    readonly failed_turn?: SessionFailedTurn | undefined;
     readonly state: "running" | "asleep" | "ended";
     readonly why?: string | undefined;
     /** Ended: what ended it, as the causes table names it. */

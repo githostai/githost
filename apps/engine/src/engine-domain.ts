@@ -97,6 +97,8 @@ import {
   jobFaultKey,
   jobKey,
   type JobRecord,
+  LAUNCH_LOOK_MS,
+  LAUNCH_MISSES,
   LAUNCH_MS,
   pollDelay,
 } from "./job-poll.ts";
@@ -1377,8 +1379,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
    * POST /jobs (JobRequest): a repack, scan or rewrite, accepted at once (202) and run against the
    * Container's own route (main.rs repack, reclaim.rs scan and rewrite) as a call in flight, so
    * the Container stays up and a stop waits for it. Its end, success or failure, goes to repo as a
-   * PackJobReport on githost-pack-jobs. A job lost with this object (a deploy, a restart) sends
-   * nothing; repo's deadline refuses it. A job grant that writes its own repository only.
+   * PackJobReport on githost-pack-jobs. The start can be lost after
+   * the answer (a reset, a deploy): the alarm finds that out in under a minute (missed). A job grant
+   * that writes its own repository only.
    */
   private async startJob(body: unknown, keys: IssuerKeys): Promise<Response> {
     const v = await this.verified(body, keys, "jobs");
@@ -1513,7 +1516,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         deadline: now + jobDeadlineMs(typeof bytes === "number" ? bytes : 0),
         launched: false,
         polls: 0,
-        due: now + LAUNCH_MS,
+        due: now + LAUNCH_LOOK_MS,
         // What its report says it was given, so the Repo can hold it to what it sent (RootsRead).
         ...("roots" in native
           ? {
@@ -1680,21 +1683,24 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       });
       return;
     }
-    if (!record.launched) {
-      if (now > record.startedAt + LAUNCH_MS)
-        await this.endJob(record, {
-          ok: false,
-          error: "the job never started",
-        });
-      else
-        this.ctx.storage.kv.put(jobKey(record.jobId), {
-          ...record,
-          due: record.startedAt + LAUNCH_MS,
-        });
+    if (!record.launched && now > record.startedAt + LAUNCH_MS) {
+      await this.endJob(record, { ok: false, error: "the job never started" });
       return;
     }
     const c = this.container();
+    // Its start may be waiting for a stop to end, or for the Container to come up: not lost by that.
+    if (!record.launched && this.isStopping()) {
+      this.ctx.storage.kv.put(jobKey(record.jobId), {
+        ...record,
+        due: now + LAUNCH_LOOK_MS,
+      });
+      return;
+    }
     if (c !== undefined && !c.running) {
+      if (!record.launched) {
+        await this.missed(record, now);
+        return;
+      }
       await this.endJob(record, {
         ok: false,
         error: JOB_LOST.stopped,
@@ -1702,6 +1708,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       return;
     }
     let collected: { status: number; answer: unknown } | undefined;
+    let { launched } = record;
     try {
       const res = await this.send(
         `/repos/${record.repo}/job`,
@@ -1714,6 +1721,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         JSON.stringify({ id: record.jobId }),
       );
       const value: unknown = await res.json();
+      if (res.status === 404 && !record.launched) {
+        await this.missed(record, now);
+        return;
+      }
       if (res.status === 404) {
         await this.endJob(record, {
           ok: false,
@@ -1721,6 +1732,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         });
         return;
       }
+      // The engine has it, whatever became of the answer to its start.
+      if (res.status === 200 || res.status === 202) launched = true;
       if (res.status === 200 && typeof value === "object" && value !== null)
         collected = {
           status: Number(Reflect.get(value, "status")),
@@ -1733,9 +1746,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     }
     if (collected === undefined) {
       // Running, or the poll failed: again later, bounded by the deadline.
+      // Its start may have been answered while this poll was out: never taken back.
+      const stored = this.ctx.storage.kv.get<JobRecord>(jobKey(record.jobId));
+      if (stored === undefined) return;
       const polls = record.polls + 1;
       this.ctx.storage.kv.put(jobKey(record.jobId), {
-        ...record,
+        ...stored,
+        launched: launched || stored.launched,
         polls,
         due: now + pollDelay(polls, engineIdleMs(this.env)),
       });
@@ -1747,6 +1764,26 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         ? { ok: false, error: errorOf(collected.answer, collected.status) }
         : jobResult(record.kind, collected.answer),
     );
+  }
+
+  /**
+   * A look found that the engine doesn't have a job whose start hasn't been answered. One such look
+   * may only have come before the start did; LAUNCH_MISSES of them, and the start is lost.
+   */
+  private async missed(record: JobRecord, now: number): Promise<void> {
+    const stored = this.ctx.storage.kv.get<JobRecord>(jobKey(record.jobId));
+    // Answered or ended while the look was out.
+    if (stored === undefined || stored.launched) return;
+    const misses = (stored.misses ?? 0) + 1;
+    if (misses >= LAUNCH_MISSES) {
+      await this.endJob(stored, { ok: false, error: JOB_LOST.start });
+      return;
+    }
+    this.ctx.storage.kv.put(jobKey(record.jobId), {
+      ...stored,
+      misses,
+      due: now + LAUNCH_LOOK_MS,
+    });
   }
 
   /**
@@ -1926,6 +1963,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const current = field("current") ?? [];
     const head = field("head") ?? null;
     const pathGrant = field("pathGrant") ?? null;
+    const tokens = tokensRuleOf(field("tokens"));
     if (
       !(
         updates === null ||
@@ -1963,6 +2001,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           : {}),
         ...(pathGrant !== null
           ? { paths: encodeURIComponent(JSON.stringify(pathGrant)) }
+          : {}),
+        ...(tokens !== undefined
+          ? { tokens_allow: tokens.allow, tokens_report: tokens.report }
           : {}),
       }),
     );
@@ -2689,7 +2730,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
 meterRows(EngineDomain, ["ownUpload", "uploadEnded"]);
 
 /**
- * A receive head's rule for githost's own tokens (ReceiveHead's `tokens`): absent is none, so every token
+ * A receive's rule for githost's own tokens (ReceiveHead's and ImportRequest's `tokens`): absent is none, so every token
  * refuses; anything but the rule is Repo's bug, refused rather than read as none.
  */
 function tokensRuleOf(raw: unknown): TokensRule | undefined {
@@ -2704,7 +2745,7 @@ function tokensRuleOf(raw: unknown): TokensRule | undefined {
   )
     throw new HttpError({
       status: 400,
-      message: "A push's tokens rule is {allow: hashes (≤ 32), report}",
+      message: "A tokens rule is {allow: hashes (≤ 32), report}",
     });
   return {
     allow: allow.map(String),

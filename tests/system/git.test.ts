@@ -3,9 +3,16 @@
 // Container. Agents and the repository are made by the acceptance interface, as the battery makes
 // them, so this starts the system exactly as the battery does and survives changes to how serve
 // wires its Workers. The fast, local check of what the battery's git half checks.
-import { ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -256,6 +263,42 @@ void describe("git on serve:system", () => {
     ok(refused.includes("git fetch --unshallow"), refused);
   });
 
+  void it("takes a new branch from a clone that's behind without the history it has (#920)", async () => {
+    // A repository of its own: the tests after this one push to the shared one's main.
+    const own = field(
+      await admin("repos", { name: "behind", writers: [writer.name] }),
+      "url",
+    );
+    ok(typeof own === "string");
+    const url = as(writer, own);
+    const seed = join(tmp, "behind-seed");
+    await git(tmp, "clone", url, seed);
+    // Something a push of the whole history can't hide: 2 MB that don't compress.
+    writeFileSync(join(seed, "big.bin"), randomBytes(2_000_000));
+    await git(seed, "add", ".");
+    await git(seed, "commit", "-m", "big");
+    await git(seed, "push", "origin", "HEAD:refs/heads/main");
+    const behind = join(tmp, "behind");
+    await git(tmp, "clone", "--single-branch", "--no-tags", url, behind);
+    for (const n of [1, 2]) {
+      await git(seed, "commit", "--allow-empty", "-m", `later ${String(n)}`);
+      await git(seed, "push", "origin", "HEAD:refs/heads/main");
+    }
+    writeFileSync(join(behind, "small.txt"), "small\n");
+    await git(behind, "add", ".");
+    await git(behind, "commit", "-m", "small");
+    const said = await gitStderr(
+      behind,
+      "push",
+      "--progress",
+      "origin",
+      "HEAD:refs/heads/from-behind",
+    );
+    ok(/Writing objects: 100% \(3\/3\)/.test(said), said);
+    await git(seed, "fetch", "origin");
+    await git(seed, "fsck", "--strict", "--connectivity-only");
+  });
+
   void it("tells a side-band client where an engine-built pack's time went, in v2 and v0", async () => {
     // A shallow clone is the engine's to build (planClone streams only whole ones).
     for (const version of ["2", "0"]) {
@@ -275,6 +318,67 @@ void describe("git on serve:system", () => {
       ok(stderr.includes("first pack byte"), stderr);
       await git(dir, "fsck", "--strict", "--connectivity-only");
     }
+  });
+
+  void it("keeps the files git-lfs sends, and gives them back to a clone and nobody else", async () => {
+    const made = field(
+      await admin("repos", {
+        name: "media",
+        writers: [writer.name],
+        readers: [reader.name],
+      }),
+      "url",
+    );
+    ok(typeof made === "string");
+    // The client's hooks and filters, in this test's own HOME.
+    await git(tmp, "lfs", "install", "--skip-repo");
+    const work = join(tmp, "media");
+    await git(tmp, "clone", as(writer, made), work);
+    await git(work, "lfs", "track", "*.bin");
+    const film = randomBytes(300_000);
+    writeFileSync(join(work, "film.bin"), film);
+    writeFileSync(join(work, "empty.bin"), "");
+    await git(work, "add", ".");
+    await git(work, "commit", "-m", "a film");
+    // The files go first, so the push has nothing to say of any that didn't come.
+    const said = await gitStderr(
+      work,
+      "push",
+      "origin",
+      "HEAD:refs/heads/main",
+    );
+    ok(!said.includes("kept in Git LFS"), said);
+    ok((await git(work, "show", "HEAD:film.bin")).startsWith("version https:"));
+    await git(work, "lfs", "push", "--all", "origin");
+
+    const copy = join(tmp, "media-copy");
+    await git(tmp, "clone", as(reader, made), copy);
+    deepStrictEqual(readFileSync(join(copy, "film.bin")), film);
+    strictEqual(readFileSync(join(copy, "empty.bin")).length, 0);
+
+    // A reader sends none: the push stops at the first file.
+    writeFileSync(join(copy, "film.bin"), randomBytes(1000));
+    await git(copy, "commit", "-am", "not theirs to change");
+    ok((await gitFails(copy, "push", "origin", "HEAD:refs/heads/main")) !== "");
+
+    // Pushed without the files: said, and a clone says which one isn't here.
+    writeFileSync(join(work, "lost.bin"), randomBytes(2000));
+    await git(work, "add", ".");
+    await git(work, "commit", "-m", "without its contents");
+    const warned = await gitStderr(
+      work,
+      "push",
+      "--no-verify",
+      "origin",
+      "HEAD:refs/heads/main",
+    );
+    ok(warned.includes("1 file is kept in Git LFS"), warned);
+    const partial = join(tmp, "media-partial");
+    const missing = await gitFails(tmp, "clone", as(reader, made), partial);
+    ok(missing.includes("This file isn't on githost"), missing);
+    await git(work, "lfs", "push", "--all", "origin");
+    await git(partial, "reset", "--hard", "HEAD");
+    strictEqual(readFileSync(join(partial, "lost.bin")).length, 2000);
   });
 
   void it("refuses a reader's push and a wrong token", async () => {

@@ -8,7 +8,7 @@ interface Check {
   readonly run: number | null;
 }
 
-/** An open issue or pull request that names a commit or a run that failed since the branch turned. */
+/** An open issue or pull request that names a commit or a run that failed since the branch turned, or says that the branch and the check are failing. */
 interface On {
   readonly number: number;
   readonly title: string;

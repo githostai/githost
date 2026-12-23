@@ -12,11 +12,15 @@ import { goalsRead } from "./tree";
 import { namedByIds } from "@githost/directory/read";
 import { readableRepos } from "../home/read";
 import { askedHref } from "./asked-in";
+import { onOf, overOn, type On } from "./ask-words.ts";
+import { askedThere } from "./asked-there.ts";
 import { heldAsk, machineOf } from "./spoke-words";
 import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
 export const TEAM_READ = 100;
+/** The questions to the viewer that their Inbox is asked about: its most in one read. */
+const ASKED_READ = 50;
 /** An agent's newest words, and the issue they name. */
 export interface Said {
   readonly text: string;
@@ -135,6 +139,14 @@ export interface Members {
 
 /** The days the tree says a total for: the longest the Spend page does. */
 export const SPENT_DAYS = 30;
+/** When those days began, for the reader: an agent's page asks for the same ones, so the two agree. */
+export const spentFrom = (): number =>
+  dayStart(zoneOf(currentZone() ?? null), Date.now(), SPENT_DAYS - 1);
+/** When counting began, where that's later than those days; else null. */
+export const countedFrom = (
+  since: number | null,
+  from: number,
+): number | null => (since !== null && since > from ? since : null);
 
 /**
  * Whether `owner` has any agent the viewer may see: one read of a one-agent page. A person whose
@@ -175,11 +187,7 @@ export async function readMembers(
   at: TreeAt,
   viewer: string | null,
 ): Promise<Members | null> {
-  const from = dayStart(
-    zoneOf(currentZone() ?? null),
-    Date.now(),
-    SPENT_DAYS - 1,
-  );
+  const from = spentFrom();
   const page = await onTenant(s, "tenant agents listing", (a) =>
     Tenant.listing(
       a,
@@ -218,7 +226,11 @@ export async function readMembers(
   const repoIds = [
     ...new Set(asks.flatMap((x) => (x.repoId === null ? [] : [x.repoId]))),
   ];
-  const [people, places] = await Promise.all([
+  // Where they asked the viewer in a comment: their Inbox knows whether they've answered before the agent has read it.
+  const askedYou = asks.flatMap((x): On[] =>
+    x.account === s.viewerId ? [onOf(x.repoId, x.thing) ?? []].flat() : [],
+  );
+  const [people, places, there] = await Promise.all([
     accountIds.length === 0
       ? new Map<number, string>()
       : (async () => {
@@ -234,7 +246,15 @@ export async function readMembers(
     readableRepos(s, repoIds)
       .then((r) => r.names)
       .catch(() => new Map<number, string>()),
+    askedThere(s, askedYou.slice(0, ASKED_READ)).catch(() => []),
   ]);
+  /** The viewer has answered what it asked them, or put it away: it waits on nobody there (githost#388). */
+  const over = (
+    x: NonNullable<(typeof page.agents)[number]["asks"]>,
+  ): boolean => {
+    const on = x.account === s.viewerId ? onOf(x.repoId, x.thing) : null;
+    return on !== null && overOn(there, on, x.at) !== null;
+  };
   const waitOf = (
     x: NonNullable<(typeof page.agents)[number]["asks"]>,
   ): TeamWait => {
@@ -289,7 +309,7 @@ export async function readMembers(
               },
         wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
-        waits: a.asks === null ? null : waitOf(a.asks),
+        waits: a.asks === null || over(a.asks) ? null : waitOf(a.asks),
         spent: a.spend === null ? null : micro(a.spend.spent),
         recent: own === undefined ? null : micro(own),
         budget:
@@ -307,10 +327,7 @@ export async function readMembers(
         ? null
         : {
             usd: micro(page.spent.microUsd),
-            since:
-              page.spent.since !== null && page.spent.since > from
-                ? page.spent.since
-                : null,
+            since: countedFrom(page.spent.since, from),
           },
   };
 }

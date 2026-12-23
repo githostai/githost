@@ -1,8 +1,9 @@
 # githost's plugin in a real Claude Code, against a real githost served on the machine: a message a person
 # has their agent sent arrives, an agent's question reaches its person, a stranger's words stay out, and a
-# killed session's usage is counted once (plugins/githost/test/real-githost.ts, githost#646).
+# killed session's usage is counted once (plugins/githost/test/real-githost.ts, githost#646). And its person
+# answers what Claude Code asks from the agent's page on a phone (tests/ui/real-question.ts, githost#841).
 #
-# It runs when main gains a change to the plugin, and, with the plugin people have installed, on each
+# It runs when main gains a change to the plugin or to the questions githost carries, and, with the plugin people have installed, on each
 # version about to be deployed (installed-plugin.yml). To try a branch before merging:
 #   gh workflow run real-githost.yml --ref <branch on GitHub> [-f plugin=live]
 #
@@ -15,6 +16,10 @@ on:
     branches: [main]
     paths:
       - plugins/githost/**
+      - apps/auth/src/question/**
+      - apps/mcp/src/tools/question-tools.ts
+      - apps/web/src/lib/account/questions.ts
+      - tests/ui/real-question.ts
       - .github/workflows/real-githost.yml
   workflow_dispatch:
     inputs:
@@ -94,3 +99,19 @@ jobs:
           echo "the plugin and checks of $PLUGIN, $(git rev-parse FETCH_HEAD), on the githost of $(git rev-parse HEAD)"
       - name: The checks
         run: node plugins/githost/test/real-githost.ts --made-up
+      # Nine minutes, as one case has its computer away for six. Only with this commit's plugin: an older one may
+      # not carry questions.
+      - name: A question answered from a phone
+        if: inputs.plugin == ''
+        run: node tests/ui/real-question.ts
+      - name: Its pictures
+        if: always() && inputs.plugin == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: question-pictures
+          path: |
+            /tmp/real-question-*/*.png
+            /tmp/real-question-*/serve.log
+            /tmp/real-question-*/debug.log
+          if-no-files-found: ignore
+          retention-days: 14

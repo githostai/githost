@@ -155,6 +155,14 @@ export const dayAndTime = (ms: number, now = Date.now()): string =>
     ? momentDay(ms, now)
     : `${momentDay(ms, now)} at ${timeOfDay(ms, now)}`;
 
+/** When a limit lifts, after "lifts": "at 5:00 AM", "on Dec 24 at 5:00 AM", or "in 3 hr" where their zone isn't known. */
+export function soonAt(ms: number, now = Date.now()): string {
+  if (currentZone() === undefined) return timeOfDay(ms, now);
+  return ms - now < 86_400_000
+    ? `at ${timeOfDay(ms, now)}`
+    : `on ${dayAndTime(ms, now)}`;
+}
+
 /** From one moment to another, in the reader's zone: "Dec 17, 9:43 AM to 9:55 AM"; the days alone where the zone isn't known. */
 export function between(from: number, to: number, now = Date.now()): string {
   const [first, last] = [momentDay(from, now), momentDay(to, now)];
@@ -250,12 +258,13 @@ export function relativeWords(ms: number, now = Date.now()): string {
   return `on ${longDate(ms)}`;
 }
 
+/** A size for people, in thousands, as pushes, plans and what storage counts say it: 4,200,000 bytes are 4.2 MB. */
 export function bytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return "";
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n < 1e3) return `${n} B`;
+  if (n < 999_950) return `${(n / 1e3).toFixed(1)} KB`;
+  if (n < 999_950_000) return `${(n / 1e6).toFixed(1)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
 }
 
 export function hue(name: string): number {
@@ -474,6 +483,9 @@ export function searchPath(q?: string, type?: string): string {
 /** Agents with `name` in their name (pages/agents/find.astro). */
 export const findAgentsPath = (name: string): string =>
   `/agents/find?${new URLSearchParams({ name }).toString()}`;
+/** Just the agents that need one thing, for one cause: GET /user/home/needs' own `need` and `why` (pages/agents/needs.astro). */
+export const needsPath = (need: string, why: string | null): string =>
+  `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */

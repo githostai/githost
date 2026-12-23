@@ -231,7 +231,7 @@ const REPOS = {
   items: { type: "string" },
   maxItems: 10,
   description:
-    'The repositories its runner clones into its folder, each "owner/name". Default: the goal\'s repository alone, so name that one too when it needs it.',
+    "The repositories its runner clones into its folder, each \"owner/name\". Default: the goal's repository alone, so name that one too when it needs it; with none in the goal, the one repository it works in, if there's exactly one.",
 } as const;
 
 /** A repository's `owner/name`. */
@@ -470,6 +470,7 @@ function endingOut(
     state: s.state,
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
+    failedTurn: s.failedTurn,
     waitsUntil: s.waitsUntil,
     wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,

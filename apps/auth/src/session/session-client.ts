@@ -164,6 +164,12 @@ async function getReach(
   };
 }
 
+/** A list as an object on the version before answers it: whether its computer is offline isn't known then. */
+const wholeList = (list: Older<Session.List, "offline">): Session.List => ({
+  ...list,
+  offline: list.offline ?? null,
+});
+
 /** `GET /session/list`: a page of the agent's sessions, newest first. */
 async function listSessions(
   access: Client.AccountAccess,
@@ -177,7 +183,7 @@ async function listSessions(
     "/session/list" + query(q),
     null,
   );
-  return response.json<Session.List>();
+  return wholeList(await response.json<Older<Session.List, "offline">>());
 }
 
 /** `GET /session/:id`: one of the agent's sessions, with its usage, what renewed it and who deleted its transcript. */
@@ -323,7 +329,11 @@ async function getStartOf(
           }).toString()),
     null,
   );
-  return response.json<Session.StartOf>();
+  // For a few minutes after a deploy an object still on the version before this answers without it. Its goal's says
+  // the same while it has one.
+  const start = await response.json<Older<Session.StartOf, "worksFor">>();
+  const { worksFor = start.repo } = start;
+  return { ...start, worksFor };
 }
 
 /** `POST /session/moved`: a runner moved the session (auth `runner-queue/moved`). */
@@ -1096,6 +1106,7 @@ export {
   getSession,
   getReach,
   listSessions,
+  wholeList,
   getSessionToken,
   getEnds,
   machineLimited,

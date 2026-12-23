@@ -74,6 +74,7 @@ import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
 import type {
   MachinePort,
+  MachineMemory,
   MachinePorts,
   StoppedApp,
   StoppedCommand,
@@ -237,6 +238,7 @@ async function withAddresses(
     readonly stopped?: readonly StoppedApp[];
     readonly commands?: readonly StoppedCommand[];
     readonly computer?: string;
+    readonly memory?: MachineMemory;
   };
   const answer: MachinePorts = {
     ports: door.ports.map((p) => ({
@@ -250,6 +252,7 @@ async function withAddresses(
     commands: door.commands ?? [],
     codespace,
     computer: door.computer ?? null,
+    memory: door.memory ?? null,
   };
   return Response.json(answer);
 }

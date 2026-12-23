@@ -51,6 +51,18 @@ pub struct Asking {
     pub since: i64,
 }
 
+/// How a running session's last turn ended, where Claude refused it: the session is up and does nothing until
+/// something begins another turn, and nothing else here says so (githost#915).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FailedTurn {
+    /// Why, in githost's causes (`Cause::name`).
+    pub cause: String,
+    /// The cause's sentence, as a session asleep for it says it.
+    pub why: String,
+    /// When it ended, in milliseconds.
+    pub at: i64,
+}
+
 /// An app an agent left listening when its turn ended, for somebody to look at.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LeftUp {
@@ -151,6 +163,9 @@ pub struct Session {
     /// while it's asleep, where that ended with nobody having answered: until it's woken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asking: Option<Asking>,
+    /// Its last turn, where Claude refused it: until another begins, or it sleeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_turn: Option<FailedTurn>,
     /// The apps its agent left listening, as last looked at before it would sleep. Until it sleeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<LeftUp>,
@@ -1029,11 +1044,27 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
             k.notes.join("; ")
         }
     };
+    // They go with the disk, which their person is told, by name.
+    let left_beside = |v: &mut serde_json::Value| {
+        if !k.left_out.is_empty() {
+            let named: Vec<String> = k
+                .left_out
+                .iter()
+                .take(ended::NAMED)
+                .map(|n| n.chars().take(200).collect())
+                .collect();
+            v["left"] = json!({ "files": k.left_out.len(), "named": named });
+        }
+    };
     match (k.result, &k.ref_name, &k.sha) {
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
+            left_beside(&mut v);
         }
-        ("nothing", _, _) => v["nothing"] = json!(true),
+        ("nothing", _, _) => {
+            v["nothing"] = json!(true);
+            left_beside(&mut v);
+        }
         _ if k.elsewhere => {
             v["unkept"] = json!(why());
             if repository.is_none()
@@ -1042,7 +1073,12 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
                 v["url"] = json!(u);
             }
         }
-        _ => v["failed"] = json!(why()),
+        _ => {
+            v["failed"] = json!(why());
+            if let Some(because) = k.because {
+                v["because"] = json!(because);
+            }
+        }
     }
     v
 }
@@ -1323,7 +1359,7 @@ pub struct Runner {
     claude_wanting: Mutex<Option<String>>,
     /// When the person's Claude Code settings were last written, as `claude_stands_in_the_way` last asked: written
     /// since, they may say something else.
-    settings_asked: Mutex<Option<std::time::SystemTime>>,
+    settings_asked: Mutex<[Written; 2]>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
     claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
@@ -1705,14 +1741,14 @@ fn persons_refusal(why: &str, by: Option<&str>) -> String {
     }
 }
 
-/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
-/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 1 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows, and says what was measured).
 fn room_of(size: &str) -> usize {
     match size {
-        "standard-2" => 3,
-        "standard-3" => 4,
-        "standard-4" => 6,
-        _ => 2,
+        "standard-2" => 6,
+        "standard-3" => 8,
+        "standard-4" => 12,
+        _ => 4,
     }
 }
 
@@ -2033,18 +2069,23 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-fn claude_dir() -> PathBuf {
+pub(crate) fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
-/// When the person's own Claude Code settings were last written. None: there are none.
-fn settings_written() -> Option<std::time::SystemTime> {
-    std::fs::metadata(claude_dir().join("settings.json"))
-        .and_then(|m| m.modified())
-        .ok()
+/// When a file of settings was last written. None: there's none.
+type Written = Option<std::time::SystemTime>;
+
+/// When the person's own Claude Code settings, and theirs for agents, were last written.
+fn settings_written(home: &Path) -> [Written; 2] {
+    let at = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    [
+        at(claude_dir().join("settings.json")),
+        crate::agents_settings::file(home).and_then(at),
+    ]
 }
 
 /// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
@@ -3852,6 +3893,7 @@ impl Runner {
                 work.join("settings.local.json"),
             ]
             .into_iter()
+            .chain(crate::agents_settings::file(&self.home))
             .any(file)
     }
 
@@ -4223,6 +4265,11 @@ impl Runner {
                 crate::web_door::address(crate::web_door::PORT).into(),
             );
         }
+        // What their person set for agents alone, if anything (agents_settings.rs).
+        let theirs = match self.cfg.persons() {
+            true => crate::agents_settings::read(&self.home)?,
+            false => None,
+        };
         // The platform's settings (handover §1): no worktree isolation (E28), no auto-memory (E30),
         // a sandbox writing only the agent's folder that can reach the runner's socket. Chrome is
         // off by flag (E29); plugins are only the one passed by flag (E27).
@@ -4275,15 +4322,14 @@ impl Runner {
         // A GitHub sign-in given on purpose stands: the agent's own secret (set below), or the person's in
         // their Claude Code settings.
         let given = self.given_to(&s.session);
-        let theirs =
-            std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
+        let own = std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
         for k in crate::session_env::GITHUB_SIGN_IN {
             if env.get(*k).is_none_or(|set| set != "") {
                 continue;
             }
             if given.iter().any(|(name, _)| name == k) {
                 env.remove(*k);
-            } else if let Some(given) = crate::session_env::github_given(&theirs, k) {
+            } else if let Some(given) = crate::session_env::github_given(&own, k) {
                 env.insert((*k).into(), given.into());
             }
         }
@@ -4332,11 +4378,12 @@ impl Runner {
         }] }] });
         if let Some(c) = &self.cfg.container {
             if !c.codespace {
-                // Everything that works on this machine or reads the web, and githost's own tools. Not
+                // Everything that works on this machine or reads the web, skills (one that names its own
+                // `allowed-tools` is refused otherwise, #918), and githost's own tools. Not
                 // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
                 // githost's to accept for them.
                 settings["permissions"] = json!({ "allow": [
-                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
+                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "Skill", "WebFetch", "WebSearch",
                     "mcp__githost"
                 ] });
             }
@@ -4392,12 +4439,21 @@ impl Runner {
                 && !own(claude_dir().join("settings.json"))
                 && !own(work.join("settings.json"))
                 && !own(work.join("settings.local.json"))
+                && !theirs
+                    .as_ref()
+                    .is_some_and(|t| t.contains_key("fallbackModel"))
             {
                 settings["fallbackModel"] = json!([m]);
             }
         }
         let container = self.cfg.container.is_some();
-        let settings = crate::kit::settings(settings, &s.kit, !self.cfg.persons());
+        let settings = match theirs {
+            Some(theirs) => {
+                let closed = self.closed_settings(&dir);
+                crate::agents_settings::under(settings, theirs, &closed)
+            }
+            None => crate::kit::settings(settings, &s.kit, !self.cfg.persons()),
+        };
         let mcp = crate::kit::mcp(
             json!({
                 "type": "http",
@@ -4417,6 +4473,23 @@ impl Runner {
             return Ok((with, mp));
         }
         Ok((sp, mp))
+    }
+
+    /// The rules that keep an agent from changing what limits it, where its person set limits for agents: their
+    /// settings, what a session is given in `dir`, and the files Claude Code adds from the person's own folder
+    /// and the agent's, whose lists would add to these. Its commands' sandbox keeps to the same rules.
+    fn closed_settings(&self, dir: &Path) -> Vec<String> {
+        let mut closed: Vec<String> = [
+            crate::agents_settings::file(&self.home).unwrap_or_default(),
+            self.home.join("config.json"),
+            dir.join("settings.json"),
+            claude_dir().join("settings.json"),
+        ]
+        .iter()
+        .map(|p| crate::agents_settings::no_edit(p))
+        .collect();
+        closed.push("Edit(.claude/settings*.json)".into());
+        closed
     }
 
     /// In a container, the files in `dir` that have the agent's secrets, and which of them is the settings it's
@@ -4630,7 +4703,13 @@ impl Runner {
             mode_now: (self.cfg.codespace()
                 && self.cfg.permission_mode.is_none()
                 && self.cfg.setting_sources.is_none())
-            .then(|| crate::claude_code::mode_now(&claude_dir(), &s.workdir))
+            .then(|| {
+                crate::claude_code::mode_now(
+                    &claude_dir(),
+                    &s.workdir,
+                    crate::agents_settings::file(&self.home).as_deref(),
+                )
+            })
             .flatten(),
         })
     }
@@ -5534,6 +5613,11 @@ impl Runner {
         self.sign_in.lock().unwrap().signed_in
     }
 
+    /// Whether somebody is signed in to Claude here, as last heard. It follows Claude Code's own files (`tick`).
+    pub fn signed_in(&self) -> bool {
+        self.sign_in.lock().unwrap().signed_in == Some(true)
+    }
+
     /// Take work again: what githost was about to stop is wanted after all.
     pub fn rise(&self) {
         self.resting.store(false, Ordering::SeqCst);
@@ -5761,7 +5845,8 @@ impl Runner {
 
     /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
     /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
+    /// githostd stopped itself isn't waited for at all.
     fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
         let seen = self
             .listed_alive
@@ -5773,7 +5858,7 @@ impl Runner {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -5984,10 +6069,25 @@ impl Runner {
             p += &format!(
                 "\nYour folder, {}, is kept while you sleep; $CLAUDE_JOB_DIR/tmp and other \
                  temporary folders aren't. Keep clones, virtual environments and anything you'll want \
-                 after a wake in your folder: the repositories you were given are cloned there. Build \
+                 after a wake in your folder{}. Build \
                  caches (cargo's registry, pnpm's store, target/, node_modules) aren't kept either, so \
                  the first build after a wake fetches them again, and `--offline` fails until it has.",
-                folder.display()
+                folder.display(),
+                if job.repos.is_empty() {
+                    ""
+                } else {
+                    ": the repositories you were given are cloned there"
+                }
+            );
+        }
+        // Else it takes an empty folder for its code, and reports on that (githost#938). A conversation that goes on
+        // has its folder already.
+        if job.repos.is_empty() && job.kind != "resume" {
+            p += &format!(
+                "\nThis start named no repository, so none was cloned for you, and your folder itself isn't one. If your \
+                 work needs code, githost's `repos` tool lists your repositories, and `git clone {}/<owner>/<name>.git` \
+                 in your folder gets one. If you can't tell which one is meant, ask.",
+                self.cfg.host()
             );
         }
         if let Some(taken) = &job.taken_over {
@@ -6191,14 +6291,19 @@ impl Runner {
     /// every start: only as githost-runner starts, when those settings change, and of a session that ended
     /// before it began.
     fn claude_stands_in_the_way(&self) -> Option<String> {
-        *self.settings_asked.lock().unwrap() = settings_written();
+        *self.settings_asked.lock().unwrap() = settings_written(&self.home);
         if let Err(w) = self.check_claude() {
             return Some(w);
         }
         if !self.cfg.persons() {
             return None;
         }
-        crate::claude_code::wont_start(&self.cfg.claude, &self.base_env())
+        match crate::agents_settings::read(&self.home) {
+            Err(w) => Some(w),
+            Ok(theirs) => {
+                crate::claude_code::wont_start(&self.cfg.claude, &self.base_env(), theirs.as_ref())
+            }
+        }
     }
 
     /// Whether no agent can start here until Claude Code is put right, asked now and said if it's news.
@@ -6555,6 +6660,38 @@ impl Runner {
         });
     }
 
+    /// That the session's last turn failed for good while it's up, or that it didn't or another has begun: githost
+    /// hears each once, as `note_asking`'s. Not what passes: githost hears of that as the session sleeps for it, and a
+    /// message goes through once it has.
+    fn note_failed(&self, s: &Session, ended: Option<crate::harness::TurnEnd>) {
+        let was = s.failed_turn.as_ref();
+        let failed = ended.filter(|t| !t.passing()).map(|t| {
+            let cause = t.cause.name().to_string();
+            // A record with no time keeps the one it was first seen at.
+            let seen = was.filter(|w| w.cause == cause).map(|w| w.at);
+            FailedTurn {
+                why: format!(
+                    "its last turn failed: {}",
+                    t.cause.sentence_on(s.agent.model.as_deref())
+                ),
+                at: t.at.or(seen).unwrap_or_else(|| now() * 1000),
+                cause,
+            }
+        });
+        if failed.as_ref() == was {
+            return;
+        }
+        // Whoever is at the computer is likely looking here.
+        if let Some(f) = &failed {
+            self.tell_person(&format!("{}: {}", s.agent.login, f.why));
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.failed_turn = failed;
+            }
+        });
+    }
+
     /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
     /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
     /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
@@ -6888,6 +7025,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -7841,11 +7979,11 @@ impl Runner {
             Ok(v)
         };
         let Some(native_id) = job.native_id.clone().filter(|n| !n.is_empty()) else {
-            return fresh("no native id on the job".into());
+            return fresh("its last conversation never got going".into());
         };
         let folder = folder_for(&self.root(), &job.agent.login)?;
         let Ok(workdir) = folder.real() else {
-            return fresh("its folder was reclaimed".into());
+            return fresh("its folder had been cleared away".into());
         };
         self.check_budget(job)?;
         self.check_claude()?;
@@ -7889,6 +8027,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -8161,6 +8300,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
                 x.agent = s.agent.clone();
@@ -8415,8 +8555,11 @@ impl Runner {
                     .unwrap_or_default()
                     .to_string(),
             };
+            // One in a commit is in the bundle of the whole, with the files as they are now (`ended::keep`).
+            let bundled = k["bundle"].is_string();
             if let Ok(files) = found
                 && !files.is_empty()
+                && !bundled
             {
                 beyond.push(kept_zip::Beyond {
                     repo,
@@ -8424,9 +8567,18 @@ impl Runner {
                     files,
                 });
             }
-            let left_out =
+            let mut left_out =
                 json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if bundled {
+                for of in ["bundle", "bundle_bytes", "ref"] {
+                    left_out[of] = k[of].clone();
+                }
+            }
             if k["result"] == "kept" {
+                // The entry beside it says these now.
+                if let Some(saved) = k.as_object_mut() {
+                    saved.remove("left_out");
+                }
                 beside.push(left_out);
             } else {
                 *k = left_out;
@@ -9607,8 +9759,10 @@ impl Runner {
             }
         };
         let mut sessions = self.sessions();
-        // The one finished longest gives its place up first.
-        if self.wants_room() {
+        // The one finished longest gives its place up first. Heard of partway through, it waits for the next look,
+        // which has them in order.
+        let room = self.wants_room();
+        if room {
             sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
         }
         for s in sessions {
@@ -9708,6 +9862,9 @@ impl Runner {
                 {
                     let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
                     self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
+                    // Nobody signed in there is said as that.
+                    let over = !in_turn && !beginning && !sign_in;
+                    self.note_failed(&s, over.then(|| self.ended_without_answer(&s)).flatten());
                     if in_turn {
                         self.up_since
                             .lock()
@@ -9751,7 +9908,7 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
-                            } else if self.wants_room() {
+                            } else if room && self.wants_room() {
                                 secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
@@ -10164,7 +10321,9 @@ impl Runner {
     /// the page stops saying so, as a start already would.
     fn recheck_claude(&self) {
         let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
-            if self.cfg.persons() && *self.settings_asked.lock().unwrap() != settings_written() {
+            if self.cfg.persons()
+                && *self.settings_asked.lock().unwrap() != settings_written(&self.home)
+            {
                 self.claude_refuses();
             }
             return;
@@ -10235,6 +10394,12 @@ impl Runner {
                     && (st == "running" || a.kind != SIGN_IN)
                 {
                     v["asking"] = json!(a);
+                }
+                // Asleep, its sleep says it (`tell_asleep`).
+                if let Some(f) = &s.failed_turn
+                    && st == "running"
+                {
+                    v["failed_turn"] = json!(f);
                 }
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
@@ -11287,6 +11452,7 @@ impl Runner {
                 went_back: false,
                 crashed: false,
                 asking: None,
+                failed_turn: None,
                 apps: Vec::new(),
                 apps_stopped: Vec::new(),
                 commands_stopped: Vec::new(),
@@ -12085,6 +12251,10 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
     match job.kind.as_str() {
         "start" | "resume" | "fresh" => Some(format!("{agent} started{by}{}", what_for(job))),
         "wake" => Some(format!("{agent} woke{}", what_for(job))),
+        "stop" if job.moved => Some(format!(
+            "{agent} went on somewhere else while this computer was offline, so it stopped here.{}",
+            saved_here(v)
+        )),
         "stop" => Some(format!("{agent} stopped{by}")),
         "retire" => Some(format!(
             "{agent} stopped, retired{}",
@@ -12092,6 +12262,43 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// Where what an agent hadn't pushed here went as it ended, from the end's answer: said with a space before it, and
+/// nothing where there was nothing to save.
+fn saved_here(v: &serde_json::Value) -> String {
+    let kept = v["kept"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut said = String::new();
+    let saved: Vec<String> = kept
+        .iter()
+        .filter(|k| k["result"] == "kept")
+        .filter_map(|k| {
+            Some(format!(
+                "{} in {}",
+                plain(k["ref"].as_str()?, 200),
+                plain(k["repo"].as_str()?, 100)
+            ))
+        })
+        .collect();
+    if !saved.is_empty() {
+        said += &format!(
+            " What it hadn't pushed here is saved on {}.",
+            saved.join(", ")
+        );
+    }
+    if kept.iter().any(|k| k["result"] == "failed") {
+        said += " Some of its work couldn't be pushed, and is still in its folder here.";
+    }
+    match kept.iter().filter_map(|k| k["left_out"].as_u64()).sum() {
+        0u64 => {}
+        1 => said += " 1 file couldn't be saved with the rest, and is only in its folder here.",
+        n => {
+            said += &format!(
+                " {n} files couldn't be saved with the rest, and are only in its folder here."
+            )
+        }
+    }
+    said
 }
 
 /// What an agent is here for, shortened for one line: its goal's issue and the start of its words,
@@ -12188,6 +12395,22 @@ fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
         )
     } else if let Some(saves) = saves_line(from) {
         format!("{saves} See what's already pushed before you do anything again.")
+    } else if !from.saved.is_empty() {
+        let on: Vec<String> = from
+            .saved
+            .iter()
+            .map(|s| format!("`{}` in {}", s.branch, s.repo))
+            .collect();
+        format!(
+            "Work you hadn't pushed was saved as you were stopped, and isn't merged anywhere: {}.{} Look there, \
+             and at what else is pushed, before you do anything again.",
+            on.join(", "),
+            if from.unsaved {
+                " Some of it couldn't be saved, and is only in your folder on that machine."
+            } else {
+                ""
+            }
+        )
     } else {
         format!(
             "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
@@ -12751,6 +12974,34 @@ mod tests {
             stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
             "{stopped}"
         );
+        let named = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+                { "repo": "ada/docs", "ref": "ended/ada/wren/2" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            named.contains(
+                "isn't merged anywhere: `ended/ada/wren/1` in ada/site, `ended/ada/wren/2` in ada/docs. Look"
+            ),
+            "{named}"
+        );
+        let partly = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "unsaved": true, "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            partly.contains(
+                "Some of it couldn't be saved, and is only in your folder on that machine."
+            ),
+            "{partly}"
+        );
+        assert!(!named.contains("<time>"), "{named}");
         // What its machine still has is on no branch yet, so it isn't sent to look for one.
         for (saves, says) in [
             ("now", "being saved to a branch now"),
@@ -14723,14 +14974,14 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("config.json");
         // First, from its size, and written down where its person can change it.
-        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-3"), 8);
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
-                .contains("\"capacity\": 4")
+                .contains("\"capacity\": 8")
         );
         // The disk keeps it, whatever size the codespace is later.
-        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-1"), 8);
         // Their number counts from the next start.
         std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
         assert_eq!(codespace_capacity(&file, "standard-3"), 7);
@@ -14742,10 +14993,10 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&file, bad).unwrap();
-            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(codespace_capacity(&file, "standard-4"), 12, "{bad}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
         }
-        assert_eq!(room_of(""), 2);
+        assert_eq!(room_of(""), 4);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -14977,6 +15228,48 @@ mod tests {
         h.r.note_asking(&h.session(), Some(SIGN_IN));
         assert_eq!(said()["for"], "sign-in");
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
+    }
+
+    #[test]
+    fn githost_hears_that_claude_refused_a_turn_while_the_session_is_still_up() {
+        let h = holding("failed-turn", "http://127.0.0.1:9", json!({}), "");
+        let said = || h.r.said()["sessions"][0]["failed_turn"].clone();
+        let end = |cause, at| crate::harness::TurnEnd {
+            cause,
+            text: "API Error: 400 a customer's words".into(),
+            until: None,
+            at,
+        };
+        let (tell, heard) = std::sync::mpsc::channel();
+        h.r.told.lock().unwrap().push(tell);
+        h.r.note_failed(&h.session(), None);
+        assert_eq!(said(), json!(null));
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(5_000))));
+        assert_eq!(
+            said(),
+            json!({ "cause": "turn-refused", "at": 5_000,
+                "why": format!("its last turn failed: {}", Cause::TurnRefused.sentence()) })
+        );
+        // Another turn refused the same way is news: githost took the first as over when that turn began.
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(9_000))));
+        assert_eq!(said()["at"], 9_000);
+        // A record with no time says the same thing at every look.
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        let first = said();
+        assert!(first["at"].as_i64().unwrap() > 1_700_000_000_000);
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        assert_eq!(said(), first);
+        // Whoever is at the computer reads each once, in githost's own words.
+        let lines: Vec<String> = heard.try_iter().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains(": its last turn failed: "), "{lines:?}");
+        assert!(!lines.concat().contains("customer"), "{lines:?}");
+        // What passes is said as the session sleeps for it, and an asleep one says why itself.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_failed(&h.session(), Some(end(Cause::ProviderAway, Some(9_500))));
         assert_eq!(said(), json!(null));
     }
 
@@ -16662,6 +16955,31 @@ mod tests {
             said_of(&job("stop", json!(null), None), &ok).unwrap(),
             "harbor/scout stopped by lead"
         );
+        let moved = Job {
+            moved: true,
+            by: None,
+            ..job("stop", json!(null), None)
+        };
+        let gone = "harbor/scout went on somewhere else while this computer was offline, so it stopped here.";
+        assert_eq!(said_of(&moved, &ok).unwrap(), gone);
+        let ended = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1" },
+            { "repo": "wide", "result": "failed" },
+            { "repo": "same", "result": "nothing" },
+        ] });
+        assert_eq!(
+            said_of(&moved, &ended).unwrap(),
+            format!(
+                "{gone} What it hadn't pushed here is saved on ended/harbor/scout/1 in atlas. Some of its work \
+                 couldn't be pushed, and is still in its folder here."
+            )
+        );
+        let partly = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1", "left_out": 2 },
+        ] });
+        assert!(said_of(&moved, &partly).unwrap().ends_with(
+            "in atlas. 2 files couldn't be saved with the rest, and are only in its folder here."
+        ));
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(
             said_of(&job("start", goal, None), &refused).unwrap(),

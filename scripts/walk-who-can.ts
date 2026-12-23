@@ -75,6 +75,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says("and who it was taken from", /You took it from 19 agents/);
   await page.getByText("Who had it", { exact: true }).click();
+  check(
+    "it offers to replace the key before giving it out again",
+    (await page.locator("#who .key-foot a").first().innerText()).trim() ===
+      "Replace it",
+  );
   await four("key-taken");
   await open("/agents/harbor/lead");
   await says("lead's page no longer has it", /^(?!.*CLOUDFLARE_API_TOKEN)/);
@@ -83,8 +88,30 @@ export default async function walk(w: Walk): Promise<void> {
 
   // One agent, one repository, come to from the repository's list.
   await open("/agents/harbor/box-trial-9");
-  await says("its page says it administers", /harbor\/host Administers/);
+  await says("its page says it administers", /harbor\/host Admin/);
   await four("agent");
+  await press(/^Change… box-trial-9's role in harbor\/host/);
+  check(
+    "Change… opens its role there",
+    (await page.inputValue("#grant [name=login]")) === "harbor/box-trial-9" &&
+      (await page.inputValue("#grant [name=permission]:checked")) === "admin",
+    page.url(),
+  );
+  await four("agent-change");
+  // A key it has through a repository is taken from the repository, where its name leads.
+  await open("/agents/harbor/box-trial-9");
+  await page
+    .getByRole("link", { name: "TIDE_TABLES_KEY", exact: true })
+    .click();
+  await page.waitForURL("**/settings/keys/*");
+  await says("the key's page says harbor/host has it", /harbor\/host/);
+  check(
+    "and it can be taken from there",
+    (await page.getByRole("link", { name: /^Take.*harbor\/host/ }).count()) > 0,
+    await page.locator("main").innerText(),
+  );
+  await four("agent-key");
+  await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
   await four("agent-asked");
   await remembering(w.context, async (own) => {

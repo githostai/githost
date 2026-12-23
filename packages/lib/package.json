@@ -82,6 +82,7 @@
     "./asked-tool": "./src/asked-tool.ts",
     "./unseen": "./src/unseen.ts",
     "./session-asking": "./src/session-asking.ts",
+    "./session-failed-turn": "./src/session-failed-turn.ts",
     "./session-setup": "./src/session-setup.ts",
     "./agent-size": "./src/agent-size.ts",
     "./codespace-machines": "./src/codespace-machines.ts",

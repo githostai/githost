@@ -895,9 +895,11 @@ draw();
 /** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
 const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
 oid sha256:${"4d7a2146".repeat(8)}
-size 4404019
+size 4200000
 `;
 
+/** One an administrator removed. */
+const LFS_REMOVED = "0badf11e".repeat(8);
 /** Another, a picture whose contents are here. */
 const LFS_HERE = "5e0c91b3".repeat(8);
 
@@ -909,6 +911,7 @@ function blob(p: Record<string, unknown>): Response {
     p.path !== "assets/film.md" &&
     p.path !== "assets/photo.png" &&
     p.path !== "assets/set.csv" &&
+    p.path !== "assets/keys.zip" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -925,7 +928,9 @@ function blob(p: Record<string, unknown>): Response {
               ? LFS_POINTER
               : p.path === "assets/photo.png" || p.path === "assets/set.csv"
                 ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
-                : README,
+                : p.path === "assets/keys.zip"
+                  ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_REMOVED)
+                  : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1285,7 +1290,11 @@ export default {
         files: files.map((f) =>
           f.oid === LFS_HERE
             ? { ...f, is: "here", from: "through" }
-            : { ...f, is: "missing" },
+            : {
+                ...f,
+                is: "missing",
+                ...(f.oid === LFS_REMOVED ? { removed: now - 2 * H } : {}),
+              },
         ),
       });
     }
@@ -4303,6 +4312,21 @@ export class RepoDomain {
         ? json({ removed: 1 }, 202)
         : json({ type: "not-found", message: "not kept" }, 404);
     }
+    // Files kept in Git LFS: main uses the one that's here, and account 1 removed the other.
+    if (url.pathname === `/lfs/files/${LFS_HERE}`)
+      return request.method === "GET"
+        ? json({
+            here: true,
+            use: { branch: "main", files: 2, paths: ["assets/photo.png"] },
+          })
+        : url.searchParams.get("in_use") === "true"
+          ? new Response(null, { status: 204 })
+          : json({ type: "lfs-in-use", message: "main uses this file" }, 409);
+    if (url.pathname === `/lfs/files/${LFS_REMOVED}`)
+      return json({
+        here: false,
+        removed: { at: now - 2 * H, by: { accountId: 1, ownerId: null } },
+      });
     // Its removals of a commit: asking for oid(0xa1) starts removal 3, which is
     // ready (old-idea's kept tip and pull #1 let go, a copy of one file elsewhere); 4 has main in
     // the way; 5 is gone. Any other commit is refused as another under way.
@@ -5861,6 +5885,8 @@ const TENANTS: Record<
             tenantId: 102,
             role: "admin",
             effective: true,
+            isPublic: false,
+            mayChange: false,
           },
         ],
         next: null,
@@ -6109,7 +6135,16 @@ const TENANTS: Record<
       url.searchParams.get("accountId") === "101"
     )
       return json({
-        repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
+        repos: [
+          {
+            repoId: 10,
+            tenantId: 101,
+            role: "admin",
+            effective: true,
+            isPublic: false,
+            mayChange: false,
+          },
+        ],
         next: null,
         every: null,
       });
@@ -6396,6 +6431,7 @@ const TENANTS: Record<
       return json({
         accounts: [],
         moreAccounts: false,
+        through: null,
         repos: [
           {
             repoId: 7,
@@ -6444,8 +6480,22 @@ const TENANTS: Record<
         ? json({ type: "not-found", message: "No such agent here" }, 404)
         : json({
             repos: [
-              { repoId: 7, tenantId: 1, role: "read", effective: false },
-              { repoId: 10, tenantId: 101, role: "write", effective: true },
+              {
+                repoId: 7,
+                tenantId: 1,
+                role: "read",
+                effective: false,
+                isPublic: true,
+                mayChange: false,
+              },
+              {
+                repoId: 10,
+                tenantId: 101,
+                role: "write",
+                effective: true,
+                isPublic: false,
+                mayChange: true,
+              },
             ],
             next: null,
             every: null,
@@ -6559,6 +6609,7 @@ function agentsNeeding(): Response {
             ...none,
             about: SCOUT,
             lead: null,
+            runner: null,
           },
         ],
         more: false,
@@ -6577,8 +6628,42 @@ function agentsHome(url: URL, org: boolean): Response {
   const days = at
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
+  const month = (url.searchParams.get("month") ?? "").split(",").length - 1;
   return json({
-    toTry: { offers: [], more: false },
+    month: Array.from({ length: month }, (_, i) =>
+      org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
+    ),
+    machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
+    toTry: {
+      offers: org
+        ? [
+            // One that a merge got done too, which Home says once, and one in a repository nobody here reads.
+            {
+              repoId: 7,
+              issue: 6,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can read a file by its columns' names.",
+              href: "https://www.atlas.example/try",
+              image: { src: "/acceptance/atlas/images/header", alt: "A table" },
+            },
+            {
+              repoId: 999,
+              issue: 4,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+              openedBy: 1,
+              authorId: BUILDER,
+              words: "You can open the vault.",
+              href: "/acceptance/vault/wiki",
+              image: null,
+            },
+          ]
+        : [],
+      more: false,
+    },
     done: {
       closed: org
         ? [
@@ -7057,6 +7142,7 @@ export class InboxDomain {
     // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
     if (request.method === "GET" && path === "/asked")
       return json({
+        messages: [],
         asked: (url.searchParams.get("on") ?? "")
           .split(",")
           .includes("7.Issue.3")
@@ -7123,6 +7209,7 @@ export class InboxDomain {
                   {
                     by: BUILDER,
                     passages: ["@ada I kept **one** format. Say if not."],
+                    wrote: { what: "comment", id: 41 },
                   },
                 ],
               },
@@ -7554,6 +7641,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    key: null,
     reason: null,
     ...more,
     entry: {
@@ -7797,6 +7885,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    key: null,
     reason: null,
     names: [
       { id: 101, name: "ada" },

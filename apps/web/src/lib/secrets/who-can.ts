@@ -20,14 +20,17 @@ export interface WhoFields {
 function has(f: WhoFields): { words: string; one: boolean } | undefined {
   if (f.org !== undefined) {
     if (f.visibility === "selected" && f.repoCount === 0) return undefined;
+    if (f.visibility === "all")
+      return {
+        words: `All of ${f.org}'s agents can use this key, wherever they work.`,
+        one: false,
+      };
     const where =
-      f.visibility === "all"
-        ? `a repository of ${f.org}'s`
-        : f.visibility === "private"
-          ? `a private or internal repository of ${f.org}'s`
-          : "a repository you chose";
+      f.visibility === "private"
+        ? `a private or internal repository of ${f.org}'s`
+        : "a repository you chose";
     return {
-      words: `Agents that can write to ${where} can use this key while they work there.`,
+      words: `${f.org}'s agents that work in ${where} can use this key. An agent works in its goal's repository, or, with no goal in one, in the only one it can write to.`,
       one: false,
     };
   }

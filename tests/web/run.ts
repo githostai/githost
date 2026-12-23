@@ -3031,10 +3031,11 @@ jobs:
         sent.status === 303 && sent.location!.includes("done=Sent"),
         `message: ${sent.status} ${sent.location}`,
       );
-      const told = await b.get(page);
-      expect(
-        told.html.includes("Which notes are oldest?"),
-        "the message isn't on the page after it was sent",
+      // A message reaches a page through its Inbox's queue, a moment after it's sent.
+      await until(
+        () => b.get(page),
+        ({ html }) => html.includes("Which notes are oldest?"),
+        "the message on the page after it was sent",
       );
       // Everything the two have written to each other has a page of its own, with the box to write
       // the next: a message written there lands on it, after the first.
@@ -3047,7 +3048,6 @@ jobs:
         again.status === 303 && again.location!.startsWith(thread),
         `message from its page: ${again.status} ${again.location}`,
       );
-      // A message reaches the page through its Inbox's queue, a moment after it's sent.
       const both = await until(
         () => b.get(thread),
         ({ html }) =>
@@ -3124,6 +3124,41 @@ jobs:
           (c) => c.body === `@${agent.login} Oldest first, please.`,
         ),
         `the comments: ${JSON.stringify(comments)}`,
+      );
+      // It asks her something there, and she closes the question without answering, from its page.
+      const asked = await fetch(`${BASE}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${agent.token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "comment",
+            arguments: {
+              repo: repo.full_name,
+              number: made.number,
+              markdown: "@ada by year, or by month?",
+              asks: true,
+            },
+          },
+        }),
+      }).then((r) => r.text());
+      expect(
+        asked.includes("Your question stands until they answer"),
+        `the question: ${asked.slice(0, 400)}`,
+      );
+      const closed = await b.post(`${page}/close`, {
+        on: `/${repo.full_name}/issues/${String(made.number)}`,
+        back: page,
+      });
+      expect(
+        closed.status === 303 && closed.location!.includes("done=You+closed"),
+        `close: ${closed.status} ${closed.location}`,
       );
       // The goals it has had: one that names an issue, then another in its place, on a page of their own.
       const goal = `/api/v3/users/${agent.login}/goal`;
@@ -5219,6 +5254,7 @@ jobs:
         "/agents/find",
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
+        "/agents/needs?need=unheard",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -6557,6 +6593,21 @@ jobs:
       const removal = await b.get(asked.location!);
       expect(removal.status === 200, `the removal: ${removal.status}`);
       await audit(asked.location!, removal.html);
+
+      // Remove a file kept in Git LFS: one that isn't here any more is said to be gone, on the same page.
+      const file = `${removals}/file?file=${"ab".repeat(32)}&path=film.mov&ref=main`;
+      const remove = await b.get(file);
+      expect(
+        remove.status === 200 &&
+          remove.html.includes("change the secret first"),
+        `the page to remove a file: ${remove.status}`,
+      );
+      await audit(file, remove.html);
+      const refused = await b.post(file, {});
+      expect(
+        refused.status === 422 && refused.html.includes("on githost anymore."),
+        `removing a file that isn't here: ${refused.status}`,
+      );
     },
   );
 
@@ -6777,7 +6828,7 @@ jobs:
       const drafted = await b.get("/");
       expect(
         !(
-          drafted.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+          drafted.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
         ).includes(esc),
         "Home offers a draft as ready",
       );
@@ -6837,9 +6888,9 @@ jobs:
         () => b.get("/"),
         (h) =>
           !(
-            h.html.split('id="ready-h"')[1]?.split("</section>")[0] ?? ""
+            h.html.split('id="waiting-h"')[1]?.split("</section>")[0] ?? ""
           ).includes(r2.title),
-        "the conflicting review off Ready for you",
+        "the conflicting review off Waiting for you",
       );
       const v = await audit("/", home.html);
       expect(v.length === 0, v.join("\n    "));
@@ -6908,7 +6959,7 @@ jobs:
         return last!;
       };
       const awaiting = (h: Page) =>
-        section(h.html, "ready-h").includes("Add dialect notes");
+        section(h.html, "waiting-h").includes("Add dialect notes");
       let home = await homeWhen(awaiting);
       expect(awaiting(home), "a fresh review isn't awaiting a verdict");
       const asked = await b.post(`/acceptance/atlas/pull/${r3.number}`, {
@@ -6996,7 +7047,7 @@ jobs:
         };
         await status("failure");
         const blocked = (h: Page) =>
-          !section(h.html, "ready-h").includes("Turn lint on");
+          !section(h.html, "waiting-h").includes("Turn lint on");
         let home = await homeWhen(blocked);
         // The merge box, for a reviewer the rule binds (admins enforced): failing checks lead it, and
         // it never asks for an approval under them, with a review rule or without one (the approval
@@ -7046,7 +7097,7 @@ jobs:
         // The check passes: the review is the reviewers' move again, so it's back.
         await status("success");
         const back = (h: Page) =>
-          section(h.html, "ready-h").includes("Turn lint on");
+          section(h.html, "waiting-h").includes("Turn lint on");
         home = await homeWhen(back);
         expect(
           back(home),
@@ -10889,8 +10940,7 @@ jobs:
       const wrong = await b.post(here, { action: "delete", verify: "scratch" });
       expect(
         wrong.status === 303 &&
-          wrong.location!.includes("confirm=delete") &&
-          wrong.location!.includes("failed="),
+          wrong.location!.includes("confirm=delete&typed=scratch#"),
         `wrong name: ${wrong.status} ${wrong.location}`,
       );
       expect(
@@ -11761,7 +11811,7 @@ jobs:
       });
       expect(
         wrong.status === 303 &&
-          wrong.location?.includes("Nothing+was+moved") === true,
+          wrong.location?.includes("to=guild&typed=moving#") === true,
         `a wrong name: ${wrong.status} ${wrong.location}`,
       );
       const moved = await b.post(S, {

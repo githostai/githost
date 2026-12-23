@@ -1,5 +1,6 @@
 // What a page under an agent's header reads of the agent itself (agent-header.ts), beside its own: one of its
 // sessions (sessions.ts), or what it and the viewer have said to each other (exchange.ts).
+import { spentFrom } from "./team";
 import type * as Page from "@githost/auth/page";
 import * as PageClient from "@githost/auth/page-client";
 import type { DirectoryAgent } from "@githost/directory/read";
@@ -37,7 +38,7 @@ export async function readAbout(
       PageClient.getPage(
         a,
         { accountId: agent.id },
-        { sessions: NEWEST, ledger: 1, tokens: false },
+        { sessions: NEWEST, ledger: 1, tokens: false, spentSince: spentFrom() },
       ),
     ),
     readAgentKeys(s, { id: agent.id, ownerId: agent.ownerId }),
@@ -88,6 +89,7 @@ export function aboutOf(
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,
     lost: list?.lost ?? null,
+    offline: list?.offline ?? null,
     neverRan: list !== null && list.sessions.length === 0,
     unbegun: list !== null && !list.begun,
     afresh: list?.afresh === true,

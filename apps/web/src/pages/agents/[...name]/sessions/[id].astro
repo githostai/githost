@@ -230,7 +230,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
         {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
-      {(asleep || s.queued || latest !== undefined) && (
+      {(asleep || s.queued || s.refused !== null || latest !== undefined) && (
         <p class="ss-latest ink-links">
           {waitingFor !== null && <span><WaitingWhy {...waitingFor} /></span>}
           {asleep && !s.queued && !(inHeader && head.state.lost !== undefined) && (offThere
@@ -246,6 +246,12 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
               ? <>It goes on by itself where it left off, <Time at={s.asleepWhy.until} />.</>
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
+          {/* Up, and Claude refused its last turn (githost#915). */}
+          {s.refused !== null && <span>{s.refused.why.charAt(0).toUpperCase() + s.refused.why.slice(1)}. {s.refused.cause === "no-model"
+            ? <>{short} is still there, and goes on once it's started on another model.{canAct && <> <a href={sessionsPath(name, { start: "1" })}>Choose one</a></>}</>
+            : state === "unheard"
+            ? <>Nothing has taken its messages either, so it has to be started again: it goes on with the same conversation.{canAct && <> <a href={agentPath(name)}>Restart it from its page</a></>}</>
+            : `${short} is still there. A comment or a message has it try again.`}</span>}
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}
         </p>
       )}
@@ -254,7 +260,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       ) : neverStarted && detail !== null && <Flash variant="danger" title={`${runner ?? `Its ${s.place ?? "machine"}`} said:`} live={false}>{detail}</Flash>}
     </header>
     {inHeader && state === "exhausted" && budget !== null && <SpentPanel budget={budget} fund={head.canFund && budget.budget !== null ? `${sessionsPath(name, { fund: "1" })}#fund` : null} />}
-    {state === "unheard" && (
+    {state === "unheard" && s.refused === null && (
       <Flash variant="danger" title="Not getting messages.">
         It's running, but nothing has taken its messages{s.unheardSince !== null ? <> since <Time at={s.unheardSince} /></> : null}, so it doesn't hear its goal or anyone writing to it. Its githost plugin is usually missing or has stopped. Restarting ends this session and starts another that goes on with the same conversation.{canAct && <> <a href={agentPath(name)}>Restart it from its page</a></>}
       </Flash>
@@ -327,7 +333,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
       ) : keptThere && pluginOld ? null : keptThere ? (
         <p class="tx-empty">
           Its conversation is kept on {keptOn}, and none of it has been sent.
-          {mine !== undefined && <> <a href={machinePage}>Choose whether it comes to githost</a>.</>}
+          {mine !== undefined && <> <a href={`${machinePage}#transcripts`}>Choose whether it comes to githost</a>.</>}
         </p>
       ) : <Transcript client:load agent={name} naming={{ where, me: Astro.locals.me === null ? null : { name: Astro.locals.me.name, kind: Astro.locals.me.kind } }} session={id} page={here} api={api} pictures={pictures} subagents={subagents} computer={byHandThere ? machinePage : null} start={s.startedAt} end={s.endedAt} state={woken === "waking" ? "starting" : s.queued && state !== "exhausted" ? "queued" : state} waking={woken === "waking"} resting={restingSince(s) !== null} first={first} part={"from" in at ? offset > 0 : first.before !== null} until={"before" in at ? at.before : null} latest={"latest" in at} moment={"at" in at ? { at: at.at, of: asked.get("of") } : null} since={since} acts={acts} reported={s.usage !== null} noMore={pluginOld} />}
     </section>

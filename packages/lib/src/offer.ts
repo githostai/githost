@@ -52,8 +52,10 @@ function cut(text: string, max: number): string {
 
 /** An address as it's kept: a path where it's on this githost (`origin`), else whole; null for one nobody should be sent to. */
 function addressOf(href: string, origin: string): string | null {
-  if (!/^(?:https:\/\/|\/(?![/\\]))/.test(href) || !URL.canParse(href, origin))
-    return null;
+  // This githost's own pages open however it's served: one on somebody's own network may have no https.
+  const ours = href.startsWith(`${new URL(origin).origin}/`);
+  if (!ours && !/^(?:https:\/\/|\/(?![/\\]))/.test(href)) return null;
+  if (!URL.canParse(href, origin)) return null;
   const url = new URL(href, origin);
   if (url.username !== "" || url.password !== "") return null;
   // Measured as it's kept: a character outside ASCII is written as several.

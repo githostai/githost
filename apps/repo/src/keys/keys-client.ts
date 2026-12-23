@@ -359,6 +359,13 @@ const givenTo = async (
     readonly Keys.Given[]
   >();
 
+/** Which of an account's keys were given to which repositories: for its Tenant, which says who may read it. */
+const givenRepos = async (
+  access: KeysAccess,
+  home: Keys.Home,
+): Promise<Keys.GivenRepos> =>
+  (await call(access, home, "GET", "/given-repos")).json<Keys.GivenRepos>();
+
 /** What the claim's agent may use now. `query`: an account's keys only. */
 async function held(
   access: KeysAccess,
@@ -485,6 +492,7 @@ export {
   give,
   giveWorkflows,
   giveMirror,
+  givenRepos,
   givenTo,
   goWithOrg,
   held,

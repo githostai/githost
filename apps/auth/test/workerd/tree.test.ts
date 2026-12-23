@@ -561,7 +561,7 @@ describe("revoking and restoring an agent", () => {
     for (const why of [
       "resumed",
       "resumed outside githost",
-      "fresh: its folder was reclaimed",
+      "fresh: its folder had been cleared away",
     ]) {
       await answer("resumed", why);
       expect((await reads("person", "resumed")).status, why).toBe(404);
@@ -569,7 +569,7 @@ describe("revoking and restoring an agent", () => {
     await end("resumed");
     await session("again", "person", "resumed");
     expect((await reads("person", "again")).status).toBe(404);
-    await answer("again", "fresh: its folder was reclaimed");
+    await answer("again", "fresh: its folder had been cleared away");
     expect((await reads("person", "again")).status).toBe(200);
     await end("again");
     await session("after", "person");
@@ -917,6 +917,26 @@ describe("revoking a person", () => {
         .one(),
     );
     expect(state).toEqual({ cascadeAt: null, reached: 2 });
+  });
+});
+
+describe("revoking an agent", () => {
+  it("says it's reaching the agents below only when there are some (githost#916)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const alone = await makeAgent("one");
+    const lead = await makeAgent("two");
+    await runInDurableObject(agentStub(lead.id), (_i, state) => {
+      TreeSql.insertChild(state.storage.sql, alone.id, 1);
+    });
+    const cascade = async (id: number) => {
+      const revoked = await call(agentStub(id), "person", "POST", "/revoke");
+      expect(revoked.status).toBe(200);
+      // Read before its queue has run, as the page is after the press.
+      const tree = await call(agentStub(id), "person", "GET", "/tree");
+      return field(tree.body, "cascade");
+    };
+    expect(await cascade(alone.id)).toBeNull();
+    expect(field(await cascade(lead.id), "kind")).toBe("revoke");
   });
 });
 

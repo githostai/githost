@@ -37,6 +37,7 @@ const VIEW: Session.View = {
   remoteControlLink: null,
   asking: null,
   setup: null,
+  failedTurn: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -110,6 +111,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         waitsOn: null,
         held: null,
         lost: null,
+        offline: null,
       } satisfies Session.List,
     };
   // A start recorded, its guide and job still to do (202); asked again with message "again", the

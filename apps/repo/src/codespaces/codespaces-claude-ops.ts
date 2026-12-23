@@ -42,21 +42,31 @@ const NAME = CodespacesClaude.LOGIN_NAME;
 
 /**
  * The runtime credential at this level for one agent: CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, of those
- * its person chose it for (access.md §5), else none. One its account limited to other hosts or calls is passed over, so
- * it's never sent to Claude. ≤ 4 R, 0 W.
+ * its person chose it for (access.md §5) and that are for where it works, else none. One its account limited to other
+ * hosts or calls is passed over, so it's never sent to Claude. ≤ 6 R, 0 W.
  */
-function runtime(context: Context, agentId: number): CodespacesClaude.Runtime {
+function runtime(
+  context: Context,
+  { agentId, at }: CodespacesClaude.RuntimeAsk,
+): CodespacesClaude.Runtime {
+  const repo = typeof at === "string" ? null : at.repo;
+  let notHere: CodespacesClaude.RuntimeName | undefined;
   let notChosen: CodespacesClaude.RuntimeName | undefined;
   let elsewhere: CodespacesClaude.RuntimeName | undefined;
   for (const name of CodespacesClaude.RUNTIME_NAMES) {
-    const kept = CodespacesSql.selectBoxFor(context.sql, name, agentId);
+    const kept = CodespacesSql.selectBoxFor(context.sql, name, agentId, repo);
     if (kept === undefined) continue;
-    const { box, chosen, place } = kept;
+    const { box, chosen, place, everywhere, here } = kept;
     // The later name, which its person can put a key under: only a site administrator keeps the first.
     if (!mayRunAgents(place)) elsewhere = name;
-    else if (chosen) return { runtime: { name, box, place } };
-    else notChosen ??= name;
+    else if (!chosen) notChosen ??= name;
+    else if (at === "anywhere" || everywhere || here)
+      return { runtime: { name, box, place } };
+    // It comes first where it's for that repository, so nothing after it is an answer yet.
+    else if (at === "unsaid") return { runtime: null, byRepo: name };
+    else notHere ??= name;
   }
+  if (notHere !== undefined) return { runtime: null, notHere };
   if (notChosen !== undefined) return { runtime: null, notChosen };
   return elsewhere === undefined
     ? { runtime: null }
@@ -64,8 +74,11 @@ function runtime(context: Context, agentId: number): CodespacesClaude.Runtime {
 }
 
 /** Whether `runtime` answers this agent one: the same read, so a start and its first model call never disagree. */
-function kept(context: Context, agentId: number): CodespacesClaude.RuntimeKept {
-  const { runtime: found, ...why } = runtime(context, agentId);
+function kept(
+  context: Context,
+  ask: CodespacesClaude.RuntimeAsk,
+): CodespacesClaude.RuntimeKept {
+  const { runtime: found, ...why } = runtime(context, ask);
   return found === null
     ? { kept: false, ...why }
     : { kept: true, name: found.name };

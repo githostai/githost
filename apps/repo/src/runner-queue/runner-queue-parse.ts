@@ -12,6 +12,7 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { sessionAskingOf } from "@githost/lib/session-asking";
+import { sessionFailedTurnOf } from "@githost/lib/session-failed-turn";
 import { sessionSetupOf } from "@githost/lib/session-setup";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
@@ -266,8 +267,23 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     transcript: v.transcript === true ? true : undefined,
     message: optStr(v, "message", MAX_TOLD),
     saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
+    saved: savedOf(v.saved),
+    unsaved: v.unsaved === true ? true : undefined,
     deleted: deletedWithOf(v.deleted),
   };
+}
+
+function savedOf(
+  v: unknown,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 10)
+    return contract("saved must be at most 10");
+  return v.map((s: unknown) => {
+    if (!isObject(s) || !isText(s.repo) || !isText(s.ref))
+      return contract("each saved must have a repo and a ref");
+    return { repo: s.repo, ref: s.ref };
+  });
 }
 
 function takenOverOf(v: unknown): JobSpec["taken_over"] {
@@ -411,6 +427,7 @@ function specOf(v: unknown): JobSpec {
     taken_over: takenOverOf(v.taken_over),
     repos: reposOf(v.repos),
     by: optStr(v, "by"),
+    moved: v.kind === "stop" && v.moved === true ? true : undefined,
     transcripts: v.transcripts === false ? false : undefined,
     cut: optStr(v, "cut"),
     pressed: v.kind === "wake" && v.pressed === true ? true : undefined,
@@ -575,6 +592,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
       return contract("kept.notes must be at most 20 strings");
     const repository = optStr(k, "repository", MAX_REPO);
     const download = Inbound.leftDownloadOf(k.download);
+    const leftOut = Inbound.leftOutCountOf(k.left_out);
     return {
       repo: k.repo,
       ...(repository !== undefined && isRepositoryName(repository)
@@ -589,6 +607,7 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
           ? undefined
           : notes.slice(0, MAX_NOTES).map((n: string) => n.slice(0, MAX_NOTE)),
       ...(download === undefined ? {} : { download }),
+      ...(leftOut === undefined ? {} : { left_out: leftOut }),
     };
   });
 }
@@ -743,6 +762,7 @@ function parseReport(body: Json): Report {
         ran: ranOnOf(s.ran),
         asking: sessionAskingOf(s.asking),
         setup: sessionSetupOf(s.setup),
+        failed_turn: sessionFailedTurnOf(s.failed_turn),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,

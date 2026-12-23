@@ -6,14 +6,17 @@
  * few show side by side at desk width; the rest are a press away. Nothing here is a job handed to the
  * reader: what githost puts right by itself says so and offers nothing.
  *
+ * What the opening line doesn't count as wrong, such as an agent that isn't getting messages and may be fine, is one
+ * quiet line under what it counts, so the two agree (githost#716). With nothing wrong, those have the entries.
+ *
  * A repository's default branch failing comes first, with the check that failed and whatever open
  * issue or pull request names it (lib/home/failing.ts), since that's what a person opens next.
  *
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
-import { moreWords, type Trouble } from "../../lib/home/answer";
+import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
-import { agentPath, codespaceSecretsPath, issuePath, pullPath, repoActionsPath, runPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespaceSecretsPath, commitPath, issuePath, needsPath, pullPath, repoActionsPath, runPath, runnersPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -26,15 +29,18 @@ interface Props {
 }
 const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
-/** Where the failed check is: its run here, else its own page where that's a web address, else the repository's runs. */
+/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
 const checkHref = (f: Failing) =>
   f.check?.run != null ? runPath(f.repo, f.check.run)
   : f.check?.url != null && /^https?:\/\//.test(f.check.url) ? f.check.url
+  : f.commit !== null ? commitPath(f.repo, f.commit)
   : repoActionsPath(f.repo);
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
+/** Just the agents it's about. */
+const thoseIn = (t: Trouble) => t.incident.need === null ? "/agents" : needsPath(t.incident.need, t.incident.cause);
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
 const actOf = (t: Trouble) =>
   t.act === null ? null
@@ -42,21 +48,30 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "restart" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Running, with nothing taking its messages: Restart is on its page (githost#888).
   : t.act.kind === "renew" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: agentPath(t.act.agent) }
+  // Its last turn refused, up or asleep: Wake is on its page (githost#915).
+  : t.act.kind === "wake" ? { text: `Wake ${nameOf(t.act.agent)}`, verb: "Wake", href: agentPath(t.act.agent) }
   // Its page, at the box to write in.
   : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
+  : t.act.kind === "computer" ? { text: "See the computer", verb: "See", href: runnersPath(t.act.org, t.act.id) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
-  : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
+  : { text: t.incident.agents_count === 1 ? "See which it is" : "See which they are", verb: "See", href: thoseIn(t) };
 /**
  * One trouble is the page's opening line word for word, and its entry keeps its own title, so it reads
  * on its own and a screen reader moving by entry hears what it is. Its act is the page's one loud button. Where several are wrong none is loud, since
  * making one loud would rank them and the opening line doesn't.
  */
-const alone = troubles.length + failing.length === 1;
+const wrong = troubles.filter(isWrong);
+const counted = wrong.length + failing.length > 0;
+const alone = (counted ? wrong.length : troubles.length) + failing.length === 1;
 /** Nothing to put right, as far as anybody knows: it goes on by itself, or just isn't getting messages. */
 const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
-const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
+/** Not among what's counted as wrong, where something is. */
+const calm = counted ? troubles.filter((t) => !isWrong(t)) : [];
+const calmShown = calm.slice(0, SHOWN);
+const entered = counted ? wrong : troubles;
+const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
   <h2 id="wrong-h" class="sr-only">What's gone wrong</h2>
@@ -70,7 +85,7 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "No open issue or pull request mentions it yet."}</p>
+              : "No open issue or pull request names the commit that failed, or its run."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={checkHref(f)}>See why</a>}</p>
@@ -101,6 +116,9 @@ const groups = [troubles.slice(0, SHOWN), troubles.slice(SHOWN)];
     );
     return g === 0 ? entries : <details class="tr-more"><summary>{moreWords(list)}</summary>{entries}</details>;
   })}
+  {calm.length > 0 && (
+    <p class="hint ink-links tr-calm">May need nothing from you: {calmShown.map((t, k) => <>{k > 0 && (k === calmShown.length - 1 && calm.length === calmShown.length ? " and " : ", ")}<a href={t.agent === null ? thoseIn(t) : agentPath(t.agent)}>{t.title}</a></>)}{calm.length > calmShown.length && <> and <a href="/agents">{calm.length - calmShown.length} more</a></>}.</p>
+  )}
 </section>
 <style>
   .tr { display: flex; flex-direction: column; gap: var(--space-parts); }

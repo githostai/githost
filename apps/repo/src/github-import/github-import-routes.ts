@@ -7,11 +7,11 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/github-import",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2,
     // The import's one row and the act that began it, and the caller's standing.
     rows: { read: 20, written: 0 },
     summary:
-      "The copy of a GitHub repository's issues made here (issues:read): GithubImport.View, or null when there's none. can (1).",
+      "The copy of a GitHub repository's issues made here (issues:read and pulls:read): GithubImport.View, or null when there's none. can (2).",
   },
   {
     aspect: "github-import",

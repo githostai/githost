@@ -405,6 +405,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         owner: url.searchParams.get("owner"),
         chain: url.searchParams.get("chain"),
       });
+      if ((await this.ctx.storage.get<boolean>("hidden")) === true)
+        return Response.json(
+          { type: "not-found", message: "No" },
+          { status: 404 },
+        );
       return Response.json(
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,
       );
@@ -678,12 +683,13 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json({ name, oid, protected: false });
     }
-    // What an agent used besides model calls, as a test set it (`time`); 503 for "away".
+    // What an agent used besides model calls, as a test set it (`time`); 503 for "away". `timeAsked`: the query it came with.
     if (
       request.method === "GET" &&
       /^\/usage\/agents\/\d+\/time$/.test(url.pathname)
     ) {
       const time = await this.ctx.storage.get<object | "away">("time");
+      await this.ctx.storage.put("timeAsked", url.search);
       return time === "away"
         ? Response.json({ type: "away", message: "Away" }, { status: 503 })
         : Response.json({
@@ -757,6 +763,7 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         among: [],
         first: [],
         several: false,
+        only: null,
         ...(await this.ctx.storage.get<object>("writes")),
       });
     }
@@ -812,7 +819,7 @@ class FakeRunnerQueueDomain extends FakeRepoDomainBase {
 }
 
 /**
- * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`; and
+ * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`, or one for a single repository (`keptIn`); and
  * an agent given secrets as it's made, or refused them where a test set `refuseSecrets`.
  */
 class FakeKeysDomain extends FakeRepoDomainBase {
@@ -836,6 +843,21 @@ class FakeKeysDomain extends FakeRepoDomainBase {
         { type: "unavailable", message: "The keys object is down" },
         { status: 503 },
       );
+    const ask: unknown = await request.json();
+    const at: unknown = Reflect.get(Object(ask), "at");
+    // An organization's for some repositories: `keptIn`, asked where the agent works.
+    const inRepo = await this.ctx.storage.get<number>("keptIn");
+    if (inRepo !== undefined) {
+      const repo: unknown = Reflect.get(Object(at), "repo");
+      const name = "ANTHROPIC_API_KEY";
+      return Response.json(
+        at === "unsaid"
+          ? { kept: false, byRepo: name }
+          : Reflect.get(Object(repo), "id") === inRepo
+            ? { kept: true, name }
+            : { kept: false, notHere: name },
+      );
+    }
     return Response.json(
       (await this.ctx.storage.get("kept")) ?? { kept: false },
     );
