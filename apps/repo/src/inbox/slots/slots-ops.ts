@@ -673,7 +673,8 @@ function keepLook(
  * read it. A question is compared by when it was asked, since whoever says this knows no event of the
  * repository's.
  *
- * With `gone`, `by.from` has ended instead: its question alone goes, and what it wrote is still to be read.
+ * With `gone`, `by.from` has ended instead: its question alone goes, and what it wrote is still to be read, unless they
+ * `closed` the question themselves: left unread, it would keep the question on their Home (githost#886).
  */
 function judgedElsewhere(
   context: Ctx.Context,
@@ -683,9 +684,11 @@ function judgedElsewhere(
     readonly at: number;
     readonly done: boolean;
     readonly gone: boolean;
+    readonly closed: boolean;
   },
   t: number,
 ): void {
+  const reads = !by.gone || by.closed;
   const row = SlotsSql.select(context.sql, key);
   if (row === undefined) return;
   const seen = SlotsSql.heldOf(row.seen);
@@ -694,7 +697,7 @@ function judgedElsewhere(
   const wrote = new Set(
     Object.entries(now).flatMap(([k, [value, version]]) => {
       const said = k.startsWith(WROTE) ? wroteOf(k, value) : undefined;
-      return !by.gone &&
+      return reads &&
         said !== undefined &&
         said.by === by.from &&
         said.at <= by.at
@@ -712,7 +715,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], question[2]];
-    if (!by.gone) wrote.add(question[1]);
+    if (reads) wrote.add(question[1]);
     moved = true;
   }
   for (const [k, [value, version]] of Object.entries(now)) {
