@@ -16,6 +16,7 @@ void test("what's said becomes an issue for that agent, with the guide", () => {
   assert.ok(
     body.startsWith("When a bug has no steps, ask for them.\nOnly once.\n\n"),
   );
+  assert.ok(body.includes("one new file in .githost/mods/"));
   assert.ok(body.includes("https://githost.ai/docs/using/mods"));
 });
 

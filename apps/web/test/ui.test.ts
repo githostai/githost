@@ -2200,7 +2200,7 @@ void describe("server rendering", () => {
       const html = await res.text();
       assert.match(
         html,
-        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it\./,
+        /tern hasn(?:'|&#39;)t started yet\. Sending this starts it(?: on [^.<]+)?\./,
       );
       assert.match(
         html,
@@ -6511,11 +6511,10 @@ void describe("server rendering", () => {
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
+    // Those still in use come before those that are gone.
+    assert.match(runnersPage, /id="transcripts-h"[\s\S]*id="removed-h"/);
     // Her Claude Code computers, each with its answer and a link to choose.
-    assert.match(
-      runnersPage,
-      /id="transcripts-h"[^>]*>Transcripts from your Claude Code</,
-    );
+    assert.match(runnersPage, /id="transcripts-h"[^>]*>Used with Claude Code</);
     assert.match(
       runnersPage,
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
@@ -6544,6 +6543,21 @@ void describe("server rendering", () => {
     assert.match(
       studio,
       /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    // Nobody there can send a transcript: her answer still shows, and one never given isn't asked for.
+    assert.match(studio, /id="transcripts"/);
+    assert.doesNotMatch(studio, /No transcripts from/);
+    const attic = await get("/settings/runners/computers/attic-0001");
+    assert.match(attic, /No transcripts from [\s\S]{0,40}? come to githost\./);
+    assert.doesNotMatch(
+      attic,
+      /Keep transcripts from|haven(?:&#39;|')t said yet|value="githost"/,
+    );
+    // And what that covers, and what it doesn't.
+    assert.match(studio, /Any agents it made were revoked too\./);
+    assert.match(
+      studio,
+      /What somebody else did with it before that stays[\s\S]*?href="\/docs\/using\/access#if-an-agents-token-leaks"/,
     );
     assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
     assert.doesNotMatch(studio, /See its tokens|somebody may have/);

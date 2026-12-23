@@ -22,7 +22,7 @@ export function askForMod(
   const said = words.trim().slice(0, ASKED_MOST);
   const body = [
     said,
-    `Please write this as a mod, and keep the mods that are here already. How mods work, and where one goes: ${origin}/docs/using/mods`,
+    `Please write this as a mod: one new file in .githost/mods/, with the mods that are here already left as they are. How mods work: ${origin}/docs/using/mods`,
     "If it needs something this repository doesn't have yet, such as a label, make that too.",
     "Open a pull request, and say in it what the mod will write or start, when it won't, and that whoever merges it answers for what the mod does.",
   ].join("\n\n");

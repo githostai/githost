@@ -207,7 +207,13 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     .slice(0, Waiting.MAX_QUESTIONS)
     // Checked at its home too: it may have been taken off one, and then it can't take its question back there.
     .filter((w) => w.repoId === null || rankAt(w.repoId) > 0)
-    .map(({ account, repoId, thing, at }) => ({ account, repoId, thing, at }));
+    .map(({ account, repoId, thing, at }) => ({
+      account,
+      repoId,
+      // A message's id is nothing an agent writes to: it answers them.
+      thing: repoId === null ? null : thing,
+      at,
+    }));
   let lapsed: Word | undefined;
   for (const w of words) {
     const until = untilOf(w);
@@ -217,7 +223,12 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
         on,
         person: !isAgentId(account),
         until,
-        what: { account, repoId, thing },
+        what: {
+          account,
+          repoId,
+          thing,
+          ...(asks === true ? { at: w.at } : {}),
+        },
         ...(asks === true ? { asks } : {}),
       });
     else if (
@@ -285,8 +296,9 @@ function reviewersOf(stored: string): number[] {
 }
 
 /**
- * The conversations where the agent had the last word, of its newest messages, `rows`; and before them the questions
- * nobody has answered, however much it has written there since (githost#886). Each list is newest first.
+ * The questions the agent asked in messages that nobody has answered, `questions`, however much it has written there
+ * since (githost#886), each by itself (githost#955), the oldest first; and then the conversations where it had the last
+ * word, of its newest messages, `rows`, the newest first.
  */
 function spoken(
   rows: ReturnType<typeof WaitingSql.selectSpoken>,
@@ -294,25 +306,46 @@ function spoken(
 ): Word[] {
   const last = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
-  const asked = new Map<number, (typeof questions)[number]>();
-  for (const q of questions) if (!asked.has(q.otherId)) asked.set(q.otherId, q);
-  const open = [...asked.values()].filter(
-    (q) => q.asks === 1 && q.at > (q.heardAt ?? 0),
-  );
-  const word = (account: number, at: number): Word => ({
-    on: "message",
-    account,
-    repoId: null,
-    thing: null,
-    at,
-  });
-  const stands = new Set(open.map((q) => q.otherId));
+  const asked = new Set(questions.map((q) => q.otherId));
+  const word = { on: "message", repoId: null } as const;
   return [
-    ...open.map((q): Word => ({ ...word(q.otherId, q.at), asks: true })),
-    ...[...last].flatMap(([account, { direction, at }]) =>
-      direction === "sent" && !stands.has(account) ? [word(account, at)] : [],
+    ...questions.map((q): Word => ({
+      ...word,
+      account: q.otherId,
+      thing: Waiting.messageThing(q.id),
+      at: q.at,
+      asks: true,
+    })),
+    ...[...last].flatMap(([account, { direction, at }]): Word[] =>
+      direction === "sent" && !asked.has(account)
+        ? [{ ...word, account, thing: null, at }]
+        : [],
     ),
   ];
 }
 
-export { closed, prune, waiting, wrote };
+/** How many of an agent's questions `person` hasn't answered, and the oldest in a message: a row each, at most MAX_MESSAGES and MAX_ASKED. */
+function openTo(
+  sql: Tenant.Context["sql"],
+  agentId: number,
+  person: number,
+): {
+  readonly count: number;
+  readonly message: { readonly id: string; readonly at: number } | null;
+} {
+  const messages = WaitingSql.selectQuestionsTo(
+    sql,
+    agentId,
+    person,
+    MAX_MESSAGES,
+  );
+  const comments = WaitingSql.selectQuestionsOf(sql, agentId, MAX_ASKED).filter(
+    (q) => q.accountId === person,
+  );
+  return {
+    count: messages.length + comments.length,
+    message: messages[0] ?? null,
+  };
+}
+
+export { closed, openTo, prune, waiting, wrote };

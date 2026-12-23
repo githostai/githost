@@ -278,6 +278,22 @@ describe("a wiki follows its repository", () => {
     expect((await stored(p)).visibility).toBe("private");
   });
 
+  it("takes no pull requests, and says how a branch is published; its repository does", async () => {
+    const p = await withWiki("private");
+    const refused = async (repoId: number): Promise<string> => {
+      const res = await call(OWNER, repoId, "POST", "/pulls", {
+        title: "A page",
+        head: { repoId, ref: "draft" },
+        base: { repoId, ref: "main" },
+      });
+      expect(res.status).toBe(422);
+      return await res.text();
+    };
+    expect(await refused(p.wikiId)).toContain("a wiki takes no pull requests");
+    // Nothing was pushed there, which is all that's wrong.
+    expect(await refused(p.repoId)).not.toContain("wiki");
+  });
+
   it("made public: anyone reads it", async () => {
     const p = await withWiki("private");
     expect(CLOSED).toContain(await status(null, p.wikiId));

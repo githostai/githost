@@ -3865,7 +3865,8 @@ mod tests {
                     self.told,
                     self.shown()
                 );
-                self.s.set_read_timeout(Some(left)).unwrap();
+                // A Mac refuses this once the other end has closed. What was sent before that is still read.
+                let _ = self.s.set_read_timeout(Some(left));
                 let Some((op, p)) = server_frame(&mut self.r) else {
                     panic!(
                         "{what}: the socket ended: {:?} {:?}",

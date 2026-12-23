@@ -107,7 +107,7 @@ interface SessionRestOn {
   readonly on: string;
   readonly account: number | null;
   readonly repoId: number | null;
-  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
+  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository; for a question in a message, `message/<id>`. */
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
@@ -173,7 +173,7 @@ interface SessionProgramStart {
 }
 
 /**
- * A mod, a repository's register.ts hook that called `$.start`, as its run and what set it off. Its
+ * A mod whose hook called `$.start`, as its run and what set it off. Its
  * words are the session's message.
  */
 interface SessionModCause {
