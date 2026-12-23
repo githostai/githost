@@ -2252,6 +2252,21 @@ void describe("server rendering", () => {
     const today = await page("?mine=1&days=1");
     assert.match(today, /today so far/);
     assert.doesNotMatch(today, /class="sd-day/);
+    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
+    const bar =
+      /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
+        week,
+      )?.[1];
+    assert.ok(bar !== undefined, "no day is a link");
+    const day = await page(
+      bar.replace("/agents/spend", "").replace(/&(?:amp;|#38;)/, "&"),
+    );
+    assert.match(day, /aria-current="true"/);
+    assert.equal(day.match(/class="sd-day/g)?.length, 7);
+    assert.match(day, />All 7 days<\/a>/);
+    assert.match(day, /\$4\.00/);
+    assert.doesNotMatch(day, /Tidy the|pull request merged/);
     assert.equal(
       (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
       404,
@@ -2304,11 +2319,19 @@ void describe("server rendering", () => {
       /href="\/agents\/tree\?under=ada%2F[^"]+"[^>]*>Show the \d+ agents? [^<]+ started</,
     );
     const below = await fetch(`${base}/agents/tree?under=ada%2Fledger-bot`, {
-      headers,
+      headers: { cookie: `${headers.cookie}; tz=UTC` },
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
+    // What they all spent, as Spend says it: more than those listed did, since one has retired.
+    assert.match(
+      belowPage,
+      /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // And each row is what that agent spent of it, not all it ever has.
+    assert.match(belowPage, /spent <\/span>\$96\.80</);
+    assert.match(belowPage, /spent <\/span>\$30\.40</);
     assert.match(belowPage, />csv-reader<\/a>[\s\S]*?>csv-writer<\/a>/);
     assert.equal(
       (await fetch(`${base}/agents/tree?under=ada%2Fnobody`, { headers }))
@@ -3034,8 +3057,9 @@ void describe("server rendering", () => {
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
     assert.match(page, /<h2 id="results-h"[^>]*>1 repository<\/h2>/);
-    // identify, the unread count, the merged reads' search, and the directory for an owner named "atl".
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "4");
+    // identify, the unread count, the merged reads' search, the directory for an owner named "atl", and for the
+    // reader's agents, whose they'd be and those named "atl".
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "6");
     assert.doesNotMatch(page, /See atl's repositories/);
     // Qualifiers reach repo: org: narrows to the owner, pushed:'s ">" isn't code, and one repo
     // doesn't answer is said.
@@ -4977,14 +5001,19 @@ void describe("server rendering", () => {
     const page = await first.text();
     assert.match(page, /Newest updates first/);
     // Branches and tags by default: the newest update heads the page, the 50th ends it, and the
-    // next page goes on below it. Pull request 3's review ref (65) waits behind "Show all refs".
+    // next page goes on below it. Pull request 3's review ref (65) waits behind "githost's own too".
     assert.match(page, /<td class="num muted"[^>]*>66<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>65<\/td>/);
     assert.match(page, /<td class="num muted"[^>]*>16<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>15<\/td>/);
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
+      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?githost(?:'|&#39;)s own too</,
+    );
+    // What reached the default branch is one press away, by its short name.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/activity\?ref=refs(?:%2F|\/)heads(?:%2F|\/)main"[^>]*>(?:<span[^>]*>)?Only main</,
     );
     assert.match(page, /topic\/000/);
     // One push came through a pull request in a repository this page can't name, so it isn't named.
@@ -5026,7 +5055,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       every,
-      /href="\/acceptance\/atlas\/activity"[^>]*>Show branches and tags only</,
+      /href="\/acceptance\/atlas\/activity"[^>]*>(?:<span[^>]*>)?Every branch and tag</,
     );
     // One branch's history: its updates only.
     const one = await (
@@ -10209,6 +10238,26 @@ void describe("server rendering", () => {
       /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
     );
     assert.match(going, />and 1 more</);
+    // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
+    const tell = (body: string, id: string) =>
+      fetch(base + at(9), {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({ body, sent_id: id }),
+      });
+    assert.match(going, /<form[^>]*>[^]*name="sent_id"[^]*data-keep="tell:/);
+    const once = crypto.randomUUID();
+    for (const press of [1, 2]) {
+      const told = await tell("Add owls", once);
+      assert.deepEqual(
+        [press, told.status, told.headers.get("location")],
+        [press, 303, `${at(9)}?done=said`],
+      );
+    }
+    const other = await tell("Add herons", once);
+    assert.equal(other.status, 422);
+    assert.match(await other.text(), /Your lead didn(?:'|&#39;)t get this/);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);
