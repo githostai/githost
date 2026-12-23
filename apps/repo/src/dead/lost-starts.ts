@@ -52,12 +52,12 @@ function lineOf(
     case "message-start":
       return {
         title: `${agent} has your message, but may not have been started to read it. If ${agent} isn't running, somebody who can start it can press Start on its page`,
-        url: page,
+        url: page + "?tab=sessions",
       };
     case "asked-start":
       return {
         title: `${agent} wasn't started: ${TRIED}. Press Start again to try again`,
-        url: page,
+        url: page + "?tab=sessions&start=1",
       };
   }
 }

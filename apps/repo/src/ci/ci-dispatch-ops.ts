@@ -926,7 +926,7 @@ function attemptOf(
 /** What a run is made of when its file, or every file together, can't be planned. */
 const cantRun = (path: string, error: string): Plan.Run => ({
   path,
-  name: path,
+  name: path === CiRerun.WORKFLOWS_DIR ? CiRerun.WORKFLOWS_NAME : path,
   error,
   github: {},
   inputs: {},
@@ -1556,7 +1556,13 @@ function insertQueued(
   const { workflowId, state } = CiRunsSql.registerWorkflow(
     sql,
     repoId,
-    { path: workflow.path, name: workflow.name ?? workflow.path },
+    {
+      path: workflow.path,
+      name:
+        workflow.path === CiRerun.WORKFLOWS_DIR
+          ? CiRerun.WORKFLOWS_NAME
+          : (workflow.name ?? workflow.path),
+    },
     now,
   );
   if (state !== "active") return undefined;

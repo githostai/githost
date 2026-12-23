@@ -10,6 +10,12 @@ const RERUN_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 /** The path of a run that stands for workflows not known by name: where their files are. */
 const WORKFLOWS_DIR = ".github/workflows";
 
+/** Such a run's name, as a workflow's. */
+const WORKFLOWS_NAME = "Workflows";
+
+/** How the notice of such a run begins: nothing ran, so it isn't a build that failed. */
+const NOT_STARTED = "Workflows didn't start for ";
+
 /**
  * How a failed run's words begin where githost gave up starting a commit's workflows: all of them, or those
  * left. A pull request's merge box says those words, since a required check of theirs isn't coming.
@@ -58,4 +64,11 @@ function rerunClosed(
 }
 
 export type { Closed };
-export { RERUN_FOR_MS, UNSTARTED, WORKFLOWS_DIR, rerunClosed };
+export {
+  NOT_STARTED,
+  RERUN_FOR_MS,
+  UNSTARTED,
+  WORKFLOWS_DIR,
+  WORKFLOWS_NAME,
+  rerunClosed,
+};
