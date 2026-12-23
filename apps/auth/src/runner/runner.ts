@@ -29,7 +29,7 @@ const MAX_RUNNERS = Caps.CEILINGS.runners;
 const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 /** Accounts on one computer's list, besides whoever registered it. */
 const MAX_ALLOWED = 100;
-/** Computers one step ends when whoever added them may no longer add one (RunnerOps.endAddedBy). */
+/** Computers one step ends: those of whoever may no longer add one (RunnerOps.endAddedBy), or of a deleted organization (endWithOrgStep). */
 const ENDED_PAGE = 20;
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -68,9 +68,10 @@ function removedRetryMs(attempt: number): number {
  * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), the computer
  * itself, on its own credential (POST /runner/leave, githost-runner's `leave`), the end of the token it was
  * added with (`token`), or whoever added it no longer being able to add one there (`adder`: they left
- * the organization, aren't its owner, or their account ended; githost#549).
+ * the organization, aren't its owner, or their account ended; githost#549), or its organization's deletion (`org`;
+ * githost#862).
  */
-const REVOKED_BY = ["owner", "self", "token", "adder"] as const;
+const REVOKED_BY = ["owner", "self", "token", "adder", "org"] as const;
 type RunnerRevokedBy = (typeof REVOKED_BY)[number];
 
 /** A runner as its owner sees it. */

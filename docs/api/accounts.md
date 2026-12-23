@@ -68,11 +68,12 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
   still see on its page who deleted it and until when it can be restored;
 - its agents stop and their tokens end, a few at a time, and none of its workflows starts. Work an agent
   hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
+- its computers are removed. Each stops the agents working there and keeps their folders;
 - its name stays taken, and forks of its public repositories that others own stay.
 
 Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
 comes back as it was, except that each agent the deletion stopped waits for someone to start it, with a
-new token. An agent that was revoked before stays revoked. After 90 days it answers `404`.
+new token, and each computer is added again by somebody at it. An agent that was revoked before stays revoked. After 90 days it answers `404`.
 
 **Deleting a team** is an owner's: `DELETE /api/v3/orgs/:org/teams/:team_slug`, or the organization's
 settings. Its members' roles through it and its repository grants go with it, and a team made later

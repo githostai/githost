@@ -148,6 +148,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "maker-token-revoked": "as the token or app it was made with was revoked",
   "maker-not-admin": "as its maker can no longer act as a site administrator",
   "adder-gone": "as whoever added it can no longer add one there",
+  "org-deleted": "as the organization was deleted",
   "adopted-above": "as somebody took over an agent above it",
   "stopped-above": "with everyone it works with",
   "started-above": "with everyone it works with",
