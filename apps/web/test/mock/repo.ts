@@ -5616,7 +5616,7 @@ const TENANTS: Record<
         everywhere: here.filter(isAll).length,
         writers:
           url.searchParams.get("ref") === null || find !== null
-            ? null
+            ? undefined
             : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -6476,7 +6476,7 @@ const TENANTS: Record<
           users: Array.from({ length: 21 }, (_, i) => ({
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: Array.from({ length: 5 }, (_, j) => ({
               repoId: 1000 + i * 5 + j,
               role: "read",
@@ -6506,14 +6506,14 @@ const TENANTS: Record<
           {
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "write" }],
             more: true,
           },
           {
             accountId: SCOUT,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "read" }],
             more: false,
           },

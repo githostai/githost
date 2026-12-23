@@ -967,17 +967,20 @@ function makerOf(
 const HELD = { public: false, direct: true } as const;
 
 /**
- * The role an agent of this account's own takes on a repository it just made: admin in a person's account, as its
- * maker; in an organization, the one it has on "all of" its repositories, which let it make this one
- * (ReachOps.requireMayMake). None where that has gone since.
+ * The role an agent of this account's own takes on a repository it just made: the one it has on "all of" the
+ * repositories here. In a person's account that's write at least, which any agent of theirs has where it makes one
+ * (ReachOps.requireMayMake); in an organization, none where what let it make this one has gone since.
  */
 const madeRole = (
   context: Tenant.Context,
   agentId: number,
 ): Reach.Role | null =>
-  context.entity.kind === "Organization"
-    ? roleAt(ReachSql.heldAll(context.sql, agentId))
-    : "admin";
+  roleAt(
+    Math.max(
+      ReachSql.heldAll(context.sql, agentId),
+      context.entity.kind === "User" ? ReachSql.rankOf("write") : 0,
+    ),
+  );
 
 /**
  * An agent just made is given what its making said (`given`, on its first standing): one an agent made its
