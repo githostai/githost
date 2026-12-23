@@ -283,6 +283,16 @@ const INBOX_ROUTES: readonly Route[] = [
   },
   {
     aspect: "threads",
+    method: "POST",
+    path: "/person-said",
+    accepts: [service(["auth"], "person-said")],
+    subrequests: 1,
+    summary:
+      "What a person said to this agent by a press on its page, such as a yes to what it asked for (from auth, githost#918), as a message from them: {id, by: {id, login, via?}, text}. The same id lands once. It answers nothing else the agent has asked them. To a retired agent it's let go. The directory says whether this account can hear (1). 204.",
+    rows: { read: 40, written: 37 },
+  },
+  {
+    aspect: "threads",
     method: "GET",
     path: "/messages/:messageId",
     accepts: [principal, service(FRONTS, "inbox")],
