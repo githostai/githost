@@ -66,7 +66,7 @@ import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
@@ -812,6 +812,14 @@ const itsMachine = itsPlace === undefined ? codespacePath(login) : placeInCodesp
 // What a retire deletes with githost's own machine, asked about first; anywhere else its folder stays. One at work
 // whose machine can't be opened is linked all the same: that page says why.
 const goes = confirm === "retire" && (revoked ? revokedThere?.githosts === true : (live ?? sessions[0])?.place === "githost") ? goesWithMachine(short, { opens: codespace || (live !== undefined && halt === null && !revoked), revoked }) : null;
+// Where the viewer saves a key for it: the repository its session's goal is in, else one a key it has came from, else
+// their own keys, for whoever it answers to.
+const giveKey = a === null || a.uses.keys === null || !asPerson ? null : (() => {
+  const goalRepo = live !== undefined && live.goal !== null && "repo" in live.goal ? live.goal.repo : null;
+  const repo = goalRepo ?? a.uses.keys.find((k) => k.repository !== null)?.repository ?? null;
+  const list = repo !== null ? repoSettingsPath(repo, "keys") : head?.person === me.name ? settingsPath("keys") : null;
+  return list === null ? null : `${list}/new?${new URLSearchParams({ agent: login })}`;
+})();
 // An app it has running, with the way to see it (program#474).
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
 // To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
@@ -1166,7 +1174,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && a.mayDo !== null && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} rows={a.repos?.rows ?? []} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} page={here} manages={may.manages && asPerson} switches={may.startSwitch && asPerson} open={Astro.url.searchParams.get("starts") !== null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} keys={a.uses} giveKey={giveKey} agentId={a.agent.id} />
         </section>
       )}
       {retired === null && a.transcripts.length > 0 && (

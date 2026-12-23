@@ -17,6 +17,7 @@ import { KEYS_ROUTES } from "../src/keys/keys-routes.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import type * as AccountKeys from "../src/tenant/account-keys/account-keys.ts";
+import type * as Reach from "../src/tenant/reach/reach.ts";
 import { addAccount } from "./directory.ts";
 import {
   actorFor,
@@ -246,6 +247,52 @@ describe("a person's key", () => {
     expect((await at(OWNER, "GET", path)).status).toBe(404);
   });
 
+  it("is among the keys its agent has, for its owner to take away", async () => {
+    const agent = await makeAgent(await makeRepo(ORG), { ownerId: ORG });
+    const { body: key } = await save(ORG, { agents: [agent] });
+    await sendAll(ORG);
+    const usesOf = async () =>
+      ok(
+        call<Reach.AgentKeyUses>(
+          tenantOf(ORG),
+          await sealOf(person(OWNER)),
+          "GET",
+          "/reach/agent-keys/" + String(agent.id) + "/uses",
+        ),
+      );
+    expect(await usesOf()).toMatchObject({
+      accounts: [
+        {
+          accountId: ORG,
+          mayTakeAway: true,
+          keys: [{ number: key.number, name: key.name, lastUsedAt: null }],
+        },
+      ],
+      moreAccounts: false,
+      repos: [],
+      next: null,
+    });
+    await ok(at(ORG, "DELETE", usersPath(key, agent)));
+    expect((await usesOf()).accounts).toEqual([]);
+    // Four accounts are asked, and a fifth is said rather than left out.
+    const noted = (others: readonly number[]) =>
+      runInDurableObject(
+        tenantOf(ORG),
+        (_: unknown, state: DurableObjectState) => {
+          for (const id of others)
+            state.storage.sql.exec(
+              "INSERT INTO agent_key_accounts (agent_id, account_id) VALUES (?, ?)",
+              agent.id,
+              id,
+            );
+        },
+      );
+    await noted([910_001, 910_002, 910_003]);
+    expect((await usesOf()).moreAccounts).toBe(false);
+    await noted([910_004]);
+    expect((await usesOf()).moreAccounts).toBe(true);
+  });
+
   it("saved for nobody says so", async () => {
     const { body: key } = await save(OWNER);
     expect(key).toMatchObject({ users: [], repositories: [] });
@@ -293,6 +340,53 @@ describe("a person's key", () => {
     expect(await use(OWNER, key, c)).toMatchObject(yes);
     await ok(at(OWNER, "DELETE", "/" + String(key.number)));
     expect(await use(OWNER, key, c)).toMatchObject(no);
+  });
+
+  it("is taken from everyone at once, passed on or not, stays saved, and can be given again", async () => {
+    const repoId = await makeRepo(ORG);
+    const lead = await makeAgent(repoId, { ownerId: ORG });
+    const helper = await makeAgent(repoId, { ownerId: ORG, maker: lead });
+    const writer = await makeAgent(repoId, { ownerId: ORG });
+    const { body: key } = await save(ORG, {
+      agents: [lead],
+      repoIds: [repoId],
+    });
+    const { body: other } = await save(ORG, { agents: [lead] });
+    // Its home hears of it first, and that's where it looks for a key to pass on.
+    await sendAll(ORG);
+    await ok(
+      at(
+        ORG,
+        "PUT",
+        "/passed/" + key.name + "/agents/" + String(helper.id),
+        { ownerId: ORG },
+        asAgent(lead),
+      ),
+    );
+    const everyone = { uses: [{ number: key.number, user: "everyone" }] };
+    for (const agent of [lead, helper])
+      expect(await use(ORG, key, agent)).toMatchObject(yes);
+    expect(await use(ORG, key, writer, repoId)).toMatchObject(yes);
+    // Only an owner, themself: an agent that has the key can't.
+    const refused = await at(ORG, "POST", "/take", everyone, asAgent(lead));
+    expect(refused.status).toBeGreaterThanOrEqual(403);
+    expect(await use(ORG, key, lead)).toMatchObject(yes);
+    // Alone, so one request can't take a hundred keys from a hundred agents each.
+    const two = {
+      uses: [...everyone.uses, { number: other.number, user: lead.id }],
+    };
+    expect((await at(ORG, "POST", "/take", two)).status).toBe(422);
+    await ok(at(ORG, "POST", "/take", everyone));
+    for (const agent of [lead, helper, writer])
+      expect(await use(ORG, key, agent, repoId)).toMatchObject(no);
+    expect(await use(ORG, other, lead)).toMatchObject(yes);
+    expect(
+      await ok(at<AccountKeys.View>(ORG, "GET", "/" + String(key.number))),
+    ).toMatchObject({ users: [], repositories: [] });
+    // Once more is no refusal.
+    await ok(at(ORG, "POST", "/take", everyone));
+    await ok(at(ORG, "PUT", usersPath(key, writer), { ownerId: ORG }));
+    expect(await use(ORG, key, writer)).toMatchObject(yes);
   });
 
   // Only one person is above an agent, and only they open its machine: so nobody else there ever has their key.
@@ -1670,6 +1764,11 @@ describe("rows at two sizes", () => {
         "GET",
         "/held?homeId=" + String(org) + "&repoId=" + String(repoId),
       ),
+    );
+    await count("POST " + A + "/take", () =>
+      at(org, "POST", "/take", {
+        uses: [{ number: keys[1]?.number, user: "everyone" }],
+      }),
     );
     await count("DELETE " + A + "/:key", () => at(org, "DELETE", n));
     await count("POST " + A, () =>

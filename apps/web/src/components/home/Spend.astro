@@ -41,7 +41,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
 ---
 {any && (
   <section class="sp" aria-labelledby="spend-h">
-    <div class="sec-head"><h2 id="spend-h">Spend</h2></div>
+    <div class="sec-head"><h2 id="spend-h">Spend</h2><a class="see-all" href="/agents/spend">Which agents, and on what</a></div>
     <div class="sheet padded sp-card">
       {(shows(top) || usual !== null) && (
         <div class="sp-top">

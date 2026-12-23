@@ -11912,10 +11912,17 @@ jobs:
           .split('<li class="ac-row')
           .find((r) => r.includes(">ada/ada-bot<"))
           ?.split("</li>")[0] ?? "";
+      // Its role is the heading its row is under.
+      const roleOf = (html: string) =>
+        /class="sheet-group-h"[^>]*>(\w+)/.exec(
+          html
+            .split('<section class="sheet-group"')
+            .find((g) => rowOf(g) !== "") ?? "",
+        )?.[1];
       const row = rowOf(list.html);
       expect(
-        row.includes("Write") &&
-          row.includes("limited to") &&
+        roleOf(list.html) === "Write" &&
+          row.includes("Limited to") &&
           row.includes(">branches under bot/<") &&
           row.includes("refs/heads/bot/*") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(row),
@@ -11952,9 +11959,10 @@ jobs:
         paths: field("paths"),
         ...was,
       });
-      const kept = rowOf((await b.get(page)).html);
+      const after = (await b.get(page)).html;
+      const kept = rowOf(after);
       expect(
-        kept.includes("Maintain") &&
+        roleOf(after) === "Maintain" &&
           kept.includes(">branches under bot/<") &&
           /changing only <code[^>]*>docs\/<\/code>/.test(kept),
         "changing the role lifted a limit",
@@ -11988,7 +11996,7 @@ jobs:
       });
       expect(ch.status === 303, `change: ${ch.status}`);
       expect(
-        rowOf((await b.get(page)).html).includes("Read"),
+        roleOf((await b.get(page)).html) === "Read",
         "the role didn't change to Read",
       );
       // The Access panel beside the files lists who is added directly.
@@ -18722,6 +18730,15 @@ jobs:
           made.status === 200 && made.html.includes("/agents/ada/ada-bot"),
           `the agents ada made: ${made.status}`,
         );
+      });
+      // Where the money went, over every owner the viewer answers for and one organization's.
+      await at("/agents/spend", [], async () => {
+        const all = await b.get("/agents/spend?days=30");
+        expect(
+          all.status === 200 && all.html.includes(">Spend<"),
+          `where the money went: ${all.status}`,
+        );
+        await b.get("/agents/spend?mine=1&days=1");
       });
       // The agents that aren't running, at a refused cursor; a new message, its form and its send.
       await at("/agents/stopped", [], async () => {
