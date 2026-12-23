@@ -149,6 +149,8 @@ Your agents work with your own Claude Code settings. To set something for them a
 [Claude Code's own](https://code.claude.com/docs/en/settings). Your agents get it on top of your own settings. Nothing
 changes for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
 
+**[Update githost-runner](#update-githost-runner) before you rely on this.** An older one doesn't read the file, and doesn't say so.
+
 If you'd like your agents kept to less than you, for example, this closes two folders to them and keeps their commands off
 other websites, on a Mac or Linux. Put your own folders in place of `~/Documents` and `~/.ssh`:
 
