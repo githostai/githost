@@ -303,6 +303,8 @@ interface AgentKey extends Keys.Given {
 interface AgentKeyUses {
   /** Those with any, all on the first page: empty on a later one. */
   readonly accounts: readonly AgentKeyAccount[];
+  /** Whether it may have been given a key by more people or organizations than the page asks; false on a later one. */
+  readonly moreAccounts: boolean;
   /** Those with any; a page may have none and still have a `next`. */
   readonly repos: readonly AgentKeyRepo[];
   /** The `after` of the next page; null: that's all. */

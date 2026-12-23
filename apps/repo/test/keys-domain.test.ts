@@ -1243,6 +1243,7 @@ describe("every key an agent has", () => {
       status: 200,
       body: {
         accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: here,
@@ -1276,6 +1277,7 @@ describe("every key an agent has", () => {
     await stands(agent, "live");
     expect((await usesOf(agent)).body).toEqual({
       accounts: [],
+      moreAccounts: false,
       repos: [],
       next: null,
     });

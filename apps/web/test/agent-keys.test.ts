@@ -1,6 +1,6 @@
 // What an agent's page shows of what it may use (src/lib/account/agent-keys.ts): its keys by repository, each with
 // its own page to change it on, and whether it holds the owner's claude.ai sign-in; a refused part left out.
-import { deepStrictEqual, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import { shownOf } from "../src/lib/account/agent-keys.ts";
 
@@ -21,6 +21,7 @@ void test("each key is a row with its repository, who gave it, when it was last 
   const shown = shownOf(
     {
       accounts: [],
+      moreAccounts: false,
       repos: [
         {
           repoId: 12,
@@ -91,6 +92,7 @@ void test("a key given by name is first, and its page is linked for whoever may 
           keys: [given("A_TOKEN", 7, null)],
         },
       ],
+      moreAccounts: true,
       next: null,
     },
     null,
@@ -110,6 +112,7 @@ void test("a key given by name is first, and its page is linked for whoever may 
       ],
     ],
   );
+  ok(shown.moreAccounts, "more accounts than were asked may have given it one");
 });
 
 void test("the sign-in is shown where it's kept: held by this agent until when, or not held by it", () => {
@@ -121,6 +124,7 @@ void test("the sign-in is shown where it's kept: held by this agent until when, 
   deepStrictEqual(mine, {
     keys: null,
     next: null,
+    moreAccounts: false,
     claudeLogin: { holds: true, until: 9_000 },
   });
   deepStrictEqual(

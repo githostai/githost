@@ -54,6 +54,8 @@ export interface AgentKeys {
   readonly keys: readonly AgentKey[] | null;
   /** The `after` of the next page of repositories; null: that's all. */
   readonly next: number | null;
+  /** Whether more people or organizations may have given it a key than those asked. */
+  readonly moreAccounts: boolean;
   /** Null when the viewer keeps no login, or isn't a person signed in. */
   readonly claudeLogin: AgentLoginLease | null;
 }
@@ -150,11 +152,15 @@ export async function readKeysHeld(
   s: Services,
   agent: AgentRef,
   after: number | null,
-): Promise<Pick<AgentKeys, "keys" | "next">> {
+): Promise<Pick<AgentKeys, "keys" | "next" | "moreAccounts">> {
   const uses = await readUses(s, agent, after);
   return uses === null
-    ? { keys: null, next: null }
-    : { keys: keysOf(uses), next: uses.next };
+    ? { keys: null, next: null, moreAccounts: false }
+    : {
+        keys: keysOf(uses),
+        next: uses.next,
+        moreAccounts: uses.moreAccounts,
+      };
 }
 
 /**
@@ -201,6 +207,7 @@ export function shownOf(
   return {
     keys: uses === null ? null : keysOf(uses),
     next: uses === null ? null : uses.next,
+    moreAccounts: uses !== null && uses.moreAccounts,
     claudeLogin:
       login === null || !login.kept
         ? null

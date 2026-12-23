@@ -424,7 +424,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: KEY_REPOS + KEY_ACCOUNTS + 1,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.

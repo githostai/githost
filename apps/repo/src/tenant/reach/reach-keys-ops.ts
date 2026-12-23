@@ -99,7 +99,7 @@ function agentKeys(
 /**
  * `GET /reach/agent-keys/:accountId/uses?after=`, at the agent's home: what it has, asked of each
  * repository on the list as it stands now (at most KEY_REPOS), and on the first page each person or organization whose
- * key it was given by name (KEY_ACCOUNTS). For those who may read the agent's pages,
+ * key it was given by name (KEY_ACCOUNTS; `moreAccounts` when there are others). For those who may read the agent's pages,
  * on their full credential: it names keys of repositories a narrower one may not cover. One that can't be
  * asked fails the page, so nobody starts an agent from a list that left a key out.
  */
@@ -115,6 +115,10 @@ async function agentKeyUses(
   TenantAuth.requireFullCredential(reader);
   const listed = ReachSql.selectAgentKeys(sql, accountId, after, KEY_REPOS + 1);
   const asked = listed.slice(0, KEY_REPOS);
+  const whoseKeys =
+    after > 0
+      ? []
+      : ReachSql.selectAgentKeyAccounts(sql, accountId, KEY_ACCOUNTS + 1);
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "keys", for: reader.id },
     rid: crypto.randomUUID(),
@@ -128,10 +132,7 @@ async function agentKeyUses(
       })),
     ),
     Promise.all(
-      (after > 0
-        ? []
-        : ReachSql.selectAgentKeyAccounts(sql, accountId, KEY_ACCOUNTS)
-      ).map(async (whose) => ({
+      whoseKeys.slice(0, KEY_ACCOUNTS).map(async (whose) => ({
         whose,
         keys: await KeysClient.givenTo(keys, { accountId: whose }, accountId),
       })),
@@ -191,6 +192,7 @@ async function agentKeyUses(
   });
   return {
     accounts,
+    moreAccounts: whoseKeys.length > KEY_ACCOUNTS,
     repos,
     next: listed.length > asked.length ? (asked.at(-1) ?? null) : null,
   };

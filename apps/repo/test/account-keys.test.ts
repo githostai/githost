@@ -268,11 +268,29 @@ describe("a person's key", () => {
           keys: [{ number: key.number, name: key.name, lastUsedAt: null }],
         },
       ],
+      moreAccounts: false,
       repos: [],
       next: null,
     });
     await ok(at(ORG, "DELETE", usersPath(key, agent)));
     expect((await usesOf()).accounts).toEqual([]);
+    // Four accounts are asked, and a fifth is said rather than left out.
+    const noted = (others: readonly number[]) =>
+      runInDurableObject(
+        tenantOf(ORG),
+        (_: unknown, state: DurableObjectState) => {
+          for (const id of others)
+            state.storage.sql.exec(
+              "INSERT INTO agent_key_accounts (agent_id, account_id) VALUES (?, ?)",
+              agent.id,
+              id,
+            );
+        },
+      );
+    await noted([910_001, 910_002, 910_003]);
+    expect((await usesOf()).moreAccounts).toBe(false);
+    await noted([910_004]);
+    expect((await usesOf()).moreAccounts).toBe(true);
   });
 
   it("saved for nobody says so", async () => {

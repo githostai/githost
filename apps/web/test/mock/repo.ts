@@ -6272,6 +6272,7 @@ const TENANTS: Record<
     )
       return json({
         accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: 7,

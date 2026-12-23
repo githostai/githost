@@ -56,6 +56,7 @@ const held = agent === null ? null : await readKeysHeld(services, { id: agent.id
 if (held !== null && held.keys === null) return Astro.redirect(back, 303);
 const keys = held?.keys ?? [];
 const next = held?.next ?? null;
+const moreAccounts = held?.moreAccounts ?? false;
 // Null where the repository is another owner's, which nobody asked: offered, since the repository settles it on the post.
 const rows = keys.map((k) => ({ use: { at: k.at, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, account: k.account, mayTake: k.mayTakeAway !== false }));
 const some = rows.some((r) => r.mayTake);
@@ -75,6 +76,7 @@ const some = rows.some((r) => r.mayTake);
               <p>It can use {rows.length === 1 && next === null && after === null ? "this saved key" : "these saved keys"} again as soon as it starts.{some && " Untick one to take it away first."}</p>
               <KeyStays label={`Saved keys ${short} has`} rows={rows} />
             </>}
+        {moreAccounts && <p>Other people or organizations than these may have given it a key too, and it can use those again as well. Each one's own Settings › Keys says which agents have their keys.</p>}
         <div class="ag-acts">
           {next === null
             ? <Button type="submit" variant="primary" name="action" value="again">Start {short}</Button>

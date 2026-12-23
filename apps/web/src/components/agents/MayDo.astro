@@ -58,6 +58,8 @@ interface Props {
 }
 const { short, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
 const { keys } = uses;
+// Nothing to list, and nowhere left to look.
+const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
 const writesSomewhere = rows.some((r) => writes(r.role));
 const DOES: Record<AgentRepoRow["role"], string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
 const asked = Astro.url.searchParams;
@@ -129,8 +131,8 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {keys !== null && (
     <li class="set-row may-row" id="may-keys">
       <div class="set-row-main">
-        <p class="may-says">{keys.length === 0 && uses.next === null ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
-        {org !== null && writesSomewhere && <p class="set-row-d">{keys.length === 0 && uses.next === null ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
+        <p class="may-says">{none ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
+        {org !== null && writesSomewhere && <p class="set-row-d">{none ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
       </div>
       {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give ${short} a key…`}>Give it a key…</Button></div>}
     </li>
@@ -147,6 +149,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
       </li>
     );
   })}
+  {keys !== null && uses.moreAccounts && <li class="set-row"><p class="set-row-d">It may have more, given by other people or organizations than these. Each one's own Settings › Keys says which agents have their keys.</p></li>}
   {keys !== null && uses.next !== null && <li class="set-row"><p class="set-row-d">It may have more, in repositories past these. Each repository's Settings › Keys says who has its keys.</p></li>}
   {starts !== null && !form && (
     <li class="set-row may-row">
