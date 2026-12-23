@@ -74,10 +74,10 @@ githost's bots have ids below zero and no account. Code that treats such an id a
 
 ## Where people see them
 
-The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) are the short and the long form of one reading (`apps/web/src/lib/repo/mods-here.ts`), so they can't say different things. A mod acts with nobody at the keyboard, and whoever answers for it can't answer for what they can't see. So what acts alone comes first: schedules, then starts.
+The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) are the short and the long form of one reading (`apps/web/src/lib/repo/mods-here.ts`), so they can't say different things. A mod acts with nobody at the keyboard, and whoever answers for it can't answer for what they can't see. So what acts alone comes first: schedules, then starts. The page's unit is the file, since a file is what somebody lands and answers for, and its permissions are its own. The box has room for one hook of each mod, the one that comes first by that order (`leadOf`).
 
-- **The sentence is the author's and the facts are githost's.** `saidOf` in `mods-words.ts` finds a mod's comment by reading `register.ts`, not running it. It gives up rather than guess, since one mod with another's words is worse than one with none.
-- **A schedule's day and hour are never written as `register.ts` has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
+- **The sentence is the author's and the facts are githost's.** `opensWith` in `mods-words.ts` finds what a file says of itself, and `saidOf` a hook's comment, by reading the code and not running it. The code comes with the mods (`GET /push-hooks?code=1`): the types are taken out, and each line and comment stays where the file has it, so a line's link is right. `saidOf` gives up rather than guess, since one hook with another's words is worse than one with none.
+- **A schedule's day and hour are never written as the file has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
 - **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
 - **A failure stays after later runs go well** (`selectFailed` in `pushhooks-sql.ts`). A hook runs on every event of its kind and returns early from most, and githost can't tell that from a run that did its work. When the page showed only the last run, one unrelated event hid a broken mod.
 

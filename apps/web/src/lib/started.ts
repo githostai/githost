@@ -22,7 +22,7 @@ export type StartCause =
       readonly kind: "rule";
       /** The repository whose rule it was, `owner/name`. */
       readonly repo: string;
-      /** The rule's name in its register.ts. */
+      /** The mod's hook, by its file and name: `triage/fix`. */
       readonly hook: string;
     }
   | {

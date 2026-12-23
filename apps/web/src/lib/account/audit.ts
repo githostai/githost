@@ -270,7 +270,6 @@ const FIELD: Readonly<Record<string, string>> = {
 };
 /** What a mod's own fields are called: a permission it holds is a mod's, not a token's. */
 const MODS_FIELD: Readonly<Record<string, string>> = {
-  file: "register.ts",
   permissions: "Mods may",
   starts: "Can start",
   commit: "Commit",
@@ -552,8 +551,11 @@ function changesOf(
       )
       // A restore by a bookmark doesn't know its moment.
       .filter((k) => what !== "restore" || after[k] !== null)
-      // The commit says which register.ts it is.
-      .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
+      // Its file's name is in its sentence, and the commit says which version of the file.
+      .filter(
+        (k) =>
+          what !== "mods" || (k !== "name" && k !== "file" && k !== "declared"),
+      )
       // Where a budget's money came from, when that's another budget: its ledger's own words for the row aren't
       // a reader's.
       .filter(
@@ -737,13 +739,17 @@ function sentenceOf(
         ? `${by} let ${whom} have ${secret}`
         : `${by} stopped ${whom} having ${secret}`;
     }
-    case "mods":
-      if (stood) return `${r.on} had mods`;
+    case "mods": {
+      const file = (after ?? before)?.["name"];
+      // An entry from when a repository's mods were one file names none.
+      const mod = typeof file === "string" ? `the mod ${file}` : "the mods";
+      if (stood) return `${r.on} had ${mod}`;
       return made
-        ? `${by} added mods to ${r.on}`
+        ? `${by} added ${mod} to ${r.on}`
         : gone
-          ? `${by} removed the mods from ${r.on}`
-          : `${by} changed the mods in ${r.on}`;
+          ? `${by} removed ${mod} from ${r.on}`
+          : `${by} changed ${mod} in ${r.on}`;
+    }
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
     case "issue": {
