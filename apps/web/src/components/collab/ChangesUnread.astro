@@ -13,11 +13,18 @@ interface Props {
   unread: Unread;
   /** This page's address. */
   again: string;
+  /** Where they can be seen on GitHub, for a pull request copied from there without its commits. */
+  there?: string | undefined;
 }
-const { what, unread, again } = Astro.props;
+const { what, unread, again, there } = Astro.props;
 ---
 {unread.why === "fork" ? (
   <Blankslate level={2} icon="trash" title="Gone with the fork">{unread.detail}</Blankslate>
+) : unread.why === "gone" ? (
+  <Blankslate level={2} icon="git-commit" title={`Its ${what} aren't here`}>
+    {there === undefined ? "Its commits were removed from this repository for good." : "It was copied from GitHub with its conversation, and without its commits."}
+    {there !== undefined && <Button slot="action" href={there}>See them on GitHub</Button>}
+  </Blankslate>
 ) : (
   <Blankslate level={2} icon="alert" title={`The ${what} didn't load`}>
     {unread.detail === null ? `githost couldn't read this pull request's ${what}. Trying again often works.` : `githost couldn't read this pull request's ${what}: ${unread.detail}`}

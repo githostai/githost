@@ -764,7 +764,11 @@ type IssueEventData =
       /** A review was submitted: the pulls aspect's review, read by id. */
       readonly event: "reviewed";
       readonly reviewId: number;
-      readonly state: "COMMENTED" | "APPROVED" | "CHANGES_REQUESTED";
+      readonly state:
+        | "COMMENTED"
+        | "APPROVED"
+        | "CHANGES_REQUESTED"
+        | "DISMISSED";
     }
   | {
       /** Its type set, changed or taken off (GitHub's issue_type_added, _changed, _removed): by name, as it was. */
