@@ -106,10 +106,38 @@ async function patchProject(
 async function deleteProject(
   access: Projects.ProjectAccess,
   projectId: number,
-): Promise<Projects.ProjectView> {
+): Promise<Projects.ProjectRemoved> {
   return (
     await callProject(access, projectId, "DELETE", "/")
-  ).json<Projects.ProjectView>();
+  ).json<Projects.ProjectRemoved>();
+}
+
+/** GET /deleted: a deleted Project, to its admins; 404 for anybody else. */
+async function getDeleted(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.DeletedProjectVal> {
+  return (
+    await callProject(access, projectId, "GET", "/deleted")
+  ).json<Projects.DeletedProjectVal>();
+}
+
+/** POST /restore: a deleted Project back as it was. */
+async function restoreProject(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.ProjectSaved> {
+  return (
+    await callProject(access, projectId, "POST", "/restore")
+  ).json<Projects.ProjectSaved>();
+}
+
+/** DELETE /deleted: a deleted Project gone for good, by a person who is its admin. */
+async function endDeleted(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<void> {
+  await callProject(access, projectId, "DELETE", "/deleted");
 }
 
 /**
@@ -1067,6 +1095,9 @@ export {
   deleteField,
   deleteItem,
   deleteProject as remove,
+  getDeleted as deleted,
+  restoreProject as restore,
+  endDeleted,
   goWithOrg,
   getField as field,
   getItem as item,

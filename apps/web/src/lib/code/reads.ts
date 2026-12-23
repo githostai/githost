@@ -634,7 +634,9 @@ export function codeReads(d: CodeReadDeps) {
         given({ page: q.page ?? 1, perPage: q.per_page ?? 30, q: q.q }),
       );
       const [pulls, person] = await Promise.all([
-        out.total > 1 && out.branches.length > 0
+        // Only a repository with nothing but its default branch has no use for the read: a search may leave one row of many.
+        out.branches.length > 0 &&
+        (out.total > 1 || out.branches.some((b) => b.name !== out.default))
           ? d.joins.pullsForHeads(
               r,
               out.branches.map((b) => shortHead(b.name)),

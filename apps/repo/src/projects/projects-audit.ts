@@ -1,6 +1,6 @@
-// A Project's audit log (@githost/lib/audit): who holds a role on it, written by the collaborators
-// table's triggers (migrations/projects), so no role is given, changed or taken away
-// without an entry. Each entry is copied to the owner's Tenant, where the organization's audit log
+// A Project's audit log (@githost/lib/audit): who holds a role on it, and who deleted it, restored it or
+// deleted it for good, written by triggers (migrations/project-audit), so none of it happens without an
+// entry. Each entry is copied to the owner's Tenant, where the organization's audit log
 // reads it, since deleting the Project empties this object: a page for one Tenant each time the
 // object's alarm goes off, as the keys' copier sends (keys/keys-audit.ts). The alarm is shared with
 // auto-archive and the filling of open_values (projects-domain.ts schedule), which only bring it forward.
@@ -15,6 +15,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/project-audit/0003-tables.sql";
+import migration0004 from "../../migrations/project-audit/0004-deletion.sql";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -153,10 +154,11 @@ async function sendCopies(
 
 /**
  * The audit aspect's migrations, after the audit log's own and the Project's (projects-sql.ts): the
- * collaborators' triggers, then the creator made admin where it wasn't.
+ * collaborators' triggers, and those of the Project's own deletion.
  */
 const projectAuditMigrations: readonly Migration[] = [
   { aspect: "project-audit", version: 3, name: "tables", sql: migration0003 },
+  { aspect: "project-audit", version: 4, name: "deletion", sql: migration0004 },
 ];
 
 export {

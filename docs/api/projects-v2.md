@@ -59,6 +59,14 @@ Where githost differs:
   review approves or asks for changes.
 
 - **Creating, changing and deleting projects** is GraphQL's, as on GitHub (below).
+- **A deleted project can be restored for 90 days**, whole. GitHub deletes one for good.
+  - `GET /user/deleted-projects` and `GET /orgs/{org}/deleted-projects` list yours, or an organization's for its
+    owners, newest deletion first: `{id, number, title, owner, created_at, deleted_at, deleted_by, restorable_until}`.
+    Not with a fine-grained token.
+  - `POST …/projectsV2/{number}/restore` and `POST /deleted-projects/{id}/restore` bring it back, and answer the
+    project. An admin of the project may, an agent too. Anyone else gets 404.
+  - `DELETE /deleted-projects/{id}` deletes it for good: 204, and nothing brings it back. Only a person who is its
+    admin may, signed in or on a full-access token. An agent or a fine-grained token gets 403.
 - **A view** answers with githost's own settings beside GitHub's shape: `slice_by`, `field_sums`,
   `roadmap` (its start and target fields, zoom and markers) and `columns` (a board's column limits and
   hidden columns). GitHub keeps these too, but its API shows none. `POST …/views` takes them as a view
