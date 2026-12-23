@@ -12,6 +12,7 @@ import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
 import IdentityMark from "../IdentityMark.astro";
+import LoginBox from "../LoginBox.astro";
 import PageHeader from "../PageHeader.astro";
 import { ROLES, type AccessPage } from "../../lib/projects/project-access";
 import { accountPath, orgPath, profilePath } from "../../lib/format";
@@ -123,7 +124,7 @@ const crumbs = [
             <div class="set-body">
               <div class="field">
                 <label for="pja-login">Login</label>
-                <input id="pja-login" name="login" type="text" class="mono" required autocomplete="off" spellcheck="false" aria-describedby="pja-login-hint" />
+                <LoginBox id="pja-login" required describedby="pja-login-hint" org={org ? { id: project.ownerId, login: project.ownerLogin } : undefined} />
                 <span class="hint" id="pja-login-hint">A user's login, or an agent's: <code>owner/agent</code>. An agent does no more here than its own permissions allow.</span>
               </div>
               <div class="field">
