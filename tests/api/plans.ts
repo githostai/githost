@@ -798,11 +798,15 @@ async function main(system: System): Promise<void> {
       eq((await run(8)).conclusion, "success", "eight jobs");
       await minutes(8);
       eq(await warnings(a), [["ci_minutes_warning", 80]], "at 8 of 10");
-      eq((await notices(a, 1)).length, 1, "one notice at 80%");
+      const [at80, ...others] = await notices(a, 1);
+      eq(others.length, 0, "one notice at 80%");
+      const line = `/notifications/threads/${str(obj(at80).id)}`;
+      const read = await send(a.token, "PATCH", line);
+      expect(read.status < 300, `read it: ${String(read.status)} ${read.text}`);
       eq((await run(2)).conclusion, "success", "two more");
       await minutes(10);
       eq(await warnings(a), [["ci_minutes_warning", 100]], "at 10 of 10");
-      // A limit has one line, which says the latest (#868).
+      // A limit has one line, which says the latest (#868), unread again though the 80% one was read.
       const full = await until(
         () => notices(a, 1),
         (l) => str(obj(l[0]?.subject).title).includes("(100%)"),
@@ -812,6 +816,7 @@ async function main(system: System): Promise<void> {
         str(obj(full[0]?.subject).title).includes("(100%)"),
         `it says 100% now: ${JSON.stringify(full[0])}`,
       );
+      eq(obj(full[0]).unread, true, "unread again at 100%");
       eq((await run(1)).conclusion, "success", "at the limit, one still runs");
       await minutes(11);
       const refused = await run(1);
