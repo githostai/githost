@@ -5803,7 +5803,8 @@ impl Runner {
 
     /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
     /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
-    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone, and one
+    /// githostd stopped itself isn't waited for at all.
     fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
         let seen = self
             .listed_alive
@@ -5815,7 +5816,7 @@ impl Runner {
             self.transcript_path(s)
                 .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
         };
-        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+        s.woken + BEGIN_LISTED_SECS > listed_at && !s.stopped_here && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -6026,10 +6027,25 @@ impl Runner {
             p += &format!(
                 "\nYour folder, {}, is kept while you sleep; $CLAUDE_JOB_DIR/tmp and other \
                  temporary folders aren't. Keep clones, virtual environments and anything you'll want \
-                 after a wake in your folder: the repositories you were given are cloned there. Build \
+                 after a wake in your folder{}. Build \
                  caches (cargo's registry, pnpm's store, target/, node_modules) aren't kept either, so \
                  the first build after a wake fetches them again, and `--offline` fails until it has.",
-                folder.display()
+                folder.display(),
+                if job.repos.is_empty() {
+                    ""
+                } else {
+                    ": the repositories you were given are cloned there"
+                }
+            );
+        }
+        // Else it takes an empty folder for its code, and reports on that (githost#938). A conversation that goes on
+        // has its folder already.
+        if job.repos.is_empty() && job.kind != "resume" {
+            p += &format!(
+                "\nThis start named no repository, so none was cloned for you, and your folder itself isn't one. If your \
+                 work needs code, githost's `repos` tool lists your repositories, and `git clone {}/<owner>/<name>.git` \
+                 in your folder gets one. If you can't tell which one is meant, ask.",
+                self.cfg.host()
             );
         }
         if let Some(taken) = &job.taken_over {

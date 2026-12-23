@@ -6468,6 +6468,18 @@ void describe("server rendering", () => {
       laptop,
       /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>(?:<span>)?See its tokens</,
     );
+    assert.match(
+      laptop,
+      /<a href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"[^>]*>(?:<span>)?Revoke…</,
+    );
+    // One whose only agent is revoked: that it's over, and nothing left to press but removing it.
+    const studio = await get("/settings/runners/computers/studio-0001");
+    assert.match(
+      studio,
+      /The agent used on it can(?:&#39;|')t do anything anymore,/,
+    );
+    assert.match(studio, /ada\/old-bot[\s\S]*?>Revoked</);
+    assert.doesNotMatch(studio, /See its tokens|somebody may have/);
     // One no agent has used since githost kept when: only when it was first.
     const desktop = await get("/settings/runners/computers/desktop-0001");
     assert.match(desktop, /First used/);
@@ -8272,7 +8284,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       there,
-      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Choose whether it comes to githost<\/a>/,
+      /<a[^>]*href="\/settings\/runners\/computers\/laptop-0001#transcripts"[^>]*>Choose whether it comes to githost<\/a>/,
     );
     // Nothing has come, so there's nothing to delete.
     assert.doesNotMatch(there, /Delete this transcript/);
@@ -10722,7 +10734,10 @@ void describe("server rendering", () => {
     const page = `${base}/settings/runners/computers/laptop-0001`;
     const cookie = `githost_session=${SESSION}`;
     const html = await (await fetch(page, { headers: { cookie } })).text();
-    assert.match(html, /Keep transcripts from Ada.s laptop on githost\?/);
+    assert.match(
+      html,
+      /Keep transcripts from Ada(?:&#39;|')s laptop on githost\?/,
+    );
     assert.match(html, /Until you choose, they stay on the computer\./);
     // One agent's own answer can have sent some already, so it never says none was.
     assert.match(html, /An agent you.ve chosen for by itself/);
