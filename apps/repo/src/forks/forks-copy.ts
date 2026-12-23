@@ -21,6 +21,7 @@ import { rank } from "../repo/actions.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { grantWith } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import * as BranchLand from "../merge/branch-land.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -177,11 +178,11 @@ async function storeHead(
   const against = PacksSql.select(sql).map((p) => p.key);
   // What's listed here is the base's own to the engine, and bounds the walk: an ancestor's packs,
   // which the head lists too, would else be copied whole.
-  const from = ask.keys.filter((k) => !against.includes(k));
+  const keys = ask.keys.filter((k) => !against.includes(k));
   const adopted = await context.ports.engine.adopt({
-    ...(await grantWith(context, null, "push", from)),
+    ...(await grantWith(context, null, "push", keys)),
     source: storageKey(ask.source),
-    from,
+    from: keys,
     head: [pull.headOid],
     have: [...new Set(have)],
     ancestor: null,
@@ -191,6 +192,11 @@ async function storeHead(
     maxBytes: ask.maxBytes,
   });
   const now = Date.now();
+  /** Whom to ask for the files in Git LFS that the head's commits name. */
+  const from = {
+    repoId: ask.source,
+    pull: pull.mergedAt === null ? pull.number : null,
+  };
   context.storage.transactionSync(() => {
     const held = PacksSql.takeReceive(sql, receive.id);
     if (held === undefined)
@@ -203,6 +209,7 @@ async function storeHead(
     }
     // Each of the three comes with no objects: only the last means the head is stored here.
     if (adopted.headMissing || adopted.tooLarge || adopted.objects === 0) {
+      LfsBorrow.note(sql, undefined, from);
       PacksSql.insertGarbage(sql, held.packKey, "nothing to adopt", now);
       PacksActor.enqueueSettle(context, held);
       then(adopted.headMissing ? "gone" : adopted.tooLarge ? "too-large" : 0);
@@ -223,6 +230,7 @@ async function storeHead(
     );
     JobsOps.noteInsert(sql, now);
     PacksActor.enqueueSettle(context, held);
+    LfsBorrow.note(sql, adopted.lfs, from);
     then(adopted.bytes);
   });
 }

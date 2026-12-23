@@ -21,7 +21,14 @@ import {
 export async function readStatusLinks(
   s: Services,
   said: readonly SaidStatus[],
-  { as = "viewer" }: { readonly as?: "viewer" | "anyone" } = {},
+  {
+    as = "viewer",
+    landedSince,
+  }: {
+    readonly as?: "viewer" | "anyone";
+    /** Ask what landed for each issue since then too. */
+    readonly landedSince?: number | undefined;
+  } = {},
 ): Promise<RefsNow> {
   const refs = [
     ...new Map(
@@ -33,7 +40,7 @@ export async function readStatusLinks(
     .withSeal(async (on) => {
       s.budget.spend("repo reads named");
       const { reads } = await s.rest(as === "anyone" ? null : on);
-      return ReadsClient.named(reads, { refs: refs.map(asked) });
+      return ReadsClient.named(reads, { refs: refs.map(asked), landedSince });
     })
     .catch((e: unknown) => {
       // The words stand without it, every reference linked by name alone.

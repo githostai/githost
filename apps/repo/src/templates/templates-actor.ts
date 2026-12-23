@@ -3,6 +3,7 @@
 import type * as Queue from "@githost/lib/queue";
 import type * as Repo from "../repo/repo.ts";
 import * as TemplatesOps from "./templates-ops.ts";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { MAX_BRANCHES } from "./templates.ts";
 
 type TemplatesMessage = TemplatesOps.CopyMessage;
@@ -26,7 +27,8 @@ const templatesPolicies: Queue.Policies<TemplatesMessage> = {
     rows: {
       read: 110,
       written: 60,
-      each: { read: 14, written: 12, most: MAX_BRANCHES },
+      // Or a file in Git LFS its commits name.
+      each: { read: 14, written: 12, most: MAX_BRANCHES + MAX_NAMED },
     },
   },
 };
