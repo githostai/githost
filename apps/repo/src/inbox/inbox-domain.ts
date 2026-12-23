@@ -830,7 +830,7 @@ class InboxDomain extends DurableObject<Env> {
       };
       const heard = JSON.stringify(chain);
       if (context.chainHeard !== heard) {
-        ChainSql.hear(context.sql, chain);
+        SlotsOps.answersTo(context, chain, ChainSql.hear);
         context.chainHeard = heard;
       }
     }
@@ -862,11 +862,11 @@ class InboxDomain extends DurableObject<Env> {
         const c = await readObject(request);
         if (!isInt(c.owner) || !isIdList(c.chain) || !isInt(c.version))
           return contract("owner, chain and version say who it answers to");
-        ChainSql.correct(context.sql, {
-          owner: c.owner,
-          chain: c.chain,
-          version: c.version,
-        });
+        SlotsOps.answersTo(
+          context,
+          { owner: c.owner, chain: c.chain, version: c.version },
+          ChainSql.correct,
+        );
         context.chainHeard = undefined;
         return noContent();
       }

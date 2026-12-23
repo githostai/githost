@@ -107,8 +107,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "chain")],
     subrequests: 0,
     summary:
-      "Who the agent answers to now (its Account's tree/step), since it may not call its Inbox again until what they write starts it (githost#835). Idempotent; an older version changes nothing, and one that has never called keeps none.",
-    rows: { read: 4, written: 1 },
+      "Who the agent answers to now (its Account's tree/step), since it may not call its Inbox again until what they write starts it (githost#835). Idempotent; an older version changes nothing, and one that has never called keeps none. Where it's another person now, what it was still to hear from itself (its timers' words) goes unsaid.",
+    // Nearly always 4 and 1. A takeover reads every line that waits, and lets go of its timers' (50 at most).
+    rows: { read: 600, written: 300 },
   },
   {
     aspect: "heir",

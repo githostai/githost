@@ -115,6 +115,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
@@ -3387,6 +3388,9 @@ async function startByMod(
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
 
+/** assignStart's refusal of whoever may not start the agent at all. */
+const NOT_THEIRS = "not-theirs";
+
 /**
  * POST /session/assign: someone assigned this agent an issue or a pull request (githost-mod-start's
  * assign-start; program#393 journey 4), and githost starts it as them with that as its goal, as a
@@ -3448,29 +3452,31 @@ async function startByAssign(
       return SessionSql.insertModStart(sql, entity.accountId, running, now);
     const why = assignWhy(error, entity.login);
     answer = { key: m.key, session: null, why };
-    if (entity.type === "Bot")
-      await TellingOps.tellAbout(
+    if (entity.type === "Bot") {
+      const line = {
+        title:
+          entity.login +
+          " wasn't started on " +
+          m.repo.name +
+          "#" +
+          String(m.issue) +
+          ": " +
+          why,
+        url:
+          "/" +
+          m.repo.name +
+          (m.pull ? "/pull/" : "/issues/") +
+          String(m.issue),
+      };
+      await TellingOps.tellNotStarted(
         access,
         entity,
         m.by.id,
-        {
-          title:
-            entity.login +
-            " wasn't started on " +
-            m.repo.name +
-            "#" +
-            String(m.issue) +
-            ": " +
-            why,
-          url:
-            "/" +
-            m.repo.name +
-            (m.pull ? "/pull/" : "/issues/") +
-            String(m.issue),
-        },
-        "assign-refused",
+        line,
+        error.type === NOT_THEIRS || error.type === "revoked",
         now,
       );
+    }
   }
   return SessionSql.insertModStart(sql, entity.accountId, answer, Date.now());
 }
@@ -3573,7 +3579,7 @@ async function startByMessage(
     const why = assignWhy(error, entity.login);
     answer = left(why);
     if (entity.type === "Bot")
-      await TellingOps.tellAbout(
+      await TellingOps.tellNotStarted(
         access,
         entity,
         m.by.id,
@@ -3581,7 +3587,7 @@ async function startByMessage(
           title: entity.login + " wasn't started by your message: " + why,
           url: agentPage(entity.login),
         },
-        "message-refused",
+        error.type === "revoked",
         now,
       );
   }
@@ -3672,14 +3678,17 @@ async function assignStart(
   const { entity } = context;
   const [by] = await StopOps.standingsOf(access, [m.by]);
   if (by === null || by === undefined)
-    throw refusedByAssign(
-      m.by.login +
+    throw new HttpError({
+      status: 403,
+      type: NOT_THEIRS,
+      message:
+        m.by.login +
         " can't start " +
         entity.login +
         (m.by.kind === "agent"
           ? ": it isn't in " + entity.login + "'s chain"
           : ": only its owner, an owner of its organization, or someone in its chain can"),
-    );
+    });
   // An assignment never lifts a stop, even from someone who may: lifting one is a deliberate start,
   // and an assignment is a side effect (githost#137).
   const mark = StopOps.markOf(context);
@@ -6940,6 +6949,7 @@ async function listSessions(
     afresh: goesOn !== undefined && beganUnderAnother(context, goesOn),
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
+    timer: TimerOps.next(access, open, Date.now()),
     next,
   };
 }
@@ -7962,7 +7972,7 @@ async function wakeFromQueue(
 }
 
 /**
- * Keep a session's rest, and the wake it asked for in place of any it asked for before. The same rest
+ * Keep a session's rest, and the look it asked for in place of any it asked for before. The same rest
  * said again is the one it has: since when it began, and no row written. Said again after whoever it asked
  * wrote back, it's a new one: it asks them again. Call it in a transaction.
  */
@@ -7990,15 +8000,6 @@ function keepRest(
       of.lookAt,
     ]);
   if (before !== null && same(before) === same(rest)) return;
-  const wake = (wakeAt: number) =>
-    ({ type: "session/rested", session: live.id, wakeAt }) as const;
-  const was = before?.wakeAt ?? null;
-  if (was !== null && was !== rest.wakeAt) QueueSql.delete(sql, wake(was));
-  if (rest.wakeAt !== null)
-    QueueSql.enqueue(sql, wake(rest.wakeAt), {
-      priority: Queue.PRIORITY_FOREGROUND,
-      scheduled: rest.wakeAt,
-    });
   const look = (at: number) =>
     ({ type: "goal/look", session: live.id, at }) as const;
   const looked = before?.lookAt ?? null;
@@ -8012,7 +8013,7 @@ function keepRest(
   setRest(context, live, rest);
 }
 
-/** Wake an asleep session now for what its rest asked (`at`: its wakeAt or lookAt), as session/rested does. */
+/** Wake an asleep session now for what its rest asked (`at`: its lookAt), as session/rested does. */
 function enqueueRestedWake(
   context: Account.Context,
   live: Session.Ref,
@@ -8026,8 +8027,8 @@ function enqueueRestedWake(
 }
 
 /**
- * The time a session asked to be woken at has come (session/rested): woken if it's asleep, since the
- * harness's own timer died with its process. Running, that timer does it; on its owner's Claude limit,
+ * What a session rested on has stopped counting (session/rested): woken if it's asleep, for the line that asks it
+ * to look at its goal again. Running, it takes that line itself; on its owner's Claude limit,
  * the limit's reset does (session/waited).
  */
 async function tellRested(
@@ -8049,7 +8050,7 @@ async function tellRested(
     live.state !== "asleep" ||
     (live.waitsUntil !== null && live.waitsUntil > now) ||
     StopOps.markOf(context) !== undefined ||
-    (rest?.wakeAt !== message.wakeAt && rest?.lookAt !== message.wakeAt)
+    rest?.lookAt !== message.wakeAt
   )
     return;
   if ((await wakeFromQueue(context, live, "session/rested")) !== "later")
@@ -8280,6 +8281,9 @@ async function sessionMoved(
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: until },
       );
     if (again !== null) lookAfterTry(context, ref.id, again);
+    // Its Claude Code is gone, and a timer of its own that came due before it ran is still to be said.
+    if (after?.state === "asleep" || after?.state === "ended")
+      TimerOps.lookAfter(context, ref.id, now);
     // Its machine stopped under its turn: woken to carry on, unless something holds it (tellCut).
     if (after?.state === "asleep" && until === null && body.cut !== undefined)
       QueueSql.enqueue(
@@ -10130,6 +10134,8 @@ export type {
 export {
   LOST_WHY,
   goneComputer,
+  beforeItsPerson,
+  beganUnderAnother,
   busy,
   endSeals,
   forbidden,
