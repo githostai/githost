@@ -80,6 +80,10 @@ Each day has its own heading, and each entry its time. A push says what it did i
 commit it brought. Pushes from before late December 2026 don't have that line, and removing a commit for good takes it
 from every push so far. **Only main**, or whatever the default branch is called, shows what reached that branch.
 
+A branch's list of commits, on the **Code** tab, links each commit to the pull request that brought it in. Where most of the page
+came that way, a commit pushed straight to the branch says **no pull request**. One githost can't tell about, such as a
+commit that was already in an imported repository, says nothing.
+
 ## Branches in the browser
 
 The branch picker on the **Code** tab lists the branches pushed most recently first, and finds any
