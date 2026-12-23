@@ -58,8 +58,10 @@ const keys = held?.keys ?? [];
 const next = held?.next ?? null;
 const moreAccounts = held?.moreAccounts ?? false;
 // Null where the repository is another owner's, which nobody asked: offered, since the repository settles it on the post.
-const rows = keys.map((k) => ({ use: { at: k.at, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, account: k.account, mayTake: k.mayTakeAway !== false }));
+const rows = keys.map((k) => ({ use: { at: k.at, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, account: k.account, mayTake: k.mayTakeAway !== false, noRole: k.noRole }));
 const some = rows.some((r) => r.mayTake);
+/** Those it still can't use once it starts, having no role where they are. */
+const idle = rows.filter((r) => r.noRole).length;
 ---
 <Layout title={`Start ${short} again`} section="agents" narrow>
   <div class="ag">
@@ -73,7 +75,7 @@ const some = rows.some((r) => r.mayTake);
         {rows.length === 0
           ? <p>{after === null ? `${short} has no saved keys` : "It has no more saved keys"}{next === null ? "." : " on this page."}</p>
           : <>
-              <p>It can use {rows.length === 1 && next === null && after === null ? "this saved key" : "these saved keys"} again as soon as it starts.{some && " Untick one to take it away first."}</p>
+              <p>{idle === rows.length ? `It has no role where ${rows.length === 1 ? "this saved key is, so it can't use it" : "these saved keys are, so it can't use them"} when it starts, unless it's given one.` : <>It can use {rows.length === 1 && next === null && after === null ? "this saved key" : "these saved keys"} again as soon as it starts{idle > 0 && ", but not those where it has no role now"}.</>}{some && " Untick one to take it away first."}</p>
               <KeyStays label={`Saved keys ${short} has`} rows={rows} />
             </>}
         {moreAccounts && <p>Other people or organizations than these may have given it a key too, and it can use those again as well. Each one's own Settings › Keys says which agents have their keys.</p>}

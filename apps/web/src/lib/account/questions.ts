@@ -67,6 +67,7 @@ async function answerAsked(
         digest: typeof digest === "string" ? digest : "",
         answer,
         words: answer === "no" && words !== "" ? words : null,
+        replies: null,
       }),
     );
     return { question: id };

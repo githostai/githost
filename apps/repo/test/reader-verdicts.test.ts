@@ -754,16 +754,22 @@ describe("whether the caller's approval is all auto-merge waits for", () => {
       const n = pull(access, {
         reviews: { ...REVIEWS, count: 2, codeOwners: true },
       });
+      // A writer who owns none of it.
+      const another = 1022;
       autoMerge(access, n);
       const says = (teams: readonly number[]) =>
         MergeOps.mergeBox(
           access,
-          { ...merger, acting: acting(OTHER, "write") },
+          {
+            ...merger,
+            acting: acting(OTHER, "write"),
+            reviewers: new Map([[another, true]]),
+          },
           n,
           teams,
         ).approvalMerges;
       const first = says([TEAM]);
-      review(access, n, PERSON + 1000, "write", "APPROVE");
+      review(access, n, another, "write", "APPROVE");
       return [first, says([]), says([TEAM])];
     });
     expect(out).toEqual([false, false, true]);
