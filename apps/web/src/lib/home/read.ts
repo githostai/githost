@@ -18,7 +18,7 @@
 import * as ReadsClient from "@githost/repo/reads";
 import { SubrequestBudgetExceeded } from "../budget";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
-import { ledAsLeft, type LedAgent } from "./led";
+import { ledAsLeft, type AwayComputer, type LedAgent } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
 import { issuesReadable } from "./whose";
 import { failingOf, type Failing } from "./failing";
@@ -84,6 +84,8 @@ export interface Home {
     readonly more: boolean;
     /** Stopped or done and still a day or more: counted, not shown. */
     readonly quiet: number;
+    /** The computers their agents wait for, gone a day or more (./led.ts awayOf). */
+    readonly away: readonly AwayComputer[];
     /** The repositories their asks name that the viewer reads, by id: where each asked them. */
     readonly askedIn: ReadonlyMap<number, string>;
   };
@@ -246,6 +248,7 @@ export async function readHome(
       ...owners,
       ...told.map((a) => a.agentId),
       ...offers.map((o) => o.author_id),
+      ...saying.led.away.flatMap((c) => c.agents),
     ]),
     // The repositories the work is in: those the agents' words name, then those of what's ready. One
     // read says which the viewer reads, and whether each one's default
