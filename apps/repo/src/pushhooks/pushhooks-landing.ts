@@ -1,5 +1,5 @@
 // Who a repository's mods act as, and who answers for them (docs/using/mods.md, "Who it acts as").
-// A mod acts as its repository's own bot (MODS_ID), within the permissions register.ts declares and at
+// A mod acts as its repository's own bot (MODS_ID), within the permissions its file declares and at
 // most write here: never as a person, so no one's name goes on what they didn't do, and a mod goes on
 // working when someone leaves.
 //
@@ -15,9 +15,10 @@ import {
   type Mods as CanMods,
 } from "../repo/can.ts";
 import {
+  fileOf,
   MODS_DEFAULT_PERMISSIONS,
   type ModsPermissions,
-  type Registration,
+  type Mod,
 } from "@githost/hooks/types";
 import type { Action } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -25,7 +26,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 
 const UNKNOWN_LANDER =
-  "githost doesn't know who put register.ts in place: change it and push or merge it again";
+  "githost doesn't know who put its file in place: change it and push or merge it again";
 
 /**
  * Why a file landed with this credential couldn't have its hooks start an agent, whoever it was; null:
@@ -44,16 +45,15 @@ function cannotStart(act: Acts.Def): string | null {
   )
     return null;
   if (kind !== "token")
-    return "register.ts was put in place with no one's own credential, so its hooks can't start an agent: push or merge it again signed in, or with a full-access token";
+    return "its file was put in place with no one's own credential, so its hooks can't start an agent: push or merge it again signed in, or with a full-access token";
   return limited === false
     ? null
-    : "register.ts was put in place with a fine-grained token, which can't start an agent: push or merge it again signed in, or with a full-access token";
+    : "its file was put in place with a fine-grained token, which can't start an agent: push or merge it again signed in, or with a full-access token";
 }
 
-/** What the registered mods may do here: what register.ts declares, or the default when it doesn't. */
-const permissionsOf = (
-  reg: Pick<Registration, "permissions">,
-): ModsPermissions => reg.permissions ?? MODS_DEFAULT_PERMISSIONS;
+/** What a mod may do here: what its file declares, or the default when it doesn't. */
+const permissionsOf = (mod: Pick<Mod, "permissions">): ModsPermissions =>
+  mod.permissions ?? MODS_DEFAULT_PERMISSIONS;
 
 /** A hook that asks for something, and what it acts by. */
 interface Hook {
@@ -66,7 +66,7 @@ interface Hook {
 
 /**
  * What can() answers the hook, as the mods bot, for `action` here now, or why it may not: by what
- * register.ts declares now, so taking a permission away holds at once. No call.
+ * its file declares now, so taking a permission away holds at once. No call.
  */
 async function botMay(
   access: Repo.ContextAccess,
@@ -74,18 +74,17 @@ async function botMay(
   action: Action,
   params: { readonly ref?: string } = {},
   /** What declares its permissions: the file here now, or the one being tried. */
-  registration: Pick<
-    Registration,
-    "permissions"
-  > | null = PushHooksSql.selectRegistration(access.context.sql),
+  mod: Pick<Mod, "permissions"> | null = PushHooksSql.selectMod(
+    access.context.sql,
+    fileOf(h.hook),
+  ),
 ): Promise<CanAnswer | { readonly refused: string }> {
   const { sql } = access.context;
-  if (registration === null)
-    return { refused: "register.ts isn't here anymore" };
+  if (mod === null) return { refused: `${fileOf(h.hook)} isn't here anymore` };
   const landing = ActsSql.select(sql, h.landing);
   if (landing.accountId === null) return { refused: UNKNOWN_LANDER };
   const mods: CanMods = {
-    perms: permissionsOf(registration),
+    perms: permissionsOf(mod),
     landing,
     hook: h.hook,
     cause: h.by,

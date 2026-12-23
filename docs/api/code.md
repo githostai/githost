@@ -42,7 +42,7 @@ push's (a new branch's, with `from`). Larger changes and merges are git's.
 Asked again after its answer was lost, when every file is already as asked, it writes nothing and
 answers `200 {"commit", "old", "files", "already": true}`: `commit` is the tip that holds them
 (maybe another's commit, so its `message` isn't given), and `old` the same.
-With `"starts": true`, a commit that puts a [`register.ts`](../using/mods.md) in place answers `starts` too when
+With `"starts": true`, a commit that puts a [mod](../using/mods.md) in place answers `starts` too when
 any agent it names couldn't be started now: a line for each. Without it, those lines are sent to your notifications.
 
 **A new branch: `from`.** With `from` (a branch name, plain or `refs/heads/…`, or a commit id) and
