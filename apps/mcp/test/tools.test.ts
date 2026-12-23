@@ -531,6 +531,7 @@ const WHO: Account.WhoAmI = {
     remoteControlUrl: null,
     remoteControlLink: null,
     asking: null,
+    setup: null,
     model: null,
     effort: null,
     modelFrom: null,
@@ -592,6 +593,7 @@ const SCOUT_SESSION: Session.View = {
   remoteControlUrl: null,
   remoteControlLink: null,
   asking: null,
+  setup: null,
   model: null,
   effort: null,
   modelFrom: null,
@@ -6775,7 +6777,7 @@ describe("the supervisor tools", () => {
     expect(
       await said({ ...on("computer", "walk-050"), waits: "claude-missing" }),
     ).toContain(
-      "worker is starting on walk-050, where Claude Code is missing or too old: the start waits",
+      "worker is starting on walk-050, where Claude Code is missing, too old or won't start: the start waits",
     );
     expect(
       await said({ ...on("computer", "walk-050"), waits: "offline" }),
