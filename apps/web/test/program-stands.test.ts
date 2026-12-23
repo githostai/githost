@@ -123,11 +123,15 @@ void test("a question to its person is theirs until they answer, and nobody else
 void test("one that goes on by itself says what for, and one with nothing to wait for doesn't promise it", () => {
   const check = resting("check", null);
   assert.equal(stands("asleep", check), "waits");
-  assert.deepEqual(waitsOn(check.rest), ["a check to finish"]);
+  assert.deepEqual(waitsOn(check.rest, ME), ["a check to finish"]);
   // Told something with no answer needed, as its page has it: waiting, and not a question.
   const told = resting("mention", ME, undefined, {});
   assert.equal(stands("asleep", told), "waits");
-  assert.deepEqual(waitsOn(held("idle").rest), []);
+  assert.deepEqual(waitsOn(told.rest, ME), ["an answer"]);
+  // One of its own agents owes it: said so, or its person looks for a question to them.
+  const agents = resting("message", ME + 1, undefined, {});
+  assert.deepEqual(waitsOn(agents.rest, ME), ["somebody else's answer"]);
+  assert.deepEqual(waitsOn(held("idle").rest, ME), []);
   assert.equal(
     standsOf({
       is: "asleep",

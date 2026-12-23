@@ -1,0 +1,965 @@
+// Trying a mod before the repository runs it (docs/using/mods.md, "Try it"; githost#880): what each of a
+// register.ts's hooks would do about one event, or on its schedule, with nothing done.
+//
+// The code is the live path's own wherever it can be: the same sandbox, the same body, the same judging of
+// who's heard, and the comments and notices carried out by the code that does it for a run, in a transaction that's
+// then rolled back, so what refuses a run refuses a trial in the same words. What differs:
+// - A hook that calls out reads for real, as the mod, and stops at its first write or outside call
+//   (pushhooks-stop.ts, apps/hooks door.ts): githost has no true answer to give it from there on.
+// - Its isolates are its own (`try:`), so nothing a tried file leaves in one is met by a run.
+// - A file that isn't on the default branch has nobody who landed it: whoever tries it answers for it, and
+//   may be told only what they could find out themselves.
+//
+// Who may: someone who can write here, on a credential with every permission the file asks for and the
+// reading of what the event is about. A hook says what it saw, so a trial would otherwise read it out.
+//
+// Kept: who tried (an act), and the file's digest for a day, to count new isolates. While a hook that calls
+// out runs, its row (pushhooks-calls-sql.ts beginTrial).
+//
+// Calls, whatever the file or the event: the caller's role 1, the file 1 (and a fork's loan 1), the names of
+// `by` 1 and their role 1, /register 1, the event's body 3, a push's paths 1 and other work 1, /event 1,
+// /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4.
+import {
+  hooksService,
+  call as leafCall,
+  react as leafReact,
+  register as leafRegister,
+  type HooksService,
+} from "@githost/hooks/client";
+import {
+  CALLS_WALL_MS,
+  HOOKS_WALL_MS,
+  type HooksAnswer,
+} from "@githost/hooks/contract";
+import type {
+  DoorCall,
+  Effect,
+  ModsPermissions,
+  RegisteredHook,
+  Registration,
+  Run,
+  SandboxEventInput,
+} from "@githost/hooks/types";
+import { HttpError } from "@githost/lib/http-error";
+import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
+import { codeGrant } from "../code/code-ops.ts";
+import { fileNow } from "../commits/commits-save.ts";
+import type * as Events from "../events/events.ts";
+import { storageKey } from "../git/git-fetch.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
+import { askingOnce } from "../releases/releases-ops.ts";
+import { ACTIONS, type Action } from "../repo/actions.ts";
+import { can, decidingClaims, type Answer as CanAnswer } from "../repo/can.ts";
+import { mintModClaims } from "../repo/mint.ts";
+import type * as Repo from "../repo/repo.ts";
+import {
+  aboutOf,
+  modLine,
+  modOf,
+  nameOf,
+  senderOf,
+} from "./pushhooks-about.ts";
+import { NO_MOVE, type After } from "./pushhooks-after.ts";
+import * as CallsSql from "./pushhooks-calls-sql.ts";
+import {
+  checkReactions,
+  checkRegistered,
+  type CheckedReaction,
+} from "./pushhooks-check.ts";
+import * as PushHooksEffects from "./pushhooks-effects.ts";
+import {
+  afterEvent,
+  changesOf,
+  coveredBy,
+  CUT,
+  hears,
+  hiddenFrom,
+  inputOf,
+  sandboxInput,
+  type Facts,
+} from "./pushhooks-events.ts";
+import * as PushHooksJudge from "./pushhooks-judge.ts";
+import * as PushHooksLanding from "./pushhooks-landing.ts";
+import { GOING_MAX } from "./pushhooks-runs.ts";
+import {
+  afterSchedule,
+  bodyOf,
+  inputOf as scheduleInput,
+} from "./pushhooks-schedule.ts";
+import * as PushHooksSecrets from "./pushhooks-secrets.ts";
+import * as PushHooksSql from "./pushhooks-sql.ts";
+import * as PushHooksStart from "./pushhooks-start.ts";
+import * as PushHooksStartable from "./pushhooks-startable.ts";
+import {
+  eventFor,
+  isObject,
+  parseOn,
+  type Tried,
+  type TryOn,
+} from "./pushhooks-try-event.ts";
+import {
+  MODULE,
+  TRIED_PER_DAY,
+  type Landing,
+  type Trial,
+  type TriedHook,
+} from "./pushhooks.ts";
+
+/** `POST /push-hooks/try`'s body. */
+interface TryAsk {
+  /** register.ts's source; or `ref`, a branch to read it on; neither: the one registered here. */
+  readonly code?: string | undefined;
+  readonly ref?: string | undefined;
+  /** Only this hook, by name. */
+  readonly hook?: string | undefined;
+  readonly on: TryOn;
+}
+
+/** register.ts, at most, as the engine reads one that's pushed (pushhooks.rs REGISTER_MAX). */
+const FILE_BYTES = 128 * 1024;
+/** Starts whose agent the event picks, named in one trial at most: a directory call each. */
+const PICKS = 3;
+const PATH = ".githost/register.ts";
+
+const refuse = (status: number, type: string, message: string): never => {
+  throw new HttpError({ status, type, message });
+};
+const invalid = (message: string): never => refuse(422, "validation", message);
+
+function parseTry(v: unknown): TryAsk {
+  if (typeof v !== "object" || v === null || Array.isArray(v))
+    return invalid("the body is an object: {code or ref, on}");
+  const { code, ref, hook, on }: Record<string, unknown> = { ...v };
+  if (code !== undefined && (typeof code !== "string" || code === ""))
+    return invalid("code: register.ts's text");
+  if (ref !== undefined && (typeof ref !== "string" || ref === ""))
+    return invalid("ref: a branch of this repository");
+  if (code !== undefined && ref !== undefined)
+    return invalid("code or ref, not both");
+  if (
+    typeof code === "string" &&
+    new TextEncoder().encode(code).length > FILE_BYTES
+  )
+    return invalid(`register.ts is over ${String(FILE_BYTES / 1024)} KiB`);
+  if (hook !== undefined && typeof hook !== "string")
+    return invalid("hook: a hook's name");
+  return { code, ref, hook, on: parseOn(on) };
+}
+
+// ---- the file ----
+
+interface TryFile {
+  readonly from: Trial["file"]["from"];
+  readonly reg: Registration & { readonly bundle: string };
+  readonly code: string;
+}
+
+const hex = async (s: string): Promise<string> =>
+  [
+    ...new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
+    ),
+  ]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+/** register.ts on `ref`, a branch: the engine 1, and a fork's packs 1. */
+async function sourceAt(
+  context: Repo.Context,
+  forId: number,
+  ref: string,
+): Promise<string> {
+  const name = ref.startsWith("refs/") ? ref : "refs/heads/" + ref;
+  const commit = name.startsWith("refs/heads/")
+    ? RefsSql.select(context.sql, name)?.oid
+    : undefined;
+  if (commit === undefined)
+    return invalid(`ref: there's no branch ${ref.slice(0, 200)} here`);
+  const got = await fileNow(
+    context,
+    await codeGrant(context, forId),
+    commit,
+    PATH,
+  );
+  return got === null
+    ? invalid(`ref: there's no ${PATH} on ${ref.slice(0, 200)}`)
+    : (got.content ?? invalid(`${PATH} isn't text, or is too large to read`));
+}
+
+/** The file to try, registered in an isolate of its own as a push of it would be. */
+async function fileOf(
+  context: Repo.Context,
+  leaf: HooksService,
+  key: string,
+  ask: TryAsk,
+  forId: number,
+  count: (digest: string) => void,
+): Promise<TryFile> {
+  if (ask.code === undefined && ask.ref === undefined) {
+    const reg = PushHooksSql.selectRegistration(context.sql);
+    const code = PushHooksSql.selectCode(context.sql);
+    if (reg === null || reg.bundle === null || code === null)
+      return invalid(
+        `this repository runs no mods yet: send a register.ts as code, or name a branch that has one as ref`,
+      );
+    const { bundle } = reg;
+    count(await hex(code));
+    return { from: "registered", reg: { ...reg, bundle }, code };
+  }
+  const source = ask.code ?? (await sourceAt(context, forId, ask.ref ?? ""));
+  const stripped = (await import("./pushhooks-strip.ts")).strip(source);
+  if ("error" in stripped) return invalid(stripped.error);
+  const { code } = stripped;
+  const bundle = await hex(code);
+  count(bundle);
+  const got = await leafRegister(leaf, { key, bundle, code });
+  if (!got.ran) return invalid(`register.ts ${got.message}`);
+  const checked = checkRegistered(got.result);
+  if ("error" in checked) return invalid(`register.ts: ${checked.error}`);
+  const reg = {
+    tree: "",
+    bundle,
+    hooks: checked.hooks.map((h) => ({ module: MODULE, ...h })),
+    permissions: checked.permissions,
+  };
+  const over = PushHooksJudge.tooMany(reg);
+  if (over !== null) return invalid(over);
+  return { from: ask.code === undefined ? "ref" : "code", reg, code };
+}
+
+// ---- who may ask ----
+
+/** What a file's permissions take of whoever tries it. */
+const GIVES: Readonly<
+  Record<keyof ModsPermissions, Readonly<Record<"read" | "write", Action>>>
+> = {
+  contents: { read: "contents:read", write: "contents:write" },
+  issues: { read: "issues:read", write: "issues:write" },
+  pull_requests: { read: "pulls:read", write: "pulls:write" },
+};
+const PERMISSIONS = ["contents", "issues", "pull_requests"] as const;
+
+/** Refuses whoever's credential hasn't each of `actions`, saying what it was needed for. */
+async function mayAll(
+  access: Repo.ContextAccess,
+  actions: readonly Action[],
+  why: string,
+): Promise<void> {
+  for (const action of actions)
+    try {
+      await can(access, action);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 403)
+        refuse(
+          403,
+          "forbidden",
+          `${why} ${ACTIONS[action].does}, and you can't`,
+        );
+      throw error;
+    }
+}
+
+// ---- which hooks run ----
+
+/** A hook to run, or why it isn't. */
+type Chosen = { readonly i: number; readonly why: string | null };
+
+/** Why `h` doesn't hear `t`, before what a push changed is known; null: it does. */
+function deafTo(
+  reg: Registration,
+  h: RegisteredHook,
+  i: number,
+  t: Tried,
+): string | null {
+  const name = nameOf(t.w);
+  const ref = t.moved?.ref ?? null;
+  if (h.event === "pre-receive")
+    return "it judges a push before the push goes in, which can't be tried yet";
+  if (h.event === "schedule")
+    return 'it runs on its schedule: try it on {"schedule": true}';
+  if (!PushHooksJudge.hearers(reg, name, null).includes(i))
+    return `it hears ${h.event}, and this is ${name}`;
+  if (!PushHooksJudge.hearers(reg, name, ref).includes(i))
+    return `it covers ${(h.ref ?? []).join(", ")}, and this moved ${ref ?? ""}`;
+  if (!hears(t.standing, h))
+    return `${senderOf(t.body)} can't write here, or this runs code from somebody who can't: add from: "anyone" to hear of what anyone does`;
+  return hiddenFrom(t.ev, reg);
+}
+
+/** Keeps `chosen` to what one trial runs: `only`, and one hook that calls out. */
+function atOnce(
+  reg: Registration,
+  chosen: readonly Chosen[],
+  only: string | undefined,
+): Chosen[] {
+  let calling = false;
+  return chosen.map(({ i, why }) => {
+    const h = reg.hooks[i];
+    if (why !== null || h === undefined) return { i, why };
+    if (only !== undefined && h.name !== only)
+      return { i, why: `you asked for ${only} alone` };
+    if (h.fetch === undefined) return { i, why };
+    if (calling)
+      return {
+        i,
+        why: `it calls out, and a trial runs one such hook: ask for it by name, as "hook": ${JSON.stringify(h.name)}`,
+      };
+    calling = true;
+    return { i, why };
+  });
+}
+
+// ---- running them ----
+
+interface Ran {
+  readonly i: number;
+  readonly reaction: CheckedReaction;
+  readonly logs: readonly string[];
+  readonly calls: readonly DoorCall[];
+}
+
+/** What the leaf answered of `hooks`, checked as a run's is. */
+function read(
+  reg: Registration,
+  hooks: readonly number[],
+  answer: HooksAnswer,
+  wallMs: number,
+  trial: boolean,
+): Ran[] {
+  const names = hooks.map((i) => reg.hooks[i]?.name ?? `#${String(i)}`);
+  const checked = answer.ran
+    ? checkReactions(answer.result, names, wallMs, trial)
+    : {
+        logs: [],
+        runs: names.map((hook): CheckedReaction => ({
+          hook,
+          outcome: answer.why === "timeout" ? "timeout" : "threw",
+          message: answer.message,
+          ms: answer.ms,
+          effects: [],
+        })),
+      };
+  return checked.runs.map((r, at) => ({
+    i: hooks[at] ?? -1,
+    reaction: { ...r, ms: answer.ms },
+    logs: checked.logs.flatMap((l) =>
+      l.startsWith(`${r.hook}: `) ? [l.slice(r.hook.length + 2)] : [],
+    ),
+    calls: answer.calls ?? [],
+  }));
+}
+
+/** What the running of a trial's hooks needs, beside what they hear. */
+interface Bench {
+  readonly access: Repo.ContextAccess;
+  readonly leaf: HooksService;
+  readonly key: string;
+  readonly file: TryFile;
+  readonly landed: Landing & { readonly act: Acts.Val };
+}
+
+/** Run one hook that calls out, as the mod, to its first call that isn't a read. */
+async function callOut(
+  b: Bench,
+  i: number,
+  h: RegisteredHook,
+  input: SandboxEventInput,
+  line: string,
+): Promise<Ran[]> {
+  const { context } = b.access;
+  const { sql } = context;
+  const { reg, code } = b.file;
+  const run = context.storage.transactionSync(() => {
+    const now = Date.now();
+    if (CallsSql.countSince(sql, now - 2 * CALLS_WALL_MS, true) >= GOING_MAX)
+      return refuse(
+        429,
+        "rate-limited",
+        `${String(GOING_MAX)} trials that call out are going here already: ask again when one has ended`,
+      );
+    return CallsSql.beginTrial(
+      sql,
+      { hook: h.name, landing: b.landed.act.id, cause: null, line },
+      // As a run's: a file that declares nothing lets its hooks call for nothing (can.ts canModCall).
+      reg.permissions ?? {},
+      now,
+    );
+  });
+  try {
+    // Names and where they may go, so what a hook gets wrong about one is said; never a value.
+    const secrets = PushHooksSecrets.selectGrants(sql).map((g) => ({
+      name: g.name,
+      origins: g.origins,
+      value: `not-opened-${crypto.randomUUID()}`,
+    }));
+    const answer = await leafCall(b.leaf, {
+      key: b.key,
+      bundle: reg.bundle,
+      code,
+      input,
+      seal: await mintModClaims(context.env.SERVICE_KEYS, {
+        repoId: context.entity.repoId,
+        run,
+        attempt: 1,
+      }),
+      to: h.fetch ?? [],
+      secrets,
+      trial: true,
+    });
+    return read(reg, [i], answer, CALLS_WALL_MS, true);
+  } finally {
+    context.storage.transactionSync(() => {
+      CallsSql.end(sql, run);
+    });
+  }
+}
+
+/** Run `hooks`: those that call nowhere together, and the one that calls out by itself. */
+async function runAll(
+  b: Bench,
+  hooks: readonly number[],
+  input: (hooks: readonly number[]) => Promise<SandboxEventInput>,
+  mod: After["mod"],
+): Promise<Ran[]> {
+  const { reg, code } = b.file;
+  const own = hooks.filter((i) => reg.hooks[i]?.fetch !== undefined);
+  const here = hooks.filter((i) => !own.includes(i));
+  const ran: Ran[] = [];
+  if (here.length > 0)
+    ran.push(
+      ...read(
+        reg,
+        here,
+        await leafReact(b.leaf, {
+          key: b.key,
+          bundle: reg.bundle,
+          code,
+          input: await input(here),
+        }),
+        HOOKS_WALL_MS,
+        false,
+      ),
+    );
+  for (const i of own) {
+    const h = reg.hooks[i];
+    if (h !== undefined)
+      ran.push(
+        ...(await callOut(b, i, h, await input([i]), modLine(mod, h.name))),
+      );
+  }
+  return ran;
+}
+
+// ---- what they'd have done ----
+
+/** Run `fn` in a transaction and undo all it wrote, whatever it answers. */
+function undone<T>(storage: Repo.Context["storage"], fn: () => T): T {
+  const undo = new Error("a trial's writes are undone");
+  let got: { readonly value: T } | undefined;
+  try {
+    storage.transactionSync(() => {
+      got = { value: fn() };
+      throw undo;
+    });
+  } catch (error) {
+    if (error !== undo) throw error;
+  }
+  if (got === undefined) throw new Error("the trial's transaction ran nothing");
+  return got.value;
+}
+
+type Own = PushHooksEffects.OwnEffect;
+const ownOf = (r: Ran): Own[] =>
+  r.reaction.effects.filter((e): e is Own => e.kind !== "start");
+
+/** What `x` asked to start, and whether it would now, for whoever asks. */
+async function startOf(
+  b: Bench,
+  ran: readonly Ran[],
+  after: (i: number) => After,
+): Promise<ReadonlyMap<number, NonNullable<TriedHook["start"]>>> {
+  const { context } = b.access;
+  const out = new Map<number, NonNullable<TriedHook["start"]>>();
+  /** Those nothing here refuses: whom each is of, for the agents' own homes to answer. */
+  const named: { i: number; name: string; start: string }[] = [];
+  let picks = 0;
+  for (const { i, reaction } of ran) {
+    const e = reaction.effects.find(
+      (x): x is Extract<Effect, { kind: "start" }> => x.kind === "start",
+    );
+    const h = b.file.reg.hooks[i];
+    if (e === undefined || h === undefined) continue;
+    const asked = { goal: e.goal, message: e.message };
+    const fixed = typeof h.start === "string" ? h.start : null;
+    const set = (agent: string | null, why: string | null, checked: boolean) =>
+      out.set(i, { ...asked, agent, refused: why, checked });
+    const got = PushHooksStart.startOf(
+      context,
+      {
+        hook: h.name,
+        start: h.start,
+        agent: e.agent,
+        goal: e.goal,
+        message: e.message,
+      },
+      after(i),
+      Date.now(),
+    );
+    if ("why" in got) {
+      set(fixed, got.why, true);
+      continue;
+    }
+    let agent = fixed;
+    if (agent === null) {
+      if (++picks > PICKS) {
+        set(null, null, false);
+        continue;
+      }
+      const whom = await PushHooksStart.whomOf(context, got.start);
+      if ("why" in whom) {
+        set(null, whom.why, true);
+        continue;
+      }
+      agent = whom.agent;
+    }
+    set(agent, null, false);
+    named.push({ i, name: h.name, start: agent });
+  }
+  if (named.length === 0) return out;
+  const states = await PushHooksStartable.startsOf(
+    context,
+    { hooks: named },
+    b.landed.act,
+    PushHooksStartable.readerOf(b.access),
+  );
+  for (const [at, { i }] of named.entries()) {
+    const was = out.get(i);
+    const state = states[at];
+    if (was !== undefined && state !== undefined)
+      out.set(i, { ...was, refused: state.problem, checked: state.checked });
+  }
+  return out;
+}
+
+/** Each run with what it asked for as it would have come out. `of`: what its run would record. */
+async function followed(
+  b: Bench,
+  ran: readonly Ran[],
+  after: (i: number, by: Acts.Id | null) => After,
+  of: Pick<Run, "ref" | "old" | "new" | "event" | "draft" | "cause">,
+  by: Repo.Actor | null,
+): Promise<ReadonlyMap<number, TriedHook>> {
+  const { context } = b.access;
+  const { sql } = context;
+  const { reg } = b.file;
+  const quiet = ran[0] === undefined ? null : after(ran[0].i, null).quiet;
+  const all = ran.flatMap(ownOf);
+  const wanted = PushHooksEffects.wantedBy({ effects: all, quiet });
+  const looked = wanted.slice(0, PushHooksEffects.ROLES_PAGE);
+  const readers = await PushHooksEffects.readersOf(context, looked);
+  const mentions = await PushHooksEffects.mentionsIn(context, all);
+  const starts = await startOf(b, ran, (i) => after(i, null));
+  const out = new Map<number, TriedHook>();
+  let from = 0;
+  for (const r of ran) {
+    const { i, reaction } = r;
+    const effects = ownOf(r);
+    const base = from;
+    from += effects.length;
+    const a = after(i, null);
+    const writers = await PushHooksEffects.writersOf(
+      b.access,
+      { hook: reaction.hook, landing: b.landed.act.id, by: null },
+      reg,
+    );
+    const applied = undone(context.storage, () => {
+      const now = Date.now();
+      const act =
+        by === null
+          ? null
+          : ActsSql.put(sql, { ...Acts.nobody, ...by, login: a.sender });
+      const [run = 0] = PushHooksSql.insertRuns(
+        sql,
+        a.sender,
+        [{ ...of, ...reaction, bundle: reg.bundle }],
+        now,
+      );
+      const { url, credit, mod, landing } = after(i, act);
+      return PushHooksEffects.apply(
+        b.access,
+        {
+          run,
+          hook: reaction.hook,
+          effects,
+          url,
+          credit,
+          mod,
+          landing,
+          quiet: a.quiet,
+          by: act,
+        },
+        {
+          readers,
+          writers,
+          mentions: new Map(
+            effects.flatMap((_, at) => {
+              const m = mentions.get(base + at);
+              return m === undefined ? [] : [[at, m] as const];
+            }),
+          ),
+        },
+        now,
+      );
+    });
+    const said = [
+      reaction.message,
+      applied.unwoken.length === 0
+        ? null
+        : `wouldn't wake ${applied.unwoken.join(", ")}: a hook here has woken as many agents as it may this hour`,
+    ].filter((m) => m !== null);
+    out.set(i, {
+      hook: reaction.hook,
+      event: reg.hooks[i]?.event ?? "",
+      ran: true,
+      why: null,
+      outcome: reaction.outcome,
+      message: said.length === 0 ? null : said.join("; "),
+      logs: r.logs,
+      ms: reaction.ms,
+      comments: effects.flatMap((e, at) =>
+        e.kind === "comment"
+          ? [
+              {
+                on: e.on,
+                body: PushHooksEffects.signedBody(
+                  { mod: a.mod, hook: reaction.hook },
+                  e.body,
+                ),
+                refused: applied.refused.get(at) ?? null,
+              },
+            ]
+          : [],
+      ),
+      notices: effects.flatMap((e) => {
+        if (e.kind !== "notify") return [];
+        const low = (l: string): string => l.toLowerCase();
+        return [
+          {
+            to: e.to,
+            text: e.text,
+            key: e.key,
+            unheard: e.to.filter(
+              (l) => looked.includes(low(l)) && !readers.has(low(l)),
+            ),
+            unchecked: e.to.filter(
+              (l) => wanted.includes(low(l)) && !looked.includes(low(l)),
+            ),
+          },
+        ];
+      }),
+      start: starts.get(i) ?? null,
+      calls: r.calls,
+    });
+  }
+  return out;
+}
+
+/** Every hook of the file in its order: those that ran as `did` has them, the rest with why not. */
+const inOrder = (
+  reg: Registration,
+  chosen: readonly Chosen[],
+  did: ReadonlyMap<number, TriedHook>,
+): TriedHook[] =>
+  chosen.map(
+    ({ i, why }) =>
+      did.get(i) ?? {
+        hook: reg.hooks[i]?.name ?? `#${String(i)}`,
+        event: reg.hooks[i]?.event ?? "",
+        ran: false,
+        why,
+        outcome: null,
+        message: null,
+        logs: [],
+        ms: 0,
+        comments: [],
+        notices: [],
+        start: null,
+        calls: [],
+      },
+  );
+
+const toRun = (chosen: readonly Chosen[]): number[] =>
+  chosen.flatMap((c) => (c.why === null ? [c.i] : []));
+
+// ---- a schedule ----
+
+async function onSchedule(
+  b: Bench,
+  only: string | undefined,
+): Promise<Pick<Trial, "on" | "payload" | "hooks">> {
+  const { context } = b.access;
+  const { reg } = b.file;
+  const at = Date.now();
+  const chosen = atOnce(
+    reg,
+    reg.hooks.map((h, i) => ({
+      i,
+      why:
+        h.event === "schedule" ? null : `it hears ${h.event}, not a schedule`,
+    })),
+    only,
+  );
+  const payload = await bodyOf(context);
+  const dueOf = (i: number) => {
+    const h = reg.hooks[i];
+    return h?.schedule === undefined
+      ? []
+      : [{ i, hook: h.name, at, schedule: h.schedule, start: h.start }];
+  };
+  const under = {
+    sender: b.landed.act.login ?? "githost",
+    landing: b.landed.act.id,
+    accountId: b.landed.act.accountId,
+    landed: b.landed,
+  };
+  const after = (i: number): After =>
+    afterSchedule(
+      context,
+      {
+        at,
+        schedule: reg.hooks[i]?.schedule ?? { every: "day", at: "00:00" },
+      },
+      under,
+      payload,
+    );
+  const hooks = toRun(chosen);
+  const first = hooks.find((i) => reg.hooks[i]?.fetch !== undefined) ?? 0;
+  const ran = await runAll(
+    b,
+    hooks,
+    (is) =>
+      Promise.resolve(
+        sandboxInput(is, scheduleInput(payload, is.flatMap(dueOf))),
+      ),
+    after(first).mod,
+  );
+  const did = await followed(
+    b,
+    ran,
+    after,
+    { ...NO_MOVE, event: "schedule" },
+    null,
+  );
+  return {
+    on: {
+      event: "schedule",
+      id: null,
+      from: "schedule",
+      at,
+      by: null,
+      writes: null,
+      number: null,
+      title: null,
+    },
+    payload,
+    hooks: inOrder(reg, chosen, did),
+  };
+}
+
+// ---- an event ----
+
+/** The number and title of the issue or pull request a body is about. */
+function subjectOf(
+  body: Readonly<Record<string, unknown>>,
+): Pick<Trial["on"], "number" | "title"> {
+  const s: unknown = body["issue"] ?? body["pull_request"];
+  const { number, title }: Record<string, unknown> = isObject(s) ? s : {};
+  return {
+    number: typeof number === "number" ? number : null,
+    title: typeof title === "string" ? title : null,
+  };
+}
+
+async function onEvent(
+  b: Bench,
+  t: Tried,
+  only: string | undefined,
+): Promise<Pick<Trial, "on" | "payload" | "hooks">> {
+  const { context } = b.access;
+  const { reg } = b.file;
+  const { ev, by, w, moved, standing } = t;
+  const name = nameOf(w);
+  let chosen: Chosen[] = reg.hooks.map((h, i) => ({
+    i,
+    why: deafTo(reg, h, i, t),
+  }));
+  const hearing = toRun(chosen);
+  const changed =
+    moved === null || hearing.length === 0
+      ? null
+      : await changesOf(context, reg, hearing, moved).catch((error: unknown) =>
+          t.past
+            ? Promise.reject(error)
+            : invalid(
+                "on.payload: githost couldn't read what this push changed; before and after are commits that are here",
+              ),
+        );
+  const { run, cut } = coveredBy(reg, hearing, changed);
+  chosen = atOnce(
+    reg,
+    chosen.map(({ i, why }) => ({
+      i,
+      why:
+        why ??
+        (cut.includes(i)
+          ? CUT
+          : run.includes(i)
+            ? null
+            : `it covers ${(reg.hooks[i]?.paths ?? []).join(", ")}, and this push changed none of them`),
+    })),
+    only,
+  );
+  const sender = senderOf(t.body);
+  const e = { ev, by, w };
+  const facts: Facts = {
+    payload: t.body,
+    sender,
+    about: aboutOf(w, t.body, hiddenDraft(ev)),
+    mod: modOf(
+      name,
+      t.body,
+      ev.subject.kind === "member" ? null : sender,
+      b.landed,
+    ),
+  };
+  const after = (_: number, act: Acts.Id | null): After => ({
+    ...afterEvent(
+      context,
+      e,
+      facts,
+      moved,
+      act ?? Acts.NOBODY,
+      standing,
+      b.landed.act.id,
+    ),
+    by: act,
+  });
+  const ran = await runAll(
+    b,
+    toRun(chosen),
+    async (is) =>
+      sandboxInput(
+        is,
+        await inputOf(context, reg, is, e, facts, moved, changed),
+      ),
+    facts.mod,
+  );
+  const { cause } = after(0, null);
+  const did = await followed(
+    b,
+    ran,
+    after,
+    moved === null
+      ? { ...NO_MOVE, event: name as Run["event"], cause }
+      : { ...moved, event: "push" },
+    by,
+  );
+  return {
+    on: {
+      event: name,
+      id: t.past ? ev.seq : null,
+      from: t.past ? "past" : "made-up",
+      at: ev.at,
+      by: sender,
+      writes: standing === "writer",
+      ...subjectOf(t.body),
+    },
+    payload: t.body,
+    hooks: inOrder(reg, chosen, did),
+  };
+}
+
+/** A release that was a draft, whose tag a hook's words don't say. */
+function hiddenDraft(ev: Events.Val): boolean {
+  const was: unknown = ev.payload["was"];
+  return (
+    ev.subject.kind === "release" && Reflect.get(Object(was), "draft") === true
+  );
+}
+
+// ---- the trial ----
+
+/** `POST /push-hooks/try`. */
+async function tryMod(
+  whole: Repo.ContextAccess,
+  body: unknown,
+): Promise<Trial> {
+  const access = askingOnce(whole);
+  const { context } = access;
+  const answer: CanAnswer = await can(access, "contents:write");
+  const kind = decidingClaims(access.claims)?.kind;
+  const { accountId, ownerId } = answer.subject;
+  if (accountId === null || (kind !== "user" && kind !== "agent"))
+    return refuse(403, "forbidden", "a mod is tried by someone signed in");
+  const ask = parseTry(body);
+  const leaf = context.ports.hooks ?? hooksService(context.env.HooksService);
+  const key = `try:${storageKey(context.entity.repoId)}`;
+  const file = await fileOf(context, leaf, key, ask, accountId, (digest) => {
+    const counted = context.storage.transactionSync(() =>
+      PushHooksSql.countTried(context.sql, digest, Date.now()),
+    );
+    if (!counted)
+      refuse(
+        429,
+        "rate-limited",
+        `this repository has tried ${String(TRIED_PER_DAY)} different register.ts files today, the most a day; one already tried today can be tried again`,
+      );
+  });
+  const { reg } = file;
+  if (ask.hook !== undefined && !reg.hooks.some((h) => h.name === ask.hook))
+    return invalid(
+      `hook: register.ts has no hook called ${ask.hook.slice(0, 100)}; it has ${reg.hooks.map((h) => h.name).join(", ")}`,
+    );
+  const permissions = PushHooksLanding.permissionsOf(reg);
+  await mayAll(
+    access,
+    PERMISSIONS.flatMap((p) => {
+      const level = permissions[p];
+      return level === "read" || level === "write" ? [GIVES[p][level]] : [];
+    }),
+    "register.ts's permissions let its hooks do what trying it takes too:",
+  );
+  const stored =
+    file.from === "registered" ? PushHooksSql.selectLanding(context.sql) : null;
+  const landed =
+    stored !== null && stored.act.accountId !== null
+      ? stored
+      : {
+          act: context.storage.transactionSync(() =>
+            ActsSql.select(context.sql, ActsSql.put(context.sql, answer.act)),
+          ),
+          ref: "",
+          old: "",
+          new: "",
+          pull: null,
+        };
+  const b: Bench = { access, leaf, key, file, landed };
+  const got =
+    "schedule" in ask.on
+      ? await onSchedule(b, ask.hook)
+      : await onEvent(
+          b,
+          await eventFor(access, ask.on, { accountId, ownerId }, (actions) =>
+            mayAll(access, actions, "trying a mod on this event takes"),
+          ),
+          ask.hook,
+        );
+  return {
+    file: { from: file.from, permissions },
+    answers: landed.act.login,
+    ...got,
+  };
+}
+
+export { tryMod };

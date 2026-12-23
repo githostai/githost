@@ -365,6 +365,8 @@ export function checkReactions(
   got: unknown,
   names: readonly string[],
   maxMs: number,
+  /** A trial's, whose hook can be stopped where it would first change something. */
+  trial = false,
 ): { runs: CheckedReaction[]; logs: string[] } {
   const r = isObject(got) ? got : {};
   const answered = new Map<string, Record<string, unknown>>();
@@ -389,7 +391,8 @@ export function checkReactions(
       typeof x.ms === "number" && Number.isFinite(x.ms)
         ? Math.max(0, Math.min(maxMs, Math.round(x.ms)))
         : 0;
-    if (x.outcome !== "pass")
+    const stopped = trial && x.outcome === "stopped";
+    if (x.outcome !== "pass" && !stopped)
       return { ...failed(message(x.message) ?? "threw"), ms };
     const list = Array.isArray(x.effects) ? (x.effects as unknown[]) : [];
     const notices = list.filter((e) => isObject(e) && e.kind === "notify");
@@ -416,7 +419,13 @@ export function checkReactions(
       if (typeof c === "string") return { ...failed(c), ms };
       effects.push(c);
     }
-    return { hook, outcome: "pass", message: null, ms, effects };
+    return {
+      hook,
+      outcome: stopped ? "stopped" : "pass",
+      message: null,
+      ms,
+      effects,
+    };
   });
   const logs: string[] = [];
   for (const l of Array.isArray(r.logs) ? (r.logs as unknown[]) : []) {

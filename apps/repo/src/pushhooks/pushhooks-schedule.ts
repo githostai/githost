@@ -450,8 +450,11 @@ const schedulePolicies: Queue.Policies<TickMessage | ScheduleMessage> = {
   },
 };
 
-export type { ScheduleMessage, TickMessage };
+export type { ScheduleMessage, TickMessage, Under };
 export {
+  afterSchedule,
+  bodyOf,
+  inputOf,
   plan,
   prepareSchedule,
   receiveSchedule,

@@ -499,7 +499,22 @@ export interface DoorAsk {
 /** What the door hands back: what was answered, or why nothing was. */
 export type DoorAnswer =
   | { status: number; headers: Record<string, string>; body: string }
-  | { error: string };
+  | { error: string }
+  /** A trial goes no further: the hook is given no answer, since a real one would have changed something. */
+  | { stopped: true };
+
+/** One call a trial's hook made, as its door saw it. */
+export interface DoorCall {
+  method: string;
+  url: string;
+  to: "githost" | "outside";
+  /** What answered; null: nothing did, or it was never sent. */
+  status: number | null;
+  /** What githost said of it, or why it wasn't sent; null: its status says it all. */
+  message: string | null;
+  /** The trial ended here, before this call was made for real. */
+  stopped: boolean;
+}
 
 /** The caps on a reaction's effects: past one, `$` throws naming it (nothing is cut). */
 export const EFFECT_CAPS = {

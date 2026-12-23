@@ -374,6 +374,8 @@ interface RepoContext extends RepoKept {
   readonly directory: Reads;
   /** The other Domains and stores the Repo calls, each through its typed client. */
   readonly ports: RepoPorts;
+  /** A trial's hook asked for something that isn't a read, and nothing here is written (pushhooks-stop.ts). */
+  readonly trial?: true | undefined;
 }
 
 /** What the Repo calls outside its own storage. Tests give fakes; the Worker gives the clients. */

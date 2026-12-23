@@ -83,6 +83,13 @@ export const register: Register = (on) => {
     wrong(`on("issues.opened", ($, e) => $.log(e.label.name));`),
     /'label' does not exist/,
   );
+  // Capitals are the REST API's: a webhook's review is in lower case.
+  match(
+    wrong(
+      `on("pull_request_review.submitted", ($, e) => { if (e.review.state === "APPROVED") $.log("yes"); });`,
+    ),
+    /no overlap/,
+  );
   match(wrong(`on("issues.labelled", () => {});`), /"issues.labelled"/);
   match(wrong(`on("push", ($, e) => $.log(e.work));`), /'work' does not exist/);
   match(

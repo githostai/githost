@@ -40,6 +40,7 @@ import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
+import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import * as PushHooksCallsSql from "../pushhooks/pushhooks-calls-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import type * as Protection from "../protection/protection.ts";
@@ -1639,6 +1640,8 @@ function canMods(
  * taken out holds at once. A register.ts that declares none lets its hooks call for nothing: the
  * default is for what a hook returns, and whoever landed such a file never agreed to more. On any
  * other repository it's a visitor, who reads what's public. No call.
+ *
+ * A trial (githost#880) is a run whose row holds the permissions of the file being tried.
  */
 async function canModCall(
   access: Repo.ContextAccess,
@@ -1672,10 +1675,11 @@ async function canModCall(
       "forbidden",
       "githost doesn't know who put register.ts in place, so no one answers for what it does",
     );
-  return canMods(
+  const answer = await canMods(
     access,
     {
-      perms: PushHooksSql.selectRegistration(sql)?.permissions ?? {},
+      perms:
+        run.trial ?? PushHooksSql.selectRegistration(sql)?.permissions ?? {},
       landing,
       hook: run.hook,
       cause: run.cause,
@@ -1683,6 +1687,10 @@ async function canModCall(
     action,
     params,
   );
+  // A trial asks as a run does, so it hears a refusal in the same words; a yes goes no further.
+  if (access.context.trial === true && !action.endsWith(":read"))
+    PushHooksStop.stopHere();
+  return answer;
 }
 
 /**

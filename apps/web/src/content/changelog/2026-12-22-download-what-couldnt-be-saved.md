@@ -8,5 +8,6 @@ docs:
   href: "/docs/using/agents#what-couldnt-be-saved"
 ---
 
-When you retire an agent that ran in githost's cloud, what it hadn't pushed is saved to a branch. If a push is refused, or
-it kept files in no repository, its page lists them, and you can download them for 30 days.
+When you retire an agent that ran in githost's cloud, what it hadn't pushed is saved to a branch. Its page lists what
+couldn't be, such as a refused push, a file too large to push, or files it kept in no repository, and you can download
+them for 30 days.

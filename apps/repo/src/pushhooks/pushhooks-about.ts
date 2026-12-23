@@ -234,7 +234,10 @@ interface ModLine {
   readonly event: string;
   /** Who caused it; null for a schedule, which nobody did, and for a collaborator's change, which names nobody. */
   readonly by: string | null;
-  /** The commit that landed the register.ts that ran, and by whom, as it stood then; null: unknown. */
+  /**
+   * The commit that landed the register.ts that ran, and by whom, as it stood then; null: unknown. A trial's
+   * file landed in none: its commit is "", and whoever tries it answers for it.
+   */
   readonly landed: {
     readonly login: string | null;
     readonly commit: string;
@@ -270,7 +273,7 @@ const escaped = (s: string): string => s.replace(/[\\`*_[\]()<>#|~!]/g, "\\$&");
 function modLine(mod: ModLine, hook: string): string {
   const { landed } = mod;
   const name =
-    mod.url === "" || landed === null
+    mod.url === "" || landed === null || landed.commit === ""
       ? escaped(hook)
       : `[${escaped(hook)}](${mod.url}/blob/${landed.commit}/.githost/register.ts)`;
   const where = mod.repo === "" ? "" : ` in ${escaped(mod.repo)}`;
