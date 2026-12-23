@@ -36,7 +36,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsIn, rowsOf } from "./rows-of.ts";
 import {
   DELIVERY_LINES,
   INBOX_ROUTES,
@@ -5368,6 +5368,210 @@ describe("push: devices, the allowlist, quiet hours", () => {
       "https://push.example.test/loud",
       "https://push.example.test/quiet",
     ]);
+  });
+
+  it("sends an account notice that says so, held through quiet hours, and none once it's settled or read (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const start = now();
+    let n = 0;
+    const notice = (title: string, over: Partial<Inbox.Delivery> = {}) =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "asks" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:" + String(A.agent),
+            title,
+            url: "/agents/mona/scout#asks",
+          },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    const push = "mona/scout is waiting for you";
+    const sent = () => fake.pushes.map((p) => [p.push.title, p.push.body]);
+    // Most go no further than the page.
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    // Settled before the queue runs, and one that says something newer.
+    await notice("It wants to run a command on studio", { push });
+    await notice("It has its answer", { settled: true });
+    await settle(name);
+    await notice("It wants to run a command on studio", { push });
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    await notice("It wants to edit a file on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toEqual(
+      Array.from({ length: MAX_DEVICES }, () => [
+        push,
+        "It wants to edit a file on studio",
+      ]),
+    );
+    expect(fake.pushes[0]?.push.url).toBe("/agents/mona/scout#asks");
+    // Once it has settled, the next one goes too.
+    await notice("It has its answer", { settled: true });
+    await notice("It wants to run a command on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toHaveLength(2 * MAX_DEVICES);
+    // Held for quiet hours, and settled in them.
+    const quiet = await fresh("stranger");
+    const minute = Math.floor((now() % 86_400_000) / 60_000);
+    const hours = { start: (minute + 1435) % 1440, end: (minute + 120) % 1440 };
+    await (
+      await put(quiet, "q", "https://push.example.test/q", {
+        quiet: { ...hours, zone: "UTC" },
+      })
+    ).text();
+    fake.pushes.length = 0;
+    const held = (title: string, over: Partial<Inbox.Delivery>) =>
+      deliver(
+        quiet,
+        delivery(0, {
+          event: "held" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: { type: "AccountNotice", id: "agent:1", title, url: "/x" },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet);
+    await held("It has its answer", { settled: true });
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    // Or its line has said something else in them; what still stands goes when they end.
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet, 22 * 60 * 60_000);
+    fake.pushes.length = 0;
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    await held("mona/scout's disk is filling", {});
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 21 * 60 * 60_000);
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([[push, "It wants to edit a file on studio"]]);
+  });
+
+  it("queues a notice's push within its rows, however many wait (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const used = await runInDurableObject(
+      stubOf(name),
+      async (object: InboxDomain) => {
+        const { context } = object;
+        if (context === undefined) throw new Error("no context");
+        const { sql } = context;
+        const at = now();
+        for (const d of PushSql.listDevices(sql))
+          for (let i = 0; i < 60; i++) {
+            const key = "k" + String(i);
+            const push = {
+              key,
+              title: "t",
+              body: "b",
+              url: "/",
+              threadId: 9,
+              at,
+            };
+            PushSql.queuePush(
+              sql,
+              d.device.deviceId,
+              null,
+              push,
+              at + 9e6,
+              at + 9e7,
+            );
+          }
+        const threadId = ThreadsSql.foldNotice(
+          sql,
+          {
+            key: "account|AccountNotice|agent:1",
+            repo: null,
+            subject: {
+              type: "AccountNotice",
+              id: "agent:1",
+              title: "t",
+              url: "/x",
+            },
+            reason: "account",
+            at,
+            actor: null,
+            relation: null,
+            role: null,
+            retiredMentionId: null,
+            retiredMentionAt: null,
+            watch: null,
+          },
+          true,
+        );
+        expect(threadId).toBeDefined();
+        const message: PushOps.NoticeMessage = {
+          type: "push/notice",
+          key: "account|AccountNotice|agent:1",
+          title: "t",
+          body: "b",
+          url: "/x",
+          at,
+        };
+        return await rowsIn(sql, () =>
+          PushOps.queueNotice({ context }, message),
+        );
+      },
+    );
+    expect(used).toEqual(PushOps.noticePolicy.rows);
+    // The delivery itself only queues that, within what it declares.
+    const came = await rowsOf(stubOf(name), () =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "newer",
+          at: now(),
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:1",
+            title: "t",
+            url: "/x",
+          },
+          reason: "account",
+          state: null,
+          push: "mona/scout is waiting for you",
+        }),
+      ),
+    );
+    const most = declared(INBOX_ROUTES, "POST", "/deliver");
+    expect(came.read).toBeLessThanOrEqual(most.read);
+    expect(came.written).toBeLessThanOrEqual(most.written);
   });
 
   it("keeps a push about what they're looking at until they've looked away, and sends it only if it's still unread (githost#793)", async () => {

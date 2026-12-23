@@ -31,6 +31,7 @@ import * as ChainSql from "../chain/chain-sql.ts";
 import * as GoneOps from "../gone/gone-ops.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
+import * as PushOps from "../push/push-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SendsOps from "../../sends/sends-ops.ts";
 import * as Asks from "../slots/asks.ts";
@@ -487,6 +488,7 @@ function deliverIn(
       watch: null,
     };
     ThreadsSql.foldNotice(sql, folds, d.quiet !== true);
+    PushOps.notice(context, d, folds.key);
     return;
   }
   const write = {
