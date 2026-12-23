@@ -792,21 +792,21 @@ function made(
     context.entity.tenantId
       ? AccessSetOps.madeRole(context, maker)
       : null;
-  const own = role === null ? [] : [{ id: maker, role }];
   AuditActs.following(
     context,
     now,
     "repository-made",
     () => {
+      if (role === null) return;
+      const { ended } = ReachSql.putMadeRepo(
+        context.sql,
+        madeRepo(context, makers, repoId, now),
+        false,
+      );
+      // Revoked or retired since its place was held, it's given nothing, as it would keep nothing (forgetMade).
+      const own = ended ? [] : [{ id: maker, role }];
       // Nobody outside its tree gave it this, so in a required review it counts as before.
       grantWhole(context, repoId, own, now, rootOf(makers));
-      // Ended, it keeps no role that making them gave it (forgetMade).
-      if (role !== null)
-        ReachSql.putMadeRepo(
-          context.sql,
-          madeRepo(context, makers, repoId, now),
-          false,
-        );
     },
     cause === null ? AuditActs.causeBy(by) : { ...cause, by },
   );
@@ -3999,6 +3999,8 @@ function mayCreate(context: Tenant.Context, accountId: number): boolean {
 const MAX_OWN = 20;
 const MAX_MADE_A_DAY = 20;
 const DAY_MS = 24 * 3600_000;
+/** How many that never said they were made one create clears: each adds one at most, so none are left behind. */
+const UNMADE_DROPPED = 10;
 /** Of those an agent may delete, how many a refusal names. */
 const OWN_NAMED = 5;
 
@@ -4030,7 +4032,7 @@ function placeMade(
   const { sql } = context;
   const m = madeRepo(context, [agent.id, ...agent.chain], repoId, now);
   // One whose place ran out before it said it was made never was.
-  ReachSql.dropUnmade(sql, now - UsageOps.RESERVATION_TTL_MS);
+  ReachSql.dropUnmade(sql, now - UsageOps.RESERVATION_TTL_MS, UNMADE_DROPPED);
   if (m.own && m.rootId !== null) {
     const { own, nthAt } = ReachSql.countMade(
       sql,
@@ -4045,7 +4047,7 @@ function placeMade(
         : (heldLogin(context, m.rootId) ?? "The first agent above this one") +
           " and the agents below it";
     if (own >= MAX_OWN) {
-      const names = ReachSql.namesOfOwn(sql, agent.id, OWN_NAMED);
+      const names = ReachSql.namesOfOwn(sql, m.rootId, agent.id, OWN_NAMED);
       refuse(
         422,
         "too_many_repositories",

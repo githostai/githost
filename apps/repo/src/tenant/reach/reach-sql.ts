@@ -3061,12 +3061,19 @@ interface MadeRepo {
   readonly own: boolean;
 }
 
-/** An agent is making `m` (`pending`: its place is held), or has made it. Said again, what's stored since stands. */
-function putMadeRepo(sql: SqlStorage, m: MadeRepo, pending: boolean): void {
-  sql
-    .exec(
+/**
+ * An agent is making `m` (`pending`: its place is held), or has made it. Said again, what's stored since stands.
+ * Whether its maker has been revoked or retired since its place was held.
+ */
+function putMadeRepo(
+  sql: SqlStorage,
+  m: MadeRepo,
+  pending: boolean,
+): { readonly ended: boolean } {
+  const { ended } = sql
+    .exec<{ ended: number }>(
       "INSERT INTO agent_made_repos (agent_id, repo_id, root_id, at, pending, given) VALUES (?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (agent_id, repo_id) DO UPDATE SET pending = min(pending, excluded.pending) RETURNING repo_id",
+        "ON CONFLICT (agent_id, repo_id) DO UPDATE SET pending = min(pending, excluded.pending) RETURNING ended",
       m.agentId,
       m.repoId,
       m.rootId,
@@ -3074,15 +3081,18 @@ function putMadeRepo(sql: SqlStorage, m: MadeRepo, pending: boolean): void {
       pending ? 1 : 0,
       m.own ? 0 : 1,
     )
-    .toArray();
+    .one();
+  return { ended: ended !== 0 };
 }
 
-/** Those whose place was held by `before` and that never said they were made go. */
-function dropUnmade(sql: SqlStorage, before: number): void {
+/** Up to `limit` of those whose place was held by `before` and that never said they were made go, the oldest first. */
+function dropUnmade(sql: SqlStorage, before: number, limit: number): void {
   sql
     .exec(
-      "DELETE FROM agent_made_repos WHERE pending = 1 AND at <= ? RETURNING repo_id",
+      "DELETE FROM agent_made_repos WHERE (agent_id, repo_id) IN " +
+        "(SELECT agent_id, repo_id FROM agent_made_repos WHERE pending = 1 AND at <= ? ORDER BY at LIMIT ?) RETURNING repo_id",
       before,
+      limit,
     )
     .toArray();
 }
@@ -3105,12 +3115,18 @@ function countMade(
     .one();
 }
 
-/** The names of up to `limit` repositories `agentId` may still delete as their maker, the oldest first. */
-function namesOfOwn(sql: SqlStorage, agentId: number, limit: number): string[] {
+/** The names of up to `limit` repositories `agentId`, of `rootId`'s tree, may still delete as their maker, the oldest first. */
+function namesOfOwn(
+  sql: SqlStorage,
+  rootId: number,
+  agentId: number,
+  limit: number,
+): string[] {
   return sql
     .exec<{ name: string }>(
       "SELECT r.name FROM agent_made_repos m JOIN repos r ON r.repo_id = m.repo_id " +
-        "WHERE m.agent_id = ? AND m.given = 0 AND m.ended = 0 AND m.deleted = 0 ORDER BY m.repo_id LIMIT ?",
+        "WHERE m.root_id = ? AND +m.agent_id = ? AND m.given = 0 AND m.ended = 0 AND m.deleted = 0 ORDER BY +m.repo_id LIMIT ?",
+      rootId,
       agentId,
       limit,
     )
@@ -3118,7 +3134,10 @@ function namesOfOwn(sql: SqlStorage, agentId: number, limit: number): string[] {
     .map((r) => r.name);
 }
 
-/** Who made `repoId`, and what it still is to them; undefined when no agent homed here did. */
+/**
+ * Who made `repoId`, and what it still is to them; undefined when no agent homed here did. It's its agent's own
+ * from when its place is held: a template's workflows can ask another repository for its own before it's listed.
+ */
 function selectMade(sql: SqlStorage, repoId: number): Reach.MadeBy | undefined {
   const row = sql
     .exec<{
@@ -3126,8 +3145,9 @@ function selectMade(sql: SqlStorage, repoId: number): Reach.MadeBy | undefined {
       given: number;
       ended: number;
       deleted: number;
+      pending: number;
     }>(
-      "SELECT agent_id AS agentId, given, ended, deleted FROM agent_made_repos WHERE repo_id = ? AND pending = 0 " +
+      "SELECT agent_id AS agentId, given, ended, deleted, pending FROM agent_made_repos WHERE repo_id = ? " +
         "ORDER BY agent_id DESC LIMIT 1",
       repoId,
     )
@@ -3137,7 +3157,11 @@ function selectMade(sql: SqlStorage, repoId: number): Reach.MadeBy | undefined {
     : {
         agentId: row.agentId,
         own: row.given === 0,
-        mayDelete: row.given === 0 && row.ended === 0 && row.deleted === 0,
+        mayDelete:
+          row.given === 0 &&
+          row.ended === 0 &&
+          row.deleted === 0 &&
+          row.pending === 0,
       };
 }
 

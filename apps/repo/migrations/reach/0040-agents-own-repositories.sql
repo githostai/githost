@@ -16,4 +16,8 @@ ALTER TABLE agent_made_repos ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;
 -- 1 once it was deleted, restored since or not: only a person restores one.
 ALTER TABLE agent_made_repos ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
 
+-- Those a tree made in the last day.
 CREATE INDEX agent_made_repos_by_root ON agent_made_repos (root_id, at);
+-- Those still a tree's own, and those that haven't said they were made: few, however many were made and deleted.
+CREATE INDEX agent_made_repos_own ON agent_made_repos (root_id) WHERE given = 0 AND deleted = 0;
+CREATE INDEX agent_made_repos_pending ON agent_made_repos (at) WHERE pending = 1;

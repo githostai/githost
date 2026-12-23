@@ -5,14 +5,18 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
+import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { declared, ownRowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const PERSON = 4401;
@@ -701,6 +705,109 @@ describe("a repository that's an agent's own", () => {
     expect(await remove(back, its.repoId)).toMatchObject({ status: 403 });
   });
 
+  it("is its agent's own from when its place is held, before it's listed: nothing is lent to it, and nobody deletes it", async () => {
+    // What lends its workflows asks this (ci-calls.test.ts), and a template's can call them as soon as they're there.
+    const top = await begin();
+    const row = {
+      repoId: 9_200_000,
+      agentId: top.id,
+      rootId: top.id,
+      at: Date.now(),
+      own: true,
+    };
+    await inTenant((sql) => ReachSql.putMadeRepo(sql, row, true));
+    expect(await made(row.repoId)).toEqual({
+      agentId: top.id,
+      own: true,
+      mayDelete: false,
+    });
+    await inTenant((sql) => ReachSql.putMadeRepo(sql, row, false));
+    expect(await made(row.repoId)).toMatchObject({ mayDelete: true });
+  });
+
+  it("gives its maker nothing when the maker was retired between its place being held and its being listed", async () => {
+    const top = await begin();
+    const { repoId } = await create(person, "own-late");
+    await inTenant((sql) =>
+      ReachSql.putMadeRepo(
+        sql,
+        { repoId, agentId: top.id, rootId: top.id, at: Date.now(), own: true },
+        true,
+      ),
+    );
+    await fromAuth(PERSON, "/replication/deliver", "replication", {
+      stream: { kind: "account", id: top.id },
+      events: [standing(top.id, 4, 1, "ended"), standing(top.id, 5, 2, "live")],
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(PERSON)),
+      (instance: TenantDomain) => {
+        const context = instance.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("not constructed");
+        ReachOps.made(context, repoId, [top.id, PERSON], null, Date.now());
+      },
+    );
+    expect(await made(repoId)).toEqual({
+      agentId: top.id,
+      own: true,
+      mayDelete: false,
+    });
+    expect(await roleOn(repoId, { ...top, grantVersion: 2 })).toBe(404);
+  });
+
+  it("costs the same rows however many its tree, and everybody else, made before", async () => {
+    const top = await begin();
+    const tenant = env.TenantDomain.getByName("t" + String(PERSON));
+    const cost = (name: string, status: number) =>
+      ownRowsOf(tenant, async () => {
+        expect((await create(top, name)).status).toBe(status);
+      });
+    const put = (
+      from: number,
+      n: number,
+      deleted: boolean,
+      rootId: number,
+      at = 1,
+    ) =>
+      inTenant((sql) => {
+        for (let repoId = from; repoId < from + n; repoId++) {
+          ReachSql.putMadeRepo(
+            sql,
+            { repoId, agentId: top.id, rootId, at, own: true },
+            false,
+          );
+          if (deleted) ReachSql.setMadeDeleted(sql, repoId);
+        }
+      });
+    await cost("own-rows-first", 201);
+    const few = await cost("own-rows-few", 201);
+    await put(9_300_000, 600, true, top.id);
+    await put(9_310_000, 600, false, 1);
+    const many = await cost("own-rows-many", 201);
+    await put(9_320_000, 17, false, top.id, Date.now());
+    // And ten places that ran out, for it to clear.
+    await inTenant((sql) => {
+      for (let i = 0; i < 10; i++)
+        ReachSql.putMadeRepo(
+          sql,
+          { repoId: 9_330_000 + i, agentId: 1, rootId: 1, at: 1, own: true },
+          true,
+        );
+    });
+    const refused = await cost("own-rows-refused", 422);
+    console.log(
+      "a create by an agent:",
+      JSON.stringify({ few, many, refused }),
+    );
+    // One more of its own to count, each time.
+    expect(many.read - few.read).toBeLessThanOrEqual(4);
+    expect(many.written).toBe(few.written);
+    // At its costliest, both counts full, within what the route declares.
+    const rows = declared(TENANT_ROUTES, "POST", "/usage/reserve");
+    expect(refused.read).toBeLessThanOrEqual(rows.read);
+    expect(refused.written).toBeLessThanOrEqual(rows.written);
+  });
+
   it("isn't its maker's to delete again once its person restored it", async () => {
     const top = await begin();
     const its = await create(top, "own-restored");
@@ -797,7 +904,8 @@ describe("a repository that's an agent's own", () => {
         .exec("SELECT 1 FROM agent_made_repos WHERE root_id = ?", top.id)
         .toArray(),
     );
-    expect(left).toHaveLength(1);
+    // Ten of the twenty went, and the new one came.
+    expect(left).toHaveLength(11);
   });
 
   it("takes no name an old address still leads from, and isn't told where", async () => {
