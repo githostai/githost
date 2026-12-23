@@ -194,6 +194,27 @@ describe("GET /api/v3/repos/:owner/:repo", () => {
     ).toBe(401);
     expect((await call(w, "GET", "/api/v3/nothing/here")).status).toBe(404);
   });
+
+  it("says when the address is what's wrong, and never of a repository that's hidden", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.person.token;
+    const said = async (path: string) => {
+      const r = await call(w, "GET", path, { auth });
+      return [r.status, field(r.body, "message")];
+    };
+    expect(await said("/api/v3/nothing/here")).toEqual([
+      404,
+      "Not Found: the API has no such address. documentation_url lists those it has",
+    ]);
+    expect(await said("/api/v3/agents/mona/scout")).toEqual([
+      404,
+      "Not Found: the API has no such address. An agent is at /api/v3/users/OWNER/NAME",
+    ]);
+    expect(await said("/api/v3/repos/mona/nothing-here")).toEqual([
+      404,
+      "Not Found",
+    ]);
+  });
 });
 
 describe("GET /api/v3/repositories/:id", () => {

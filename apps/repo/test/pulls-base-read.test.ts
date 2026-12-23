@@ -85,7 +85,7 @@ describe("an approval after the base changed", () => {
       const n = open(access).number;
       const from = PullsSql.selectRow(access.context.sql, n)?.baseRef ?? "";
       rebase(access, n, "next", T0 + 1);
-      const told = `Read it again, then send the same approval again: #${String(n)} merges into next now, not ${from}, so it may change something else. gh pr diff ${String(n)} shows what`;
+      const told = `#${String(n)} merges into next now, not ${from}, so it may change something else. Read its changes as they are now, then send the same approval again`;
       expect(once(access, owner, n, T0 + 2)).toBe(told);
       expect(once(access, owner, n, T0 + 3)).toBe("APPROVED");
       expect(once(access, agent, n, T0 + 4)).toBe(told);
@@ -141,7 +141,7 @@ describe("an approval after the base changed", () => {
       // The old commit was read on either base.
       expect(
         once(access, agent, n, T0 + 5, { event: "APPROVE", commitOid: old }),
-      ).toContain("Read it again");
+      ).toContain("Read its changes as they are now");
     });
   });
 
@@ -164,7 +164,9 @@ describe("an approval after the base changed", () => {
             base,
           ),
         ).state;
-      expect(thrown(() => submit(T0 + 3)).message).toContain("Read it again");
+      expect(thrown(() => submit(T0 + 3)).message).toContain(
+        "Read its changes as they are now",
+      );
       expect(submit(T0 + 4)).toBe("APPROVED");
     });
   });
