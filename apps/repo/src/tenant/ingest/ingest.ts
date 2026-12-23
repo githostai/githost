@@ -213,7 +213,14 @@ interface AccountRunEvent extends StreamEventBase {
 interface AgentStopped {
   readonly cause: string;
   /** The one thing that would put it right: an account (an agent or its owner), or a machine. */
-  readonly about: { readonly kind: "account" | "runner"; readonly id: string };
+  readonly about:
+    | { readonly kind: "account"; readonly id: string }
+    /** `of` is whose the machine is, by account id; null in one said before that was told. */
+    | {
+        readonly kind: "runner";
+        readonly id: string;
+        readonly of: number | null;
+      };
   readonly since: number;
   /** When githost starts it again by itself, when that's known. */
   readonly until: number | null;

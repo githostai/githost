@@ -223,7 +223,7 @@ function withNewKeys(file: string): void {
 
 /**
  * The different errors a serve's requests ended in, a few of them: times, ids and counts aside, many lines say one
- * thing. Not a request's own line, nor what a serve says as it starts, before its engine is up.
+ * thing. Not a request's own line.
  */
 function errorsIn(label: string, most = ERRORS_SHOWN): string[] {
   const file = join(work, `serve-${label}.log`);
@@ -232,7 +232,7 @@ function errorsIn(label: string, most = ERRORS_SHOWN): string[] {
   for (const line of readFileSync(file, "utf8").split("\n"))
     if (
       /error|exception/i.test(line) &&
-      !/^\{"front"|Network connection lost|^(?:packs|search): /.test(line)
+      !/^\{"front"|^(?:packs|search): /.test(line)
     ) {
       const kind = line.replace(/\d+|[0-9a-f]{16,}/g, "#").slice(0, 200);
       if (!seen.has(kind)) seen.set(kind, line.slice(0, 600));

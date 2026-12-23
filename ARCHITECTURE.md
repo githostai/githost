@@ -108,7 +108,7 @@ Either way the bytes go from the engine Worker through `repo` and `git` to the c
 ## A CI run
 
 1. An event that can start a workflow adds a dispatch to the repository's object.
-2. Its queue asks the owner's Tenant whether there are CI minutes left, reads the workflow files at that commit, and asks `engine` which of them start and with which jobs. Planning is a Rust crate compiled to WebAssembly, with no Container. The runs and their jobs are then rows in the repository's object.
+2. Its queue asks the owner's Tenant whether there are CI minutes left and the month's limit on machines isn't reached, reads the workflow files at that commit, and asks `engine` which of them start and with which jobs. Planning is a Rust crate compiled to WebAssembly, with no Container. The runs and their jobs are then rows in the repository's object.
 3. The object decides what goes next: which jobs have what they need, who holds a concurrency group, what's cancelled. It asks the Tenant for a place for each job that's ready, since an account runs only so many at once, and hands each job that gets one to `engine`.
 4. `engine` starts a Container for that job alone. It holds the job's own files, the secrets that job names and its `GITHUB_TOKEN`, so the job can be root in there. It's destroyed when the job is over, and never used again.
 5. The job reports back through `api`. The engine Worker adds the credential to each of its calls as they leave the Container: good for a minute, for that job only, and refused once the job is over. Logs, caches and artifacts go to R2.
@@ -182,6 +182,6 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 | `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
 | `tests/system/` | Tests that use the whole system at once                                                                                             |
 
-Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [apps in their machines](docs/contributing/ports.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [apps in their machines](docs/contributing/ports.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [deploying githost.ai](docs/contributing/deploying.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.

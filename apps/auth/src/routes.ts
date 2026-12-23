@@ -1301,7 +1301,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose no this is, or `no-access`; a yes adds `setupUnasked`, whether its setup runs without asking them: the repository is theirs or an organization's they're a member of, and no fork. 404 to anyone but the person.",
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose no this is, or `no-access`; a yes adds `setupUnasked`, whether its setup runs without asking them: the repository is theirs or an organization's they're a member of, what it's a fork of too, and it isn't still an agent's own. 404 to anyone but the person.",
     rows: { read: 10, written: 0 },
   },
   {

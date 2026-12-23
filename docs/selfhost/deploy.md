@@ -271,6 +271,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 | `--keep-live`                  | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
 | `--keep-images`                | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
 | `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,runner`. They have to be in the account's registry already.                                                               |
+| `--keep-disks`                 | Leaves [deleted codespaces' disks](#deleted-codespaces-disks) where they are this time. The next deploy without it removes them.                                                                             |
 | `--new-signing-keys`           | Replaces the keys the Workers sign with ([below](#replacing-the-signing-keys)).                                                                                                                              |
 | `--acceptance`                 | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
 | `--remove`                     | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
@@ -287,16 +288,16 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 
 The deploy checks none of this for you:
 
-- **Read every migration** between the live version and the new one. `/api/v3/meta` on the instance says which commit it
-  runs, as `githost_version`:
+- **See what it would change,** from a checkout of the commit you're about to deploy. This prints the commits since the one
+  the instance runs, each new migration, the routes that came and went, and whether answers githost keeps may be out of date after. It fails if a migration's number means something
+  else on the instance, since every object that recorded the old one would then refuse to start:
 
   ```sh
-  git log -p <githost_version>..HEAD -- ':(glob)**/migrations/**'
+  node scripts/selfhost/compare.ts githost.example.com
   ```
 
-  A new table or column is safe. One that drops or rebuilds a table needs a second look, since
-  [nothing goes back by itself](#sign-in-checked).
-
+- **Read every migration it lists.** A new table or column is safe. One that drops or rebuilds a table needs a second look,
+  since [nothing goes back by itself](#sign-in-checked).
 - **Run one deploy at a time.** Two at once can leave the Workers on different versions.
 - **If the instance is already misbehaving, check that a push works first.** Otherwise the deploy gets the blame for an
   outage of Cloudflare's.
@@ -354,8 +355,15 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 - **A push to a new repository,** in the first five minutes and again once the objects have moved. Pushes have failed
   while the front page, clones and sign-in all worked.
 - **The site,** signed out and signed in, and a `git clone`.
-- **The logs,** for errors and refused messages, now and again later: a quiet log says little until someone has used the
-  part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
+- **The logs,** right after, half an hour on and a few hours on, since a quiet log says little until someone has used the
+  part that changed. This says, for each Worker, which version serves, when an earlier one last answered, and its errors
+  since the time you noted:
+
+  ```sh
+  node scripts/selfhost/after.ts --host githost.example.com --prefix <prefix> --since 2026-12-23T16:08:00Z
+  ```
+
+  The logs leave out each request's headers, which hold tokens and cookies. Keep it that way
   (`invocationLogs: false` in `config/worker-config.ts`).
 
 **Pages that are open keep the version they were loaded with** until they're loaded again. So that they go on working, each
@@ -563,10 +571,10 @@ the edge isn't charged. Anonymous API calls are 60 a minute rather than GitHub's
 
 ### Web crawlers
 
-`/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
+`/robots.txt` asks crawlers for much what GitHub's does. They may read a public repository's front page, its
 files on the default branch, issues, pull requests, releases and wiki. They're asked to skip the pages
 that link on almost without end: the same file under another branch, tag or commit, history, blame,
-comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
+what a commit or pull request changed, comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
 
 Following it is up to the crawler. The limits above hold for those that don't. Cloudflare can also turn
 crawlers away before they reach githost, or add to `robots.txt`, from the zone's

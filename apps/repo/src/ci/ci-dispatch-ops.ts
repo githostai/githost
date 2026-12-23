@@ -42,7 +42,7 @@ import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
 import * as CiSql from "./ci-sql.ts";
 import { writesHere } from "./ci-stop-ops.ts";
-import { overLimitWords } from "../repo/over-limit.ts";
+import { atLimit } from "../repo/over-limit.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
 import * as WebhooksEvents from "../webhooks/webhooks-events.ts";
 import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
@@ -710,7 +710,15 @@ async function planOne(
     CiDispatchSql.markEnded(sql, d, "refused", admitted.message);
     return true;
   }
-  const author = admitted.ok ? forkAuthorOf(sql, d) : null;
+  /**
+   * At a limit for the month: why this run may not start. Judged before it takes its concurrency group, so it
+   * never stops one that's going. One whose every job runs on somebody's own computer starts.
+   */
+  const stops = (r: Plan.Run) =>
+    admitted.ok || (r.jobs.length > 0 && r.jobs.every((j) => j.own === true))
+      ? undefined
+      : atLimit(admitted);
+  const author = forkAuthorOf(sql, d);
   const forkWaits = author !== null && !(await writesHere(access, author));
   const asks = judgedBy(context, d.body);
   const found = await readWorkflows<Dispatch.Workflows>(context, d.body, {
@@ -749,7 +757,7 @@ async function planOne(
   const own = await ownFiles(
     context,
     asks,
-    admitted.ok && asked.length > 0 ? files : [],
+    asked.length > 0 ? files : [],
     changed,
   );
   let runs: readonly Plan.Run[];
@@ -807,19 +815,22 @@ async function planOne(
     ];
   }
   // What its runs call in other repositories. One that isn't to start, or waits for approval, reads nothing.
-  const elsewhere =
-    admitted.ok && !forkWaits
-      ? await CiCalledOps.read(
-          context,
-          names.repo,
-          runs.flatMap((r) => (r.error === undefined ? (r.calls ?? []) : [])),
-          d.body.rerun?.jobs === undefined
-            ? []
-            : (CiRunsSql.selectRun(sql, repoId, d.body.rerun.runId)?.called ??
-                []),
-          d.tries,
-        )
-      : new Map<string, CiCalledOps.Read>();
+  const elsewhere = !forkWaits
+    ? await CiCalledOps.read(
+        context,
+        names.repo,
+        runs.flatMap((r) =>
+          r.error === undefined && stops(r) === undefined
+            ? (r.calls ?? [])
+            : [],
+        ),
+        d.body.rerun?.jobs === undefined
+          ? []
+          : (CiRunsSql.selectRun(sql, repoId, d.body.rerun.runId)?.called ??
+              []),
+        d.tries,
+      )
+    : new Map<string, CiCalledOps.Read>();
   if (
     !fromFork(d.body) &&
     [...elsewhere.values()].some(
@@ -832,8 +843,7 @@ async function planOne(
   const held = isTarget(d.body) ? CiTargetOps.heldWhy(context) : null;
   if (held !== null) runs = runs.map((r) => ({ ...r, error: r.error ?? held }));
   const approvers =
-    admitted.ok &&
-    runs.length > 0 &&
+    runs.some((r) => stops(r) === undefined) &&
     d.actorId !== null &&
     d.body.rerun === undefined &&
     forkWaits
@@ -859,30 +869,23 @@ async function planOne(
     // What the steps before this one registered isn't registered again.
     const done = CiDispatchSql.registeredPaths(sql, d);
     const rest = runs.filter((r) => !done.has(r.path));
-    if (!admitted.ok) {
-      const why = overLimitWords(admitted);
-      countItems(rest.length * FAILED_RUN_ITEMS);
-      for (const r of rest) {
+    let made = done.size > 0;
+    let jobs = 0;
+    let refused: string | undefined;
+    for (const r of rest) {
+      const why = stops(r);
+      if (why !== undefined) {
+        countItems(FAILED_RUN_ITEMS);
         const run = insertQueued(
           context,
           d,
           { path: r.path, name: CiJobsOps.clip(r.name) },
           at,
         );
-        if (run !== undefined)
-          CiJobsOps.failRun(
-            access,
-            run.runId,
-            { title: "Not started: CI minutes used up", why },
-            at,
-          );
+        if (run !== undefined) CiJobsOps.failRun(access, run.runId, why, at);
+        refused = why.why;
+        continue;
       }
-      CiDispatchSql.markEnded(sql, d, "refused", why);
-      return true;
-    }
-    let made = done.size > 0;
-    let jobs = 0;
-    for (const r of rest) {
       const starts = r.error === undefined && r.jobs.length <= STEP_JOBS;
       const its = !starts || forkWaits ? 1 : Math.max(r.jobs.length, 1);
       // Only this keeps it pending: what registers nothing (a disabled workflow) is passed over.
@@ -907,6 +910,8 @@ async function planOne(
       countItems(starts ? RUN_ITEMS + its : FAILED_RUN_ITEMS);
     }
     if (made) CiDispatchSql.markSent(sql, d, at);
+    else if (refused !== undefined)
+      CiDispatchSql.markEnded(sql, d, "refused", refused);
     else CiDispatchSql.markEnded(sql, d, "cancelled", NOTHING_STARTS);
     return true;
   });

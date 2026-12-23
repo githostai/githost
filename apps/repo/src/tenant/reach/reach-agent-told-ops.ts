@@ -10,7 +10,8 @@
 //   someone above it: its person, or an agent between them. From anyone else, and whenever it's lowered or
 //   taken, the line waits for its next turn (`send`): otherwise adding somebody's agent to a repository would
 //   wake it and spend its budget.
-// - Its person hears it too when somebody else did it: they may have asked that administrator, and one press
+// - Its person hears it too when somebody else did it, and not one of their own agents, which asks
+//   nothing of them (githost#890): they may have asked that administrator, and one press
 //   on the line sets the agent going, so spending is still their choice.
 //
 // Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
@@ -562,7 +563,9 @@ function deliveriesOf(
       },
     },
   ];
-  if (person !== undefined && m.by !== person && agent !== undefined)
+  // Among their own agents, nothing asks anything of them: the audit log has it (githost#890).
+  const amongTheirs = fromAbove || giver?.ownerId === person;
+  if (person !== undefined && !amongTheirs && agent !== undefined)
     out.push({
       to: person,
       delivery: common(sentence(byLogin, agent, where, m)),

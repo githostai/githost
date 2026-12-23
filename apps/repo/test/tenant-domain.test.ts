@@ -2949,6 +2949,120 @@ describe("usage notices", () => {
     ).toEqual([]);
   });
 
+  it("holds workflows to the month's machine limit: what a job cost counts, and at the limit no run or job starts while what runs keeps its place (#919)", async () => {
+    const tenant = env.TenantDomain.getByName(t());
+    const period = new Date().toISOString().slice(0, 7);
+    const route = declared(TENANT_ROUTES, "POST", "/usage/ci/charge");
+    const job = (n: number) => ({
+      chargeKey: "ci:1:job:" + String(n),
+      period,
+      seconds: 3600,
+      workflow: {
+        repoId: REPOS.personRepo,
+        path: ".github/workflows/push.yml",
+        name: "Push",
+        size: "standard-4",
+        ms: 3_600_000,
+      },
+    });
+    const tell = (n: number) =>
+      ok(t(), "POST", "/usage/ci/charge", repoSvc("usage"), job(n));
+    for (const n of [1, 2]) {
+      const spent = await rowsOf(tenant, () => tell(n));
+      expect(spent.read).toBeLessThanOrEqual(route.read);
+      expect(spent.written).toBeLessThanOrEqual(route.written);
+    }
+    // Told again, it's charged once.
+    await tell(2);
+    const most: unknown = await ok(
+      t(),
+      "GET",
+      "/usage/machines/most",
+      as("person"),
+    );
+    const used = Number(Reflect.get(Object(most) as object, "usedMicros"));
+    expect(most).toMatchObject({
+      running: 0,
+      most: [
+        {
+          repoId: REPOS.personRepo,
+          repo: expect.any(String) as string,
+          path: ".github/workflows/push.yml",
+          name: "Push",
+          jobs: 2,
+          ms: 7_200_000,
+          micros: used,
+        },
+      ],
+    });
+    expect(used).toBeGreaterThan(0);
+    const admit = async () => {
+      const res = await call(t(), "POST", "/usage/ci/admit", repoSvc("admit"), {
+        repoId: REPOS.personRepo,
+      });
+      return [res.status, await res.json()];
+    };
+    const ask = (holds: string[], wants: string[]) =>
+      ok(t(), "POST", "/places", repoSvc("places"), {
+        kind: "job",
+        holder: String(REPOS.personRepo),
+        holds,
+        wants,
+      });
+    expect((await admit())[0]).toBe(200);
+    expect(await ask([], ["1"])).toMatchObject({ granted: ["1"] });
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: used,
+    });
+    expect(await noticesQueued()).toMatchObject([
+      {
+        metric: "machine",
+        level: 100,
+        agents: [{ workflow: ".github/workflows/push.yml" }],
+      },
+    ]);
+    expect(await admit()).toMatchObject([403, { type: "over-limit" }]);
+    expect(await noticesQueued()).toHaveLength(1);
+    // Where nothing told its people of the limit as it stands, the first run refused does.
+    await runInDurableObject(tenant, (_i: unknown, s: DurableObjectState) =>
+      s.storage.sql.exec("UPDATE machine_months SET noticed = 1"),
+    );
+    const admitRows = declared(TENANT_ROUTES, "POST", "/usage/ci/admit");
+    const refusing = await rowsOf(tenant, admit);
+    expect(refusing.read).toBeLessThanOrEqual(admitRows.read);
+    expect(refusing.written).toBeLessThanOrEqual(admitRows.written);
+    expect(await noticesQueued()).toHaveLength(2);
+    // At $0, set on purpose, nothing is said until a run is refused, and then once.
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: 0,
+    });
+    const zero = async () =>
+      (await noticesQueued()).filter(
+        (n) => Reflect.get(Object(n) as object, "included") === 0,
+      );
+    const before = (await zero()).filter(
+      (n) => Reflect.get(Object(n) as object, "level") === 100,
+    );
+    expect(before).toEqual([]);
+    await admit();
+    await admit();
+    expect(
+      (await zero()).filter(
+        (n) => Reflect.get(Object(n) as object, "level") === 100,
+      ),
+    ).toHaveLength(1);
+    const refused = await ask(["1"], ["2"]);
+    expect(refused).toMatchObject({
+      granted: [],
+      taken: 1,
+      refused: { limit: { code: "machine_time_limit" } },
+    });
+    await ok(t(), "PUT", "/usage/machines/own", as("person"), {
+      limitMicros: null,
+    });
+    expect(await ask(["1"], ["2"])).toMatchObject({ granted: ["2"] });
+  });
+
   it("lists who used the most this month to the person, within its rows however many used some", async () => {
     const tenant = env.TenantDomain.getByName(t());
     const route = declared(TENANT_ROUTES, "GET", "/usage/machines/most");
@@ -2968,6 +3082,13 @@ describe("usage notices", () => {
             period,
             "space-" + String(i),
             i + 1,
+          );
+          sql.exec(
+            "INSERT OR REPLACE INTO machine_workflows (period, repo_id, path, name, jobs, ms, micros) VALUES (?, ?, ?, 'w', 1, 1, ?)",
+            period,
+            REPOS.personRepo,
+            String(i) + ".yml",
+            i + 1_000,
           );
         }
         for (let i = 0; i < 20; i++) {
@@ -3326,7 +3447,7 @@ describe("agents' grants", () => {
             held: ReachSql.selectStanding(state.storage.sql, A.agent),
             made: state.storage.sql
               .exec<{ id: number }>(
-                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ?",
+                "SELECT repo_id AS id FROM agent_made_repos WHERE agent_id = ? AND ended = 0",
                 A.agent,
               )
               .toArray()
@@ -4756,7 +4877,7 @@ describe("lists", () => {
       a.groups.flatMap((g) => g.people.map((p) => p.accountId));
     const main = "&ref=refs/heads/main";
     const all = await asked("");
-    expect(all.writers).toBeNull();
+    expect(all.writers).toBeUndefined();
     expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
     // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
     const there = await asked(main);
@@ -4772,7 +4893,7 @@ describe("lists", () => {
       elsewhere: 0,
     });
     // Asked for a name, it wasn't everyone, so nothing is counted.
-    expect((await asked(main + "&find=lead")).writers).toBeNull();
+    expect((await asked(main + "&find=lead")).writers).toBeUndefined();
     // Nor does looking for helper alone hide lead's limit, which still holds it.
     expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
     expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
@@ -7773,6 +7894,84 @@ describe("a writer bringing their own agent (githost#648)", () => {
     ).toEqual([
       { role: "write", refs: null, paths: null, broughtBy: A.member },
     ]);
+  });
+
+  it("taken off by its own person, comes back when they bring it; past an administrator, never (#898)", async () => {
+    await known(BROUGHT);
+    const ask = async (role: Reach.Role, checkFor = BROUGHT) =>
+      (
+        await call(
+          org(),
+          "POST",
+          "/reach/named",
+          {
+            kind: "service",
+            iss: "auth",
+            purpose: "named",
+            for: null,
+            on: "member",
+          },
+          {
+            repos: [REPOS.orgRepo],
+            role,
+            agentId: null,
+            making: false,
+            checkFor,
+          },
+        )
+      ).json();
+    const refused = (why: string) => ({
+      refused: [{ repoId: REPOS.orgRepo, why }],
+    });
+    await put("member", BROUGHT, "write").then(said);
+    // Twice, as a retry or a second tab would: it's still theirs to bring back.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    expect(await row(BROUGHT)).toEqual([]);
+    expect(await ask("read")).toEqual({ refused: [] });
+    expect(await said(await put("member", BROUGHT, "read"))).toEqual([
+      200,
+      "ok",
+    ]);
+    expect(await row(BROUGHT)).toEqual([
+      { role: "read", refs: null, broughtBy: A.member },
+    ]);
+    // Nothing of the removal is left: an administrator's list of who's kept out doesn't name it.
+    expect(
+      await ok(
+        org(),
+        "GET",
+        "/reach/repos/" + String(REPOS.orgRepo) + "/shut-out",
+        as("person"),
+      ),
+    ).toEqual({ accountIds: [], next: null });
+    // Taken off by its person, then by an administrator too: the administrator's stands.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT), as("person"));
+    expect(await said(await put("member", BROUGHT, "read"))).toEqual([
+      403,
+      "agent-removed",
+    ]);
+    expect(await ask("read")).toEqual(refused("removed"));
+    // Its person taking it off again changes nothing about that.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
+    expect(await ask("read")).toEqual(refused("removed"));
+    // A role an administrator set isn't traded for a wider one by taking it off and bringing it.
+    await known(BROUGHT + 1);
+    await put("member", BROUGHT + 1, "write").then(said);
+    await ok(org(), "PUT", at(BROUGHT + 1), as("person"), {
+      role: "read",
+      refs: null,
+      paths: null,
+    });
+    expect(await ask("write", BROUGHT + 1)).toEqual(refused("admin-set"));
+    await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
+    await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
+    expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
+      403,
+      "agent-removed",
+    ]);
+    expect(await row(BROUGHT + 1)).toEqual([]);
   });
 
   it("once an administrator gives it a role, it counts as itself, and once one takes it off, only an administrator brings it back", async () => {
@@ -12953,7 +13152,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const at = Date.now() - 60_000;
     const answer = async (tenant: string): Promise<Waiting.Waiting> =>
       (await ok(tenant, "GET", "/waiting", agent)) as Waiting.Waiting;
-    const nothing = { waiting: [], lapsed: null, elsewhere: [] };
+    const nothing = { waiting: [], questions: [], lapsed: null, elsewhere: [] };
     expect(await answer(home)).toEqual(nothing);
     expect(await answer(org)).toEqual(nothing);
 
@@ -13150,6 +13349,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
   });
@@ -13432,6 +13632,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // One it asked in stands for its kind over a later report to someone else, until it's answered.
@@ -13447,6 +13648,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).waiting).toMatchObject([
       { asks: true, until: null, person: true },
     ]);
+    // It's named by itself too, so the agent can take it back when it's answered where githost doesn't hear.
+    expect((await answer()).questions).toEqual([
+      { account: A.person, repoId: null, thing: null, at: hours(0.35) },
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);
@@ -13455,6 +13660,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // Its time run out in the last hour with no answer, it's said, until there is one.
@@ -13462,6 +13668,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: { on: "mention", account: A.person, at: hours(24.5) },
+      questions: [],
       elsewhere: [],
     });
     await tell(wrote("person", 14, [], hours(0.1)));
@@ -13502,6 +13709,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
 
@@ -13525,7 +13733,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 56, written: 0 });
+    expect({ read, written }).toEqual({ read: 58, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

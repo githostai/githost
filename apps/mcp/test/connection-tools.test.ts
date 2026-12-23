@@ -43,6 +43,7 @@ describe("what a person's connection can call", () => {
         "begin_session",
         "come_back",
         "compare",
+        "delete_repository",
         "end_session",
         "goal_done",
         "keep_timers",

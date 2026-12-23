@@ -49,6 +49,7 @@ import type { PathGate } from "../repo/path-gate.ts";
 import { REQUEST_GRANT_MS } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import { identityOutside, outsiderOf } from "../issues/outside.ts";
 import { computeNow } from "./merge-compute.ts";
 import type { HookChanges } from "@githost/engine/contract";
 import type * as PushHooks from "../pushhooks/pushhooks.ts";
@@ -87,7 +88,7 @@ interface Prepared {
   readonly head: Repo.Oid;
   readonly tip: Repo.Oid | null;
   readonly title: string;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly number: number;
   /** The head is a fork's: the merge borrows its packs and its pack carries the head's objects. */
   readonly fork: boolean;
@@ -128,6 +129,25 @@ function refused(
 const fullRef = (ref: string): string =>
   ref.startsWith("refs/") ? ref : "refs/heads/" + ref;
 
+const authorOf = (issue: IssuesSql.IssueRow): Repo.Author =>
+  outsiderOf(issue.authorOutside) ?? {
+    accountId: issue.authorId,
+    ownerId: issue.authorOwnerId,
+  };
+
+/** Who a squash is by: whoever opened the pull request. Undefined for an account the directory can't name. */
+function identityOfAuthor(
+  author: Repo.Author,
+  logins: ReadonlyMap<Repo.AccountId, string>,
+  host: string,
+): ReturnType<typeof identityOf> | undefined {
+  if (author.outside !== undefined) return identityOutside(author);
+  const login = logins.get(author.accountId);
+  return login === undefined
+    ? undefined
+    : identityOf(login, author.accountId, host);
+}
+
 /** The pull, the method and the head, and the gate as it stands: rows only. */
 function prepare(
   access: Repo.ContextAccess,
@@ -159,7 +179,7 @@ function prepare(
     head: pull.headOid,
     tip: RefsSql.select(sql, fullRef(pull.baseRef))?.oid ?? null,
     title: issue.title,
-    author: { accountId: issue.authorId, ownerId: issue.authorOwnerId },
+    author: authorOf(issue),
     number,
     fork: pull.headRepoId !== entity.repoId,
   };
@@ -476,12 +496,14 @@ async function engineMerge(
 ): Promise<Made | Merge.Refused> {
   const { context } = access;
   const merger = as.acting.actor.accountId;
-  const author = pre.author.accountId;
-  const logins = await context.ports.directory.logins([merger, author]);
+  const logins = await context.ports.directory.logins([
+    merger,
+    ...(pre.author.outside === undefined ? [pre.author.accountId] : []),
+  ]);
   const host = noreplyHost(context.env.PUBLIC_ORIGIN);
   const mergerLogin = logins.get(merger) ?? "githost";
   const committer = identityOf(mergerLogin, merger, host);
-  const authorLogin = logins.get(author);
+  const author = identityOfAuthor(pre.author, logins, host);
   const baseRef = fullRef(pre.baseRef);
   const headRef = "refs/heads/" + context.entity.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
@@ -505,9 +527,7 @@ async function engineMerge(
       dryRun: false,
       message: messageOf(req, number, pre.title, pre.baseRef, mergerLogin),
       ...committer,
-      ...(authorLogin === undefined
-        ? {}
-        : { author: identityOf(authorLogin, author, host) }),
+      ...(author === undefined ? {} : { author }),
       // The host's clock (the ref log's and events'), not the engine machine's.
       now: Math.floor(Date.now() / 1000),
       ...squashSessions(context.sql, number, req.method),
@@ -753,7 +773,7 @@ function apply(
           pull: number,
         });
     }
-    const merged: Pulls.Merged = {
+    const merged: PullsSql.MergedHere = {
       at: now,
       by: as.acting.actor,
       oid: made.oid,
@@ -848,12 +868,18 @@ async function queueGroup(
     ReceivesOps.sweepReceives(context.sql, now);
   });
   const by = ask.enqueuer.accountId;
-  const logins = await context.ports.directory.logins([by]);
-  const committer = identityOf(
-    logins.get(by) ?? "githost",
+  const issue = IssuesSql.selectRow(context.sql, ask.number);
+  const opener = issue === undefined ? undefined : authorOf(issue);
+  const logins = await context.ports.directory.logins([
     by,
-    noreplyHost(context.env.PUBLIC_ORIGIN),
-  );
+    ...(opener === undefined || opener.outside !== undefined
+      ? []
+      : [opener.accountId]),
+  ]);
+  const host = noreplyHost(context.env.PUBLIC_ORIGIN);
+  const committer = identityOf(logins.get(by) ?? "githost", by, host);
+  const author =
+    opener === undefined ? undefined : identityOfAuthor(opener, logins, host);
   const baseRef = fullRef(ask.base);
   const headRef = "refs/heads/" + repo.defaultBranch;
   const headTip = RefsSql.select(context.sql, headRef)?.oid;
@@ -873,6 +899,7 @@ async function queueGroup(
       dryRun: false,
       message: ask.message,
       ...committer,
+      ...(author === undefined ? {} : { author }),
       now: Math.floor(Date.now() / 1000),
       ...squashSessions(context.sql, ask.number, ask.method),
       hooks: {

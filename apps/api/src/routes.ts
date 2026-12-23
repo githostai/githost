@@ -815,7 +815,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first, each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
+      "The person's agents that can't go on without somebody or wait for them, in every organization they have some in: how many are stuck, ask, wait until a time or haven't been heard from, and the first 20, stuck first (or with ?need= and ?why=, the first 20 of those alone), each with why, since when and the agent that would have acted if it could. What each owner's Tenant last told the person's own (1), then the names (1): rest homeNeeds (≤2). An agent is 403.",
   },
   {
     aspect: "rest",
@@ -4883,7 +4883,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The copy of a GitHub repository's issues made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed}), or null. Directory repoByName (1), the Repo (1).",
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -4892,7 +4892,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
+      "Copy a GitHub repository's issues and pull requests here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
   },
   {
     aspect: "rest",

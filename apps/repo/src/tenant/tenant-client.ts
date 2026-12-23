@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Older } from "@githost/lib/older";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -348,6 +349,22 @@ async function tenantStanding(
   return (
     await callTenant(access, ref, "GET", "/reach/standings/" + seg(accountId))
   ).json<Reach.StandingAnswer>();
+}
+
+/** `GET /reach/repos/:repoId/made` (repo `authorize`): the owner's agent that made it, or null. */
+async function tenantMadeBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<Reach.MadeAnswer> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/repos/" + seg(repoId) + "/made",
+    )
+  ).json<Reach.MadeAnswer>();
 }
 
 const keyQuery = (q: Reach.KeyQuery | Reach.AccountKeyQuery): string =>
@@ -1746,14 +1763,24 @@ async function tenantWaitsForKey(
   await callTenant(access, ref, "PUT", "/waiting/key", body);
 }
 
+/** `POST /waiting/closed`: the person asked closes it, without answering. */
+async function closeQuestions(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Waiting.Closed,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/waiting/closed", body);
+}
+
 /** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Waiting.Waiting> {
-  return (
+  const answer = await (
     await callTenant(access, ref, "GET", "/waiting")
-  ).json<Waiting.Waiting>();
+  ).json<Older<Waiting.Waiting, "questions">>();
+  return { ...answer, questions: answer.questions ?? [] };
 }
 
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */
@@ -2212,11 +2239,15 @@ async function tenantSpent(
   return spent;
 }
 
-/** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
+/**
+ * `GET /agents/home?at=&month=&since=`: what `spend` answers, what was spent on each day between `month`'s bounds, and
+ * what a merge got done since `since`, in one call.
+ */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  month: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
   const home = await (
@@ -2224,11 +2255,21 @@ async function tenantHome(
       access,
       ref,
       "GET",
-      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+      "/agents/home?at=" +
+        bounds.join(",") +
+        "&month=" +
+        month.join(",") +
+        "&since=" +
+        String(since),
     )
-  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
-  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
+  ).json<Older<Listing.Home, "month" | "machines">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  // used is said as nothing.
+  return {
+    ...home,
+    month: home.month ?? [],
+    machines: home.machines ?? { period: "", usedMicros: 0 },
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2389,14 +2430,38 @@ async function tenantViewSources(
   ).json<Views.SourcesAnswer>();
 }
 
+type OlderStanding = Omit<
+  Needs.Answer["standings"][number],
+  "agents" | "groups"
+> & {
+  readonly agents: readonly Older<
+    Needs.Agent,
+    "working" | "startedBy" | "on" | "message"
+  >[];
+  readonly groups: readonly Older<Needs.Group, "runner">[];
+};
+
 /** `GET /views/needs` (a principal), at their own Tenant: how their agents stand, wherever they are. */
 async function tenantViewNeeds(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
 ): Promise<Needs.Answer> {
-  return (
+  const { standings } = await (
     await callTenant(access, ref, "GET", "/views/needs")
-  ).json<Needs.Answer>();
+  ).json<{ readonly standings: readonly OlderStanding[] }>();
+  return {
+    standings: standings.map((s) => ({
+      ...s,
+      agents: s.agents.map((a) => ({
+        ...a,
+        working: a.working ?? null,
+        startedBy: a.startedBy ?? null,
+        on: a.on ?? null,
+        message: a.message ?? null,
+      })),
+      groups: s.groups.map((g) => ({ ...g, runner: g.runner ?? null })),
+    })),
+  };
 }
 
 /** `PUT /views/sources/:sourceId` (a principal). */
@@ -3056,6 +3121,7 @@ export {
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,
   tenantStanding as agentStanding,
+  tenantMadeBy as madeBy,
   tenantAgentKeyUses as agentKeyUses,
   tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
@@ -3100,6 +3166,7 @@ export {
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
   waitingOfAgent as waiting,
+  closeQuestions,
   tenantWaitsForKey as waitsForKey,
   tenantReposByName as reposByName,
   shownTenantRepos as shownRepos,

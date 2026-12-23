@@ -6,7 +6,7 @@
 // one transaction; nothing here awaits.
 import * as MentionsOps from "../mentions/mentions-ops.ts";
 import type * as Queue from "@githost/lib/queue";
-import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
+import { PRIORITY_BACKGROUND, PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbound from "@githost/lib/inbound";
 import { goalMessageId } from "@githost/lib/inbound";
@@ -20,7 +20,12 @@ import {
 } from "../../tenant/tenant-parse.ts";
 import { agentPage } from "../../provenance/session.ts";
 import type * as Ctx from "../inbox-context.ts";
-import { isSubjectType } from "../inbox-json.ts";
+import {
+  isSubjectType,
+  parseText,
+  repoRefOf,
+  subjectOf,
+} from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as GoneOps from "../gone/gone-ops.ts";
@@ -29,6 +34,7 @@ import * as MutesSql from "../mutes/mutes-sql.ts";
 import * as PushOps from "../push/push-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as SendsOps from "../../sends/sends-ops.ts";
+import * as Asks from "../slots/asks.ts";
 import * as SlotsOps from "../slots/slots-ops.ts";
 import * as SlotsSql from "../slots/slots-sql.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
@@ -101,6 +107,58 @@ async function tellAsker(
     at: message.at,
     shownAt: message.shownAt,
     answers: message.answers,
+  });
+}
+
+/**
+ * This person pressed Done where agents had asked them something: the questions are closed without an answer, on every
+ * page, and each agent hears so (githost#886).
+ */
+interface ClosedMessage {
+  readonly type: "threads/closed";
+  readonly tenantId: number;
+  readonly repoId: number;
+  readonly number: number;
+}
+
+const closedPolicy: Queue.TypePolicy = {
+  kind: "must-not-be-lost",
+  ifStuck: "waiting",
+  why:
+    "Lost, an agent waits for an answer its person has said they won't give, and Home goes on asking them. Queued so " +
+    "that Done never waits on, or fails for, the repository's Tenant. A call that fails throws, and the drain tries it again.",
+  cost: 1,
+  rows: { read: 1, written: 1 },
+};
+
+/**
+ * Done on `key`, in its write: what agents asked there is closed. The slot holds the newest question alone, which may
+ * be a person's, so the Tenant says whose there are; one already answered has nothing to close.
+ */
+function closeAsked(context: Ctx.Context, key: string): void {
+  const row = SlotsSql.select(context.sql, key);
+  if (row === undefined) return;
+  const now = SlotsSql.heldOf(row.now);
+  if (Asks.awaited(now) === undefined) return;
+  const number = subjectOf(parseText(row.subject))?.number;
+  const repo = repoRefOf(parseText(row.repo ?? "null"));
+  if (number === undefined || repo === undefined) return;
+  const { tenantId, repoId } = repo;
+  QueueSql.enqueue<ClosedMessage>(
+    context.sql,
+    { type: "threads/closed", tenantId, repoId, number },
+    { priority: PRIORITY_FOREGROUND },
+  );
+}
+
+/** threads/closed: one call, to the Tenant that keeps the questions. */
+async function tellClosed(
+  { context: { entity, ports } }: Queue.ReceiveAccess<Ctx.Context>,
+  { tenantId, repoId, number }: ClosedMessage,
+): Promise<void> {
+  await ports.tenant.closeQuestions(tenantId, entity.accountId, {
+    asker: null,
+    on: { repoId, number },
   });
 }
 
@@ -770,7 +828,13 @@ function readKeys(
   });
 }
 
-export type { AnsweredMessage, Reachable, ReadMessage, StartMessage };
+export type {
+  AnsweredMessage,
+  ClosedMessage,
+  Reachable,
+  ReadMessage,
+  StartMessage,
+};
 export {
   sentAs,
   answered,
@@ -779,6 +843,9 @@ export {
   judgedOf,
   answeredPolicy,
   tellAsker,
+  closeAsked,
+  closedPolicy,
+  tellClosed,
   askStart,
   startPolicy,
   MAX_TEXT,

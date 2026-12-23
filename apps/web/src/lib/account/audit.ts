@@ -108,7 +108,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
   import: "issue imported from a file",
-  "github-import": "issues copied from GitHub",
+  "github-import": "issues and pull requests copied from GitHub",
   webhook: "webhook",
   visibility: "visibility",
   owner: "owner",
@@ -913,7 +913,9 @@ function sentenceOf(
     case "shut-out":
       return made
         ? `${by} shut ${who} out of ${r.on}`
-        : `${by} let ${who} back into ${r.on}`;
+        : !gone
+          ? `${by} shut ${who} out of ${r.on}, whose own side had taken it off already`
+          : `${by} let ${who} back into ${r.on}`;
     case "github-import": {
       const from = after?.["from"];
       return `${by} copied issues to ${r.on} from ${typeof from === "string" ? from + " on GitHub" : "GitHub"}`;

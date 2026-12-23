@@ -2,6 +2,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as MachineTime from "../machine-time/machine-time.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Spent from "../spent/spent.ts";
 import type * as Status from "../status/status.ts";
@@ -131,10 +132,14 @@ interface ListingSpending {
 /** GET /agents/home's answer: what the agents spent, and what a merge got done since, in one call. */
 interface ListingHome {
   readonly spend: ListingSpending;
+  /** What they spent on each of the days `?month=` bounds, today's last: a usual day comes from more than a week. */
+  readonly month: readonly number[];
   /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
   /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
   readonly toTry: Outcomes.ToTry;
+  /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */
+  readonly machines: Pick<MachineTime.State, "period" | "usedMicros">;
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */

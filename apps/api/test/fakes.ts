@@ -3009,6 +3009,10 @@ async function fakeTenant(
                 since: 1_700_000_100_000,
                 until: 1_700_000_200_000,
                 lead: null,
+                working: null,
+                startedBy: null,
+                on: null,
+                message: null,
               },
             ],
             groups: [
@@ -3021,6 +3025,7 @@ async function fakeTenant(
                 lastUntil: 1_700_000_200_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,
@@ -3035,6 +3040,10 @@ async function fakeTenant(
                 since: 1_700_000_000_000,
                 until: null,
                 lead: null,
+                working: null,
+                startedBy: null,
+                on: null,
+                message: null,
               },
             ],
             // One of the four that wait is past its time, and isn't among those named.
@@ -3048,6 +3057,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: AGENT.id,
                 lead: AGENT.id,
+                runner: null,
               },
               {
                 need: "waits",
@@ -3058,6 +3068,7 @@ async function fakeTenant(
                 lastUntil: 4_000_000_000_000,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "asks",
@@ -3068,6 +3079,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
               {
                 need: "unheard",
@@ -3078,6 +3090,7 @@ async function fakeTenant(
                 lastUntil: null,
                 about: null,
                 lead: null,
+                runner: null,
               },
             ],
             more: false,
@@ -3183,6 +3196,7 @@ const REPO_VIEW: Repo.View = {
     archivedAt: null,
     wikiOf: null,
     wikiId: null,
+    madeBy: null,
     settings: {
       hasIssues: true,
       isTemplate: false,
@@ -3298,6 +3312,15 @@ const MACHINES_MOST: MachineTime.Most = {
     { agentId: AGENT.id, micros: 9_000_000 },
     { codespace: "harbor-3-x7", micros: 3_000_000 },
     { agentId: AGENT.id + 999, micros: 340_000 },
+    {
+      repoId: 7,
+      repo: "harbor",
+      path: ".github/workflows/push.yml",
+      name: "Push",
+      jobs: 3,
+      ms: 5_400_000,
+      micros: 100_000,
+    },
   ],
   more: false,
 };

@@ -1005,7 +1005,11 @@ function aboutOf(
       if (session.metered) return account(ownerId ?? accountId);
       if (session.remoteControl)
         return account(loginPersonOf(context) ?? ownerId ?? accountId);
-      return { kind: "runner", id: session.runner };
+      return {
+        kind: "runner",
+        id: session.runner,
+        of: session.runnerOwnerId,
+      };
     // One person's sign-in, whichever of their agents it stopped.
     case "sign-in-refused":
       return account(loginPersonOf(context) ?? ownerId ?? accountId);
@@ -1017,7 +1021,11 @@ function aboutOf(
       // A container is its agent's alone.
       return session.metered
         ? account(accountId)
-        : { kind: "runner", id: session.runner };
+        : {
+            kind: "runner",
+            id: session.runner,
+            of: session.runnerOwnerId,
+          };
     case "no-machine":
     case "machine-minutes":
     case "machine-limit":

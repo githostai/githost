@@ -93,9 +93,18 @@ import {
   leftByRevoked,
   leftElsewhere,
   leftWorkOf,
+  savedOn,
   type LeftWork,
 } from "./left-work";
-import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
+import { askedThere } from "./asked-there";
+import {
+  restAsLeft,
+  restIds,
+  restPlaces,
+  restRepos,
+  restShown,
+  type RestShown,
+} from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -1308,7 +1317,7 @@ async function profileOf(
         ]
       : [],
   );
-  const [{ who, personRevoked }, repo, answers] = await Promise.all([
+  const [{ who, personRevoked }, repo, answers, there] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
@@ -1320,6 +1329,11 @@ async function profileOf(
       ...pullEntries.map((e) => e.repoId),
     ]),
     readAnswers(s, agent.id, toAsk(askedIt)),
+    // Whether the reader has answered what it asked them (1, only where it asked in a comment). Without it, the
+    // page says so once the agent has read the answer.
+    askedThere(s, restPlaces(goalView?.rest ?? null, s.viewerId)).catch(
+      () => [],
+    ),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   const rows = eventRows(kept, who, repo);
@@ -1346,9 +1360,7 @@ async function profileOf(
     (newestOne?.state === "stopping" && newestOne.place === "codespace")
       ? newestOne
       : undefined;
-  const keptRefs = (ended?.kept ?? []).flatMap((k) =>
-    k.result === null && k.ref !== null ? [{ repo: k.repo, ref: k.ref }] : [],
-  );
+  const keptRefs = savedOn(ended?.kept ?? null);
   const named = <T extends { readonly repoId: number }>(xs: readonly T[]) =>
     xs.flatMap((x) => {
       const name = repo(x.repoId);
@@ -1530,10 +1542,14 @@ async function profileOf(
             work: lastEnded === undefined ? null : leftWorkOf(lastEnded),
           },
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
-    resting: restShown(goalView?.rest ?? null, loginOf, (id) => {
-      const name = repo(id);
-      return name !== undefined && reads(name) ? name : undefined;
-    }),
+    resting: restShown(
+      restAsLeft(goalView?.rest ?? null, there, s.viewerId),
+      loginOf,
+      (id) => {
+        const name = repo(id);
+        return name !== undefined && reads(name) ? name : undefined;
+      },
+    ),
     machineHeld: list?.held ?? null,
     timer: list?.timer ?? null,
     tasks: list?.tasks ?? null,

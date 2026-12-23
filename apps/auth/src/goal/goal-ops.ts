@@ -620,9 +620,7 @@ function claim(
       context,
       goal,
       now,
-      agent.login +
-        " says its goal is done: " +
-        goal.sentence +
+      Inbound.goalSaidDone(agent.login, goal.sentence) +
         (body.evidence.length === 0
           ? "\n\nIt named no evidence."
           : "\n\nWhat it says shows it:\n" +
@@ -1080,6 +1078,27 @@ function enqueueNews(
   );
 }
 
+/**
+ * The agent is retired while it says its goal is done: nobody can call that goal any more, so what whoever set it
+ * was told of it is read (githost#730). What it wrote on the goal's issue is still theirs to read. In the
+ * transaction that retires it.
+ */
+function retired(context: Account.Context, now: number): void {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  if (goal?.state !== "says_done" || isAgentId(goal.setBy)) return;
+  QueueSql.enqueue<GoalActor.GoalAnswered>(
+    context.sql,
+    {
+      type: "goal/answered",
+      to: goal.setBy,
+      issue: null,
+      at: now,
+      notYet: true,
+    },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
 /** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once. */
 async function tellMessage(
   context: Account.Context,
@@ -1208,6 +1227,7 @@ function tryAgain(
 }
 
 export {
+  retired,
   enqueueMessage,
   lookAgain,
   call,

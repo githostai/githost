@@ -16,6 +16,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
 import { MAX_ASKED, objectName } from "./inbox.ts";
@@ -281,6 +282,8 @@ async function readyInbox(
     readonly times?: boolean | undefined;
     /** Only these kinds (Home leaves out what it says went wrong). */
     readonly kinds?: readonly Inbox.AskKind[] | undefined;
+    /** Only what somebody waits on them for, every one up to `limit` (Home's one list). */
+    readonly waiting?: true | undefined;
   } = {},
 ): Promise<Inbox.ReadyAnswer> {
   const p = new URLSearchParams();
@@ -288,11 +291,44 @@ async function readyInbox(
   if (q.since !== undefined) p.set("since", String(q.since));
   if (q.times === true) p.set("times", "1");
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
+  if (q.waiting === true) p.set("waiting", "1");
   const query = p.size === 0 ? "" : "?" + p.toString();
-  return (
+  const answer = await (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<Inbox.ReadyAnswer>();
+  ).json<OlderReady>();
+  return {
+    ...answer,
+    groups: answer.groups.map((g) => ({
+      ...g,
+      asks: g.asks.map((a) => ({ ...a, mentions: a.mentions.map(whole) })),
+    })),
+  };
 }
+
+type OlderMention = Older<Inbox.ReadyMention, "wrote">;
+type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
+  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
+    readonly asks: readonly (Omit<
+      Inbox.ReadyGroup["asks"][number],
+      "mentions"
+    > & {
+      readonly mentions: readonly OlderMention[];
+    })[];
+  })[];
+};
+type OlderAsked = Omit<Older<Inbox.AskedAnswer, "messages">, "asked"> & {
+  readonly asked: readonly (Omit<
+    Older<Inbox.AskedThere, "over">,
+    "mentions"
+  > & {
+    readonly mentions: readonly OlderMention[];
+  })[];
+};
+
+const whole = (m: OlderMention): Inbox.ReadyMention => ({
+  ...m,
+  wrote: m.wrote ?? null,
+});
 
 /**
  * `GET /asked` (the owner): what was written on these issues and pull requests that @mentions someone, read or
@@ -302,16 +338,28 @@ async function askedInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   on: readonly Inbox.AskedOn[],
+  messages: readonly string[] = [],
 ): Promise<Inbox.AskedAnswer> {
   const p = new URLSearchParams({
+    ...(messages.length === 0
+      ? {}
+      : { messages: messages.slice(0, MAX_ASKED).join(",") }),
     on: on
       .slice(0, MAX_ASKED)
       .map((o) => `${String(o.repoId)}.${o.type}.${String(o.number)}`)
       .join(","),
   });
-  return (
+  const answer = await (
     await callInbox(access, ref, "GET", "/asked?" + p.toString())
-  ).json<Inbox.AskedAnswer>();
+  ).json<OlderAsked>();
+  return {
+    messages: answer.messages ?? [],
+    asked: answer.asked.map((a) => ({
+      ...a,
+      over: a.over ?? null,
+      mentions: a.mentions.map(whole),
+    })),
+  };
 }
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */

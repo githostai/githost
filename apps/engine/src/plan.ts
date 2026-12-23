@@ -98,6 +98,8 @@ interface PlanJob {
   readonly strategy: JsonObject;
   /** It stands for a matrix that waits for an earlier job's outputs, or for a call. */
   readonly late: boolean;
+  /** Its file says it runs on somebody's own computer (`runs-on: self-hosted`), with nothing to work out first. */
+  readonly own?: boolean | undefined;
   /** Absent for one of the run's own file's. */
   readonly call?: PlanCall | undefined;
 }

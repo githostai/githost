@@ -12,6 +12,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as MachineTimeOps from "../machine-time/machine-time-ops.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as Spent from "../spent/spent.ts";
 import * as SpentOps from "../spent/spent-ops.ts";
@@ -240,20 +241,27 @@ function spend(
 }
 
 /**
- * GET /agents/home: what its agents spent, and what a merge got done since `since` (outcomes-ops.ts), at the two
- * reads' rows together. For the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
+ * GET /agents/home: what its agents spent, what they all spent on each day of the month (spent-ops.ts), what its cloud
+ * machines cost this month, and what a merge got done since `since` (outcomes-ops.ts), at the reads' rows together. For
+ * the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
+  month: readonly number[] | null,
   since: number,
   now: number,
 ): Listing.Home {
   StatusOps.requireAll(access);
+  const { env, sql } = access.context;
+  const rates = MachineTimeOps.ratesOf(env.MACHINE_RATES);
+  const { period, usedMicros } = MachineTimeOps.state(sql, rates, now);
   return {
     spend: spend(access, bounds, now),
+    month: month === null ? [] : SpentOps.teamDays(access.context.sql, month),
     done: OutcomesOps.done(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
+    machines: { period, usedMicros },
   };
 }
 
