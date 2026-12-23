@@ -2142,11 +2142,12 @@ async function startSession(
     !Machine.onMachine(live.runner) &&
     goneAsleep(live) === undefined &&
     beganUnderAnother(context, live);
-  // Its model isn't there, and this start names another: woken, it would ask for the same one again.
+  // Its model isn't there, and this start names another: woken, or up as it is (githost#915), it would ask for the
+  // same one again.
   const anotherModel =
     live !== undefined &&
-    Session.stoppedAsleep(live) &&
-    live.stopCause === "no-model" &&
+    ((Session.stoppedAsleep(live) && live.stopCause === "no-model") ||
+      live.failedTurn?.cause === "no-model") &&
     !Machine.onMachine(live.runner) &&
     typeof body.model === "string";
   // An agent's start is refused, as whoever asked is at work and can say so. So is a site administrator's, who starts
@@ -2173,7 +2174,7 @@ async function startSession(
         limit,
         asked: true,
         first: first?.id,
-        asleep: taken || anotherModel,
+        asleep: (taken || anotherModel) && live.state === "asleep",
         waits: asked,
       },
       null,

@@ -247,7 +247,9 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
               : s.asleepWhy.next === "fund" ? "It starts again once it's funded."
               : "A comment, a message or an assignment starts it again."}</span>)}
           {/* Up, and Claude refused its last turn (githost#915). */}
-          {s.refused !== null && <span>{s.refused.why.charAt(0).toUpperCase() + s.refused.why.slice(1)}. {state === "unheard"
+          {s.refused !== null && <span>{s.refused.why.charAt(0).toUpperCase() + s.refused.why.slice(1)}. {s.refused.cause === "no-model"
+            ? <>{short} is still there, and goes on once it's started on another model.{canAct && <> <a href={sessionsPath(name, { start: "1" })}>Choose one</a></>}</>
+            : state === "unheard"
             ? <>Nothing has taken its messages either, so it has to be started again: it goes on with the same conversation.{canAct && <> <a href={agentPath(name)}>Restart it from its page</a></>}</>
             : `${short} is still there. A comment or a message has it try again.`}</span>}
           {latest !== undefined && <span>{asleep ? "Last" : "Latest"}, it {latest.verb} <a href={latest.href}>{latest.what}</a> <Time at={latest.at} />{latest.said !== undefined && <>: <q>{latest.said}</q></>}</span>}

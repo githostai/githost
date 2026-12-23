@@ -86,10 +86,11 @@ export interface AgentState {
    */
   readonly windowEnded?: true;
   /**
-   * Claude refused its last turn and its session is still up (githost#915): a press of Wake, or a message, begins
-   * another. `deaf`: nothing is taking its messages, so only starting it again does.
+   * Claude refused its last turn and its session is still up (githost#915), and what has it go on: `wake`, a press of
+   * Wake or a message, which begins another turn there; `restart`, where nothing takes its messages; `model`, a start
+   * on another model, since the one it has isn't there.
    */
-  readonly refused?: { readonly deaf: boolean };
+  readonly refused?: "wake" | "restart" | "model";
 }
 
 /**
@@ -506,7 +507,12 @@ export function agentState(f: AgentStateFacts): AgentState {
         why: sentence(refused.why),
         session: compact.session,
         next: refused.next,
-        refused: { deaf: compact.state === "unheard" },
+        refused:
+          refused.cause === "no-model"
+            ? "model"
+            : compact.state === "unheard"
+              ? "restart"
+              : "wake",
       };
     // Between turns with something it started still going (a background task, a wake it set): not resting,
     // since it goes on by itself when that finishes (githost#470).

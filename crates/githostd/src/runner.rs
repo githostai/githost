@@ -6591,6 +6591,10 @@ impl Runner {
         if failed.as_ref() == was {
             return;
         }
+        // Whoever is at the computer is likely looking here.
+        if let Some(f) = &failed {
+            self.tell_person(&format!("{}: {}", s.agent.login, f.why));
+        }
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.failed_turn = failed;
@@ -15046,6 +15050,8 @@ mod tests {
             until: None,
             at,
         };
+        let (tell, heard) = std::sync::mpsc::channel();
+        h.r.told.lock().unwrap().push(tell);
         h.r.note_failed(&h.session(), None);
         assert_eq!(said(), json!(null));
         h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(5_000))));
@@ -15063,6 +15069,11 @@ mod tests {
         assert!(first["at"].as_i64().unwrap() > 1_700_000_000_000);
         h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
         assert_eq!(said(), first);
+        // Whoever is at the computer reads each once, in githost's own words.
+        let lines: Vec<String> = heard.try_iter().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains(": its last turn failed: "), "{lines:?}");
+        assert!(!lines.concat().contains("customer"), "{lines:?}");
         // What passes is said as the session sleeps for it, and an asleep one says why itself.
         h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
         assert_eq!(said(), json!(null));

@@ -5935,6 +5935,20 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ renews: id });
   });
+
+  it("whose model isn't there, does so while its session is still up too (githost#915)", async () => {
+    await world();
+    const id = await started();
+    const failedTurn = {
+      cause: "no-model" as const,
+      why: "its last turn failed: The model it runs on wasn't found.",
+      at: Date.now() - 1_000,
+    };
+    await move(moveOf(id, 1, "running", { failedTurn }));
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ renews: id });
+  });
 });
 
 describe("a sign-in Claude turned away", () => {

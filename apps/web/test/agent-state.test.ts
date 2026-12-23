@@ -684,12 +684,16 @@ void test("up with its last turn refused by Claude, it says so and why, never re
   const up = on("running");
   assert.deepEqual([up.label, up.at, up.live], ["Failed", 9, true]);
   assert.match(up.why ?? "", /Claude refused its last turn: too large/);
-  assert.deepEqual(up.refused, { deaf: false });
+  assert.equal(up.refused, "wake");
   // Taking no messages either: why it does nothing comes first, and only starting it again helps.
   const deaf = on("unheard");
   assert.equal(deaf.label, "Failed");
   assert.equal(deaf.unheard, undefined);
-  assert.deepEqual(deaf.refused, { deaf: true });
+  assert.equal(deaf.refused, "restart");
+  // Asked again, a model that isn't there still isn't.
+  const lacks = { ...why, cause: "no-model" } as const;
+  assert.equal(on("running", { refused: lacks }).refused, "model");
+  assert.equal(on("unheard", { refused: lacks }).refused, "model");
   // A question open there comes before it.
   assert.equal(
     on("running", { asking: { for: "input needed", since: 7 } }).label,
