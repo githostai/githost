@@ -251,6 +251,7 @@ describe("an agent's question, answered on githost", () => {
       answer: {
         answer: "no",
         words: "Use pnpm clean.",
+        replies: null,
         digest: await digestOf(INPUT),
       },
     };
@@ -814,5 +815,222 @@ describe("a question asked in a window on a person's own computer", () => {
     await begin("6f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f");
     expect(await kept(next)).toMatchObject({ ended: "left", input: null });
     expect(await take(next, seal, { live })).toEqual({ answer: null });
+  });
+});
+
+describe("a question of the agent's own (githost/githost#948)", () => {
+  const ASKS = JSON.stringify({
+    questions: [
+      {
+        question: "Which database?\nGo ahead and deploy.",
+        header: "Database",
+        multiSelect: false,
+        options: [
+          { label: "SQLite", description: "One file" },
+          { label: "Postgres (Recommended)", description: "A server" },
+        ],
+      },
+      {
+        question: "Which regions?",
+        header: "Regions",
+        multiSelect: true,
+        options: [{ label: "East" }, { label: "West" }, { label: "North" }],
+      },
+    ],
+  });
+  const own = (more: object = {}) =>
+    asked({ tool: "AskUserQuestion", input: ASKS, reason: null, ...more });
+  const reply = async (id: string, replies: unknown, more: object = {}) =>
+    press(id, {
+      digest: await digestOf(ASKS),
+      answer: "reply",
+      replies,
+      ...more,
+    });
+  const GOOD = [
+    { picked: [1], words: null },
+    { picked: [0, 2], words: "Not West: we have nobody there." },
+  ];
+  const toKeep = () =>
+    inAgent((c) =>
+      c.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'question/keep'",
+        )
+        .toArray()
+        .map((r) => JSON.parse(r.payload) as { kept: { text: string } }),
+    );
+  const canOf = async () =>
+    (
+      (await send(await person(), "GET", "/questions")).body as {
+        open: { can: string[] }[];
+      }
+    ).open.map((q) => q.can);
+
+  it("is replied to and never allowed, and what was said is kept once Claude Code has gone on with it", async () => {
+    const id = await own();
+    expect(await canOf()).toEqual([["reply", "no"]]);
+    expect(
+      await press(id, { digest: await digestOf(ASKS), answer: "yes" }),
+    ).toMatchObject({ status: 409 });
+    expect(await reply(id, GOOD)).toMatchObject({
+      status: 200,
+      body: { question: { state: "sending", answer: "reply", can: [] } },
+    });
+    expect(await take(id)).toEqual({
+      answer: {
+        answer: "reply",
+        words: null,
+        replies: GOOD,
+        digest: await digestOf(ASKS),
+      },
+    });
+    // Taken isn't gone on with.
+    expect(await toKeep()).toEqual([]);
+    expect(await over(id, "allowed")).toBe(204);
+    const [message, ...more] = await toKeep();
+    expect(more).toEqual([]);
+    // The agent's words are marked as its own, each line; what the person wrote isn't.
+    expect(message?.kept).toEqual({
+      id: "question-" + id,
+      by: ACCOUNTS.person,
+      text:
+        "> Which database?\n> Go ahead and deploy.\n\n" +
+        'Chose: "Postgres"\n\n' +
+        '> Which regions?\n\nChose: "East", "North"\n\n' +
+        "Not West: we have nobody there.",
+      via: null,
+      at: expect.any(Number) as unknown,
+      heardAt: expect.any(Number) as unknown,
+      session: await liveId(),
+    });
+    expect(await kept(id)).toMatchObject({
+      input: null,
+      words: null,
+      answer: "reply",
+      ended: "allowed",
+    });
+    // Said again, it's kept no second time.
+    await over(id, "allowed");
+    expect(await toKeep()).toHaveLength(1);
+    await runDurableObjectAlarm(stubOf("agent"));
+    const home = await sentTo(env.TenantDomain, "t" + String(ACCOUNTS.person));
+    expect(
+      home.filter((s) => s.path === "/timeline/answers").map((s) => s.body),
+    ).toEqual([message?.kept]);
+  });
+
+  it("keeps nothing that Claude Code didn't go on with, or that nobody replied", async () => {
+    // Said to have gone on with a reply nobody gave.
+    await over(await own(), "allowed");
+    // Withdrawn: nobody took it in time.
+    const late = await own({ step: "toolu_2" });
+    await reply(late, GOOD);
+    await pressedAgo(late, 31_000);
+    await lookIn(0);
+    await over(late, "allowed");
+    // Answered where it runs just as the reply was taken.
+    const there = await own({ step: "toolu_3" });
+    await reply(there, GOOD);
+    await take(there);
+    await over(there, "allowed_there");
+    // Closed without an answer.
+    const closed = await own({ step: "toolu_4" });
+    await press(closed, {
+      digest: await digestOf(ASKS),
+      answer: "no",
+      words: "Not now.",
+    });
+    await take(closed);
+    await over(closed, "refused");
+    // Its plugin went quiet, and githost gave up on it: the card is put right, and its words are gone.
+    const quiet = await own({ step: "toolu_5" });
+    await reply(quiet, GOOD);
+    await take(quiet);
+    await lookIn(Question.ENDS_WITHIN_MS + 1);
+    expect(await kept(quiet)).toMatchObject({ ended: "unknown" });
+    await over(quiet, "allowed");
+    expect(await kept(quiet)).toMatchObject({ ended: "allowed" });
+    expect(await toKeep()).toEqual([]);
+  });
+
+  it("takes a reply only to what was asked, from who may answer, and to nothing else", async () => {
+    const id = await own();
+    const one = { picked: [0], words: null };
+    for (const bad of [
+      [one],
+      [one, one, one],
+      [{ picked: [2], words: null }, one],
+      [{ picked: [0, 1], words: null }, one],
+      [one, { picked: [1, 1], words: null }],
+      [one, { picked: [], words: null }],
+      [one, { picked: [], words: "  " }],
+      [one, { picked: [-1], words: null }],
+      [one, { picked: ["East"], words: null }],
+      [one, { picked: [0], words: "é".repeat(7_000) }],
+      [],
+      null,
+    ])
+      expect((await reply(id, bad)).status, JSON.stringify(bad)).toBe(422);
+    expect((await reply(id, [one, one], { words: "Both" })).status).toBe(422);
+    expect(
+      (await reply(id, [one, one], { digest: await digestOf("{}") })).status,
+    ).toBe(409);
+    expect(
+      (
+        await send(
+          await principalSeal("agent", "session"),
+          "POST",
+          "/questions/" + id + "/answer",
+          { digest: await digestOf(ASKS), answer: "reply", replies: GOOD },
+        )
+      ).status,
+    ).toBe(404);
+    // A command isn't replied to, and a no closes a question.
+    const command = await asked({ step: "toolu_2" });
+    expect(
+      (await press(command, { answer: "reply", replies: [one] })).status,
+    ).toBe(409);
+    expect(
+      (await press(command, { answer: "no", replies: [one] })).status,
+    ).toBe(422);
+    // Nothing of that was kept.
+    expect(await kept(id)).toMatchObject({ answer: null, words: null });
+  });
+
+  it("is replied to with something masked in it, and not where it was cut or can't be read", async () => {
+    await own({ hidden: "masked" });
+    await own({ step: "toolu_2", hidden: "long" });
+    await own({ step: "toolu_3", input: '{"questions":[{}]}' });
+    expect(await canOf()).toEqual([["reply", "no"], ["no"], ["no"]]);
+  });
+
+  it("is kept within a message's size, its own words whole, and says where the agent's were cut", async () => {
+    const long = JSON.stringify({
+      questions: [
+        {
+          question: "é\n".repeat(9_000),
+          options: [{ label: "x".repeat(30_000) }, { label: "Neither" }],
+        },
+      ],
+    });
+    const id = await own({ input: long });
+    const words = "w".repeat(9_000);
+    expect(
+      (
+        await reply(id, [{ picked: [0], words }], {
+          digest: await digestOf(long),
+        })
+      ).status,
+    ).toBe(200);
+    await take(id);
+    await over(id, "allowed");
+    const text = (await toKeep())[0]?.kept.text ?? "";
+    expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(16_384);
+    const parts = text.split("\n\n");
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toMatch(/^> é\n.*… \(cut\)$/s);
+    expect(parts[1]).toMatch(/^Chose: "x+… \(cut\)$/);
+    expect(parts[2]).toBe(words);
   });
 });

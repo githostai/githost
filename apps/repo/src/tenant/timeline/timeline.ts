@@ -250,9 +250,28 @@ interface TimelinePage {
   readonly made: readonly Status.Val[];
 }
 
+/**
+ * `POST /timeline/answers`: what a person answered on githost to a question of the agent's own, which its Claude Code
+ * went on with (githost/githost#948). Kept as their message to the agent, heard already.
+ */
+interface TimelineAnswered {
+  /** The question's, so that it's kept once. */
+  readonly id: string;
+  /** The person who answered. */
+  readonly by: number;
+  readonly text: string;
+  /** The program they answered through, by its token's name; null for none. */
+  readonly via: string | null;
+  readonly at: number;
+  readonly heardAt: number;
+  /** The session that asked. */
+  readonly session: string;
+}
+
 export type {
   TimelineAccountKind as AccountKind,
   TimelineAct as Act,
+  TimelineAnswered as Answered,
   TimelineEvent as Event,
   TimelineHeard as Heard,
   TimelineHeardAt as HeardAt,

@@ -27,7 +27,14 @@ const KEPT = 100;
  */
 const HIDDEN = ["masked", "long", "off"] as const;
 type QuestionHidden = (typeof HIDDEN)[number];
-type QuestionAnswer = "yes" | "no";
+/** `reply`: what the person says to a question of the agent's own (githost/githost#948). It allows nothing. */
+type QuestionAnswer = "yes" | "no" | "reply";
+
+/** What they said to one of the questions asked together: the choices picked, by place, their own words, or both. */
+interface QuestionReply {
+  readonly picked: readonly number[];
+  readonly words: string | null;
+}
 
 /**
  * How a question ended. The plugin's word: `allowed` or `refused` by an answer from githost, `allowed_there` or
@@ -86,6 +93,8 @@ interface QuestionTaken {
   readonly answer: {
     readonly answer: QuestionAnswer;
     readonly words: string | null;
+    /** With a `reply`: one for each question, in the order they were asked. */
+    readonly replies: readonly QuestionReply[] | null;
     /** What was answered, for the plugin to compare with what it holds before a yes. */
     readonly digest: string;
   } | null;
@@ -103,6 +112,8 @@ interface QuestionAnswerBody {
   readonly answer: QuestionAnswer;
   /** What to tell the agent, with a no. */
   readonly words: string | null;
+  /** With a `reply`, and only then: one for each question, in the order they were asked. */
+  readonly replies: readonly QuestionReply[] | null;
 }
 
 /**
@@ -125,6 +136,7 @@ interface QuestionVal {
   readonly helper: string | null;
   readonly askedAt: number;
   readonly answer: QuestionAnswer | null;
+  /** What was said with a no; the replies as JSON, with a `reply`. */
   readonly words: string | null;
   readonly answeredBy: number | null;
   readonly through: QuestionThrough | null;
@@ -188,7 +200,9 @@ function stateOf(
  * What a question may be answered here, asked by the write and shown to the page, so that REST or a connected app
  * can't allow what the page wouldn't. Nothing for a tool besides a command, an edit or a new file: the plugin hears
  * those start at once, and any other only as it finishes, so a no given here after a yes in the terminal would be
- * called a refusal while the step runs. No yes to what holds a part back, or isn't what that tool is given.
+ * called a refusal while the step runs. No yes to what holds a part back, or isn't what that tool is given. The
+ * agent's own question is replied to and never allowed, with a part masked too, since a reply runs nothing; but not
+ * one that was cut.
  */
 function answersTo(
   q: Pick<
@@ -210,8 +224,9 @@ function answersTo(
     (state !== "open" && state !== "missed")
   )
     return [];
-  return q.hidden === null && mayAllow(q.tool, q.input)
-    ? ["yes", "no"]
+  if (q.hidden === null && mayAllow(q.tool, q.input)) return ["yes", "no"];
+  return q.hidden !== "long" && askedTool(q.tool, q.input).asks.length > 0
+    ? ["reply", "no"]
     : ["no"];
 }
 
@@ -227,6 +242,7 @@ export type {
   QuestionOpenBody as OpenBody,
   QuestionOpened as Opened,
   QuestionOverBody as OverBody,
+  QuestionReply as Reply,
   QuestionSaid as Said,
   QuestionState as State,
   QuestionTaken as Taken,

@@ -1489,6 +1489,15 @@ async function tenantRecordMessages(
   ).json<Timeline.RecordAnswer>();
 }
 
+/** `POST /timeline/answers` (auth `answer-kept`), at the agent's home: what a person answered to a question of its own. */
+async function keepTenantAnswer(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Timeline.Answered,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/timeline/answers", body);
+}
+
 /** An agent's timeline read, or one account's agents' together (`creatorId`). */
 type TenantTimelineAsk = Omit<Timeline.Query, "of" | "what"> & {
   /** Acts only of these `what`s; absent or empty for every act. */
@@ -3214,6 +3223,7 @@ export {
   tenantAgentWrites as agentWrites,
   tenantStopLeft as stopLeft,
   tenantRecordMessages as recordMessages,
+  keepTenantAnswer as keepAnswer,
   tenantAgentTimeline as agentTimeline,
   tenantAgentActivity as agentActivity,
   sayTenantStatus as sayStatus,

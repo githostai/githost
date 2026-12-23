@@ -2489,6 +2489,14 @@ class TenantDomain extends DurableObject<Env> {
           TimelineOps.parseRecord(await readObject(request)),
         ),
       );
+    if (key === "POST /timeline/answers") {
+      TimelineOps.keepAnswer(
+        access.context,
+        TenantAuth.claimedAgentId(access),
+        TimelineOps.parseAnswered(await readObject(request)),
+      );
+      return noContent();
+    }
     const id = (name: string): number | null =>
       url.searchParams.has(name) ? requiredIntParam(url, name) : null;
     const agentId = id("accountId");
