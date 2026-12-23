@@ -17229,6 +17229,11 @@ jobs:
         `${home}/settings/access: ${ha.status}`,
       );
       inBudget(`${home}/settings/access`, ha);
+      expect(
+        ha.html.includes("Owns it, and can do everything here") &&
+          !ha.html.includes('aria-label="Remove ada"'),
+        `${home}/settings/access: its owner can't be given less`,
+      );
       const hf = await b.post(`${home}/settings/fields/new`, {
         name: "Sprint",
         type: "ITERATION",

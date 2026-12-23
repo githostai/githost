@@ -174,6 +174,13 @@ async function picture(p: Tab, name: string): Promise<void> {
   console.log(`PICTURE ${name} ${png.toString("base64")}`);
 }
 
+/** Its terminal: a page of an agent's machine opens one when it's pressed, and joins one that's there. */
+const opened = async (p: Tab): Promise<void> => {
+  const press = p.getByRole("button", { name: "Open a terminal" });
+  await press.or(p.locator(".mc-xterm .xterm-rows")).first().waitFor();
+  if (await press.isVisible()) await press.click();
+};
+
 let failed = false;
 /** What a failed step leaves: the page as it was. */
 let onFail: ((what: string) => Promise<void>) | undefined;
@@ -337,6 +344,7 @@ try {
         await p.goto(`${BASE}${codespacePath(agent)}`);
         await p.locator(".ws-tree .mc-row").first().waitFor();
         if (phone) await side(/^Terminal/).click();
+        await opened(p);
         await p.locator(".mc-xterm .xterm-rows").waitFor();
         // Connecting says so; once it's open, nothing is said over it.
         await p
@@ -543,6 +551,7 @@ try {
               .locator(".ws-one")
               .getByRole("button", { name: /^Terminal/ })
               .click();
+          await opened(kept);
           await kept.locator(".mc-xterm .xterm-rows").waitFor();
           next = true;
           const words = kept.getByText(/^githost was updated to fix/);
@@ -552,6 +561,13 @@ try {
           }
           await words.waitFor();
           const text = await words.innerText();
+          const over = await kept.evaluate(
+            "document.documentElement.scrollHeight - innerHeight",
+          );
+          must(
+            Number(over) <= 0,
+            `it's ${String(over)} px taller than the screen`,
+          );
           must(text.includes("carries on"), text);
           await picture(kept, `${name}-updated`);
           return text;

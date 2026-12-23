@@ -760,6 +760,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "tree",
+    method: "POST",
+    path: "/tree/below",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    rows: { read: 10, written: 6 },
+    summary:
+      "At an agent somebody took over: the one auth acts for, below it, says its session stopped or its Remote Control went off as its chain came to be headed by another person ({to, login, stopped, remote, at}). Kept until `to`, who headed it before, is told of them all in one notice (204).",
+  },
+  {
+    aspect: "tree",
     method: "PUT",
     path: "/creator",
     accepts: [principal, service(FRONTS, "agents")],
