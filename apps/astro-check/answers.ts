@@ -78,6 +78,10 @@ interface Version {
   readonly at: (node: ts.Node) => string;
 }
 
+/** Whether somebody may pin, on an issue's page and a pull request's. */
+const PIN =
+  "58 sends it. Its client let it be missing for 57's sake, so 58's type of the answer doesn't promise it. Goes once 59 is the last release.";
+
 /**
  * Differences left as they are on purpose, each with why: what whoever meets one sees in those minutes, and that nothing
  * is lost or let through. Said when nothing needs an entry any more, and it goes then.
@@ -87,7 +91,18 @@ const ON_PURPOSE: readonly {
   /** The file it's declared in. */
   readonly declared: string;
   readonly why: string;
-}[] = [];
+}[] = [
+  {
+    field: "pin",
+    declared: "apps/repo/src/issues/issues-client.ts",
+    why: PIN,
+  },
+  {
+    field: "pin",
+    declared: "apps/repo/src/pulls/pulls-client.ts",
+    why: PIN,
+  },
+];
 
 const GROUPS = ["apps", "packages"];
 const LEFT_OUT = new Set(["node_modules", "test", "dist"]);
