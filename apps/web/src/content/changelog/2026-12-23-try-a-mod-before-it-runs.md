@@ -1,7 +1,7 @@
 ---
 title: "Try a mod before your repository runs it"
 date: "2026-12-23"
-order: 6
+order: 9
 added: "2026-12-23T05:42:19Z"
 docs:
   label: "Try it before it runs"
