@@ -71,7 +71,7 @@ const begun = pending?.begun;
 /** Who hears of it once it's sent: a review goes to everybody subscribed but whoever wrote it. */
 const told = !full && !finishing
   ? "Whoever you ask is notified."
-  : author || isGone(pull.user.waits?.why)
+  : author || pull.user.outside !== undefined || isGone(pull.user.waits?.why)
     ? "Everyone else subscribed to this pull request is notified."
     : `${sentenceName(pull.user, naming)} is notified in the conversation and its event feed.`;
 // The sheet's own head and form go straight in the section, or under "Review again" once folded.

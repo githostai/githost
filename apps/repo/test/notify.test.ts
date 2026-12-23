@@ -224,6 +224,65 @@ describe("notify at ingest: the recorder", () => {
     ).toBe(true);
   });
 
+  it("says of a comment's words when somebody other than its author changed them last (githost#415)", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Mine" }, mentions: [] },
+        T0,
+      ).number;
+      const { commentId } = IssuesOps.commentOn(
+        access,
+        person,
+        { number: n, body: "Keep the old table.", mentions: [] },
+        T0 + 1,
+      );
+      let at = T0 + 1;
+      const held = (by: typeof owner, act: "edit" | "restore", v: string) => {
+        const after = EventsSql.lastSeq(sql);
+        at += 1;
+        if (act === "edit")
+          IssuesOps.editComment(
+            access,
+            by,
+            { commentId, body: v, mentions: [] },
+            at,
+          );
+        else
+          IssuesOps.restoreVersion(
+            access,
+            by,
+            { thingId: "comment/" + String(commentId), version: Number(v) },
+            at,
+          );
+        const put = recordAll(access, after)[0]?.puts.find(
+          (p) => p.item.delivery.rewrite === true,
+        );
+        const now =
+          put?.item.delivery.state?.now["wrote:comment:" + String(commentId)];
+        const { words, changed } = JSON.parse(String(now)) as {
+          words: string;
+          changed?: boolean;
+        };
+        return [words, changed];
+      };
+      return [
+        held(owner, "edit", "Drop the old table."),
+        held(person, "edit", "Keep it, I said."),
+        held(owner, "restore", "2"),
+        held(person, "edit", "Keep it."),
+      ];
+    });
+    expect(out).toEqual([
+      ["Drop the old table.", true],
+      ["Keep it, I said.", undefined],
+      ["Drop the old table.", true],
+      ["Keep it.", undefined],
+    ]);
+  });
+
   it("finds who a team's mention told, and takes the words back once the text names the team no more", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;

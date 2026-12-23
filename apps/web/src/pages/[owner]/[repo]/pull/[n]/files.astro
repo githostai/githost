@@ -21,11 +21,13 @@ import BaseGone from "../../../../../components/collab/BaseGone.astro";
 import ChangesUnread from "../../../../../components/collab/ChangesUnread.astro";
 import FileDiff from "../../../../../components/collab/FileDiff.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
+import ReviewThread from "../../../../../components/collab/ReviewThread.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
 import DiffOptions from "../../../../../components/DiffOptions.astro";
 import FileTree from "../../../../../components/FileTree.astro";
 import Pagination from "../../../../../components/Pagination.astro";
 import Layout from "../../../../../layouts/Layout.astro";
+import { bodyBy } from "@githost/rest/bodies";
 import * as PullsClient from "@githost/repo/pulls-client";
 import * as RefsClient from "@githost/repo/refs-client";
 import { HttpError } from "@githost/lib/http-error";
@@ -131,7 +133,7 @@ const data = await load(Astro, async () => {
     const [ts, changes, notes, pending] = await Promise.all([
       later === undefined && !replies ? page.threads : onRepo(s, "repo pull threads", (a) => PullsClient.listThreads(a, found.repoId, num, { cursor: later, limit: 100, placedAt: head })),
       pullChanges(
-        { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base },
+        { number: num, open: p.issue.state === "open" && p.merged === null, base: p.base, gone: p.commitsGone !== undefined },
         me !== null,
         (base) => code.pullFiles(name, { base, head, page: pageNo, pull: num, w: dv.hidden }),
         () => onRepo(s, "repo base branch", (a) => RefsClient.branchTip(a, found.repoId, p.base.ref)),
@@ -149,7 +151,7 @@ const data = await load(Astro, async () => {
     const drafts = pending?.comments ?? [];
     const [who, html, owners, teams] = await Promise.all([
       named(s, [...pullIds(page.pull), ...reviewIds(page.reviews, ts.items, page.pending)]),
-      bodies(s, place, [...lines.map((c) => c.body), ...drafts.map((c) => c.body)]),
+      bodies(s, place, [...lines.map((c) => bodyBy(c.author, c.body)), ...drafts.map((c) => c.body)]),
       // Whose fork the head is in, for the header's owner:branch (none from this repository).
       headOwners(s, page.pull),
       // The teams asked to review it, for whose move it is (1, only where one was asked).
@@ -201,7 +203,7 @@ const total = listed.total ?? 0;
     <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
-      <ChangesUnread what="files" unread={changes.unread} again={here} />
+      <ChangesUnread what="files" unread={changes.unread} there={pull.commits_gone === "copied" && found.view.copied !== undefined ? `https://github.com/${found.view.copied.repository}/pull/${pull.number}/files` : undefined} again={here} />
     ) : files.length === 0 ? (
       <Blankslate level={2} icon="file" title="No changed files">{pull.merged ? `Merged: the changes are in ${pull.base.ref}.` : `The head changes nothing against ${pull.base.ref}.`}</Blankslate>
     ) : (
@@ -222,6 +224,14 @@ const total = listed.total ?? 0;
           <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />
         </section>
       </div>
+    )}
+    {/* Without its commits there's no diff to put them on, and each keeps the lines it was written about. */}
+    {changes.read === null && changes.unread.why === "gone" && ts.length > 0 && (
+      <section class="stack" aria-labelledby="lines-h">
+        <div class="sec-head"><h2 id="lines-h">Comments on lines and files</h2></div>
+        {ts.map((t) => <ReviewThread thread={t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={pull.head.sha} author={pull.user.login} owners={owners} change={lineChange} moreHref={replies ? undefined : withReplies(t)} here={{ kind: "pull", repo: name, number: pull.number }} />)}
+        {threadsPaged && <p class="small muted">{pagedThreads.newer !== undefined && <a href={pagedThreads.newer}>Earlier</a>}{pagedThreads.newer !== undefined && pagedThreads.older !== undefined && " · "}{pagedThreads.older !== undefined && <a href={pagedThreads.older}>Later</a>}</p>}
+      </section>
     )}
     {files.length === 0 && (changes.read !== null || changes.unread.why === "fork") && <ReviewForm pull={pull} can={can} counts={viewerCan(repo, "pulls:review")} me={me?.name} pending={draft} here={{ kind: "pull", repo: name, number: pull.number }} />}
   </div>

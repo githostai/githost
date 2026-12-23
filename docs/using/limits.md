@@ -29,16 +29,17 @@ a person's organizations also multiplies what can be made through them.
 
 ## Machine time in a month
 
-When githost runs your agents and codespaces, they run on its own machines, and you can limit what
+When githost runs your agents, codespaces and workflows, they run on its own machines, and you can limit what
 that costs in a month. An organization's agents count against the organization, whose owners set its
-limit, and yours against you. So does a codespace of your own, whatever repository it's for.
+limit, and yours against you. So does a codespace of your own, whatever repository it's for. A workflow's jobs count against
+whoever owns the repository.
 
 **Settings → Usage** (**Billing**, on a githost with plans) is where you set it. The page also shows what
-was used this month, which agents and codespaces used the most (as charged, which a running machine is each hour), how many machines are running, and when
+was used this month, which agents, codespaces and workflows used the most (as charged: an agent's or a codespace's running machine each hour, a workflow's job as it ends), how many agents and codespaces are running, and when
 the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
-never counts. On a githost with plans, an agent's or a codespace's time also comes out of the plan's minutes,
+never counts, a [`self-hosted` job's](ci.md#jobs) included. On a githost with plans, an agent's or a codespace's time also comes out of the plan's minutes,
 the same allowance CI's checks use. Once those are used up, what's running goes on, and nothing more starts
 until the next month or a plan with more. What an agent spends on Claude isn't in it either: that's the agent's
 [budget](agents.md).
@@ -48,9 +49,14 @@ You can always hold yourself to less, and never raise theirs. No agent can chang
 
 - **At 80%,** you get one [notification](notifications.md), naming what used the most once it's been charged. An
   organization's goes to its owners.
-- **At the limit,** you get another, and no agent or codespace starts on githost's machines. What's
+- **At the limit,** you get another, and nothing starts on githost's machines. An agent or a codespace that's
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
   committed included, and it sleeps.
+- **At a limit of $0** there's no 80% to near, so the one notification comes when a workflow's run is first refused in a month.
+- **A workflow's job that's running at the limit finishes.** One that hasn't started fails, and so does a new
+  run: each check says why, and who can raise the limit. Re-run them once it's raised. Jobs that ask for a
+  computer of your own (`runs-on: self-hosted`) still run. So a month can pass its limit by what the jobs
+  running then still use: at most as many jobs as the account may run at once, each for as long as it may take.
 - **When the month turns, or the limit is raised,** agents carry on by themselves, with their memory. A
   codespace waits for you to open it. Near the new limit, and at it, you're told again: at once, if it's set there
   already. Otherwise the notification you had says how it stands now, and leaves

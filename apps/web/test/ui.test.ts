@@ -337,8 +337,8 @@ const SIGN_IN: Service.SignInInfo = {
   join: "invite",
   providers: [],
   claimOpen: false,
-  machines: false,
-  // A host with plans and billing, as githost's own is: Settings lists Billing.
+  machines: true,
+  // A host with plans, billing and machines, as githost's own is: Settings lists Billing.
   plans: [
     {
       id: "free",
@@ -850,6 +850,41 @@ void describe("server rendering", () => {
       await get("/agents/ada/builder-1"),
       /Couldn't read what builder-1 is on/,
     );
+  });
+
+  void test("what an agent asks to run is shown whole and answered on its page (githost/githost#841)", async () => {
+    const at = "/agents/ada/builder-1?question=q2";
+    const cookie = `githost_session=${SESSION}`;
+    // Its words, without the spans that keep a name on one line and mark a command's parts.
+    const read = async (): Promise<string> =>
+      (
+        await (await fetch(`${base}${at}`, { headers: { cookie } })).text()
+      ).replace(/<\/?span[^>]*>/g, "");
+    const page = await read();
+    assert.match(
+      page,
+      /id="question"[\s\S]*?builder-1 wants to run a command[\s\S]*?git push origin index-speed[\s\S]*?>Allow once<[\s\S]*?Don(?:'|&#39;)t allow…/,
+    );
+    const press = async (answer: string): Promise<string> => {
+      const res = await fetch(`${base}/agents/ada/builder-1`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({
+          question: "q2",
+          read: "digest-q2",
+          answer,
+        }),
+      });
+      assert.equal(res.status, 303);
+      return res.headers.get("location") ?? "";
+    };
+    assert.equal(await press("allow"), `${at}#question`);
+    // Pressed is never "Allowed", and a second press changes nothing.
+    const sent = await read();
+    assert.match(sent, /Sending the answer to builder-1…/);
+    assert.doesNotMatch(sent, />Allow once<|Allowed\./);
+    assert.equal(await press("refuse"), `${at}&tried=1#question`);
   });
 
   void test("what an agent said or read links to that moment in its conversation (githost#801)", async () => {
@@ -6506,7 +6541,7 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
-    // Without Homebrew: the same code, with install.sh, run from where that puts it, and how to take it off there.
+    // First, install.sh, which needs nothing there: the same code, run from where that puts it, and how to take it off.
     assert.match(
       madeHtml,
       new RegExp(
@@ -6515,7 +6550,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       madeHtml,
-      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave<\/code>, then delete that file\./,
+      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave &amp;&amp; rm ~\/\.local\/bin\/githost-runner<\/code> there\./,
+    );
+    assert.ok(
+      madeHtml.indexOf("install.sh") < madeHtml.indexOf("brew install"),
+    );
+    assert.match(
+      madeHtml,
+      /run <code[^>]*>githost-runner leave &amp;&amp; brew uninstall githost-runner<\/code> there\./,
     );
     // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
     assert.match(
@@ -6549,7 +6591,7 @@ void describe("server rendering", () => {
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ");
-    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\? Unverified/);
+    assert.match(joining, /Add Sam(?:'|&#39;)s MacBook\?/);
     assert.match(
       joining,
       /A computer that says it(?:'|&#39;)s Sam(?:'|&#39;)s MacBook wants to run your agents/,
@@ -6587,7 +6629,16 @@ void describe("server rendering", () => {
     assert.match(addedHtml, /Sam(?:'|&#39;)s MacBook is added</);
     assert.match(
       addedHtml,
-      /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+      /Waiting for Sam(?:'|&#39;)s MacBook to connect\. If it hasn(?:'|&#39;)t within a minute, look at the terminal there/,
+    );
+    assert.match(
+      addedHtml,
+      /href="\/settings\/agents\?new=1&(?:amp;|#38;)?on=[^"]+"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
+    );
+    // They have agents already, so one of those can be started instead.
+    assert.match(
+      addedHtml,
+      /Or <a href="\/agents"[^>]*>start one you already have</,
     );
     const refused = await post(joinPath, { action: "refuse" });
     const no = await refused.text();
@@ -6826,6 +6877,18 @@ void describe("server rendering", () => {
       made.headers.get("location") ?? "",
       /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
+    // Made for a computer just added, its start form has that computer chosen.
+    assert.match(
+      await get("/settings/agents?new=1&on=r2"),
+      /<input type="hidden" name="on" value="r2"/,
+    );
+    const madeFor = await post("/settings/agents", {
+      action: "create",
+      login: "deployer",
+      name: "",
+      on: "r2",
+    });
+    assert.match(madeFor.headers.get("location") ?? "", /&made=1&on=r2$/);
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
       action: "create",
@@ -7703,6 +7766,14 @@ void describe("server rendering", () => {
     assert.match(mine, /85%/);
     assert.match(mine, /Team/);
     assert.match(mine, /href="\/settings\/billing"/);
+    // The month's machines: a workflow by its name, linked to its runs, beside the agents; one whose repository
+    // is gone by its file; and what the limit doesn't hold said at the limit (githost#919).
+    assert.match(
+      mine,
+      /href="\/ada\/notes\/actions\?workflow=publish\.yml"[^>]*>Publish the notes<\/a>[\s\S]*?publish\.yml in ada\/notes · 312 jobs, 41 hours/,
+    );
+    assert.match(mine, /in a repository that(?:'|&#39;)s gone · 1 job, 4 min/);
+    assert.match(mine, /a month can pass its limit by what those jobs use/);
     const checkout = await post("/settings/billing", {
       action: "billing-checkout",
       plan: "team",

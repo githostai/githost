@@ -5212,6 +5212,26 @@ fn a_retired_agents_clone_that_cant_be_saved_is_said_to_wait_or_to_stay() {
     );
 }
 
+/// Retired once its session is over, so githost gives nothing to push with: a repository it made itself, with no
+/// remote, has nowhere to go and stays with its folder, while one of githost's still waits.
+#[test]
+fn a_repository_with_nowhere_to_go_is_said_to_stay_though_its_session_is_over() {
+    let fake = Fake::start();
+    let (_c, folder) = kim_in_a_codespace(&fake, &["work"]);
+    git(&folder, &["init", "-q", "notes"]);
+    std::fs::write(folder.join("notes/tide.txt"), "in").unwrap();
+    fake.refuse_pushes("work");
+    let first = retire_kim(&fake, "j2");
+    assert_eq!(first["work"], "later", "{first}");
+    fake.state.0.lock().unwrap().no_tokens = true;
+    let waits = retire_kim(&fake, "j3");
+    assert_eq!(waits["work"], "later", "{waits}");
+    std::fs::remove_dir_all(folder.join("work")).unwrap();
+    let left = retire_kim(&fake, "j4");
+    assert_eq!(left["work"], "left", "{left}");
+    assert!(folder.join("notes/tide.txt").exists());
+}
+
 /// An agent went on somewhere else, and its codespace is asked for what it left there (githost#780). What couldn't be
 /// pushed is tried again when it's asked again, and its folder stays, since it may come back; its retire then has
 /// nothing left to push.

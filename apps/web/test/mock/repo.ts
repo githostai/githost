@@ -838,6 +838,8 @@ function legacyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: LEGACY_PUSH,
@@ -2035,6 +2037,8 @@ async function notesRepo(request: Request): Promise<Response> {
     generation: 0,
     // Forked from atlas, whose #3 let grace push here (its /log).
     parentId: 7,
+    wikiOf: null,
+    wikiId: null,
     settings: {},
     version: "1",
     createdAt: now - 72 * H,
@@ -2125,6 +2129,8 @@ function emptyRepo(request: Request): Response {
         state: "live",
         generation: 0,
         parentId: null,
+        wikiOf: null,
+        wikiId: null,
         settings: {},
         version: "1",
         createdAt: now - 72 * H,
@@ -3093,6 +3099,8 @@ export class RepoDomain {
           state: "live",
           generation: 0,
           parentId: null,
+          wikiOf: null,
+          wikiId: null,
           settings: {
             hasIssues: true,
             hasProjects: true,
@@ -4374,6 +4382,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/8")
         return json({
@@ -4392,6 +4401,7 @@ export class RepoDomain {
           letGo: 2,
           commentsCleared: 1,
           commentsUnchecked: 0,
+          commentsCopied: 0,
         });
       if (request.method === "GET" && rest === "/7")
         return json({
@@ -5606,7 +5616,7 @@ const TENANTS: Record<
         everywhere: here.filter(isAll).length,
         writers:
           url.searchParams.get("ref") === null || find !== null
-            ? null
+            ? undefined
             : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
@@ -5896,7 +5906,27 @@ const TENANTS: Record<
         ownLimitMicros: 20_000_000,
         usedMicros: 4_310_000,
         running: 2,
-        most: [],
+        most: [
+          {
+            repoId: 11,
+            repo: "notes",
+            path: ".github/workflows/publish.yml",
+            name: "Publish the notes",
+            jobs: 312,
+            ms: 41 * 3_600_000,
+            micros: 2_600_000,
+          },
+          { agentId: SCOUT, micros: 1_200_000 },
+          {
+            repoId: 999,
+            repo: null,
+            path: ".github/workflows/ci.yml",
+            name: "ci.yml",
+            jobs: 1,
+            ms: 240_000,
+            micros: 110_000,
+          },
+        ],
         more: false,
         rates: {
           "standard-1": 74_016,
@@ -6446,7 +6476,7 @@ const TENANTS: Record<
           users: Array.from({ length: 21 }, (_, i) => ({
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: Array.from({ length: 5 }, (_, j) => ({
               repoId: 1000 + i * 5 + j,
               role: "read",
@@ -6476,14 +6506,14 @@ const TENANTS: Record<
           {
             accountId: 102,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "write" }],
             more: true,
           },
           {
             accountId: SCOUT,
             standing: null,
-            all: null,
+            all: undefined,
             repos: [{ repoId: 10, role: "read" }],
             more: false,
           },

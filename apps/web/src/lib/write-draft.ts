@@ -3,6 +3,8 @@
 // person's, on a computer that may not be: signing out removes it in every open tab, a page another
 // account opens removes what the last one left, and a box is filled only for whoever typed in it.
 
+import { letGo } from "./let-go.ts";
+
 const PREFIX = "githost:write:";
 
 export interface WriteDraft {
@@ -98,6 +100,13 @@ export function renew(
 
 export function drop(store: Store, at: string): void {
   store.removeItem(PREFIX + at);
+}
+
+/** What was kept in the box at `at` has been sent: Back doesn't offer it again. */
+export function sent(store: Store, at: string): void {
+  const d = parse(store.getItem(PREFIX + at));
+  drop(store, at);
+  if (d !== undefined) letGo(store, at, d.login, d.text);
 }
 
 export const holds = (store: Store): boolean => keys(store).length > 0;

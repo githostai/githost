@@ -491,6 +491,7 @@ function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
         ...(v.from === "your_person" || v.from === "cannot_write"
           ? { from: v.from }
           : {}),
+        ...(v.changed === true ? { changed: true } : {}),
       }
     : undefined;
 }

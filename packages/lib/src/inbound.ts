@@ -888,17 +888,21 @@ function isMemberLeftMessage(
   );
 }
 
-/** A share of the month's machine time, in micro-dollars: an agent's, or a person's own codespace's. */
+/** A share of the month's machine time, in micro-dollars: an agent's, a person's own codespace's, or a workflow's. */
 type InboundUsageBy = { readonly micros: number } & (
   | { readonly id: number }
   | { readonly codespace: string }
+  /** Its file, and its repository's name; null once the account doesn't have it. */
+  | { readonly workflow: string; readonly repo: string | null }
 );
 
 const isUsageBy = (v: unknown): v is InboundUsageBy =>
   isRecord(v) &&
-  (v["codespace"] === undefined
-    ? isId(v["id"])
-    : typeof v["codespace"] === "string") &&
+  (typeof v["workflow"] === "string"
+    ? v["repo"] === null || typeof v["repo"] === "string"
+    : v["codespace"] === undefined
+      ? isId(v["id"])
+      : typeof v["codespace"] === "string") &&
   typeof v["micros"] === "number" &&
   Number.isSafeInteger(v["micros"]) &&
   v["micros"] >= 0;
@@ -919,9 +923,10 @@ interface InboundUsageNoticeMessage {
   readonly level: 0 | 80 | 100;
   /** In the metric's unit (CI: minutes; storage: bytes; machine: micro-dollars). */
   readonly used: number;
-  /** As `used` is; null, only at level 0: there's no limit now. At level 0 it may be 0. */
+  /** As `used` is; null, only at level 0: there's no limit now. It may be 0 at level 0, and where a
+   * workflow's run was refused at a machine limit of $0. */
   readonly included: number | null;
-  /** machine: the agents and codespaces that used the most, most first, at most USAGE_AGENTS. */
+  /** machine: the agents, codespaces and workflows that used the most, most first, at most USAGE_AGENTS. */
   readonly agents?: readonly InboundUsageBy[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;
@@ -944,7 +949,10 @@ function isUsageNoticeMessage(v: unknown): v is InboundUsageNoticeMessage {
     ((v["included"] === null && v["level"] === 0) ||
       (typeof v["included"] === "number" &&
         Number.isSafeInteger(v["included"]) &&
-        v["included"] >= (v["level"] === 0 ? 0 : 1))) &&
+        v["included"] >=
+          (v["level"] === 0 || (v["level"] === 100 && v["metric"] === "machine")
+            ? 0
+            : 1))) &&
     (v["agents"] === undefined ||
       (Array.isArray(v["agents"]) &&
         v["agents"].length <= USAGE_AGENTS &&

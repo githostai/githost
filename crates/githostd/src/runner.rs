@@ -1808,6 +1808,13 @@ impl crate::machine_door::Machine for OnDoor {
     fn history(&self) -> Option<&'static str> {
         self.0.own.as_ref()?.history_said().map(|h| h.name())
     }
+    fn sessions_here(&self) -> Vec<(String, String, PathBuf)> {
+        self.0
+            .of_door_sessions(None, |s| vec![(s.nonce, s.workdir)])
+            .into_iter()
+            .map(|(login, (nonce, folder))| (login, nonce, folder))
+            .collect()
+    }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.of_door_sessions(session, |s| s.apps_stopped)
     }
@@ -9060,8 +9067,9 @@ impl Runner {
     /// `save_clones` with the session's token, or what's said of the folder where githost gave none.
     ///
     /// A revoked agent's gets none ever again. Once the agent is `retired` too, its person downloads what it left on its
-    /// own machine, so that's bundled, and nothing is pushed (githost#846). Any other failure to get a token may pass,
-    /// and the next try pushes.
+    /// own machine, so that's bundled, and nothing is pushed (githost#846). In a codespace each clone is still looked
+    /// at, as one whose remote isn't on githost has nothing to wait for: it stays with its folder. Any other failure to
+    /// get a token may pass, and the next try pushes.
     #[allow(clippy::too_many_arguments)]
     fn save_or_bundle(
         &self,
@@ -9075,9 +9083,9 @@ impl Runner {
     ) -> (Vec<ended::Kept>, bool) {
         match token {
             Err(e)
-                if !(retired
-                    && self.cfg.agents_machine().is_some()
-                    && crate::api::Client::over(e)) =>
+                if !(crate::api::Client::over(e)
+                    && (self.cfg.codespace()
+                        || (retired && self.cfg.agents_machine().is_some()))) =>
             {
                 saved_without_a_token(workdir, e)
             }

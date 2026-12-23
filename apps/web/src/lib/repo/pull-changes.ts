@@ -9,6 +9,8 @@ import { headGoneWhy } from "../code/reads.ts";
 export type Unread =
   /** Its fork was deleted and no copy is kept here: nothing to try again. */
   | { readonly why: "fork"; readonly detail: string }
+  /** Its commits were removed for good, or it was copied without them (Pull.commits_gone): nothing to try again. */
+  | { readonly why: "gone" }
   /** The read failed. `detail`: the engine's words, when it refused this comparison itself. */
   | { readonly why: "failed"; readonly detail: string | null };
 
@@ -34,11 +36,14 @@ export async function pullChanges<T>(
     readonly number: number;
     readonly open: boolean;
     readonly base: { readonly ref: string; readonly oid: string };
+    /** Its commits aren't here (Pulls.CommitsGone), so there's nothing to ask for. */
+    readonly gone: boolean;
   },
   signedIn: boolean,
   read: (base: string) => Promise<T>,
   baseTip: () => Promise<string | undefined>,
 ): Promise<Changes<T>> {
+  if (pull.gone) return { read: null, unread: { why: "gone" } };
   try {
     if (!pull.open) return { read: await read(pull.base.oid), baseGone: false };
     try {

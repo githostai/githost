@@ -12,6 +12,8 @@ import {
   placeInCodespace,
   type AgentThere,
 } from "../../lib/machine-view";
+import { howItIs } from "../../lib/workspace/doing";
+import { Ico } from "./Ico.tsx";
 
 const LOOK_MS = 30_000;
 
@@ -65,15 +67,6 @@ export function useWhoIsHere(
   return { agents, look: useCallback(() => setAsked((n) => n + 1), []) };
 }
 
-/** What it says beside its name: where it waits for its person, what for. */
-const stateOf = (a: AgentThere, up: boolean): string => {
-  if (a.held) return "waiting";
-  if (!up) return "asleep";
-  if (a.needs === "sign-in") return "waiting for you to sign in to Claude";
-  if (a.needs === "runner") return "waiting for githost-runner";
-  return a.state;
-};
-
 export function WhoIsHere(props: {
   codespace: string;
   agents: readonly AgentThere[];
@@ -92,23 +85,34 @@ export function WhoIsHere(props: {
         props.except === undefined ? "Agents here" : "Other agents here"
       }
     >
-      {listed.map((a) => (
-        <li key={a.session}>
-          <a
-            href={placeInCodespace(codespace, a.login)}
-            className={stateOf(a, props.up) === "asleep" ? "asleep" : undefined}
-          >
-            <span
-              className="mark critter square"
-              style={{ "--size": "20px" } as React.CSSProperties}
-              aria-hidden="true"
-              dangerouslySetInnerHTML={{ __html: a.mark.day + a.mark.night }}
-            />
-            <span className="mc-who-n">{a.name}</span>
-            <span className="mc-who-s"> {stateOf(a, props.up)}</span>
-          </a>
-        </li>
-      ))}
+      {listed.map((a) => {
+        const { words, yours } = howItIs(a, props.up);
+        return (
+          <li key={a.session}>
+            <a
+              href={placeInCodespace(codespace, a.login)}
+              className={words === "asleep" ? "asleep" : undefined}
+            >
+              <span
+                className="mark critter square"
+                style={{ "--size": "20px" } as React.CSSProperties}
+                aria-hidden="true"
+                dangerouslySetInnerHTML={{ __html: a.mark.day + a.mark.night }}
+              />
+              <span className="mc-who-n">{a.name}</span>{" "}
+              {yours ? (
+                // As Home and the Agents list mark it (StateLabel's `asking`).
+                <span className="state state-sm label-attention">
+                  <Ico name="comment" />
+                  {words}
+                </span>
+              ) : (
+                <span className="mc-who-s">{words}</span>
+              )}
+            </a>
+          </li>
+        );
+      })}
     </ul>
   );
 }
