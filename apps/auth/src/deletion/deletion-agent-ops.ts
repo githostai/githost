@@ -55,6 +55,27 @@ const purposeFor = (
     rid: access.rid,
   });
 
+/** The deletion the organization's Tenant says it's under; null for none, or no Tenant to say so (1). */
+async function markOf(
+  access: Account.ContextAccess,
+  org: number,
+): Promise<{ readonly at: number; readonly until: number } | null> {
+  try {
+    const { deletion } = await TenantClient.removal(
+      {
+        TenantDomain: access.context.env.TenantDomain,
+        token: await purposeFor(access, "org-removed", org),
+      },
+      { tenantId: org },
+    );
+    return deletion;
+  } catch (error) {
+    // Passed on, a 404 of the Tenant's would say that this agent is gone.
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 /** 409 unless the organization's own Tenant says that the deletion at `at` stands, and is over (1). */
 async function requireOver(
   access: Account.ContextAccess,
@@ -62,13 +83,7 @@ async function requireOver(
   at: number,
   now: number,
 ): Promise<void> {
-  const { deletion } = await TenantClient.removal(
-    {
-      TenantDomain: access.context.env.TenantDomain,
-      token: await purposeFor(access, "org-removed", org),
-    },
-    { tenantId: org },
-  );
+  const deletion = await markOf(access, org);
   if (deletion !== null && deletion.at === at && now >= deletion.until) return;
   throw new HttpError({
     status: 409,

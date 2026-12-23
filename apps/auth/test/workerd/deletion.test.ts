@@ -536,15 +536,18 @@ describe("its agents", () => {
     await drain(org);
     await drain(id);
     const over = { at: 1_000, until: 2_000 };
-    const tenantSays = (deletion: unknown): Promise<void> =>
+    const tenantSays = (deletion: unknown, status = 200): Promise<void> =>
       runInDurableObject(
         env.TenantDomain.getByName("t" + String(org)),
         async (_i, state) => {
           await state.storage.put(
             "answers:GET /removal",
             Array.from({ length: 30 }, () => ({
-              status: 200,
-              body: { deletion, repos: [] },
+              status,
+              body:
+                status === 200
+                  ? { deletion, repos: [] }
+                  : { type: "not-found", message: "Not Found" },
             })),
           );
         },
@@ -578,6 +581,9 @@ describe("its agents", () => {
       await tenantSays(deletion);
       expect(await go(id)).toBe(409);
     }
+    // No Tenant to say so: a 404 of its own would read as the agent's being gone.
+    await tenantSays(null, 404);
+    expect(await go(id)).toBe(409);
     expect(await retiredAt()).toBeNull();
 
     await tenantSays(over);

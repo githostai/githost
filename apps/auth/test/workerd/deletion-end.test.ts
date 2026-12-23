@@ -411,7 +411,7 @@ describe("its agents", () => {
       (_, i) => here + 50 + i,
     );
     for (const id of [here, ...gone]) await listedAgent(id);
-    // One that's there and refuses, since it's another account's.
+    // One that's there and refuses, since it's another account's: it stays on the list.
     expect((await construct("agent")).status).toBe(201);
     await step(OVER, AGENTS);
     await step(OVER, AGENTS);
