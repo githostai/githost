@@ -2469,7 +2469,7 @@ const CHARTS = `${ORG}/charts`;
 const LONGEST = "checks-every-chart-against-last-years-1";
 function access(): void {
   // Three computers of mara's, as githost's plugin names one when an agent begins there (githost/githost#916): the laptop
-  // she uses, the one she used three weeks ago, and one nobody here knows, where release-notes-old worked.
+  // she uses, the one she used three weeks ago, and one nobody here knows, where two agents worked.
   const works = async (token: string, id: string, name: string) => {
     await mcpTool(token, "begin_session", {
       native_id: `on-${id}`,
@@ -2493,9 +2493,10 @@ function access(): void {
   at(9, "first-try works on mara's laptop", () =>
     works(tok("first-try"), "maras-new-laptop", "Maras-MacBook-Pro"),
   );
-  at(8, "release-notes-old works on a computer nobody knows", () =>
-    works(tok("release-notes-old"), "nobody-knows-it", "DESKTOP-7F2KQ1L"),
-  );
+  at(8, "two agents work on a computer nobody knows", async () => {
+    await works(tok("reviewer"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+    await works(tok("release-notes-old"), "nobody-knows-it", "DESKTOP-7F2KQ1L");
+  });
   const collaborator = (repo: string, who: string, body: J) =>
     call("PUT", `/api/v3/repos/${repo}/collaborators/${who}`, maraToken, body);
   at(30, "make harbor/charts", async () => {

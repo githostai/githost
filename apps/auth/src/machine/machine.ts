@@ -13,6 +13,12 @@ interface MachineRef {
   readonly name: string;
 }
 
+/** An agent that was at work on a machine, and when it last was, to USED_EVERY. */
+interface MachineUse {
+  readonly agentId: number;
+  readonly at: number;
+}
+
 /** A person's machine, as their own object keeps it. */
 type MachineVal = {
   readonly machineId: string;
@@ -33,10 +39,10 @@ type MachineVal = {
   /** When one of their agents first connected from it: it's kept from then, and asked about. */
   readonly askedAt: number;
   readonly answeredAt: number | null;
-  /** When one of their agents was last at work there, to USED_EVERY; null where none has been since githost kept it. */
-  readonly usedAt: number | null;
-  /** Which agent that was. */
-  readonly usedBy: number | null;
+  /** Which of their agents were at work there, the latest first, at most MAX_USED: each once, whenever it was. */
+  readonly used: readonly MachineUse[];
+  /** Whether `used` has every one there's been: not for a machine kept before githost kept them, nor past MAX_USED. */
+  readonly usedAll: boolean;
 };
 
 /** An agent's session on a machine, as its own object keeps it. */
@@ -204,6 +210,8 @@ const NATIVE_ID = /^[A-Za-z0-9-]{8,64}$/;
 const RUNNER_PREFIX = "machine:";
 /** An agent at work asks at every message, so when a machine was last used is kept this often, ms. */
 const USED_EVERY = 15 * 60_000;
+/** The agents a machine keeps as used there: past it, the one that was there longest ago goes. */
+const MAX_USED = 20;
 /** Machines one person keeps; past it, the oldest unasked goes, else the oldest. */
 const MAX_MACHINES = 100;
 
@@ -240,6 +248,7 @@ export type {
   MachineAsked as Asked,
   MachineAnswerBody as AnswerBody,
   MachineList as List,
+  MachineUse as Use,
   MachineChoice as Choice,
   MachineChoices as Choices,
   MachineChoiceBody as ChoiceBody,
@@ -247,6 +256,7 @@ export type {
 export {
   MACHINE_ID,
   MAX_MACHINES,
+  MAX_USED,
   USED_EVERY,
   MAX_NAME,
   NATIVE_ID,

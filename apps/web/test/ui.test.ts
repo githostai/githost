@@ -6338,12 +6338,16 @@ void describe("server rendering", () => {
     assert.match(laptop, /Is Ada(?:&#39;|')s laptop yours\?/);
     assert.match(
       laptop,
-      /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>its tokens</,
+      /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>(?:<span>)?See its tokens</,
     );
     // One no agent has used since githost kept when: only when it was first.
     const desktop = await get("/settings/runners/computers/desktop-0001");
     assert.match(desktop, /First used/);
     assert.doesNotMatch(desktop, /Last used/);
+    assert.match(
+      desktop,
+      /githost doesn(?:&#39;|')t know which agents were used on it/,
+    );
     const one = await get("/settings/runners/r1");
     // The queue's view, its agents named through the directory, and who registered it: ada, reading it, as "you".
     assert.match(one, /acceptance\/scout/);

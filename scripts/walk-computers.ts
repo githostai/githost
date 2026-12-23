@@ -48,10 +48,12 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/computers\//);
   await says(
     "its page says what to do",
-    /Is DESKTOP-7F2KQ1L yours\?.*End it under its tokens/,
+    /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*See its tokens.*harbor\/reviewer.*See its tokens/,
   );
   await four("computer");
-  await main.getByRole("link", { name: "its tokens" }).click();
+  await main
+    .getByRole("link", { name: "See harbor/release-notes-old's tokens" })
+    .click();
   await page.waitForURL(/\/settings\/tokens\?for=/);
   await says("the link lands on that agent's tokens", /release-notes-old/);
   await four("tokens");

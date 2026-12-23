@@ -125,7 +125,7 @@ function requirePerson(access: Account.ContextAccess): number {
  * machine dropped to make room). With `look`, one that isn't kept is unasked, and nothing is written.
  * With `chosenAt`, a yes for the agent alone given since the machine was kept stands, and nothing is written either;
  * one from before is over: they've removed the machine since (githost#830). With `atWork`, a machine that's kept has
- * been used now, by the agent asking (1 W, once in USED_EVERY).
+ * been used now, by the agent asking (1 W, once in USED_EVERY for each agent).
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -142,17 +142,17 @@ function askMachine(
     body.machine.id,
   );
   if (body.look === true && before === undefined) return UNASKED;
-  const used = (): void => {
+  const used = (machine: Machine.Val): void => {
     const agentId = agentAsking(access);
     if (body.atWork === true && agentId !== undefined)
-      MachineSql.setUsed(context.sql, accountId, body.machine.id, agentId, now);
+      MachineSql.setUsed(context.sql, accountId, machine, agentId, now);
   };
   if (
     chosenAt !== undefined &&
     before !== undefined &&
     before.askedAt <= chosenAt
   ) {
-    used();
+    used(before);
     return askedOfKept(context, before);
   }
   const { kept } = context.storage.transactionSync(() => {
@@ -162,7 +162,7 @@ function askMachine(
       body.machine,
       now,
     );
-    used();
+    used(ensured.kept);
     // Asked as of when it was first kept, each time an agent connects from it while it's unasked: the
     // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
     // the Inbox had its question is asked the first time it's used since.

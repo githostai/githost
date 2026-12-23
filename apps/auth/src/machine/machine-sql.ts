@@ -73,10 +73,15 @@ const machineMigrations: readonly Migration[] = [
 ];
 
 const COLUMNS =
-  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt, usedAt, usedBy";
+  "machineId, name, answer, earlier, pictures, subagents, askedAt, answeredAt, used, usedAll";
 
-/** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1. */
-type MachineRow = Omit<Machine.Val, "earlier" | "pictures" | "subagents"> & {
+/** A MachineAnswer row as SQL has it: what a yes covers is 0 or 1, and who used it JSON. */
+type MachineRow = Omit<
+  Machine.Val,
+  "earlier" | "pictures" | "subagents" | "used" | "usedAll"
+> & {
+  used: string;
+  usedAll: number;
   earlier: number;
   pictures: number;
   subagents: number;
@@ -89,12 +94,17 @@ const machineOf = ({
   earlier,
   pictures,
   subagents,
+  used,
+  usedAll,
   ...row
 }: MachineRow): Machine.Val => ({
   ...row,
   earlier: earlier === 1,
   pictures: pictures === 1,
   subagents: subagents === 1,
+  // Written only by setUsed.
+  used: JSON.parse(used) as Machine.Use[],
+  usedAll: usedAll === 1,
 });
 
 function selectMachine(
@@ -175,8 +185,8 @@ function ensureMachine(
     if (evicted !== undefined) deleteMachine(sql, accountId, evicted.machineId);
   }
   sql.exec(
-    "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt) " +
-      "VALUES (?, ?, ?, 'unasked', ?, NULL)",
+    "INSERT INTO MachineAnswer (accountId, machineId, name, answer, askedAt, answeredAt, usedAll) " +
+      "VALUES (?, ?, ?, 'unasked', ?, NULL, 1)",
     accountId,
     machine.id,
     machine.name,
@@ -192,30 +202,37 @@ function ensureMachine(
       subagents: false,
       askedAt: now,
       answeredAt: null,
-      usedAt: null,
-      usedBy: null,
+      used: [],
+      usedAll: true,
     },
     stored: true,
     evicted,
   };
 }
 
-/** An agent of theirs is at work on the machine now: kept once in USED_EVERY, whichever agent it is (1 W then). */
+/**
+ * An agent of theirs is at work on `machine`, as just read, now: kept once in USED_EVERY for each agent (1 W then), and
+ * the one that was there longest ago let go past MAX_USED.
+ */
 function setUsed(
   sql: SqlStorage,
   accountId: number,
-  machineId: string,
+  machine: Machine.Val,
   agentId: number,
   now: number,
 ): void {
+  const last = machine.used.find((u) => u.agentId === agentId);
+  if (last !== undefined && last.at > now - Machine.USED_EVERY) return;
+  const used: Machine.Use[] = [
+    { agentId, at: now },
+    ...machine.used.filter((u) => u.agentId !== agentId),
+  ];
   sql.exec(
-    "UPDATE MachineAnswer SET usedAt = ?, usedBy = ? " +
-      "WHERE accountId = ? AND machineId = ? AND (usedAt IS NULL OR usedAt <= ?)",
-    now,
-    agentId,
+    "UPDATE MachineAnswer SET used = ?, usedAll = ? WHERE accountId = ? AND machineId = ?",
+    JSON.stringify(used.slice(0, Machine.MAX_USED)),
+    machine.usedAll && used.length <= Machine.MAX_USED ? 1 : 0,
     accountId,
-    machineId,
-    now - Machine.USED_EVERY,
+    machine.machineId,
   );
 }
 

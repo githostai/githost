@@ -15,7 +15,7 @@ import { runnersAndRemoved, runnersPost, withAdders } from "../../../lib/account
 import { claudeHere } from "../../../lib/account/start";
 import { claudeKeyPath } from "../../../lib/ways";
 import { viewerRef } from "../../../lib/account/read";
-import { listMachines } from "../../../lib/account/machines";
+import { listMachines, usesOf } from "../../../lib/account/machines";
 import Icon from "../../../components/Icon.astro";
 import type { JoinMade } from "../../../lib/account/join";
 
@@ -36,7 +36,7 @@ if (!ownersOnly && Astro.request.method === "POST") {
   else made = r.made;
 }
 const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services)]);
-const named = read === null ? null : await withAdders(services, read[0], read[2].flatMap((m) => (typeof m.usedBy === "number" ? [m.usedBy] : [])));
+const named = read === null ? null : await withAdders(services, read[0], read[2].flatMap((m) => usesOf(m).slice(0, 1).map((u) => u.agentId)));
 // What each answer means, said as the row's fact; the computer's page says the rest.
 const kept = { unasked: "Not chosen yet: kept on the computer", githost: "Kept on githost", machine: "Kept on the computer" } as const;
 const note = flash(Astro.url);
@@ -62,7 +62,7 @@ const note = flash(Astro.url);
                 <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
                 <div class="set-row-main">
                   <p class="set-row-h"><a href={`${here}/computers/${encodeURIComponent(m.machineId)}`} class="tr-name">{m.name}</a></p>
-                  <MachineFacts machine={m} usedBy={typeof m.usedBy === "number" ? named.nameOf(m.usedBy) : null}>
+                  <MachineFacts machine={m} last={usesOf(m).slice(0, 1).map((u) => ({ at: u.at, by: named.nameOf(u.agentId) }))[0]}>
                     <div><dt>Transcripts</dt><dd>{kept[m.answer]}</dd></div>
                   </MachineFacts>
                 </div>
