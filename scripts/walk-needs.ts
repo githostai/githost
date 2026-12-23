@@ -38,6 +38,8 @@ export default async function walk(w: Walk): Promise<void> {
     const key = [need, ...(why === null ? [] : [why])].join("-");
     if (seen.has(key)) continue;
     seen.add(key);
+    // What was asked is on Agents.
+    if (need === "asks") continue;
     // Those that wait for a lead are on that lead's entry.
     const n = groups
       .filter(

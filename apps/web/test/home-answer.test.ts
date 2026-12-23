@@ -735,7 +735,7 @@ void test("a list of one need says what Home's entry says, whoever could put it 
   assert.equal(say("stuck", "budget")?.title, "4 agents are out of budget");
   // Two could put it right, so neither is named.
   assert.doesNotMatch(say("stuck", "budget")?.detail ?? "", /comes from/);
-  assert.equal(say("asks")?.title, "2 agents are waiting for your answer");
+  assert.equal(say("asks"), undefined);
   assert.equal(say("stuck", "credential"), undefined);
   assert.equal(say("nonsense"), undefined);
 });

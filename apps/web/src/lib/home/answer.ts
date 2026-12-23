@@ -560,7 +560,7 @@ export const isOwnNeed = (x: {
 
 /**
  * One need and cause, whoever could put it right: what a list of just those agents is called (pages/agents/needs.astro).
- * Undefined where nobody has it now.
+ * Undefined where nobody has it now, and for `asks`, whose questions are first on Agents.
  */
 export function needSaid(
   needs: Needs,
@@ -575,12 +575,6 @@ export function needSaid(
   if (first === undefined) return undefined;
   const count = groups.reduce((n, g) => n + g.agents_count, 0);
   const alone = groups.length === 1;
-  if (of.need === "asks")
-    return {
-      title: `${count === 1 ? "An agent is" : `${String(count)} agents are`} waiting for your answer`,
-      detail: null,
-      count,
-    };
   const ends = groups.flatMap((g) => (g.until === null ? [] : [g.until]));
   const group: Needs["groups"][number] = {
     ...first,

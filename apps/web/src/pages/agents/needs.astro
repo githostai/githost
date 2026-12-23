@@ -16,7 +16,8 @@ const { services, me } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
 const asked = Astro.url.searchParams;
 const need = asked.get("need");
-if (need === null || need === "") return Astro.redirect("/agents", 303);
+// Those that asked something are first on Agents, with what they asked.
+if (need === null || need === "" || need === "asks") return Astro.redirect("/agents", 303);
 const found = await agentsNeeding(services, { need, why: asked.get("why") }, me.name);
 const self = me.name.toLowerCase();
 const rest = found === undefined ? 0 : Math.max(0, found.said.count - found.agents.length);
