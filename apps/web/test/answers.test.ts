@@ -1,0 +1,112 @@
+// lib/account/answers.ts: which of an agent's words go under which message to it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ANSWERS_ASKED,
+  answersStamp,
+  answersUnder,
+  SETTLES_MS,
+  toAsk,
+  unsettled,
+  type Asked,
+} from "../src/lib/account/answers.ts";
+
+type Answer = Parameters<typeof answersStamp>[0][number];
+const words = (text: string, from: number, at = 100) => ({
+  text,
+  cut: false,
+  at,
+  from,
+  line: 0,
+});
+const note = (id: string, fromId = 7, byAgent = false): Asked => ({
+  id,
+  fromId,
+  byAgent,
+  heard: { at: 90, session: "s1", delivery: `d${id}` },
+});
+const answer = (id: string, over: Partial<Answer>): Answer => ({
+  session: "s1",
+  delivery: `d${id}`,
+  over: true,
+  ...over,
+});
+
+void test("asks about a person's messages it read in a session, and the newest of them at most", () => {
+  assert.deepEqual(
+    toAsk([
+      note("2"),
+      { ...note("3"), heard: null },
+      { ...note("4"), heard: { at: 90, session: "s1", delivery: null } },
+      note("5", 9, true),
+      note("1"),
+    ]),
+    ["s1.d2", "s1.d1"],
+  );
+  const many = Array.from({ length: 30 }, (_, i) => note(String(i)));
+  assert.equal(toAsk(many).length, ANSWERS_ASKED);
+});
+
+void test("what it said first, then the turn's last words", () => {
+  const first = words("I'll look.", 10);
+  const last = words("Low tide is at six.", 900);
+  assert.deepEqual(
+    answersUnder([note("1")], [answer("1", { first, last })]).get("1"),
+    { kind: "said", session: "s1", words: [first, last] },
+  );
+});
+
+void test("somebody's messages that share an answer have it once, under the last; another person's has it too", () => {
+  const last = words("Both done.", 50);
+  const under = answersUnder(
+    [note("3"), note("2", 8), note("1")],
+    ["3", "2", "1"].map((id) => answer(id, { last })),
+  );
+  assert.deepEqual([...under.keys()], ["3", "2"]);
+});
+
+void test("words of its own stay under an earlier message, and the shared ones go to the last", () => {
+  const first = words("Yes.", 10);
+  const last = words("All done.", 90);
+  const under = answersUnder(
+    [note("2"), note("1")],
+    [answer("2", { last }), answer("1", { first, last })],
+  );
+  assert.deepEqual(under.get("1"), {
+    kind: "said",
+    session: "s1",
+    words: [first],
+  });
+});
+
+void test("nothing said: working on it while the turn goes on, silent once it's over, and neither where auth says nothing", () => {
+  const one = (a: readonly Answer[]) => answersUnder([note("1")], a).get("1");
+  assert.equal(one([answer("1", { over: false })])?.kind, "working");
+  assert.equal(one([answer("1", {})])?.kind, "silent");
+  assert.equal(one([]), undefined);
+});
+
+void test("an open page asks again while the turn goes on, and a little after for its last lines", () => {
+  const again = (a: readonly Answer[], now: number) =>
+    unsettled([note("1")], a, now).of;
+  assert.deepEqual(again([answer("1", { over: false })], 1e9), ["s1.d1"]);
+  const said = answer("1", { last: words("Done.", 5, 1000) });
+  assert.deepEqual(again([said], 1000 + SETTLES_MS - 1), ["s1.d1"]);
+  assert.deepEqual(again([said], 1000 + SETTLES_MS), []);
+  assert.deepEqual(again([], 1000), []);
+});
+
+void test("what the page compares moves when words come and when the turn ends", () => {
+  const stamps = [
+    answer("1", { over: false }),
+    answer("1", { over: false, first: words("Yes.", 5) }),
+    answer("1", { first: words("Yes.", 5) }),
+    answer("1", { first: words("Yes.", 5), last: words("Done.", 9) }),
+  ].map((a) => answersStamp([a]));
+  assert.equal(new Set(stamps).size, stamps.length);
+  const going = answer("1", { over: false });
+  assert.equal(
+    unsettled([note("1")], [going], 100).stamp,
+    answersStamp([going]),
+  );
+});

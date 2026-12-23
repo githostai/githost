@@ -19,6 +19,7 @@ import Icon from "../Icon.astro";
 import type { IconName } from "../icons";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
+import Answer from "./Answer.astro";
 import SaidAt from "./SaidAt.astro";
 import Time from "../Time.astro";
 import Via from "../Via.astro";
@@ -196,6 +197,7 @@ for (const e of stream.entries) {
               <><Icon name="check" />Read {e.heard.session !== null && <><a href={sessionAtPath(login, e.heard.session, e.heard.at, "message")}>in its session</a> </>}<Time at={e.heard.at} /></>
             )}
           </p>
+          {((u) => u !== undefined && <div class="sx-answer"><Answer under={u} login={login} short={short} /></div>)(stream.under.get(e.id))}
         </article>
       </li>
     ) : (
@@ -241,6 +243,7 @@ for (const e of stream.entries) {
   .sx-words { padding: var(--pad-row); }
   .sx-words .sx-text { padding: 0; }
   /* Whole, never clamped: what an agent's work rests on is in its own words, often at the end. */
+  .sx-answer { padding: 0 var(--pad-inline) var(--space-parts); }
   .sx-heard { display: flex; align-items: center; gap: var(--space-pair); margin: 0; padding: 0 var(--pad-inline) var(--space-parts); font-size: var(--text-meta); color: var(--fg-default); }
   .sx-heard :global(svg) { color: var(--fg-success); }
   .sx-heard.is-not { font-weight: var(--fw-medium); }

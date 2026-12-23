@@ -1,0 +1,49 @@
+---
+/**
+ * What an agent said back to a message, under it (githost#874), as a message of its own: who, when, the words,
+ * and the way to where they are in its session, where one that's cut goes on. While it has said nothing yet, that it's
+ * working on it; once that turn is over with nothing said, that.
+ *
+ * @example <Answer under={under.get(note.id)} login="ines/builder-7" short="builder-7" />
+ */
+import { sessionAtPath, sessionPath } from "../../lib/format";
+import type { Under } from "../../lib/account/answers";
+import IdentityMark from "../IdentityMark.astro";
+import StatusText from "../StatusText.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  under: Under;
+  /** The agent, `owner/name`. */
+  login: string;
+  /** How it goes by in sentences. */
+  short: string;
+}
+const { under, login, short } = Astro.props;
+const at = (w: { readonly at: number | null }): string =>
+  w.at === null ? sessionPath(login, under.session) : sessionAtPath(login, under.session, w.at, "answer");
+---
+{under.kind === "said" ? (
+  <div class="an" data-answer>
+    {under.words.map((w) => (
+      <article class="an-said" aria-label={`${short}'s answer`}>
+        <p class="an-who"><IdentityMark name={login} kind="Bot" size={20} /><strong>{short}</strong> <a class="an-when" href={at(w)} title="In its session">{w.at === null ? "in its session" : <Time at={w.at} />}</a></p>
+        <div class="an-words"><StatusText text={w.cut ? `${w.text}…` : w.text} /></div>
+        {w.cut && <p class="an-more"><a href={at(w)}>Read the rest</a></p>}
+      </article>
+    ))}
+  </div>
+) : under.kind === "working" ? (
+  <p class="an-none" data-answer>{short} is working on it. <a href={sessionPath(login, under.session)}>Watch</a></p>
+) : (
+  <p class="an-none" data-answer>{short} finished its turn and said nothing here. <a href={sessionPath(login, under.session)}>See what it did</a></p>
+)}
+<style>
+  .an { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .an-said { min-width: 0; padding: var(--space-inline) var(--space-parts); border-radius: var(--radius-control); background: var(--bg-accent-subtle); }
+  .an-who { display: flex; align-items: center; gap: var(--space-pair); margin: 0; font-size: var(--text-sm); }
+  .an-when { font-size: var(--text-meta); color: var(--fg-muted); }
+  .an-words { overflow-wrap: anywhere; font-size: var(--text-body); padding-top: var(--space-pair); }
+  .an-more, .an-none { margin: 0; font-size: var(--text-sm); }
+  .an-more { padding-top: var(--space-pair); }
+</style>
