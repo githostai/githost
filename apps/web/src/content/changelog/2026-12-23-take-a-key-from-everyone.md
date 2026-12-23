@@ -9,4 +9,5 @@ docs:
 ---
 
 When several agents or workflows have a saved key, **Take it from everyone…** on the key's page ends every use of it in one
-press, and first says how many agents used it lately. An agent's page lists the saved keys that agent has.
+press. The key stays saved, so you can give it again to whoever needs it. An agent's page lists the saved keys that agent
+has.
