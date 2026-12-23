@@ -125,7 +125,7 @@ interface IssueRef extends Repo.Ref {
 interface IssueDef extends IssueRef {
   readonly title: string;
   readonly body: string;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -150,7 +150,7 @@ interface IssueVal extends IssueDef, Repo.Versioned {
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
   readonly closedAt: Repo.Millis | null;
-  readonly closedBy: Repo.Actor | null;
+  readonly closedBy: Repo.Author | null;
   /** A pull request's merge time; null for an issue and an unmerged pull request. */
   readonly mergedAt: Repo.Millis | null;
   /** Its parent's number (GitHub's sub-issues), null for none or for one in another repository. */
@@ -239,7 +239,7 @@ interface IssueClosingPull {
   readonly state: IssueState;
   readonly merged: boolean;
   readonly draft: boolean;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -465,7 +465,7 @@ interface CommentRef extends Repo.Ref {
 
 interface CommentDef {
   readonly issue: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly body: string;
 }
 
@@ -557,7 +557,7 @@ interface MilestoneDef {
 
 interface MilestoneVal extends MilestoneRef, MilestoneDef {
   readonly state: IssueState;
-  readonly creator: Repo.Actor;
+  readonly creator: Repo.Author;
   readonly openIssues: number;
   readonly closedIssues: number;
   readonly createdAt: Repo.Millis;
@@ -616,6 +616,14 @@ type IssueBypass = {
  * A timeline event and its facts, one shape per event, so readers (github-shapes, the pages) switch
  * on `event` and know each key. Accounts are ids.
  */
+/**
+ * A pull request's approvals as githost gave it another base. "kept": merging it there changes what they
+ * approved, and nothing else. Otherwise they were dismissed: "different", it changes something else there;
+ * "unknown", that can't be told (it conflicts, or is too large to compare); "limited", it's the same, but no one who
+ * approved may approve into that branch.
+ */
+type ApprovalsMoved = "kept" | "different" | "unknown" | "limited";
+
 type IssueEventData =
   | {
       readonly event: "closed";
@@ -721,6 +729,8 @@ type IssueEventData =
       readonly from: string;
       readonly to: string;
       readonly pull: number;
+      /** What became of its approvals; absent when it had none. */
+      readonly approvals?: ApprovalsMoved;
     }
   | { readonly event: "ready_for_review" | "convert_to_draft" }
   | {
@@ -874,7 +884,7 @@ interface IssueSource {
 interface IssueEventVal {
   readonly eventId: number;
   readonly issue: number;
-  readonly actor: Repo.Actor | null;
+  readonly actor: Repo.Author | null;
   readonly at: Repo.Millis;
   readonly data: IssueEventData;
   /** A cross-referenced event's source, read with the event; null for every other event. */
@@ -1012,6 +1022,8 @@ interface IssuePicker<T> {
 interface IssuePinned {
   readonly comment: CommentVal;
   readonly before: string;
+  /** How many comments were written after it: what a reader has left to read to know that it still holds. */
+  readonly after: number;
 }
 
 interface IssuePageRead {
@@ -1436,6 +1448,7 @@ export type {
   MilestoneVal,
   MilestoneSave,
   IssueEventData as EventData,
+  ApprovalsMoved,
   IssueEventName as EventName,
   IssueEventVal as EventVal,
   IssueSource as Source,

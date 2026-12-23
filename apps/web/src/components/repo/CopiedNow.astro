@@ -1,0 +1,37 @@
+---
+/**
+ * A copy from GitHub that's running or has stopped, on the repository's front page (githost#605): how far it is, or why it
+ * stopped, and the way to its own page. Once it's done, About says so in a line (RepoSide) and this isn't here.
+ *
+ * @example <CopiedNow name={name} copied={found.view.copied} />
+ */
+import type * as GithubImport from "@githost/repo/github-import";
+import Button from "../Button.astro";
+import Time from "../Time.astro";
+import { githubImportPath } from "../../lib/format";
+import { cameWords, readingWords, STOPPED } from "../../lib/repo/github-import-words";
+interface Props {
+  name: string;
+  copied: GithubImport.View;
+  /** Whether the viewer may have it go on. */
+  admin: boolean;
+}
+const { name, copied, admin } = Astro.props;
+const came = cameWords(copied.came);
+---
+{copied.state !== "done" && (
+  <section class="panel panel-pad copied-now" aria-labelledby="copied-now-h">
+    <div>
+      <h2 id="copied-now-h">{copied.state === "running" ? "Copying issues from GitHub" : "Copying from GitHub stopped"}</h2>
+      <p>{copied.state === "stopped" && copied.stopped !== null ? STOPPED[copied.stopped] : copied.waitUntil !== null ? <>GitHub answers only so many requests an hour. It goes on <Time at={copied.waitUntil} />.</> : `${readingWords(copied.list)} from ${copied.repository}.`}</p>
+      {came.length > 0 && <p>{came.join(", ")} so far.</p>}
+    </div>
+    <Button size="sm" href={githubImportPath(name)}>{copied.state === "stopped" && admin ? "Go on" : "See how far"}</Button>
+  </section>
+)}
+<style>
+  .copied-now { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }
+  .copied-now > div { flex: 1 1 18rem; min-width: 0; }
+  .copied-now h2 { margin: 0 0 var(--space-pair); font-size: var(--text-lg); }
+  .copied-now p { max-width: 42rem; margin: 0; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+</style>

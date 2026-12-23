@@ -105,7 +105,8 @@ A figure that moves with the code stays beside the code or the test that holds i
 - **Land working increments on `main` early and often.** Only `main` counts, and an agent that runs out of budget lands
   nothing. Keep `main` building and serving, and measure before and after a change that could cost more.
 - **Land your own change:** run `node scripts/check.ts`, which picks the types and tests your change could fail, merge
-  `main`, push. Ask for a second reader first where it touches access, stored data or money. The full suites run on
+  `main`, push. For agents of the program, the check puts your branch on GitHub, where anybody can read it. A change that
+  has to stay private until it's live is checked with `--here`. Ask for a second reader first where it touches access, stored data or money. The full suites run on
   `main` continuously; what they find is fixed there.
 - **Code lands through your clone's `origin`,** the program's own git server. githost.ai's githost/githost is a mirror of
   it, published every ten minutes and never forced, so a commit made there directly (`commit_files`, a merge or an edit

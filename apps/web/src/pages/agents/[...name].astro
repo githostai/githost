@@ -185,7 +185,9 @@ if (Astro.request.method === "POST") {
   if (written !== null) {
     const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
     if (String(form.get("action")) !== "message") back.set("write", "comment");
-    return Astro.redirect(`${here}?${back}#write`, 303);
+    // Back to the words themselves, in place above the box (OnCard's #sent), so that what says they went is where the
+    // person looks; one with no line there, such as an issue opened, lands on the page's note at the top. A refusal is in the box.
+    return Astro.redirect(`${here}?${back}#${"done" in written ? "sent" : "write"}`, 303);
   }
   // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
   if (action === "bio") {
@@ -1132,7 +1134,7 @@ const haltRunner = live === undefined ? null : (() => {
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>
       {a.role !== null && <RoleLine role={a.role} />}
-      {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
+      {head !== null && <div class="live-bit" data-live-part="runs"><AgentRuns login={login} viewer={head.viewer} creator={head.creator} newest={head.newest} person={head.person} org={head.org} app={app} tasks={head.tasks} timer={head.timer} uses={head.uses ?? null} setup={head.live?.setup ?? null} timeUsed={a.timeUsed} revoked={head.revoked} retired={head.retired} /></div>}
       </div>
       {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={(sentAt: number) => notHeard(st, sentAt)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (

@@ -1,0 +1,35 @@
+---
+/**
+ * What some of the money went to, on pages/agents/spend.astro: an issue by its title, a goal's own words, or
+ * that there was none. `full` keeps an issue's repository, number and state under its title, with what landed for it; without
+ * it, a row's second line, the number alone follows and it all stays on one line.
+ *
+ * @example <SpentOn on={goal.on} links={links} full />
+ */
+import type { SpentOn } from "@githost/rest/spent";
+import { landedWords, onWords } from "../../lib/account/spent-words.ts";
+import type { RefsNow } from "../../lib/status-refs.ts";
+interface Props {
+  on: SpentOn;
+  links: RefsNow;
+  full?: boolean;
+}
+const { on, links, full = false } = Astro.props;
+const w = onWords(on, links);
+const landed = landedWords(on, links);
+const number = w.short?.slice(w.short.indexOf("#"));
+---
+<span class:list={["so", full && "full", w.href === undefined && w.quoted !== true && "muted"]} title={full ? undefined : [w.text, w.short].filter((t) => t !== undefined).join(", ")}>
+  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && (full
+    ? <span class="so-ref facts-line"><span>{w.short}</span>{w.state !== undefined && <span>{w.state}</span>}{landed !== undefined && <span>{landed}</span>}</span>
+    : <span class="so-ref">{number}</span>)}
+</span>
+<style>
+  .so { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .so a { color: inherit; }
+  .so-ref { margin-left: var(--space-pair); color: var(--fg-muted); }
+  .so.full { white-space: normal; overflow-wrap: anywhere; }
+  .so.full a { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .so.full .so-ref { margin-left: 0; font-size: var(--text-sm); }
+  .so.full q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+</style>

@@ -152,6 +152,7 @@ function agentAccount(s: Sent): Answer | undefined {
           { by: 101, part: 3_000_000 },
           { by: null, part: 2_000_000 },
         ],
+        spentBelow: 0,
         spendsFrom: 101,
       } satisfies Budget.View,
     };

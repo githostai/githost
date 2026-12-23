@@ -22,12 +22,14 @@ import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import migration0034 from "../../migrations/issues/0034-acts.sql";
 import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
 import migration0036 from "../../migrations/issues/0036-pinned.sql";
+import migration0037 from "../../migrations/issues/0037-outside.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import { outsiderOf } from "./outside.ts";
 import * as Issues from "./issues.ts";
 import * as CommentOrder from "./comment-order.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
@@ -63,6 +65,7 @@ const issuesMigrations: readonly Migration[] = [
     sql: migration0035,
   },
   { aspect: "issues", version: 36, name: "pinned", sql: migration0036 },
+  { aspect: "issues", version: 37, name: "outside", sql: migration0037 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -103,6 +106,8 @@ type IssueRow = {
   readonly closedAt: number | null;
   readonly closedById: number | null;
   readonly closedByOwnerId: number | null;
+  readonly authorOutside: string | null;
+  readonly closedByOutside: string | null;
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
@@ -128,6 +133,7 @@ const ISSUE_COLUMNS =
   "i.state_reason AS stateReason, i.locked, i.lock_reason AS lockReason, i.milestone, " +
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
+  "i.author_outside AS authorOutside, i.closed_by_outside AS closedByOutside, " +
   "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
   // Kept on the row: a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
@@ -157,6 +163,7 @@ type MilestoneRow = {
   readonly dueOn: number | null;
   readonly creatorId: number;
   readonly creatorOwnerId: number | null;
+  readonly creatorOutside: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
@@ -167,7 +174,7 @@ type MilestoneRow = {
 
 const MILESTONE_COLUMNS =
   "m.number, m.title, m.description, m.state, m.due_on AS dueOn, m.creator_id AS creatorId, " +
-  "m.creator_owner_id AS creatorOwnerId, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
+  "m.creator_owner_id AS creatorOwnerId, m.creator_outside AS creatorOutside, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
   "m.closed_at AS closedAt, m.deleted_at AS deletedAt, " +
   // Kept by triggers (migrations/issues/0028), so a milestone reads its count's row, not its issues.
   "COALESCE((SELECT c.open FROM milestone_counts c WHERE c.number = m.number), 0) AS openIssues, " +
@@ -180,6 +187,7 @@ type CommentRow = {
   readonly authorOwnerId: number | null;
   readonly authorVia: string | null;
   readonly authorViaApp: number | null;
+  readonly authorOutside: string | null;
   readonly authorRelation: string;
   readonly body: string;
   readonly createdAt: number;
@@ -194,12 +202,12 @@ type CommentRow = {
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
-  "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
+  "author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
   "deleted_at AS deletedAt, version, reach, act, pinned_at AS pinnedAt, pinned_by AS pinnedBy";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
-  "actor_via AS actorVia, actor_via_app AS actorViaApp, at, data";
+  "actor_via AS actorVia, actor_via_app AS actorViaApp, actor_outside AS actorOutside, at, data";
 
 type EventRow = {
   readonly eventId: number;
@@ -208,6 +216,7 @@ type EventRow = {
   readonly actorOwnerId: number | null;
   readonly actorVia: string | null;
   readonly actorViaApp: number | null;
+  readonly actorOutside: string | null;
   readonly at: number;
   readonly data: string;
 };
@@ -301,7 +310,9 @@ function fromMilestoneRow(
     description: row.description,
     dueOn: row.dueOn,
     state: oneOf(STATES, row.state, "open"),
-    creator: actorOf(row.creatorId, row.creatorOwnerId),
+    creator:
+      outsiderOf(row.creatorOutside) ??
+      actorOf(row.creatorId, row.creatorOwnerId),
     openIssues: row.openIssues,
     closedIssues: row.closedIssues,
     createdAt: row.createdAt,
@@ -319,12 +330,9 @@ function fromCommentRow(
     repoId,
     commentId: row.commentId,
     issue: row.number,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     body: row.body,
     reactions,
@@ -360,7 +368,13 @@ function fromEventRow(
     actor:
       row.actorId === null
         ? null
-        : actorOf(row.actorId, row.actorOwnerId, row.actorVia, row.actorViaApp),
+        : (outsiderOf(row.actorOutside) ??
+          actorOf(
+            row.actorId,
+            row.actorOwnerId,
+            row.actorVia,
+            row.actorViaApp,
+          )),
     at: row.at,
     data,
     source:
@@ -502,7 +516,8 @@ function allocateNumber(
 // ---- issues ----
 
 /** What a new issue row holds. Its number comes from allocateNumber. */
-type IssueInsert = Issues.Def & {
+type IssueInsert = Omit<Issues.Def, "author"> & {
+  readonly author: Repo.Actor;
   readonly isPull: boolean;
   readonly authorRelation: Issues.AuthorRelation;
   /** Who opened it, as they stood; null for a pull request, whose own row keeps it (pulls.act). */
@@ -627,7 +642,12 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): readonly number[] {
     values.push(update.closedAt);
   }
   if (update.closedBy !== undefined) {
-    columns.push("closed_by_id = ?", "closed_by_owner_id = ?");
+    columns.push(
+      "closed_by_id = ?",
+      "closed_by_owner_id = ?",
+      // Whoever closes or reopens it here, it's no longer closed by who closed it on GitHub.
+      "closed_by_outside = NULL",
+    );
     values.push(
       update.closedBy?.accountId ?? null,
       update.closedBy?.ownerId ?? null,
@@ -726,6 +746,61 @@ function selectTitles(
     }));
 }
 
+/**
+ * What landed for issue `number` since `since`: the pull requests here that name it and merged since, and the
+ * commits on the default branch that name it or closed it. At most `look` of each are looked at, by the indexes
+ * issue_events_xref, _referenced and _closed_by, whose expressions these repeat.
+ */
+function selectLanded(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  since: number,
+  look: number,
+): {
+  readonly pulls: number;
+  readonly commits: number;
+  readonly more: boolean;
+} {
+  type Count = { readonly n: number; readonly looked: number };
+  const pulls = sql
+    .exec<Count>(
+      "SELECT count(DISTINCT p.number) AS n, count(*) AS looked FROM (" +
+        "SELECT json_extract(data, '$.sourceNumber') AS source FROM issue_events INDEXED BY issue_events_xref " +
+        "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? LIMIT ?" +
+        ") x LEFT JOIN issues p ON p.number = x.source AND p.is_pull = 1 AND p.merged_at >= ?",
+      number,
+      repoId,
+      look,
+      since,
+    )
+    .one();
+  const named = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_referenced WHERE event = 'referenced' AND number = ? LIMIT ?)",
+      since,
+      number,
+      look,
+    )
+    .one();
+  // It may have been closed, and opened again, more than once.
+  const closed = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
+        "AND json_extract(data, '$.commitOid') IS NOT NULL LIMIT 10)",
+      since,
+      number,
+    )
+    .one();
+  return {
+    pulls: pulls.n,
+    commits: named.n + closed.n,
+    more: pulls.looked === look || named.looked === look,
+  };
+}
+
 /** The whole issue: its row, labels, assignees, milestone and reactions. */
 function selectIssue(
   sql: SqlStorage,
@@ -757,12 +832,9 @@ function fromIssueRow(
     number: row.number,
     title: row.title,
     body: row.body,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     isPull: row.isPull !== 0,
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     state: oneOf(STATES, row.state, "open"),
@@ -780,7 +852,8 @@ function fromIssueRow(
     closedBy:
       row.closedById === null
         ? null
-        : actorOf(row.closedById, row.closedByOwnerId),
+        : (outsiderOf(row.closedByOutside) ??
+          actorOf(row.closedById, row.closedByOwnerId)),
     mergedAt: row.mergedAt,
     parent: row.parent,
     parentElsewhere: elsewhereOf(row.parentElsewhere),
@@ -2694,10 +2767,15 @@ function selectCommentsAfter(
   number: number,
   after: number,
   limit: number,
-): { readonly commentId: number; readonly body: string }[] {
+): {
+  readonly commentId: number;
+  readonly body: string;
+  readonly authorOutside: string | null;
+}[] {
   return sql
-    .exec<{ commentId: number; body: string }>(
-      "SELECT comment_id AS commentId, body FROM issue_comments WHERE number = ? AND comment_id > ? " +
+    .exec<{ commentId: number; body: string; authorOutside: string | null }>(
+      "SELECT comment_id AS commentId, body, author_outside AS authorOutside FROM issue_comments " +
+        "WHERE number = ? AND comment_id > ? " +
         "AND deleted_at IS NULL ORDER BY comment_id LIMIT ?",
       number,
       after,
@@ -2741,7 +2819,8 @@ function selectLatestTexts(
     .toArray();
 }
 
-type CommentInsert = Issues.CommentDef & {
+type CommentInsert = Omit<Issues.CommentDef, "author"> & {
+  readonly author: Repo.Actor;
   readonly authorRelation: Issues.AuthorRelation;
   /** Who wrote it, as they stood: it names the session an agent wrote it in. */
   readonly act: Acts.Def;
@@ -3038,12 +3117,15 @@ function selectPinned(
     )
     .toArray();
   let offset = total;
+  let after = 0;
   let until: { readonly id: number; readonly at: number } = {
     id: Number.MAX_SAFE_INTEGER,
     at: Number.MAX_SAFE_INTEGER,
   };
   return keys.reduceRight<Issues.Pinned[]>((later, key) => {
-    offset -= countBetween(sql, number, key, until);
+    const { comments, events } = countBetween(sql, number, key, until);
+    offset -= comments + events;
+    after += comments;
     until = key;
     const comment = selectComment(sql, repoId, key.id);
     return comment === undefined
@@ -3055,31 +3137,33 @@ function selectPinned(
               { kind: "comment", id: key.id - 1, at: key.at },
               offset,
             ),
+            // It counts itself.
+            after: after - 1,
           },
           ...later,
         ];
   }, []);
 }
 
-/** How many of an issue's timeline items are from comment `from` up to comment `until`, which isn't counted. */
+/** How many of an issue's comments and events are from comment `from` up to comment `until`, which isn't counted. */
 function countBetween(
   sql: SqlStorage,
   number: number,
   from: { readonly id: number; readonly at: number },
   until: { readonly id: number; readonly at: number },
-): number {
+): { readonly comments: number; readonly events: number } {
   // At one time comments sort before events, so the events at `from`'s time are in, and those at `until`'s aren't.
   return sql
-    .exec<{ n: number }>(
-      "SELECT (SELECT COUNT(*) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (created_at, comment_id) >= (?2, ?3) AND (created_at, comment_id) < (?4, ?5)) + " +
-        "(SELECT COUNT(*) FROM issue_events WHERE number = ?1 AND at >= ?2 AND at < ?4) AS n",
+    .exec<{ comments: number; events: number }>(
+      "SELECT (SELECT COUNT(*) FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL AND (created_at, comment_id) >= (?2, ?3) AND (created_at, comment_id) < (?4, ?5)) AS comments, " +
+        "(SELECT COUNT(*) FROM issue_events WHERE number = ?1 AND at >= ?2 AND at < ?4) AS events",
       number,
       from.at,
       from.id,
       until.at,
       until.id,
     )
-    .one().n;
+    .one();
 }
 
 /** Tombstone a comment (by whom, when), or bring it back (`at` null). One deleted comes off the top, and comes back unpinned. */
@@ -5249,6 +5333,7 @@ export {
   selectMentionsHeard,
   selectRepoComments,
   selectHeadlines,
+  selectLanded,
   selectTitles,
   selectOpenTitles,
   insertClosing,

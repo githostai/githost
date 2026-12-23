@@ -33,6 +33,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { grantWith } from "../code/code-ops.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { identityOf, noreplyHost } from "../merge/merge-path.ts";
+import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import * as BranchLand from "../merge/branch-land.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -138,6 +139,9 @@ async function standing(
  * anything pushed since). Past the engine class's object limit the carry is a 422 before any write.
  * The ledger's borrow ≤1.
  *
+ * Its files in Git LFS come the same way: a public fork takes them all, queued here, and any other only
+ * those the commits it carries name (BranchLand.land).
+ *
  * `borrower` is this repository as the loan was asked for: 409 once its visibility is another, since the
  * lender allowed it for those readers and no more.
  */
@@ -145,7 +149,7 @@ async function takePacks(
   context: Repo.Context,
   networkId: number,
   borrower: Forks.Borrower,
-  lender: Forks.Lent,
+  lender: Forks.Lent & { readonly repoId: number },
   now: number,
 ): Promise<readonly string[]> {
   const unchanged = (): void => {
@@ -159,7 +163,10 @@ async function takePacks(
   const fresh = packs.filter((p) => !listed.has(p.key));
   // Each listed and held here is a batch item: the route's `each`, ≤ MAX_LENT_PACKS.
   countItems(fresh.length);
-  if (fresh.length === 0) return [];
+  if (fresh.length === 0) {
+    LfsBorrow.follow(context.sql, lender.repoId);
+    return [];
+  }
   const { repoId } = context.entity;
   const keys = fresh.map((p) => p.key);
   // Held from before the borrow until they're listed, so a deleted head's release, which gives
@@ -172,6 +179,7 @@ async function takePacks(
   context.storage.transactionSync(() => {
     ForksOps.addPacks(context.sql, packs, now);
     ForksSql.letGo(context.sql, repoId, keys);
+    LfsBorrow.follow(context.sql, lender.repoId);
   });
   return [];
 }
@@ -241,7 +249,13 @@ async function mergeUpstream(
 
   // Not public: what the parent's branch brings is carried into the merge's own pack (takePacks).
   const carry = borrower.visibility !== "public";
-  const borrowed = await takePacks(context, networkId, borrower, upstream, now);
+  const borrowed = await takePacks(
+    context,
+    networkId,
+    borrower,
+    { ...upstream, repoId: parentId },
+    now,
+  );
   const theirPacks = upstream.packs ?? [];
 
   // A path-limited writer: the change's paths, checked as a push's would be (the parent's packs are
@@ -432,6 +446,7 @@ async function mergeUpstream(
       linear: linear ? "rebase this branch onto its parent's instead" : null,
       verdict,
       forced: false,
+      from: parentId,
       conflicts:
         "There are merge conflicts with the parent's branch: merge it by hand",
     }),

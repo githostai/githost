@@ -22,7 +22,9 @@ import { viewerCan } from "../../lib/can";
 import { refLimitWords } from "../../lib/access";
 import { workRef } from "../../lib/queueref";
 import { kindOf } from "../../lib/collab";
-import { branchesPath, describeUpdate, forksPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath, teamPath } from "../../lib/format";
+import type * as GithubImport from "@githost/repo/github-import";
+import { missingLine } from "../../lib/repo/github-import-words";
+import { branchesPath, describeUpdate, forksPath, githubImportPath, peoplePath, pullPath, refName, repoActivityPath, repoPullsPath, repoSettingsPath, settingsPath, teamPath } from "../../lib/format";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -40,12 +42,15 @@ interface Props {
   description?: string | null | undefined;
   /** The clone URL, shown in About (the Overview); Code's file toolbar has its own Clone. */
   url?: string | undefined;
+  /** The copy of a GitHub repository's issues made here, once one was begun. */
+  copied?: GithubImport.View | undefined;
   /** Open pull requests here; false where the page lists them in its main column (the Overview). */
   pulls?: boolean;
 }
-const { name, repo, refs, capped, log, openPulls, added, maker, description, url, pulls = true } = Astro.props;
+const { name, repo, refs, capped, log, openPulls, added, maker, description, url, copied, pulls = true } = Astro.props;
 const owner = (repo.full_name ?? name).split("/")[0] ?? "";
 const through = added?.through;
+const uncopied = copied === undefined ? undefined : missingLine(copied.missed);
 const branches = refs.filter((r) => r.name.startsWith("refs/heads/"));
 // A default branch that isn't there says so beside its name (NoDefault says the rest).
 const missing = missingDefault(repo.defaultBranch, refs, capped);
@@ -87,7 +92,7 @@ const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "cont
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-{(pushedTo || described || describe || repo.topics.length > 0 || maker !== undefined) && <section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || describe || repo.topics.length > 0 || maker !== undefined || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
   {described && <p class="about-desc">{description}</p>}
   {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
@@ -107,6 +112,7 @@ const ACCESS_SHOWN = 8;
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
     {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}</>}
   </dl>}
+  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>Issues copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
 </section>}
 <slot name="about-after" />
 {log.length > 0 && <section class="panel panel-pad stack" aria-labelledby="activity-h">
