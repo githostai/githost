@@ -80,12 +80,6 @@ export function placeOf(step: Step, who: People): string {
     : `account ${String(step.number)}'s ${PART[step.kind]}`;
 }
 
-/** What a step may mean, in words, told on Home or not. */
-export function saysOf(means: string): string {
-  const told = STUCK_TOLD.find((one) => one === means);
-  return told === undefined ? TIDYING : STUCK_SAYS[told];
-}
-
 /** What's stuck, the worst first, and within each the longest first. */
 export function stuckGroups(
   steps: readonly Step[],

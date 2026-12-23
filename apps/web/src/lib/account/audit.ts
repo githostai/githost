@@ -75,6 +75,7 @@ export type AuditValue = string | { readonly at: number };
 /** Each kind of change in words, and `export`, which githost no longer writes and a log may still hold. */
 const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   repository: "repository",
+  project: "project",
   restore: "restore",
   account: "account",
   role: "role",
@@ -138,7 +139,7 @@ const WHY: Readonly<Record<Audit.Why, string | null>> = {
   "account-purged": "as the account was removed for good",
   "repository-transferred": "with a transfer",
   "organization-over": "as its deleted organization's 90 days ended",
-  "window-ended": "as a deleted repository's 90 days ended",
+  "window-ended": "as the 90 days it could be restored in ended",
   "codespace-kept": "as it had been asleep for as long as its person keeps one",
   "with-repository": "with the repository it belongs to",
   "with-parent": "with the repository it was forked from",
@@ -754,6 +755,12 @@ function sentenceOf(
           ? `${by} deleted ${issue} in ${r.on}`
           : `${by} restored ${issue} in ${r.on}`;
     }
+    case "project":
+      return after === null
+        ? `${by} deleted ${r.on} for good`
+        : after["deleted"] === true
+          ? `${by} deleted ${r.on}`
+          : `${by} restored ${r.on}`;
     case "run": {
       const n = before?.["number"];
       return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;

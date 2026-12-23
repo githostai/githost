@@ -335,6 +335,13 @@ function refuseFineGrainedWrite(
     throw accountWrite();
   // A deleted repository is one still, by its id: its Repo decides, as for a live one.
   if (/^\/api\/v3\/(repos|repositories|deleted-repos)\//.test(path)) return;
+  // A deleted Project too: whoever deleted it with this token, through GraphQL, may bring it back with it.
+  if (
+    /^\/api\/v3\/(deleted-projects\/|(orgs|users)\/[^/]+\/projectsV2\/\d+\/restore\/?$)/.test(
+      path,
+    )
+  )
+    return;
   if (/^\/api\/v3\/notifications(\/|$)/.test(path)) return;
   // A repository's keys: the Repo decides, by the token's secrets permission and its repositories.
   if (/^\/api\/repos\/[^/]+\/[^/]+\/keys(\/|$)/.test(path)) return;

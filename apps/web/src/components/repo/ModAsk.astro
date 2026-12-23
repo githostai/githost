@@ -1,0 +1,53 @@
+---
+/**
+ * "Add a mod" on a repository's Mods page (githost#881), for whoever can write here: say what should happen, and
+ * one of the agents who may be assigned here writes it. It opens New issue, filled in, so the words are read before
+ * anything is asked; the issue is an ordinary one. Without an agent to ask, the guide is what's left.
+ *
+ * @example <ModAsk here={here} accessHref="/mona/kiosk/settings/access" agents={["mona/helper"]} />
+ */
+import Button from "../Button.astro";
+import { ASKED_MOST } from "../../lib/repo/mod-ask";
+
+interface Props {
+  /** The Mods page, which it posts to. */
+  here: string;
+  /** Where the reader gives somebody access here; undefined where they may not. */
+  accessHref: string | undefined;
+  /** The agents who can be assigned here, by login. */
+  agents: readonly string[];
+}
+const { here, accessHref, agents } = Astro.props;
+---
+<section class="mod-add" aria-labelledby="mod-add">
+  <div class="sec-head"><h2 id="mod-add">Add a mod</h2></div>
+  <div class="panel panel-pad">
+    {agents.length > 0 ? (
+      <form method="post" action={here} class="mod-ask">
+        <div class="field">
+          <label for="mod-words">What should happen, and when?</label>
+          <textarea id="mod-words" name="words" rows="3" maxlength={ASKED_MOST} required aria-describedby="mod-words-eg"></textarea>
+          <p id="mod-words-eg" class="small muted">Such as “When somebody files a bug without the steps to see it, ask them for the steps.”</p>
+        </div>
+        <div class="field">
+          <label for="mod-agent">Who writes it</label>
+          <select id="mod-agent" name="agent" required><option value="">Choose an agent</option>{agents.map((a) => <option value={a}>{a}</option>)}</select>
+        </div>
+        <div class="mod-ask-go">
+          <Button variant="primary" type="submit" name="action" value="ask">Write the issue</Button>
+          <span class="small muted">You read it before it's opened.</span>
+        </div>
+      </form>
+    ) : <p class="mod-self ink-links">To ask an agent for one in your own words, {accessHref === undefined ? "somebody who runs this repository has to give an agent access to it first" : <><a href={accessHref}>give an agent access to this repository</a> first</>}.</p>}
+    <p class="small muted mod-self">To write one yourself, <a href="/docs/using/mods">read the guide to mods</a>.</p>
+  </div>
+</section>
+<style>
+  .mod-add { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mod-ask { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .mod-ask textarea { width: 100%; field-sizing: content; min-block-size: 5em; }
+  .mod-ask select { max-width: 100%; }
+  .mod-ask-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+  .mod-self { margin: 0; }
+  .mod-ask + .mod-self { margin-top: var(--space-parts); }
+</style>
