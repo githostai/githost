@@ -19,6 +19,7 @@ import { actOf, asksYou, heldAsk, idleForYou, idleSince, isQuestion, justAnswere
 import { MONTHLY } from "../../lib/account/agent-state";
 import { gist } from "../../lib/feedrows";
 import { askedHref, askShown, atWrote, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
+import { messageAsked } from "../../lib/account/closed-question.ts";
 import StateLabel from "../StateLabel.astro";
 import type { Sent, Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo, statusWords } from "../../lib/status-html";
@@ -231,7 +232,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(statusWords(askedWords.words))}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
-        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={null} since={a.asks.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
+        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={asked === null ? null : messageAsked(asked.id)} since={a.asks.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
           : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}

@@ -95,7 +95,7 @@ export interface AgentHead {
   readonly asksNow: {
     readonly login: string;
     readonly since: number;
-    readonly asked: RestClause;
+    readonly asked: RestClause & { readonly message: string | null };
   } | null;
   /** Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. */
   readonly wroteBack: { readonly login: string; readonly at: number } | null;
