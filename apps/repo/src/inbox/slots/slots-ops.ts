@@ -1413,11 +1413,7 @@ function say(c: Inbox.Change): string {
       return flatWords(c.words);
     case "said":
       return (
-        "register.ts's hook " +
-        c.hook +
-        (c.on === null ? "" : ", " + c.on) +
-        ": " +
-        c.text
+        "the mod " + c.hook + (c.on === null ? "" : ", " + c.on) + ": " + c.text
       );
     case "done":
       return doneWords(c, []);

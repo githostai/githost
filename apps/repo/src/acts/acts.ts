@@ -31,7 +31,7 @@ type ActCredentialKind =
   /** What keeps a person's codespace's work once their access ended (can.ts checkKeep): its id is the codespace. */
   | "keep"
   | "job"
-  /** The repository's mods, within what register.ts declares. */
+  /** The repository's mods, within what each declares. */
   | "mod"
   /** githost itself, for the account it names. */
   | "service"
@@ -98,7 +98,7 @@ interface ActDef {
   readonly session: string | null;
   /** The CI job that did it; null: no job did. */
   readonly job: { readonly runId: number; readonly jobId: number } | null;
-  /** The register.ts hook that did it, by name. */
+  /** The mod's hook that did it, by name. */
   readonly hook: string | null;
   readonly cause: ActId | null;
 }

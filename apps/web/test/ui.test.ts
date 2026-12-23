@@ -6511,6 +6511,8 @@ void describe("server rendering", () => {
     // A computer that took itself off is still said, with who removed it.
     assert.match(runnersPage, /id="removed-h"[^>]*>Removed</);
     assert.match(runnersPage, /old laptop[\s\S]*Removed itself/);
+    // Those still in use come before those that are gone.
+    assert.match(runnersPage, /id="transcripts-h"[\s\S]*id="removed-h"/);
     // Her Claude Code computers, each with its answer and a link to choose.
     assert.match(runnersPage, /id="transcripts-h"[^>]*>Used with Claude Code</);
     assert.match(
