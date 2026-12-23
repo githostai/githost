@@ -2032,10 +2032,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
-    rows: { read: 69, written: 0 },
+    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100.
+    rows: { read: 169, written: 0 },
     summary:
-      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
   },
   {
     aspect: "listing",

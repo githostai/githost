@@ -266,6 +266,9 @@ export function pick<T>(xs: readonly T[], i: number): T {
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
+/** 1st, 2nd, 3rd, 4th… */
+export const ordinal = (k: number) =>
+  `${k}${k % 100 >= 11 && k % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][k % 10] ?? "th")}`;
 /** `plural` with the count grouped for reading: "1,319 commits". */
 export const counted = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;

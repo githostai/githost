@@ -975,6 +975,74 @@ describe("issues: the page read", () => {
     expect(out.late).toEqual({ from: 81, items: [], next: null });
   });
 
+  it("says what others wrote since the reader left off, and opens the window's slice at the first of it", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Long" }, mentions: [] },
+        T0,
+      ).number;
+      // Every tenth is the reader's own.
+      for (let i = 1; i <= 100; i++)
+        IssuesOps.commentOn(
+          access,
+          i % 10 === 0 ? owner : person,
+          { number: n, body: "c" + String(i), mentions: [] },
+          T0 + i,
+        );
+      const read = (since: number, who: Issues.Acting | null = owner) => {
+        const page = IssuesOps.readIssuePage(access, who, n, { since });
+        const { middle } = page.timeline;
+        const [first] = middle?.items ?? [];
+        return {
+          fresh: page.fresh,
+          from: middle?.from ?? null,
+          first: first?.kind === "comment" ? first.comment.body : null,
+          items: middle?.items.length ?? null,
+        };
+      };
+      return {
+        folded: read(T0 + 39),
+        inHead: read(T0 + 5),
+        inTail: read(T0 + 90),
+        allRead: read(T0 + 100),
+        ownOnly: read(T0 + 99),
+        stranger: read(T0 + 39, null),
+        asked: IssuesOps.readIssuePage(access, owner, n, {
+          since: T0 + 39,
+          timelineFrom: 60,
+        }).timeline.middle?.from,
+      };
+    });
+    // c40 is the reader's own, so c41 is the first new one: 40 come before it, and the slice stops at the tail.
+    expect(out.folded).toEqual({
+      fresh: { comments: 54, reviews: 0, firstAt: T0 + 41 },
+      from: 40,
+      first: "c41",
+      items: 40,
+    });
+    // New from the head on: the slice follows the head, so nothing new is skipped.
+    expect(out.inHead).toEqual({
+      fresh: { comments: 85, reviews: 0, firstAt: T0 + 6 },
+      from: 20,
+      first: "c21",
+      items: 50,
+    });
+    expect(out.inTail).toEqual({
+      fresh: { comments: 9, reviews: 0, firstAt: T0 + 91 },
+      from: null,
+      first: null,
+      items: null,
+    });
+    const nothing = { fresh: null, from: null, first: null, items: null };
+    expect(out.allRead).toEqual(nothing);
+    expect(out.ownOnly).toEqual(nothing);
+    expect(out.stranger).toEqual(nothing);
+    // Load more still says where its slice starts.
+    expect(out.asked).toBe(60);
+  });
+
   it("holds a window's bodies to a budget, newest first, and a page of /timeline too", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
