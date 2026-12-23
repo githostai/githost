@@ -101,8 +101,8 @@ const REASONS: readonly Reason[] = [
     what: "started on the organization's laptop, which is off",
     page: { at: ".ah", says: REEF },
     row: REEF,
+    // On Home it's among those that may go on by themselves, which come last and may only be named.
     never: /\b(working|starting)\b|Waiting for you/,
-    home: REEF,
   },
 ];
 
