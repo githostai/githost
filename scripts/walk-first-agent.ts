@@ -128,7 +128,10 @@ export default async function walk(w: Walk): Promise<void> {
     "its page says the same, and its box says what's written is kept",
     /tide-reader needs a way to use Claude before it can start\. Your own computer/.test(
       before,
-    ) && before.includes("What you write is kept until then."),
+    ) &&
+      before.includes(
+        "What you write is kept. Once that's set up, press Start.",
+      ),
     before.slice(0, 900),
   );
   await shots("page-no-way");
@@ -144,13 +147,30 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const sent = await words();
   check(
-    "and says why it hasn't started, with no word of money",
-    /wasn't started by your message: ines\/tide-reader needs a way to use Claude before it can start/.test(
-      sent,
-    ) && !/\$20 was added/.test(sent),
+    "and its page says what the message waits for",
+    sent.includes(
+      "Not read yet. It needs a way to use Claude before it can start.",
+    ),
     sent.slice(0, 900),
   );
   await shots("sent-no-way");
+  // Why it wasn't started is told a moment later, in Notifications.
+  let told = "";
+  const until = Date.now() + 30_000;
+  do {
+    await page.goto(`${base}/notifications`);
+    told = await words();
+    if (told.includes("needs a way to use Claude")) break;
+    await page.waitForTimeout(1_000);
+  } while (Date.now() < until);
+  check(
+    "Notifications says why it hasn't started, with each way to give it that",
+    /ines\/tide-reader needs a way to use Claude before it can start\. That can be your own computer/.test(
+      told,
+    ),
+    told.slice(0, 900),
+  );
+  await shots("told-no-way");
 
   // The key saved in a page beside this one, which notices and keeps what was typed.
   await page.goto(`${base}/agents/ines/tide-reader?tab=sessions&start=1`);
@@ -181,7 +201,9 @@ export default async function walk(w: Walk): Promise<void> {
   const now = await words();
   check(
     "back here, there's a way: what was typed is still there, and Start can be pressed",
-    now.includes("There's a way to run it now.") &&
+    now.includes(
+      "There's a way to run it now. Press Start when you're ready.",
+    ) &&
       (await page.locator("#start-message").inputValue()) ===
         "List the harbors with tables." &&
       (await start.isEnabled()),

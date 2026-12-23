@@ -241,7 +241,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     form.querySelector(".sf-said")?.remove();
     if (where !== null) form.querySelector("[data-sf-where]")?.replaceWith(where);
     if (go !== null) form.querySelector("[data-sf-go]")?.replaceWith(go);
-    if (now !== null) now.textContent = "There's a way to run it now. Say what it should do, then press Start.";
+    const said = form.querySelector<HTMLTextAreaElement>("#start-message")?.value.trim() ?? "";
+    if (now !== null) now.textContent = said === "" ? "There's a way to run it now. Say what it should do, then press Start." : "There's a way to run it now. Press Start when you're ready.";
     follow(form);
   };
   for (const form of document.querySelectorAll<HTMLFormElement>("form[data-start-form]")) {

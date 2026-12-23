@@ -710,7 +710,7 @@ void test("writing to an agent that has never been at work starts it, and the bo
   const state = { ...head.state, noWay: true as const };
   assert.equal(
     waitsFor({ ...head, state }),
-    "scout needs a way to use Claude before it can start. What you write is kept until then.",
+    "scout needs a way to use Claude before it can start. What you write is kept. Once that's set up, press Start.",
   );
   assert.equal(
     notHeard(state, 5),
