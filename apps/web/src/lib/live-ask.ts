@@ -9,11 +9,14 @@ import {
   paceMs,
   REFUSED_MS,
   refusedMs,
+  signedOutSince,
   standing,
   update,
   WRITTEN,
 } from "./live-page";
 import { localizeAll } from "./local-times";
+import { stampOf } from "./newer";
+import { heardVersion } from "./renew";
 
 /** A button that reads the page again: an app on a phone's home screen has none of its own. */
 const reloads = (): HTMLButtonElement => {
@@ -25,6 +28,18 @@ const reloads = (): HTMLButtonElement => {
     location.reload();
   });
   return b;
+};
+
+const SIGNED_OUT =
+  "You're signed out, so this page isn't kept up to date anymore.";
+
+/** The way back in, to this same page. */
+const signsIn = (): HTMLAnchorElement => {
+  const a = document.createElement("a");
+  a.className = "btn btn-sm";
+  a.href = `/signin?next=${encodeURIComponent(location.pathname + location.search)}`;
+  a.textContent = "Sign in";
+  return a;
 };
 
 /**
@@ -138,9 +153,26 @@ export function keepAsking(saying: (state: string) => string): void {
       });
       const was = state();
       const stood = standing(page);
-      const read = res.ok
-        ? new DOMParser().parseFromString(await res.text(), "text/html")
-        : null;
+      const answer = new DOMParser().parseFromString(
+        await res.text(),
+        "text/html",
+      );
+      // Where githost itself has trouble its page knows no reader, so only its own answers say it.
+      // Signing in again, in this tab or another, is what it waits for: asked again meanwhile, now and then.
+      if ((res.ok || res.status === 404) && signedOutSince(document, answer)) {
+        wait = REFUSED_MS;
+        // Said once: written again, it would be read aloud again, and take the focus from its link.
+        if (past === null && (off?.querySelector("a") ?? null) === null) {
+          const inPlace = holdPlace();
+          sayNotLive(SIGNED_OUT);
+          off?.append(signsIn());
+          inPlace();
+        }
+        askIn(wait);
+        return;
+      }
+      const read = res.ok ? answer : null;
+      if (read !== null) heardVersion(stampOf(read)?.version);
       if (past !== null) {
         if (read === null) {
           wait = refusedMs(res.headers.get("retry-after"));

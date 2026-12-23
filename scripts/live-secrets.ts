@@ -77,6 +77,15 @@ export function maskOutput(): void {
 /** Error codes from Chrome, Node and undici, such as net::ERR_FAILED, ECONNREFUSED and UND_ERR_SOCKET. */
 const CODE = /^[A-Z][A-Z0-9_]{2,40}$/;
 
+/** The lines of `file` an error came through, the innermost first. */
+export function linesIn(error: Error, file: string): number[] {
+  return (error.stack ?? "")
+    .split("\n")
+    .filter((l) => /^\s+at /.test(l) && l.includes(file))
+    .map((l) => Number(/:(\d+):\d+\)?$/.exec(l)?.[1]))
+    .filter((n) => n > 0);
+}
+
 /**
  * What went wrong, in words of ours: the kind of error, its code, and the line of `file` it came from. Never its
  * message, which may quote what was sent or what came back.
@@ -95,13 +104,7 @@ export function failure(error: unknown, file?: string): string {
   for (const e of [error, cause])
     if (typeof e === "object" && e !== null && "code" in e)
       if (typeof e.code === "string" && CODE.test(e.code)) said.push(e.code);
-  if (file !== undefined) {
-    const at = (error.stack ?? "")
-      .split("\n")
-      .filter((l) => /^\s+at /.test(l))
-      .find((l) => l.includes(file));
-    const line = at === undefined ? undefined : /:(\d+):\d+\)?$/.exec(at)?.[1];
-    if (line !== undefined) said.push(`line ${line}`);
-  }
+  const line = file === undefined ? undefined : linesIn(error, file)[0];
+  if (line !== undefined) said.push(`line ${String(line)}`);
   return said.join(", ");
 }
