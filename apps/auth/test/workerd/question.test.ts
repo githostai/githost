@@ -624,7 +624,11 @@ describe("an agent's question, answered on githost", () => {
 });
 
 interface Heard {
-  readonly subject: { readonly id?: string; readonly title: string };
+  readonly subject: {
+    readonly id?: string;
+    readonly title: string;
+    readonly url: string;
+  };
   readonly push?: string;
   readonly settled: boolean;
 }
@@ -651,17 +655,20 @@ const heard = async (who: number = ACCOUNTS.person) => {
     .filter((d) => d.subject.id?.startsWith("question:") === true)
     .map((d) => ({
       title: d.subject.title,
+      url: d.subject.url,
       push: d.push ?? null,
       settled: d.settled,
     }));
 };
 const WAITS = {
   title: "It wants to run a command",
+  url: "/agents/mona/scout#question",
   push: "mona/scout is waiting for you",
   settled: false,
 };
 const OVER = {
   title: "mona/scout isn't waiting for you any more",
+  url: "/agents/mona/scout",
   push: null,
   settled: true,
 };
