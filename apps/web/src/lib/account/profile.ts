@@ -133,7 +133,7 @@ const accountAccess = async (
 });
 
 /** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
-const onAccount = <T>(
+export const onAccount = <T>(
   s: Services,
   why: string,
   f: (a: Awaited<ReturnType<typeof accountAccess>>) => Promise<T>,

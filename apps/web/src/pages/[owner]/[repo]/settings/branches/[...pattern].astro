@@ -14,6 +14,7 @@ import BoxWas from "../../../../../components/BoxWas.astro";
 import Button from "../../../../../components/Button.astro";
 import Confirm from "../../../../../components/Confirm.astro";
 import Flash from "../../../../../components/Flash.astro";
+import LoginBox from "../../../../../components/LoginBox.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Who from "../../../../../components/Who.astro";
@@ -60,6 +61,8 @@ let formError: string | null = null;
 // What was typed in a form that was refused, to put back in its box.
 let typedLogin = "";
 let typedCheck = "";
+/** The box what was refused was typed in, which says why beside itself: the page's top is far above it. */
+let refusedIn: "login" | "check" | null = null;
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const action = String(form.get("action") ?? "");
@@ -112,6 +115,7 @@ if (Astro.request.method === "POST") {
     } else if (action === "skip-account") {
       const login = String(form.get("login") ?? "").trim().replace(/^@/, "");
       typedLogin = login;
+      refusedIn = "login";
       if (login === "") formError = "Name a person or an agent.";
       else {
         await saveSkip(services, page, pattern, found, { kind: "add-account", login });
@@ -140,6 +144,7 @@ if (Astro.request.method === "POST") {
     } else if (action === "add") {
       const context = String(form.get("context") ?? "").trim();
       typedCheck = context;
+      refusedIn = "check";
       if (!context) formError = "Name the check: a workflow job's name, or the context an agent reports.";
       else if (rows.some((r) => r.context === context)) formError = `${context} is already required.`;
       else {
@@ -177,7 +182,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
+    {formError && refusedIn === null && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
 
     <section class="set-sec" aria-labelledby="lands-h">
       <div class="set-head"><h2 id="lands-h">How a change gets in</h2></div>
@@ -284,9 +289,10 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
           <div class="field rq-add">
             <label for="rq-context">Add a required check</label>
             <div class="rq-addline">
-              <input id="rq-context" name="context" type="text" value={typedCheck} class="mono" autocomplete="off" spellcheck="false" list="rq-jobs" aria-describedby="rq-context-hint" />
+              <input id="rq-context" name="context" type="text" value={typedCheck} class="mono" autocomplete="off" spellcheck="false" list="rq-jobs" aria-describedby={refusedIn === "check" ? "rq-context-why rq-context-hint" : "rq-context-hint"} {...(refusedIn === "check" ? { "aria-invalid": "true" as const, "data-focus-on-load": "" } : {})} />
               <Button type="submit" name="action" value="add">Add</Button>
             </div>
+            {refusedIn === "check" && <p class="rq-why" id="rq-context-why">{formError}</p>}
             <span class="hint" id="rq-context-hint">{unused.length ? <>Workflow jobs here: {unused.map((j, i) => <>{i > 0 && ", "}<span class="mono">{j}</span></>)}. A job's check starts as “githost runs it”.</> : "A workflow job's name starts as “githost runs it”; any other name, as reported."}</span>
             <datalist id="rq-jobs">{unused.map((j) => <option value={j} />)}</datalist>
           </div>
@@ -334,9 +340,10 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="field rq-add">
           <label for="skip-login">Let a person or an agent skip the approvals</label>
           <div class="rq-addline">
-            <input id="skip-login" name="login" type="text" value={typedLogin} class="mono" required autocomplete="off" spellcheck="false" aria-describedby="skip-login-hint" />
+            <div class="rq-box"><LoginBox id="skip-login" required value={typedLogin} invalid={refusedIn === "login"} describedby={refusedIn === "login" ? "skip-login-why skip-login-hint" : "skip-login-hint"} /></div>
             <Button type="submit" name="action" value="skip-account">Add</Button>
           </div>
+          {refusedIn === "login" && <p class="rq-why" id="skip-login-why">{formError}</p>}
           <span class="hint" id="skip-login-hint">They can merge without the approvals, and push directly. Their pull requests still need the required checks. They need Write here, and an agent is named as <code>owner/name</code>. To limit which branches somebody can push to, use <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</span>
         </div>
       </form>
@@ -479,6 +486,8 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     align-items: center;
     gap: var(--space-inline);
   }
+  .rq-why { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .rq-box { flex: 1 1 auto; min-width: 0; }
   .rq-addline input { flex: 1 1 auto; min-width: 0; }
   @media (max-width: 40rem) {
     .rq-row { grid-template-columns: minmax(0, 1fr) auto; }
