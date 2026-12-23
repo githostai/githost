@@ -83,6 +83,8 @@ export const BOUNDS = {
   getComment: 3 + RENDER_CALLS,
   editComment: 3,
   deleteComment: 2,
+  pinComment: 3 + RENDER_CALLS,
+  unpinComment: 2,
   listReactions: 3,
   deleteReaction: 2,
   listIssueLabels: 2,
@@ -185,9 +187,10 @@ const issueIds = (i: Issues.Val): number[] => [
   ...(i.milestone === null ? [] : actorIds(i.milestone.creator)),
 ];
 
-/** A comment's author, and the agents it asked to look now. */
+/** A comment's author, who pinned it, and the agents it asked to look now. */
 const commentIds = (c: Issues.CommentVal): number[] => [
   ...actorIds(c.author),
+  ...(c.pin === undefined ? [] : [c.pin.by]),
   ...(c.reach ?? []).map((m) => m.accountId),
   ...(c.mentioned ?? []).map((m) => m.accountId),
 ];
@@ -670,6 +673,37 @@ export async function deleteComment(
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   await IssuesClient.deleteComment(collab(deps), repo.id, commentId);
+}
+
+/** `PUT /repos/:owner/:repo/issues/comments/:id/pin`: triage, or whoever opened the issue. 3 calls, and ≤3 more for `body_html`. */
+export async function pinComment(
+  deps: Deps,
+  owner: string,
+  name: string,
+  commentId: number,
+  media: BodyMedia = "raw",
+) {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  const c = await IssuesClient.pinComment(collab(deps), repo.id, commentId);
+  const shaped = commentFor(
+    deps,
+    await shapingAfter(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
+    c,
+  );
+  return await withOneBody(deps, repo, shaped, c.body, media);
+}
+
+/** `DELETE /repos/:owner/:repo/issues/comments/:id/pin`. 2 calls. */
+export async function unpinComment(
+  deps: Deps,
+  owner: string,
+  name: string,
+  commentId: number,
+): Promise<void> {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  await IssuesClient.unpinComment(collab(deps), repo.id, commentId);
 }
 
 /**
@@ -1542,6 +1576,8 @@ function eventShape(
           }),
         }
       : {}),
+    // Ours: the comment that was deleted, pinned or unpinned.
+    ...("comment" in d ? { comment_id: d.comment } : {}),
     // Ours: a hand-back's events name the retired agent whose work it was (docs/api/accounts.md).
     ...(handed === undefined ? {} : { handed_from: actor(s, handed) }),
     // Ours: the issue template that set a label, a person or a type on an issue filed from it, with no actor.

@@ -1,0 +1,51 @@
+// The comments pinned to the top of a conversation, as components/collab/Pinned.astro lists them: what was decided, for
+// whoever comes back to it.
+import { type IssueComment, ms } from "./collab.ts";
+import { gist } from "./feedrows.ts";
+
+/** The most of a pinned comment said before it's opened. */
+const FIRST = 180;
+
+/** What a row is worked out from; the page gives whole comments. */
+type Told = Pick<IssueComment, "id" | "body" | "created_at">;
+
+export interface PinnedRow<C extends Told = IssueComment> {
+  readonly c: C;
+  readonly at: number | null;
+  /** Its opening words, or undefined where the whole comment is short enough to show as it is. */
+  readonly first: string | undefined;
+  /** Where it is in the conversation: on this page, or on the page that draws it. */
+  readonly href: string;
+  /** The last pinned after it that links to it: what this one says may have changed. */
+  readonly later: C | undefined;
+}
+
+/** Whether `body` is a line or two: it shows whole, with nothing to press. */
+const short = (body: string): boolean =>
+  body.length <= FIRST &&
+  !/\n\s*\n|^\s*(?:```|\||[-*+]\s|\d+[.)]\s)/m.test(body);
+
+/** Whether `body` links to the conversation's comment `id`. */
+const linksTo = (body: string, id: number): boolean =>
+  new RegExp(`#issuecomment-${String(id)}(?!\\d)`).test(body);
+
+/**
+ * The rows, oldest first, as the repository answers them. `held` is the comments this page draws in the
+ * conversation; `placed` is the page that opens at a timeline cursor.
+ */
+export function pinnedRows<P, C extends Told>(
+  pinned: readonly { readonly comment: P; readonly before: string }[],
+  comment: (c: P) => C,
+  held: ReadonlySet<number>,
+  placed: (cursor: string) => string,
+): PinnedRow<C>[] {
+  const all = pinned.map((p) => ({ c: comment(p.comment), before: p.before }));
+  return all.map(({ c, before }, i) => ({
+    c,
+    at: c.created_at === null ? null : ms(c.created_at),
+    first: short(c.body) ? undefined : gist(c.body, FIRST),
+    href:
+      (held.has(c.id) ? "" : placed(before)) + `#issuecomment-${String(c.id)}`,
+    later: all.slice(i + 1).findLast((l) => linksTo(l.c.body, c.id))?.c,
+  }));
+}

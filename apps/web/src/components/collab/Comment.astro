@@ -58,6 +58,10 @@ interface Props {
   /** The ⋯ menu's links (the page with `editing` or `deleting` set), for someone who may change it.
       An issue's opening body has Edit only: it goes with its issue, never on its own. */
   actions?: { edit: string; remove?: string | undefined; history?: string | undefined } | undefined;
+  /** It's pinned to the top of the conversation: a label says so. */
+  pinned?: boolean | undefined;
+  /** Pin or Unpin in the ⋯ menu, posted to `action`, for who may (triage, or whoever opened the conversation). */
+  pinning?: { action: string; entry: string } | undefined;
   /** Where the viewer blocks who wrote it (lib/account/block-links.ts, blockFrom); undefined where they can't. */
   block?: string | undefined;
   /** Edit in place: a form posting `markdown` with `action=edit-comment` and `entry` to `action`, and the
@@ -75,7 +79,7 @@ interface Props {
   /** The agents it mentions that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
 }
-const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
+const { id, user, at, verb = "commented", body, html, reactions, target, canReact = false, isAuthor = false, empty, variant = "default", forWhom, via, session, note, edited = null, editedBy, actions, pinned = false, pinning, block, editing, deleting, images, reach = [], heard = [] } = Astro.props;
 // The images it shows from this repository, for its menu (lib/comment-images.ts).
 const shown = images === undefined || Astro.params.repo === undefined ? [] : imagesIn(body, repoParam(Astro.params)).filter((i) => images.deletable.has(i.id));
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
@@ -101,11 +105,13 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}
+      {pinned && <Label size="sm">Pinned</Label>}
       {note !== undefined && <Label size="sm">{note}</Label>}
-      {(actions !== undefined || shown.length > 0 || block !== undefined) && editing === undefined && (
+      {(actions !== undefined || pinning !== undefined || shown.length > 0 || block !== undefined) && editing === undefined && (
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
           <ul class="menu-list">
             {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
+            {pinning !== undefined && <li><form method="post" action={pinning.action}><input type="hidden" name="entry" value={pinning.entry} /><button type="submit" class="menu-item" name="action" value={pinned ? "unpin-comment" : "pin-comment"}>{pinned ? "Unpin" : "Pin to the top"}</button></form></li>}
             {actions?.history !== undefined && <li><a href={actions.history}>History</a></li>}
             {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
             {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}

@@ -638,6 +638,8 @@ interface PullPageRead {
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
   readonly fresh: Issues.Fresh | null;
+  /** The conversation's pinned comments, oldest first. */
+  readonly pinned: readonly Issues.Pinned[];
   readonly reviews: readonly ReviewVal[];
   /** The sidebar's reviewers: each one's standing review, whatever the timeline window holds. */
   readonly verdicts: PullVerdicts;

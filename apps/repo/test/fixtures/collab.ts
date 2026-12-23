@@ -176,6 +176,7 @@ const COLLAB_FIXTURES = {
         tail: [],
       },
       fresh: null,
+      pinned: [],
       labels: { items: [bug], total: 1 },
       milestones: { items: [], total: 0 },
       types: [],

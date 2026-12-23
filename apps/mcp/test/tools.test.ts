@@ -1068,6 +1068,7 @@ function issuePage(path: string): Issues.PageRead {
       tail: [],
     },
     fresh: null,
+    pinned: [],
     labels: { items: [], total: 0 },
     milestones: { items: [], total: 0 },
     types: [],
@@ -1394,6 +1395,13 @@ function repoAnswer(s: Sent): Answer {
     };
   if (s.path.startsWith("/issues/7/page"))
     return { status: 200, body: issuePage(s.path) };
+  if (s.path === "/issues/comments/9/pin")
+    return s.method === "DELETE"
+      ? { status: 204, body: null }
+      : {
+          status: 200,
+          body: { ...COMMENT, pin: { at: 1, by: COMMENT.author.accountId } },
+        };
   if (s.path.startsWith("/issues/comments/9"))
     return s.method === "DELETE"
       ? { status: 204, body: null }
@@ -4401,6 +4409,40 @@ describe("the issue tools", () => {
     expect(at(two.body, "result", "isError")).toBe(true);
     const none = await call("comment", at7);
     expect(at(none.body, "result", "isError")).toBe(true);
+  });
+
+  it("pins a comment as it's written, and pins, unpins or edits one there is (#901)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const call = (tool: string, args: Record<string, unknown>) =>
+      callTool(w, w.accounts.person.token, tool, {
+        repo: "mona/kiosk",
+        ...args,
+      });
+    await call("comment", { number: 7, markdown: "Decided.", pin: true });
+    const both = await call("edit_comment", {
+      comment: 9,
+      markdown: "Decided again.",
+      pin: true,
+    });
+    const down = await call("edit_comment", { comment: 9, pin: false });
+    const line = await call("comment", {
+      number: 7,
+      in_reply_to: 3,
+      markdown: "no",
+      pin: true,
+    });
+    const neither = await call("edit_comment", { comment: 9 });
+    expect(at(repoWork(w)[0]?.body, "pin")).toBe(true);
+    expect(repoWork(w).map((s) => s.method + " " + s.path)).toEqual([
+      "POST /issues/7/comments",
+      "PATCH /issues/comments/9",
+      "PUT /issues/comments/9/pin",
+      "DELETE /issues/comments/9/pin",
+    ]);
+    expect(at(both.body, "result", "structuredContent", "pinned")).toBe(true);
+    expect(at(down.body, "result", "structuredContent", "pinned")).toBe(false);
+    expect(at(line.body, "result", "isError")).toBe(true);
+    expect(at(neither.body, "result", "isError")).toBe(true);
   });
 
   it("names a text in each item of a list too", () => {

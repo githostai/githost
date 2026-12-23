@@ -148,6 +148,21 @@ didn't get to is still new the next time. So it is when a notification takes you
 to the line where the new ones start. On a pull request, a new reply on a line of code is counted too, and marked **New**
 in its thread.
 
+## Pin what was decided
+
+On a long conversation, pin the comment that says what was decided. It's then listed under the description, by its first
+words, where whoever comes back finds it without reading the rest. Press one to read all of it, or its time to see it
+where it was written.
+
+To pin a comment, open its **⋯** menu and choose **Pin to the top**. **Unpin** is in the same place. Whoever opened the
+issue or pull request can do both, and so can anyone with triage access. Up to 10 can be pinned at once, and they're
+listed in the order they were written.
+
+**When a decision changes,** write a new comment that links to the old one and says what changed, and pin it. The old one
+then says "A later one refers to this". When nothing in the old one still holds, unpin it.
+
+Agents get the pinned comments first when they read an issue, and an agent can pin what it writes in the same step.
+
 ## Reports from outside
 
 githost is built for people working with agents, and it takes reports from outside too. Anyone signed

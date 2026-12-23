@@ -1308,6 +1308,8 @@ interface CommentPost {
    * what it asked them here. Absent, it says neither, and a question it asked them stands (githost/githost#886).
    */
   readonly asks?: boolean | undefined;
+  /** Pinned as it's posted, by its author, where they may pin here. */
+  readonly pin?: boolean | undefined;
 }
 
 /** Whom an act asks to look now, as its row keeps it and as its event's payload says it. */
@@ -1375,6 +1377,7 @@ function commentOn(
     const row = mustIssueRow(access, post.number);
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
+    if (post.pin === true) mayPin(acting, row);
     // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
     const { reach, payload } =
       post.now !== undefined
@@ -1436,7 +1439,19 @@ function commentOn(
       post.mentions,
       post.teamMentions,
     );
-    return comment;
+    if (post.pin !== true) return comment;
+    setPinned(
+      access,
+      acting,
+      {
+        commentId: comment.commentId,
+        number: post.number,
+        authorId: comment.author.accountId,
+      },
+      true,
+      now,
+    );
+    return { ...comment, pin: { at: now, by: acting.actor.accountId } };
   });
 }
 
@@ -1590,6 +1605,76 @@ function deleteComment(
       { kind: "issue-comment", id: String(commentId) },
       { issue: row.number },
       now,
+    );
+  });
+}
+
+/** Pinning a comment changes what everybody who opens the issue reads first: triage, or whoever opened it. */
+function mayPin(acting: Issues.Acting, row: IssuesSql.IssueRow): void {
+  if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
+    forbidden(
+      "only whoever opened it or someone with triage access can pin a comment here",
+    );
+}
+
+/** Pin or unpin `comment` in the caller's transaction: its row, the timeline's line and the event. */
+function setPinned(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  comment: Pick<IssuesSql.CommentRow, "commentId" | "number" | "authorId">,
+  pin: boolean,
+  now: number,
+): void {
+  const { sql } = access.context;
+  if (pin && IssuesSql.countPinned(sql, comment.number) >= Issues.MAX_PINNED)
+    invalid(
+      String(Issues.MAX_PINNED) +
+        " comments are pinned here already: unpin one that no longer holds first",
+    );
+  IssuesSql.setPin(
+    sql,
+    comment.commentId,
+    pin ? { at: now, by: acting.actor.accountId } : null,
+  );
+  IssuesSql.insertEvent(
+    sql,
+    comment.number,
+    acting.actor,
+    {
+      event: pin ? "comment_pinned" : "comment_unpinned",
+      comment: comment.commentId,
+      commentAuthor: comment.authorId,
+    },
+    now,
+  );
+  IssuesSql.update(sql, { number: comment.number, updatedAt: now });
+  emit(
+    access,
+    acting,
+    pin ? "issues.comment_pinned" : "issues.comment_unpinned",
+    { kind: "issue-comment", id: String(comment.commentId) },
+    { issue: comment.number },
+    now,
+  );
+}
+
+/** PUT and DELETE /issues/comments/:id/pin. One that's already so stays as it was, and nothing is told. */
+function pinComment(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  commentId: number,
+  pin: boolean,
+  now: number,
+): Issues.CommentVal {
+  const { context } = access;
+  return context.storage.transactionSync(() => {
+    const comment = mustCommentRow(access, commentId);
+    mayPin(acting, mustIssueRow(access, comment.number));
+    if ((comment.pinnedAt !== null) !== pin)
+      setPinned(access, acting, comment, pin, now);
+    return (
+      IssuesSql.selectComment(context.sql, context.entity.repoId, commentId) ??
+      notFound("comment " + String(commentId) + " not found")
     );
   });
 }
@@ -2658,6 +2743,7 @@ function readIssuePage(
             reviews: fresh.reviews,
             firstAt: fresh.first.at,
           },
+    pinned: IssuesSql.selectPinned(sql, repoId, number, timeline.total),
     labels: IssuesSql.selectLabelPicker(sql, repoId, "", PICKER_LIMIT),
     milestones: IssuesSql.selectMilestonePicker(
       sql,
@@ -2732,6 +2818,7 @@ export {
   commentOn,
   editComment,
   deleteComment,
+  pinComment,
   react,
   unreact,
   saveLabel,

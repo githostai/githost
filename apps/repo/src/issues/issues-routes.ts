@@ -151,7 +151,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     // One more than its own for whose sessions the reader may open (acts-sessions.ts).
     subrequests: 6,
     summary:
-      "The issue page's one read (Issues.PageRead): the issue, the viewer's allowances with reasons and hints and own reactions, the timeline window (head, tail, and a middle slice from `timeline_from`, their bodies within Issues.TIMELINE_BYTES, the tail first), and the label and milestone pickers (the first 100 and totals).",
+      "The issue page's one read (Issues.PageRead): the issue, the viewer's allowances with reasons and hints and own reactions, its pinned comments, the timeline window (head, tail, and a middle slice from `timeline_from`, their bodies within Issues.TIMELINE_BYTES, the tail first), and the label and milestone pickers (the first 100 and totals).",
     rows: { read: 60, written: 6 },
   },
   {
@@ -716,6 +716,25 @@ const ISSUES_ROUTES: readonly Route[] = [
       "Delete a comment (its author or triage): hidden at once, restorable for the window, purged after. 204.",
     // Rows: measured at most 67 R / 13 W past the floor (rows, system and api suites, 2026-12-20: api-2 67/13, rows 56/11, system 47/11), and a quarter more.
     rows: { read: 100, written: 20 },
+  },
+  {
+    aspect: "issues",
+    method: "PUT",
+    path: "/issues/comments/:commentId(\\d+)/pin",
+    accepts: write,
+    subrequests: 15,
+    summary:
+      "Pin a comment to the top of its conversation (triage, or whoever opened it; at most Issues.MAX_PINNED): CommentVal.",
+    rows: { read: 80, written: 24 },
+  },
+  {
+    aspect: "issues",
+    method: "DELETE",
+    path: "/issues/comments/:commentId(\\d+)/pin",
+    accepts: write,
+    subrequests: 15,
+    summary: "Unpin a comment (triage, or whoever opened the issue). 204.",
+    rows: { read: 80, written: 24 },
   },
   {
     aspect: "issues",
