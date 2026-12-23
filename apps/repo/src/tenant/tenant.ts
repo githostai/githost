@@ -121,7 +121,14 @@ function isTenantKind(v: unknown): v is TenantKind {
   );
 }
 
+/** GET /removal: whether the organization is deleted, and the first of the repositories still listed here. */
+interface TenantRemoval {
+  readonly deletion: { readonly at: number; readonly until: number } | null;
+  readonly repos: readonly number[];
+}
+
 export type {
+  TenantRemoval as Removal,
   TenantRef as Ref,
   TenantKind as Kind,
   TenantDef as Def,

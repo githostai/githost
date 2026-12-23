@@ -2,6 +2,7 @@
 // again until it holds (deletion-ops.ts told).
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as DeletionEnd from "./deletion-end.ts";
 import * as DeletionOps from "./deletion-ops.ts";
 
 /** Write the directory's copy of the mark as it stands when this runs. */
@@ -24,7 +25,9 @@ interface DeletionRemindMessage {
 type DeletionMessage =
   | DeletionToldMessage
   | DeletionAgentsMessage
-  | DeletionRemindMessage;
+  | DeletionRemindMessage
+  | DeletionEnd.EndMessage
+  | DeletionEnd.PartMessage;
 
 const deletionPolicies: Queue.Policies<DeletionMessage> = {
   "deletion/told": {
@@ -51,6 +54,20 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     // The mark, and the notice with its delivery.
     rows: { read: 15, written: 10 },
   },
+  "deletion/end": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "Queued with the act, for when nobody can restore the organization any more: nothing else removes what it held or stops counting it as stored.",
+    cost: 0,
+    rows: { read: 10, written: 10 },
+  },
+  "deletion/part": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "A page of what's removed for good. OrgRemovalPart keeps how far each part is; the receiver never throws, and queues its own successor until nothing of the part is left.",
+    cost: DeletionEnd.PART_COST,
+    rows: { read: 10, written: 8 },
+  },
 };
 
 async function receiveDeletionMessage(
@@ -66,6 +83,12 @@ async function receiveDeletionMessage(
       return;
     case "deletion/remind":
       DeletionOps.remind(access.context, message.at, Date.now());
+      return;
+    case "deletion/end":
+      DeletionEnd.end(access.context, message.at, Date.now());
+      return;
+    case "deletion/part":
+      await DeletionEnd.step(access.context, message.part, Date.now());
       return;
     default:
       return Queue.unknownMessage(message);
