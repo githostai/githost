@@ -194,11 +194,15 @@ fn held_whole(path: &str) -> bool {
     bytes >= MAX_POINTER || git("blob").is_some_and(|held| pointer(&held).is_none())
 }
 
-/// git in a clone, as githost-runner runs it there, with `env`.
+/// git in a clone, as githost-runner runs it there, with `env`. It knows git-lfs whether or not the person's own settings
+/// do: without them, git-lfs's own git would stage each file whole.
 fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
     let mut c = Command::new("git");
-    c.args(crate::clones::UNTRUSTED)
-        .args(args)
+    c.args(crate::clones::UNTRUSTED);
+    for (k, v) in settings(true, "") {
+        c.args(["-c", &format!("filter.lfs.{k}={v}")]);
+    }
+    c.args(args)
         .current_dir(work)
         .env(crate::clones::PROTOCOLS.0, crate::clones::PROTOCOLS.1)
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -251,8 +255,17 @@ struct Listed {
     name: String,
     size: u64,
     oid: String,
-    /// It's in the working tree, and not its pointer.
-    checkout: bool,
+}
+
+impl Listed {
+    /// Its pointer is at its path still. What git-lfs itself says (`checkout`) counts one somebody changed or deleted
+    /// since as not there either.
+    fn away(&self, work: &Path) -> bool {
+        let mut held = Vec::new();
+        crate::ended::open_itself(&work.join(crate::memory::path_of(&self.name)))
+            .and_then(|f| f.take(MAX_POINTER as u64).read_to_end(&mut held))
+            .is_ok_and(|_| pointer(&held).is_some_and(|p| p.oid == self.oid))
+    }
 }
 
 fn listed(work: &Path) -> Res<Vec<Listed>> {
@@ -284,7 +297,8 @@ pub enum Came {
 
 /// The files of the clone at `work` whose note says they're to come, with `env`'s credentials. Somebody may be working
 /// there: git-lfs replaces a pointer nobody has changed, and nothing else. `keep`: git-lfs's own copies stay too. Without
-/// them it fetches one again when it's next asked for it, and the clone is half as large to save.
+/// them it fetches one again when it's next asked for it, and the clone is half as large to save. Only copies of what was
+/// asked for go, since those are on githost: one of what somebody commits meanwhile may be the only one there is.
 pub fn bring(
     work: &Path,
     env: &[(String, String)],
@@ -306,17 +320,17 @@ pub fn bring(
             return Err(e);
         }
     };
-    let away: Vec<&Listed> = files.iter().filter(|f| !f.checkout).collect();
-    let bytes = bytes_of(&away);
+    let asked: Vec<&Listed> = files.iter().filter(|f| f.away(work)).collect();
+    let bytes = bytes_of(&asked);
     if bytes > LIMIT {
-        write(too_much(&away, bytes))?;
-        return Ok(Came::Not(away.len(), bytes));
+        write(too_much(&asked, bytes))?;
+        return Ok(Came::Not(asked.len(), bytes));
     }
     let failed = pull(work, env, live)?;
-    let files = listed(work)?;
-    let away: Vec<&Listed> = files.iter().filter(|f| !f.checkout).collect();
+    let away: Vec<&Listed> = asked.iter().copied().filter(|f| f.away(work)).collect();
+    seen(work);
     if !keep {
-        for f in files.iter().filter(|f| f.checkout && f.oid.len() == 64) {
+        for f in asked.iter().filter(|f| f.oid.len() == 64) {
             let at = work.join(".git/lfs/objects");
             let _ = std::fs::remove_file(at.join(&f.oid[..2]).join(&f.oid[2..4]).join(&f.oid));
         }
@@ -329,14 +343,29 @@ pub fn bring(
     Ok(Came::Not(away.len(), bytes_of(&away)))
 }
 
+/// git's index told that the files are as git holds them. git-lfs does that itself, unless somebody's git held the index
+/// just then, and says nothing: each would show as changed from then on. No file is named, since git takes a named one
+/// for a change to stage.
+fn seen(work: &Path) {
+    for _ in 0..20 {
+        if !work.join(".git/index.lock").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let _ = git_in(work, &[], &["update-index", "-q", "--refresh"]).output();
+}
+
 /// `git lfs pull`, stopped when `live` says so. What it said when not every file came.
 fn pull(work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) -> Res<Option<String>> {
-    let mut child = git_in(work, env, &["lfs", "pull"])
-        .env(GO_ON.0, GO_ON.1)
+    let mut pull = git_in(work, env, &["lfs", "pull"]);
+    pull.env(GO_ON.0, GO_ON.1)
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("git lfs pull: {e}"))?;
+        .stderr(Stdio::piped());
+    // A group of its own: git ends alone, and leaves the git-lfs it began writing in a folder that's being saved.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut pull, 0);
+    let mut child = pull.spawn().map_err(|e| format!("git lfs pull: {e}"))?;
     let stderr = child.stderr.take();
     let said = std::thread::spawn(move || {
         let mut said = Vec::new();
@@ -350,6 +379,10 @@ fn pull(work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) -> Res<O
             break status;
         }
         if !live() {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
             let _ = child.kill();
             let _ = child.wait();
             return Err("its session ended first".into());
@@ -396,7 +429,8 @@ fn too_much(away: &[&Listed], bytes: u64) -> String {
     let mut said = format!(
         "This repository keeps {}, {}, in Git LFS: more than githost-runner brings by itself, so none came.\n\
          {POINTER_THERE}\n\
-         To bring the ones you need, by folder or by name: git lfs pull --include 'folder/**'\n\n",
+         To bring the ones you need, by folder or by name: git lfs pull --include 'folder/**'\n\
+         Once you have all you need, you can delete this note.\n\n",
         count(away.len()),
         size(bytes)
     );
@@ -418,7 +452,7 @@ fn too_much(away: &[&Listed], bytes: u64) -> String {
 fn missing(away: &[&Listed], failed: Option<&str>) -> String {
     let mut said = format!(
         "{} kept in Git LFS didn't come.\n{POINTER_THERE}\n\
-         Try again with: git lfs pull\n\
+         Try again with: git lfs pull. Once they're here, delete this note.\n\
          One that isn't on githost has to be sent by somebody who has it, from their clone: git lfs push --all <address>\n\n",
         count(away.len())
     );

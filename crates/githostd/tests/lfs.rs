@@ -325,3 +325,52 @@ fn more_than_comes_by_itself_is_left_and_said_by_folder() {
     t.git(&clone, &["lfs", "pull", "--include", "a.png"]);
     assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
 }
+
+/// Somebody works in the clone while its files come: what they made is theirs, and only there until they push it.
+#[test]
+fn what_an_agent_does_while_the_files_come_is_kept() {
+    let t = session("meanwhile", true);
+    let (bare, address) = kept(
+        &t,
+        &[
+            ("a.png", b"one picture"),
+            ("b.png", b"another"),
+            ("c.png", b"a third"),
+        ],
+    );
+    let clone = cloned(&t, &address);
+    // Between the clone and the end of the pull: a new file and a deletion committed, and a change that isn't.
+    std::fs::write(clone.join("new.png"), "first version").unwrap();
+    t.git(&clone, &["add", "new.png"]);
+    t.git(&clone, &["rm", "-q", "c.png"]);
+    t.git(&clone, &["commit", "-qm", "new"]);
+    std::fs::write(clone.join("b.png"), "changed").unwrap();
+    assert_eq!(bring(&t, &clone), lfs::Came::All(11));
+    assert_eq!(
+        note(&clone),
+        None,
+        "nothing is missing that nobody took away"
+    );
+    assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
+    assert_eq!(std::fs::read(clone.join("b.png")).unwrap(), b"changed");
+    assert!(!clone.join("c.png").exists());
+    // Their change is as they left it, and not staged.
+    let changed = t.git(&clone, &["diff", "--name-status"]);
+    assert_eq!(changed, "M\tb.png");
+    assert_eq!(t.git(&clone, &["diff", "--cached", "--name-only"]), "");
+    // Changed again before the push, so git-lfs can't make the first version from what's on disk.
+    std::fs::write(clone.join("new.png"), "second version").unwrap();
+    t.git(&clone, &["add", "new.png"]);
+    t.git(&clone, &["commit", "-qm", "newer"]);
+    t.git(&clone, &["push", "-q", "origin", "main"]);
+    for (rev, holds) in [("HEAD~1", "first version"), ("HEAD", "second version")] {
+        let held = t.git(&clone, &["cat-file", "-p", &format!("{rev}:new.png")]);
+        let oid = &held.split("sha256:").nth(1).unwrap()[..64];
+        let sent = bare
+            .join("lfs/objects")
+            .join(&oid[..2])
+            .join(&oid[2..4])
+            .join(oid);
+        assert_eq!(std::fs::read(sent).unwrap(), holds.as_bytes());
+    }
+}
