@@ -2364,7 +2364,8 @@ if (MORNING) held();
 //
 //   people      tomas administers harbor/host, ines writes there and has an agent of her own, noor and ruth read it
 //   roles       of the crews in harbor/host, some only read or triage, the docs agents write under docs/ on their own
-//               branches, and box-trial-9 has Admin, which nobody meant it to keep
+//               branches, and box-trial-9 has Admin, which nobody meant it to keep; release-notes-old has Admin on
+//               every repository of harbor's, new ones included, and no-budget Write on them all
 //   repository  harbor/charts, where two agents work; harbor/books still has none
 //   keys        eight of harbor's and four of harbor/host's: one that sixteen agents have by name, one a whole
 //               repository has, one a lead passed on, one with an end, one nobody has, and one name saved twice
@@ -2492,6 +2493,17 @@ function access(): void {
     await collaborator(HOST, login("review-lead"), { permission: "maintain" });
     if (crewOf("box-trial").includes("box-trial-9"))
       await collaborator(HOST, login("box-trial-9"), { permission: "admin" });
+    // Two reach whatever repository harbor has, or makes later: one of them forgotten, with Admin.
+    for (const [name, role] of [
+      ["release-notes-old", "admin"],
+      ["no-budget", "write"],
+    ] as const)
+      await call(
+        "POST",
+        `/api/v3/agents/${login(name)}/repositories`,
+        maraToken,
+        { repositories: "all", role },
+      );
   });
 
   // Every key is made up, and its address answers nobody.

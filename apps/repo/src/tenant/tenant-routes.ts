@@ -1111,7 +1111,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // 16,279 with ROLE_WINDOW agents.
     rows: { read: 20_000, written: 0 },
     summary:
-      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
+      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&find=&everywhere=1&after=&limit=): highest role first, people before agents, each by login, `find` only logins it's in, `everywhere` only agents with a role on every repository of the owner's, whose number is said; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },
   {
     aspect: "reach",

@@ -4485,6 +4485,12 @@ const COURIER = 2 ** 40 + 15;
 const TRIAGE = 2 ** 40 + 16;
 
 const LEDGER = 2 ** 40 + 5;
+/** The logins Collaborators is asked for by name. */
+const FOUND: ReadonlyMap<number, string> = new Map([
+  [SCOUT, "acceptance/scout"],
+  [LOOKOUT, "acceptance/lookout"],
+  [LEDGER, "ada/ledger-bot"],
+]);
 const teamRow = (
   accountId: number,
   login: string,
@@ -5492,16 +5498,24 @@ const TENANTS: Record<
         );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
+      const find = url.searchParams.get("find");
+      const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
+        p.sources.some((x) => x.kind === "all");
+      const here = answer.people
+        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+        .filter(
+          (p) =>
+            (find === null || FOUND.get(p.accountId) === find) &&
+            (url.searchParams.get("everywhere") !== "1" || isAll(p)),
+        );
       const roles =
         asked === null
           ? ["admin", "maintain", "write", "triage", "read", null]
           : [asked === "none" ? null : asked];
       return json({
         groups: roles.flatMap((role) => {
-          const people = answer.people
-            .filter(
-              (p) => (p.limitedBy?.role === null ? null : p.role) === role,
-            )
+          const people = here
+            .filter((p) => p.role === role)
             .sort((a, b) => {
               const kind =
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
@@ -5511,6 +5525,7 @@ const TENANTS: Record<
             ? []
             : [{ role, people, next: null, total: people.length }];
         }),
+        everywhere: here.filter(isAll).length,
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,

@@ -133,7 +133,7 @@ const others = LICENSES.filter((l) => !l.featured);
         <label class="nr-choice">
           <input type="radio" name="visibility" value="private" checked={visibility === "private"} />
           <Icon name="lock" />
-          <span><span class="nr-choice-h">Private</span><span class="nr-choice-d">Only the users, agents and teams you add can see it.</span></span>
+          <span><span class="nr-choice-h">Private</span><span class="nr-choice-d">Only those you add can see it, and whoever already has a role on every repository of its owner's.</span></span>
         </label>
         <label class="nr-choice">
           <input type="radio" name="visibility" value="public" checked={visibility === "public"} />
