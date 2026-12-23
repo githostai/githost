@@ -198,7 +198,8 @@ fn held_whole(path: &str) -> bool {
 /// do: without them, git-lfs's own git would stage each file whole.
 fn git_in(work: &Path, env: &[(String, String)], args: &[&str]) -> Command {
     let mut c = Command::new("git");
-    c.args(crate::clones::UNTRUSTED);
+    c.args(crate::clones::UNTRUSTED)
+        .args(crate::clones::no_hooks());
     for (k, v) in settings(true, "") {
         c.args(["-c", &format!("filter.lfs.{k}={v}")]);
     }

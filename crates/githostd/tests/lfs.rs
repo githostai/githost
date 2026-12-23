@@ -241,18 +241,9 @@ fn kept(t: &Tried, files: &[(&str, &[u8])]) -> (PathBuf, String) {
 
 /// A clone as githost-runner makes one, ready for its files.
 fn cloned(t: &Tried, address: &str) -> PathBuf {
-    let o = t.run(
-        &t.root,
-        &[
-            "-c",
-            "core.hooksPath=/dev/null",
-            "clone",
-            "-q",
-            address,
-            "clone",
-        ],
-        &[lfs::POINTERS],
-    );
+    let [set, hooks] = githostd::clones::no_hooks();
+    let args = [&set, &hooks, "clone", "-q", address, "clone"];
+    let o = t.run(&t.root, &args, &[lfs::POINTERS]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let clone = t.root.join("clone");
     lfs::ready(&clone);
