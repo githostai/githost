@@ -1,0 +1,68 @@
+---
+/**
+ * Where an agent's page shows the question it waits on (AskToRun), and nothing while there's none: always on the page,
+ * so one asked while it's open is written in here (KeepsUp).
+ *
+ * The question shown stays the one it is: the script puts its id in the address, which KeepsUp reads again, and another
+ * comes only by a press of its own. When what stands here changes while the page is open, presses are held back for a
+ * moment and the card keeps its height, so a finger already on its way down lands on nothing (githost/githost#841).
+ *
+ * @example <AskedHere asked={asked} named={false} short="scout" on="studio" about={null} at={null} action="/agents/ines/scout" />
+ */
+import AskToRun from "./AskToRun.astro";
+import type { Asked } from "../../lib/account/asked-to-run";
+
+interface Props {
+  asked: Asked | null;
+  /** The address names the question: opened by a press, whose finger may still be tapping. */
+  named: boolean;
+  short: string;
+  on: string | null;
+  about: string | null;
+  at: string | null;
+  action: string;
+}
+const { asked, named, ...rest } = Astro.props;
+---
+{named && <span hidden data-asked-by-press></span>}
+<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} there={asked.there} {...rest} />}</div>
+<script>
+  /** How long presses are held back after what stands here has changed by itself. */
+  const HOLD_MS = 700;
+  const cardOf = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-question]");
+  let last = cardOf();
+  let height = last?.offsetHeight ?? 0;
+  /** The address names the question that's shown, so the page read again shows the same one; none, once none is. */
+  const name = (card: HTMLElement | null): void => {
+    const url = new URL(location.href);
+    const id = card?.dataset["question"];
+    if (url.searchParams.get("question") === (id ?? null)) return;
+    if (id === undefined) url.searchParams.delete("question");
+    else url.searchParams.set("question", id);
+    url.searchParams.delete("tried");
+    history.replaceState(history.state, "", url);
+  };
+  /** The whole page: what's under the card has moved too. */
+  const hold = (): void => {
+    document.body.dataset["held"] = "";
+    window.setTimeout(() => delete document.body.dataset["held"], HOLD_MS);
+  };
+  name(last);
+  document.addEventListener("githost:page-written", () => {
+    const card = cardOf();
+    name(card);
+    if (card !== last && card !== null) {
+      if (last !== null && last.dataset["question"] === card.dataset["question"]) card.style.minHeight = `${String(height)}px`;
+      hold();
+    } else if (card !== null && card.style.minHeight === "" && card.offsetHeight < height) card.style.minHeight = `${String(height)}px`;
+    last = card;
+    height = card?.offsetHeight ?? 0;
+  });
+</script>
+<style>
+  .asked-here:empty { display: none; }
+  :global(body[data-held] main) { pointer-events: none; }
+  /* From the first paint, before any script, for as long as the script holds. */
+  :global(main:has([data-asked-by-press])) { animation: asked-held 700ms step-end !important; }
+  @keyframes asked-held { from { pointer-events: none; } to { pointer-events: auto; } }
+</style>

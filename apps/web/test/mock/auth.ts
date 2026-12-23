@@ -10,6 +10,7 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type * as Question from "@githost/auth/question";
 import type * as Session from "@githost/auth/session";
 import type { Starts } from "@githost/auth/agents";
 import type * as Service from "@githost/auth/service";
@@ -24,6 +25,8 @@ interface Env {
   readonly CODESPACES: string;
   /** The limit ada's machines have reached this month: "minutes", "cost" or "none". */
   readonly LIMIT: string;
+  /** What builder-1 asks to run: which of ASKS, or "there", settled on its computer while the page is open. */
+  readonly ASK: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -48,6 +51,94 @@ const TIDY = 2 ** 40 + 60;
 let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
+
+/** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
+const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
+  edit: {
+    tool: "Edit",
+    input: JSON.stringify({
+      file_path: "/srv/atlas/src/index.ts",
+      old_string: "const LIMIT = 100;",
+      new_string: "const LIMIT = 1000;",
+    }),
+  },
+  masked: {
+    hidden: "masked",
+    input: JSON.stringify({ command: "curl -H 'Authorization: [hidden]' x" }),
+    can: ["no"],
+  },
+  off: { hidden: "off", input: "", can: [] },
+  search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
+};
+let answer: { yes: boolean; at: number; id: string } | null = null;
+let firstRead = 0;
+/** Pressed, an answer is on its way for 3 seconds, then taken for 3, then it has worked. */
+function askedList(which: string): Question.List {
+  const now = Date.now();
+  if (firstRead === 0) firstRead = now;
+  const open = (id: string, command: string): Question.View => ({
+    id,
+    tool: "Bash",
+    input: JSON.stringify({ command, description: "Runs the index's tests" }),
+    digest: `digest-${id}`,
+    hidden: null,
+    reason: null,
+    folder: "/srv/atlas",
+    helper: null,
+    askedAt: now - 240_000,
+    answer: null,
+    answeredBy: null,
+    through: null,
+    answeredAt: null,
+    takenAt: null,
+    missedAt: null,
+    ended: null,
+    endedAt: null,
+    state: "open",
+    can: ["yes", "no"],
+  });
+  const over = (
+    q: Question.View,
+    ended: Question.Ended,
+    at: number,
+  ): Question.View => ({
+    ...q,
+    input: null,
+    digest: null,
+    can: [],
+    state: "over",
+    ended,
+    endedAt: at,
+  });
+  const all = [
+    { ...open("q1", "pnpm test --filter index -- --run"), ...ASKS[which] },
+    open("q2", "git push origin index-speed"),
+  ].map((q): Question.View => {
+    if (which === "there" && q.id === "q1" && now > firstRead + 9_000)
+      return over(q, "allowed_there", firstRead + 9_000);
+    if (answer === null || answer.id !== q.id) return q;
+    const given: Question.View = {
+      ...q,
+      answer: answer.yes ? "yes" : "no",
+      answeredBy: 101,
+      answeredAt: answer.at,
+      can: [],
+    };
+    const ms = now - answer.at;
+    return which === "missed"
+      ? { ...given, state: "missed", can: ["yes", "no"] }
+      : ms < 3_000
+        ? { ...given, state: "sending" }
+        : ms < 6_000
+          ? { ...given, state: "taken" }
+          : over(given, answer.yes ? "allowed" : "refused", answer.at + 6_000);
+  });
+  return {
+    open: all.filter((q) => q.state !== "over"),
+    ended: all.filter((q) => q.state === "over"),
+    there: true,
+  };
+}
 const json = (body: string, status = 200): Response =>
   new Response(body, {
     status,
@@ -736,6 +827,27 @@ export class AccountDomain {
     // builder-1's: its owner's limit, ada's.
     if (path === "/machines/limit" && this.name === `a${2 ** 40 + 1}`)
       return json(JSON.stringify({ limit: limitOf(this.env.LIMIT) }));
+    // What builder-1 asks to run, and ada's answer: another to the same one is refused, as auth refuses it.
+    if (this.name === `a${2 ** 40 + 1}` && path === "/questions")
+      return json(JSON.stringify(askedList(this.env.ASK)));
+    const answering = /^\/questions\/([^/]+)\/answer$/.exec(path);
+    if (answering !== null) {
+      const body: unknown = await request.json();
+      const pressed =
+        typeof body === "object" &&
+        body !== null &&
+        Reflect.get(body, "answer") === "yes"
+          ? "yes"
+          : "no";
+      const q = askedList(this.env.ASK).open.find((o) => o.id === answering[1]);
+      if (q === undefined || !q.can.includes(pressed))
+        return json(
+          JSON.stringify({ type: "answered", message: "answered already" }),
+          409,
+        );
+      answer = { yes: pressed === "yes", at: Date.now(), id: q.id };
+      return json(JSON.stringify({ question: q, there: true }));
+    }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`
