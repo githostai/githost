@@ -168,7 +168,8 @@ interface WaitingFacts {
  * hands it back even after a change request, and so does asking for a review again, with no words.
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
  * and until the next push, or a review comment of theirs, its giver has no review left to give. Nor
- * has whoever asked somebody else for one since they spoke, unless they're asked themselves. Where
+ * has whoever asked somebody else for one since they and the author last spoke, unless they're asked
+ * themselves. Where
  * the base wants no approval and nobody else is asked, the next step after it is merging.
  */
 function waitingOn(
@@ -228,13 +229,10 @@ function waitingOn(
       PullsSql.selectLastPushAt(sql, number, before),
     );
   const other = lastOther(Number.MAX_SAFE_INTEGER);
+  const answered = lastAuthor(Number.MAX_SAFE_INTEGER);
   if (
     other > 0 &&
-    other >=
-      Math.max(
-        lastAuthor(Number.MAX_SAFE_INTEGER),
-        PullsSql.selectLastRequestAt(sql, number),
-      )
+    other >= Math.max(answered, PullsSql.selectLastRequestAt(sql, number))
   )
     return { kind: "author", accounts: [author] };
   if (pull.decision === "changes_requested" && other === 0)
@@ -242,8 +240,11 @@ function waitingOn(
   // The author answered (or nobody has spoken): the reviewers of the last round, and anyone requested.
   const since = other > 0 ? lastAuthor(other) : 0;
   const asked = PullsSql.selectReviewers(sql, number);
+  // Handing it on holds until the author answers: what they say then is for whoever they answer.
   const passedOn = new Set(
-    other > 0 ? PullsSql.selectAskersSince(sql, number, other) : [],
+    other > 0
+      ? PullsSql.selectAskersSince(sql, number, Math.max(other, answered))
+      : [],
   );
   const accounts = new Set<number>([
     ...asked.accounts,

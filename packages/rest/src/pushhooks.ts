@@ -4,6 +4,7 @@
 import { repoByName } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
+import type { Trial, TriedHook } from "@githost/repo/pushhooks";
 import type { Deps } from "./deps.ts";
 import { notFound } from "./names.ts";
 
@@ -141,6 +142,32 @@ export async function pushHooksOf(
   };
 }
 
+/** What a mod was tried on. `id` is for another trial of the same event; null: it's made up, or a schedule. */
+const triedOn = (on: Trial["on"]) => ({
+  event: on.event,
+  id: on.id,
+  from: on.from,
+  at: iso(on.at),
+  by: on.by === null ? null : { login: on.by, can_write: on.writes },
+  number: on.number,
+  title: on.title,
+});
+
+const triedHook = (h: TriedHook) => ({
+  hook: h.hook,
+  event: h.event,
+  ran: h.ran,
+  why_not: h.why,
+  outcome: h.outcome,
+  message: h.message,
+  logs: h.logs,
+  duration_ms: h.ms,
+  comments: h.comments,
+  notices: h.notices,
+  start: h.start,
+  calls: h.calls,
+});
+
 /**
  * `POST /repos/:owner/:repo/mods/try`: what a register.ts would do about one event, or on its schedule, with
  * nothing done. 2 calls: the repository, the Repo's POST /push-hooks/try, which says who may.
@@ -154,36 +181,27 @@ export async function tryMod(
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined) throw notFound();
   const got = await PushHooksClient.tryMod(deps.collab, d.id, body);
+  const head = { file: got.file, answers_for_it: named(got.answers) };
+  if ("events" in got)
+    return {
+      ...head,
+      hooks: got.hooks.map((h) => ({
+        hook: h.hook,
+        event: h.event,
+        why_not: h.why,
+      })),
+      events: got.events.map((e) => ({
+        on: triedOn(e.on),
+        hooks: e.hooks.map(triedHook),
+      })),
+      gone: got.gone,
+      looked_back_to: iso(got.through),
+      next: got.next,
+    };
   return {
-    file: got.file,
-    answers_for_it: named(got.answers),
-    on: {
-      event: got.on.event,
-      // For another trial of the same event; null: it's made up, or a schedule.
-      id: got.on.id,
-      from: got.on.from,
-      at: iso(got.on.at),
-      by:
-        got.on.by === null
-          ? null
-          : { login: got.on.by, can_write: got.on.writes },
-      number: got.on.number,
-      title: got.on.title,
-    },
-    hooks: got.hooks.map((h) => ({
-      hook: h.hook,
-      event: h.event,
-      ran: h.ran,
-      why_not: h.why,
-      outcome: h.outcome,
-      message: h.message,
-      logs: h.logs,
-      duration_ms: h.ms,
-      comments: h.comments,
-      notices: h.notices,
-      start: h.start,
-      calls: h.calls,
-    })),
+    ...head,
+    on: triedOn(got.on),
+    hooks: got.hooks.map(triedHook),
     payload: got.payload,
   };
 }

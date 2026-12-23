@@ -268,6 +268,27 @@ interface TriedHook {
   readonly calls: readonly DoorCall[];
 }
 
+/** What a trial on the past answers: a few of its events, newest first, and where to go on from. */
+interface PastTrial extends Pick<Trial, "file" | "answers"> {
+  /** Each hook, and why it isn't tried on the past; null: it is. */
+  readonly hooks: readonly {
+    readonly hook: string;
+    readonly event: string;
+    readonly why: string | null;
+  }[];
+  /** The events some hook ran on, each with the hooks that did. */
+  readonly events: readonly {
+    readonly on: Trial["on"];
+    readonly hooks: readonly TriedHook[];
+  }[];
+  /** Events whose issue, pull request or comment is no longer here. */
+  readonly gone: number;
+  /** `on.past.before` for the next few; null: that's all of them. */
+  readonly next: number | null;
+  /** How far back this answer and those before it have looked. */
+  readonly through: number;
+}
+
 /** What a trial answers. */
 interface Trial {
   readonly file: {
@@ -294,6 +315,7 @@ interface Trial {
 }
 
 export type {
+  PastTrial,
   Trial,
   TriedHook,
   ModSecretGrant,

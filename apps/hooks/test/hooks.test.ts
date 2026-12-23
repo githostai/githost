@@ -691,10 +691,10 @@ void describe("with hooks on", () => {
     strictEqual(wrote.run.effects.length, 1);
     deepStrictEqual(wrote.logs, ["label: 200"]);
     deepStrictEqual(
-      wrote.calls?.map((c) => [c.method, c.to, c.status, c.stopped]),
+      wrote.calls?.map((c) => [c.method, c.to, c.status, c.stopped, c.body]),
       [
-        ["GET", "githost", 200, false],
-        ["POST", "githost", 200, true],
+        ["GET", "githost", 200, false, null],
+        ["POST", "githost", 200, true, "{}"],
       ],
     );
     // Two at once, and one it doesn't wait for: only the first is anywhere, and that isn't sent.

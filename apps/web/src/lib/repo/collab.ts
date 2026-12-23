@@ -1650,6 +1650,7 @@ export function withMergeBox(
     ...pull,
     merge_blockers: unmet.map(blockerOf),
     done_with: box.doneWith,
+    missing_branch: box.missing,
     suggest_update: box.suggestUpdate,
     ...(box.canMerge && g.bypassed.length > 0
       ? { merge_bypass: g.bypassed.map(blockerOf) }
