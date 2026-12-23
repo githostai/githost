@@ -409,33 +409,42 @@ async function claude(
     );
   }
   const allowedMs = Date.now() - came;
-  const answer = await Door.passOn(
-    place,
-    message === undefined ? request : resent(request, message),
-    {
-      who: "agent " + String(egress.of.agentId),
-      path,
-      search: url.search,
-      add:
-        spend.kind === "key"
-          ? { "x-api-key": spend.key }
-          : { authorization: "Bearer " + spend.key },
-      using: "claude-" + spend.kind,
-      hide: [spend.key],
-    },
-    egress.githost.send,
-  );
-  const went =
+  const asked =
     message === undefined
       ? undefined
-      : {
-          call,
-          budgetId: spend.budgetId,
-          message,
-          came,
-          allowedMs,
-          beganMs: Date.now() - came,
-        };
+      : { call, budgetId: spend.budgetId, message, came, allowedMs };
+  let answer: Response;
+  try {
+    answer = await Door.passOn(
+      place,
+      message === undefined ? request : resent(request, message),
+      {
+        who: "agent " + String(egress.of.agentId),
+        path,
+        search: url.search,
+        add:
+          spend.kind === "key"
+            ? { "x-api-key": spend.key }
+            : { authorization: "Bearer " + spend.key },
+        using: "claude-" + spend.kind,
+        hide: [spend.key],
+      },
+      egress.githost.send,
+    );
+  } catch (error) {
+    // Claude Code tries again, so without this a wait spent so would look like its own.
+    if (asked !== undefined)
+      logSlow(
+        egress,
+        { ...asked, beganMs: undefined },
+        undefined,
+        false,
+        undefined,
+      );
+    throw error;
+  }
+  const went =
+    asked === undefined ? undefined : { ...asked, beganMs: Date.now() - came };
   if (went !== undefined && !answer.ok)
     logSlow(egress, went, answer.status, true, undefined);
   // Anthropic refused the key itself, which stays refused until someone gives another: its own words,
@@ -451,7 +460,7 @@ async function claude(
 function logSlow(
   egress: AgentEgress,
   { call, message, came, allowedMs, beganMs }: Went,
-  status: number,
+  status: number | undefined,
   whole: boolean,
   used: ClaudeUsage.Used | undefined,
 ): void {
@@ -563,7 +572,8 @@ interface Went {
   /** When it came, and how long after that githost let it go, and Claude's answer began (claude-slow.ts). */
   readonly came: number;
   readonly allowedMs: number;
-  readonly beganMs: number;
+  /** undefined: it never did. */
+  readonly beganMs: number | undefined;
 }
 
 /**

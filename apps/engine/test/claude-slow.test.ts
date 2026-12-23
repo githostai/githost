@@ -79,6 +79,27 @@ void describe("a call to Claude", () => {
     });
   });
 
+  void it("says a call that no answer came to, and how long it waited", () => {
+    const line = lineOf({
+      ...USUAL,
+      status: undefined,
+      beganMs: undefined,
+      endedMs: 4_000,
+      whole: false,
+      used: undefined,
+    });
+    assert.deepEqual(JSON.parse(line ?? "null"), {
+      event: "claude-unanswered",
+      agent: 7,
+      call: "c-1",
+      model: "claude-haiku-5-5",
+      effort: "medium",
+      allowedMs: 40,
+      endedMs: 4_000,
+      whole: false,
+    });
+  });
+
   void it("logs no more of a model's or an effort's name than a name is long, whatever the call says they are", () => {
     const said = "What we talked about. ".repeat(1000);
     const line = lineOf({

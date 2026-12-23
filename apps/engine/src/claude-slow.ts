@@ -1,5 +1,5 @@
-// Where an agent's wait for Claude goes (githost#939): one log line for a call Claude refused, was slow to begin
-// answering, or was long in writing, so a slow answer can be explained afterwards. It holds the agent, the model, the
+// Where an agent's wait for Claude goes (githost#939): one log line for a call Claude refused or never answered,
+// was slow to begin answering, or was long in writing, so a slow answer can be explained afterwards. It holds the agent, the model, the
 // times and the counts, and nothing that was said. A call that went as calls usually do logs nothing.
 import type * as ClaudeUsage from "./claude-usage.ts";
 
@@ -21,12 +21,15 @@ interface Timed {
   readonly call: string;
   readonly model: string | null;
   readonly effort: string | null;
-  /** Claude's answer's status: 429 and 529 are a limit reached and Claude being busy, which Claude Code tries again. */
-  readonly status: number;
+  /**
+   * Claude's answer's status: 429 and 529 are a limit reached and Claude being busy, which Claude Code tries again.
+   * undefined: no answer came, as when the connection broke.
+   */
+  readonly status: number | undefined;
   /** Until githost said it may spend, which is githost's own part of the wait. */
   readonly allowedMs: number;
-  /** Until Claude's answer began. */
-  readonly beganMs: number;
+  /** Until Claude's answer began: its first bytes, which a long think comes after. undefined: none came. */
+  readonly beganMs: number | undefined;
   /** Until it ended, or was cut off. */
   readonly endedMs: number;
   /** False: it was cut off, as when the agent was stopped. */
@@ -37,12 +40,18 @@ interface Timed {
 
 /** The line for a call worth one, as it's logged; undefined for any other. */
 function lineOf(t: Timed): string | undefined {
-  const refused = t.status >= 400;
-  if (!refused && t.beganMs < BEGAN_MS && t.endedMs < ENDED_MS)
-    return undefined;
   const { used, ...rest } = t;
+  const event =
+    t.status === undefined || t.beganMs === undefined
+      ? "claude-unanswered"
+      : t.status >= 400
+        ? "claude-refused"
+        : t.beganMs >= BEGAN_MS || t.endedMs >= ENDED_MS
+          ? "claude-slow"
+          : undefined;
+  if (event === undefined) return undefined;
   return JSON.stringify({
-    event: refused ? "claude-refused" : "claude-slow",
+    event,
     ...rest,
     model: t.model?.slice(0, NAME_MOST) ?? null,
     effort: t.effort?.slice(0, NAME_MOST) ?? null,
