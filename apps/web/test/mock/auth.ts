@@ -444,6 +444,7 @@ async function codespacePress(
         const displayName = count === 1 ? base : `${base}-${String(i + 1)}`;
         return {
           ...body,
+          save: null,
           displayName,
           name: `${displayName}-${"9".repeat(16)}`,
         };
@@ -459,7 +460,7 @@ async function codespacePress(
           "deletes-now",
           "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
         )
-      : json(JSON.stringify(body));
+      : json(JSON.stringify({ ...body, save: null }));
   const names = body["names"] as string[];
   return json(
     JSON.stringify(
