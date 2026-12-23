@@ -845,7 +845,7 @@ async function withStarts(
  * which bases have pulls from a branch only as somebody moves it (forks/sync-outgoing), and `mover` can't
  * once it's known, so the last move being theirs answers for a pull closed since. A repository that went
  * back to an earlier moment since (pitr-ops.ts startOver, whose epoch is when) can't say: its log went back
- * too, and its forks' news with it.
+ * too, and its forks' news with it. Between its storage going back and startOver, this doesn't know that yet.
  */
 function savedAt(
   { sql, entity }: Repo.Context,
@@ -860,8 +860,8 @@ function savedAt(
     ForksSql.hasOutgoing(sql, branch)
   )
     return null;
-  const at = RefsSql.madeAt(sql, ref);
-  return at !== null && at > entity.epoch ? at : null;
+  const made = RefsSql.made(sql, ref);
+  return made?.agentId === mover && made.at > entity.epoch ? made.at : null;
 }
 
 /**
@@ -1151,8 +1151,12 @@ function applyReceive(
             now,
           )
         : null;
-      // can() let an administrator past what holds ended work: past nothing, where this adds to a save as any may.
-      const bypassed = bypass.has(c.ref) && !(addsTo(c) && grow === null);
+      // What anyone may add to a save of their own. can() let an administrator past what holds ended work, which
+      // is past nothing here, unless a rule on the branch asks for a pull request.
+      const ownSave = addsTo(c) && grow === null;
+      const bypassed =
+        bypass.has(c.ref) &&
+        !(ownSave && mostSpecific(normalizePattern(c.ref), rules)?.pr !== true);
       const own =
         updateRefusal(
           c,
@@ -1203,7 +1207,7 @@ function applyReceive(
           forced: facts.protect.get(c.ref)?.forced,
           ...(bypassed || pastChecks ? { reason: "bypass" as const } : {}),
           skipped: [
-            ...skippedRules(c, facts, rules, bypassed, req.admin),
+            ...skippedRules(c, facts, rules, bypassed, req.admin, ownSave),
             ...(pastChecks ? ["required_status_checks"] : []),
           ],
           changed: changed.get(c.ref) ?? null,

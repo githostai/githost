@@ -963,15 +963,18 @@ function selectPushAct(
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
 
-/** When `ref` was last made, as its log says; null: never logged. Its moves since, by ref_log_ref. */
-const madeAt = (sql: SqlStorage, ref: string): number | null =>
+/** When `ref` was last made, as its log says, and by whom (null: no account); null: never logged. Its moves since, by ref_log_ref. */
+const made = (
+  sql: SqlStorage,
+  ref: string,
+): { readonly at: number; readonly agentId: number | null } | null =>
   sql
-    .exec<{ at: number }>(
-      "SELECT at FROM ref_log WHERE ref = ? AND +old = ? ORDER BY seq DESC LIMIT 1",
+    .exec<{ at: number; agentId: number | null }>(
+      "SELECT at, agent_id AS agentId FROM ref_log WHERE ref = ? AND +old = ? ORDER BY seq DESC LIMIT 1",
       ref,
       ZERO_OID,
     )
-    .toArray()[0]?.at ?? null;
+    .toArray()[0] ?? null;
 
 /** `ref`'s last move, as its log says: when, and by whom (null: no account). One seek of ref_log_ref; null: never logged. */
 function lastMove(
@@ -1644,7 +1647,7 @@ export {
   lastLogSeq,
   lastMover,
   lastMove,
-  madeAt,
+  made,
   movedFromAt,
   selectKept,
   selectKeptMany,

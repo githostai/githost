@@ -6011,7 +6011,19 @@ describe("a stopped agent's push", () => {
     expect(await tip()).toBe(A);
   });
 
-  it("logs no bypass as an administrator's agent adds to its own save", async () => {
+  /** What each push went past, as the audit log has it. */
+  const skippedIn = (repoId: number): Promise<unknown[]> =>
+    sql(repoId, (q) =>
+      q
+        .exec<{ skipped: string }>(
+          "SELECT json_extract(entry, '$.after.skipped') AS skipped FROM audit_log " +
+            "WHERE json_extract(entry, '$.what') = 'bypass' ORDER BY seq",
+        )
+        .toArray()
+        .map((e): unknown => JSON.parse(e.skipped)),
+    );
+
+  it("logs no bypass as an administrator's agent adds to its own save, unless a rule there asks for a pull request", async () => {
     const r = await registered();
     r.tenant.role = "admin";
     const { engine } = fakeEngine((h) => stored(h));
@@ -6022,15 +6034,36 @@ describe("a stopped agent's push", () => {
       report: { refs: [{ ref: SAVED, ok: true }] },
     });
     expect(JSON.stringify(added)).not.toContain("Bypassed");
-    expect(
-      await sql(r.repoId, (q) =>
-        q
-          .exec(
-            "SELECT 1 FROM audit_log WHERE json_extract(entry, '$.what') = 'bypass'",
-          )
-          .toArray(),
-      ),
-    ).toEqual([]);
+    expect(await skippedIn(r.repoId)).toEqual([]);
+    await sql(r.repoId, (q) => {
+      Rules.put(
+        q,
+        "refs/heads/ended/**",
+        { ...Protection.MIGRATED, enforceAdmins: false, blockCreations: false },
+        OWNER_ID,
+        1,
+      );
+    });
+    expect(await move(helper, B, C)).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    expect(await skippedIn(r.repoId)).toEqual([["pull_request"]]);
+  });
+
+  it("logs each push an administrator makes to somebody else's saved work", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    r.tenant.role = "admin";
+    for (const [old, next] of [
+      [A, B],
+      [B, C],
+    ] as const)
+      expect(await move(OWNER, old, next)).toMatchObject({
+        report: { refs: [{ ref: SAVED, ok: true }] },
+      });
+    expect(await skippedIn(r.repoId)).toEqual([["ended_work"], ["ended_work"]]);
   });
 
   it("is an administrator's to force or delete, and the audit log names it ended_work", async () => {
@@ -6081,16 +6114,7 @@ describe("a stopped agent's push", () => {
     expect(
       await sql(r.repoId, (q) => RefsSql.select(q, SAVED)),
     ).toBeUndefined();
-    const skipped = await sql(r.repoId, (q) =>
-      q
-        .exec<{ skipped: string }>(
-          "SELECT json_extract(entry, '$.after.skipped') AS skipped FROM audit_log " +
-            "WHERE json_extract(entry, '$.what') = 'bypass' ORDER BY seq",
-        )
-        .toArray()
-        .map((e): unknown => JSON.parse(e.skipped)),
-    );
-    expect(skipped).toEqual([["ended_work"], ["ended_work"]]);
+    expect(await skippedIn(r.repoId)).toEqual([["ended_work"], ["ended_work"]]);
   });
 
   it("pushes nowhere else, proposals included; running, it does, and that starts both", async () => {

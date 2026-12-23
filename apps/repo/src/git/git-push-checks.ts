@@ -55,9 +55,11 @@ function skippedRules(
   rules: readonly Protection.Summary[],
   bypassed: boolean,
   admin: boolean,
+  /** It adds to the pusher's own save, as anyone's may (growRefusal): what it went past is a rule's. */
+  ownSave = false,
 ): string[] {
-  // Ended work an administrator moved (can's only bypass there): audited as that, not a rule's.
-  if (bypassed && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
+  // Ended work an administrator moved, as nobody else may: audited as that, not a rule's.
+  if (bypassed && !ownSave && c.ref.startsWith(ENDED) && c.old !== ZERO_OID)
     return ["ended_work"];
   if (bypassed && c.old === ZERO_OID) return ["creation"];
   const skipped = bypassed ? ["pull_request"] : [];
