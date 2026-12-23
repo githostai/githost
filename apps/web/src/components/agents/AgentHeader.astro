@@ -280,7 +280,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
           {/* The number Its team opens with, over the same days: the budget's own amount counts since it began (githost#388). */}
-          {budget.below !== null && shows(budget.below.spent) && <p class="ah-below ink-links"><a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>{usdRow(budget.below.spent)} by the agents below it</a> {budget.below.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={budget.below.since} format="date" /></>}</p>}
+          {budget.below !== null && shows(budget.below.spent) && <p class="ah-below ink-links"><a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>The agents below it</a> spent {usdRow(budget.below.spent)} {budget.below.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={budget.below.since} format="date" /></>}</p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
