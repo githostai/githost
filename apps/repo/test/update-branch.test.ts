@@ -27,6 +27,7 @@ import {
 } from "./fixtures/collab-world.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
+import { publish } from "../src/wiki/wiki-publish.ts";
 import { rowsIn } from "./rows-of.ts";
 import * as Rules from "./fixtures/rules.ts";
 
@@ -77,6 +78,8 @@ const made = (
 });
 
 interface Given {
+  /** What's asked of the world, in place of pull 1's update. */
+  readonly ask?: (access: Repo.ContextAccess) => Promise<unknown>;
   readonly claims?: Claims;
   readonly req?: Partial<Merge.UpdateBranch>;
   readonly engine?: (access: Repo.ContextAccess) => Engine.Answer<EngineMerge>;
@@ -185,7 +188,8 @@ const run = (g: Given = {}) =>
     let out: unknown;
     const rows = await rowsIn(sql, async () => {
       try {
-        out = await updateBranch(access, 1, { method: "merge", ...g.req });
+        out = await (g.ask?.(access) ??
+          updateBranch(access, 1, { method: "merge", ...g.req }));
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
         out = { status: e.status, message: e.message };
@@ -502,5 +506,93 @@ describe("update-branch", () => {
   });
   it("counts a rebase's commits up to the engine's own limit", () => {
     expect(REBASE_COMMITS).toBe(REBASE_LIMIT);
+  });
+});
+
+// POST /wiki/publish (wiki-publish.ts): the same merge, of a wiki's branch into its default one.
+describe("a wiki's branch, published", () => {
+  const LEFT = "ended/octo/helper/20261223T200000Z";
+  const publishing = (
+    g: Omit<Given, "ask" | "req"> & { readonly expected?: string } = {},
+  ) =>
+    run({
+      ...g,
+      before: (access) => {
+        const { sql } = access.context;
+        sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          "refs/heads/" + LEFT,
+          D,
+        );
+        g.before?.(access);
+      },
+      ask: (access) =>
+        publish(
+          {
+            ...access,
+            context: {
+              ...access.context,
+              entity: { ...access.context.entity, wikiOf: 1000 },
+            },
+          },
+          { branch: LEFT, expected: g.expected ?? D },
+        ),
+    });
+
+  it("lands as one merge commit by whoever publishes it, over the branch's own", async () => {
+    const r = await publishing();
+    expect(r.out).toEqual({ published: true, commit: C, unchanged: false });
+    expect(r).toMatchObject({
+      main: C,
+      packs: 1,
+      receives: 0,
+      pushed: [[OWNER, A, C, false]],
+    });
+    expect(r.calls.find((c) => c.action === "merge")?.params).toMatchObject({
+      ours: A,
+      theirs: D,
+      method: "merge",
+      fastForward: false,
+      message: `Publish ${LEFT}\n`,
+      name: "octo",
+    });
+  });
+
+  it("names the pages both changed in the same lines, and changes nothing", async () => {
+    const r = await publishing({
+      engine: () => made({ conflicts: ["Home.md"], conflictsTotal: 1 }),
+    });
+    expect(r.out).toEqual({ published: false, conflicts: ["Home.md"] });
+    expect(r).toMatchObject(untouched);
+  });
+
+  it("asked again once the wiki has it, says so and makes no second commit", async () => {
+    const r = await publishing({
+      engine: () => made({ method: "up-to-date", oid: A }),
+    });
+    expect(r.out).toEqual({ published: true, commit: A, unchanged: true });
+    expect(r).toMatchObject(untouched);
+  });
+
+  it("publishes what was seen: a branch that has moved since is refused", async () => {
+    const r = await publishing({ expected: B });
+    expect(r.out).toMatchObject({ status: 409 });
+    expect(r.calls).toEqual([]);
+    expect(r).toMatchObject(untouched);
+  });
+
+  it("is for whoever may write the wiki", async () => {
+    const r = await publishing({ claims: person(OTHER, "other") });
+    expect(r.out).toMatchObject({ status: 403 });
+    expect(r).toMatchObject(untouched);
+  });
+
+  it("holds a path-limited writer to what the branch changes", async () => {
+    const as = (scope: string[]) =>
+      publishing({ claims: agent, paths: { scope, changed: ["docs/A.md"] } });
+    expect((await as(["docs/"])).out).toMatchObject({ published: true });
+    const refused = await as(["guides/"]);
+    expect(refused.out).toMatchObject({ status: 403 });
+    expect(refused).toMatchObject(untouched);
   });
 });

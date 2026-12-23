@@ -1,0 +1,95 @@
+// The wiki pages an agent left unpublished (lib/account/wiki-left.ts, githost#968).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  askToMerge,
+  changeWords,
+  leftPagesOf,
+  wikiKept,
+} from "../src/lib/account/wiki-left.ts";
+import type { DiffFile } from "../src/lib/api.ts";
+import type { Kept } from "../src/lib/sessions.ts";
+
+const file = (f: Partial<DiffFile>): DiffFile => ({
+  path: "Home.md",
+  oldPath: null,
+  status: "modified",
+  additions: 0,
+  deletions: 0,
+  binary: false,
+  patch: null,
+  ...f,
+});
+const kept = (k: Partial<Kept>): Kept => ({
+  folder: "atlas.wiki",
+  repository: "ada/atlas.wiki",
+  ref: "ended/ada/scout/20261223T200000Z",
+  sha: "a".repeat(40),
+  result: null,
+  notes: [],
+  ...k,
+});
+
+void test("a wiki's saved branch is found among what a session kept, and only one that was saved", () => {
+  assert.deepEqual(
+    wikiKept([kept({ repository: "ada/atlas", folder: "." }), kept({})]),
+    { wiki: "ada/atlas.wiki", branch: "ended/ada/scout/20261223T200000Z" },
+  );
+  assert.equal(wikiKept([kept({ result: "failed" })]), null);
+  assert.equal(wikiKept([kept({ ref: null })]), null);
+  assert.equal(wikiKept([kept({ repository: "ada/atlas" })]), null);
+  assert.equal(wikiKept(null), null);
+});
+
+void test("each page says what publishing does to it", () => {
+  assert.equal(changeWords(file({ status: "added", additions: 9 })), "new");
+  assert.equal(changeWords(file({ status: "deleted" })), "deleted");
+  assert.equal(
+    changeWords(file({ additions: 12, deletions: 3 })),
+    "12 lines added, 3 removed",
+  );
+  assert.equal(changeWords(file({ additions: 1 })), "1 line added");
+  assert.equal(changeWords(file({ deletions: 2 })), "2 lines removed");
+  assert.equal(
+    changeWords(file({ additions: null, deletions: null })),
+    "changed",
+  );
+  assert.equal(
+    changeWords(file({ status: "renamed", oldPath: "notes/Old-Name.md" })),
+    "renamed from Old Name",
+  );
+});
+
+void test("a branch the wiki has all of is published; one with pages the wiki lacks isn't", () => {
+  const files = [
+    file({ path: "product/Product-Status.md", additions: 1 }),
+    file({ path: "map.png", status: "added" }),
+  ];
+  const open = leftPagesOf({ status: "diverged", files, totalFiles: 2 });
+  assert.equal(open.published, false);
+  assert.deepEqual(
+    open.pages.map((p) => p.title),
+    ["Product Status", "map.png"],
+  );
+  for (const status of ["identical", "behind"] as const)
+    assert.equal(
+      leftPagesOf({ status, files: [], totalFiles: 0 }).published,
+      true,
+    );
+  const many = leftPagesOf({
+    status: "ahead",
+    files: Array.from({ length: 30 }, () => file({})),
+    totalFiles: 30,
+  });
+  assert.equal(many.pages.length, 20);
+  assert.equal(many.total, 30);
+});
+
+void test("the agent is told which pages, which branch and where they go", () => {
+  const words = askToMerge(
+    { wiki: "ada/atlas.wiki", branch: "ended/ada/scout/1", into: "main" },
+    ["Home.md", "Status.md"],
+  );
+  assert.match(words, /ended\/ada\/scout\/1 in ada\/atlas\.wiki/);
+  assert.match(words, /Home\.md and Status\.md changed on the wiki since/);
+});

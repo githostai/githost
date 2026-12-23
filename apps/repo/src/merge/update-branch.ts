@@ -109,20 +109,22 @@ async function updateBranch(
     const base = RefsSql.wasTip(sql, theirs);
     if (!base.ok) fail(403, "forbidden", base.why);
   }
-  return takeIn(access, allowed, {
-    branch: pull.headRef,
-    base: short,
-    ours,
-    theirs,
-    method: req.method,
-    borrowed: [],
-    judgeBase: false,
-    // What another branch brings is held to whoever pushed it, as `addsToHead` holds the head's.
-    under:
-      baseRef === HEADS + entity.defaultBranch
-        ? null
-        : (RefsSql.selectPushAct(sql, baseRef, theirs) ?? Acts.nobody),
-  });
+  return updated(
+    await takeIn(access, allowed, {
+      branch: pull.headRef,
+      base: short,
+      ours,
+      theirs,
+      method: req.method,
+      borrowed: [],
+      judges: ["branch"],
+      // What another branch brings is held to whoever pushed it, as `addsToHead` holds the head's.
+      under:
+        baseRef === HEADS + entity.defaultBranch
+          ? null
+          : (RefsSql.selectPushAct(sql, baseRef, theirs) ?? Acts.nobody),
+    }),
+  );
 }
 
 /** What a branch here takes in: `theirs`, a base branch's tip, here or in another repository. */
@@ -141,12 +143,33 @@ interface Take {
   /** The repository `theirs` is in, when it isn't this one. */
   readonly from?: number | undefined;
   /**
-   * The base is no branch of this repository's, so what it brings is held to the caller's paths too. One
-   * here was judged as it was pushed.
+   * Whose changes are held to the caller's paths: the branch's own, as merging it would hold them, or what
+   * the base brings. A base in another repository was never judged here, and one the caller publishes
+   * (wiki/wiki-publish.ts) is theirs to answer for; one a pull request names was judged as it was pushed.
    */
-  readonly judgeBase: boolean;
+  readonly judges: readonly ("branch" | "base")[];
+  /** The merge's message; absent: "Merge branch …", as git's. */
+  readonly message?: string | undefined;
   /** Whose limits the new head is held to beside the caller's; null: nobody's. */
   readonly under: Acts.Def | null;
+}
+
+/** What came of a `Take`: landed, or nothing changed and why. */
+type Taken =
+  | Merge.UpdatedBranch
+  /** The branch has all of the base already. */
+  | { readonly nothing: true }
+  /** Both changed the same lines: the first 100 paths. */
+  | { readonly conflicts: readonly string[] };
+
+/** `taken` as an update of a pull's branch answers it, in GitHub's words. */
+function updated(taken: Taken): Merge.UpdatedBranch {
+  if ("nothing" in taken)
+    return invalid("There are no new commits on the base branch.");
+  // GitHub's words: gh looks for them.
+  if ("conflicts" in taken)
+    return invalid("merge conflict between base and head");
+  return taken;
 }
 
 /** `take` brought into its branch, judged as `allowed`'s push of it; the caller has asked can(). */
@@ -154,18 +177,18 @@ async function takeIn(
   access: Repo.ContextAccess,
   allowed: CanAnswer,
   take: Take,
-): Promise<Merge.UpdatedBranch> {
+): Promise<Taken> {
   const { context } = access;
   const { sql } = context;
   const { ours, theirs, borrowed, method } = take;
   const rebase = method === "rebase";
   const ref = HEADS + take.branch;
   const carry = borrowed.length > 0;
-  // The branch's own change; then, for a base elsewhere, the change it brings.
-  const changes = [
-    { baseRef: HEADS + take.base, head: ours, tip: theirs },
-    ...(take.judgeBase ? [{ baseRef: ref, head: theirs, tip: ours }] : []),
-  ];
+  const changes = take.judges.map((whose) =>
+    whose === "branch"
+      ? { baseRef: HEADS + take.base, head: ours, tip: theirs }
+      : { baseRef: ref, head: theirs, tip: ours },
+  );
   for (const change of changes) {
     const paths = await pathsRefusal(access, allowed.paths, change, borrowed);
     if (paths !== null)
@@ -209,7 +232,8 @@ async function takeIn(
         // A rebase that could fast-forward has nothing to replay. A merge always makes its commit.
         fastForward: rebase,
         dryRun: false,
-        message: `Merge branch '${take.base}' into ${take.branch}\n`,
+        message:
+          take.message ?? `Merge branch '${take.base}' into ${take.branch}\n`,
         ...identityOf(
           login,
           id ?? JOB_USER.id,
@@ -234,15 +258,18 @@ async function takeIn(
       return fail(503, "unavailable", "engine: " + r.message);
     }
     const out = r.value;
-    if (out.conflicts.length > 0)
-      // GitHub's words: gh looks for them.
-      return invalid("merge conflict between base and head");
+    if (out.conflicts.length > 0) {
+      end("conflicts");
+      return { conflicts: out.conflicts };
+    }
     if (
       out.method === "up-to-date" ||
       out.method === "fast-forward" ||
       out.oid === theirs
-    )
-      return invalid("There are no new commits on the base branch.");
+    ) {
+      end("nothing new");
+      return { nothing: true };
+    }
     const judged = await PushHooksWrite.judgeWrite(access, {
       ref,
       old: ours,
@@ -284,4 +311,5 @@ async function takeIn(
   }
 }
 
-export { MOVED_HEAD, takeIn, updateBranch };
+export type { Taken };
+export { MOVED_HEAD, takeIn, updateBranch, updated };

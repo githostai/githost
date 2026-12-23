@@ -1372,6 +1372,18 @@ jobs:
   await git(ww, "add", ".");
   await git(ww, "commit", "-qm", "A draft");
   await git(ww, "push", "-q", "origin", "draft");
+  // And one to publish.
+  await git(ww, "checkout", "-qb", "ready", "main");
+  writeFileSync(join(ww, "Ready.md"), "Ready to read.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A page to publish");
+  await git(ww, "push", "-q", "origin", "ready");
+  // And one an agent's session ends with.
+  await git(ww, "checkout", "-qb", "left", "main");
+  writeFileSync(join(ww, "Left.md"), "Left by an agent.\n");
+  await git(ww, "add", ".");
+  await git(ww, "commit", "-qm", "A page left unpublished");
+  await git(ww, "push", "-q", "origin", "left");
   // These checks name the mq pull requests by number, known once the queue is made: made first when
   // any page check runs.
   if (selectsSome("page /")) await seedMq().catch(() => undefined);
@@ -2092,6 +2104,36 @@ jobs:
     },
   );
 
+  await check(
+    "wiki: a branch is published from its comparison, as one commit by whoever presses, and its pages read at once",
+    async () => {
+      const at = "/acceptance/atlas.wiki/compare?base=main&head=ready";
+      const before = await b.get(at);
+      const tip = /name="tip" value="([0-9a-f]{40})"/.exec(before.html)?.[1];
+      expect(tip !== undefined, "the comparison offers Publish");
+      expect(
+        (await b.get("/acceptance/atlas/wiki/Ready")).status === 404,
+        "readers don't see the branch's page before",
+      );
+      const sent = await b.post(at, { branch: "ready", tip: tip ?? "" });
+      expect(
+        sent.status === 303 &&
+          sent.location === "/acceptance/atlas/wiki/_history",
+        `publishing: ${sent.status} ${sent.location ?? ""}`,
+      );
+      expect(
+        (await b.get("/acceptance/atlas/wiki/Ready")).html.includes(
+          "Ready to read.",
+        ),
+        "the page reads in the wiki",
+      );
+      const after = await b.get(at);
+      expect(
+        after.status === 200 && !after.html.includes('name="tip"'),
+        "nothing is left to publish",
+      );
+    },
+  );
   await check(
     "wiki: a page is renamed, and its old address leads to it; deleted, it's brought back from its history; the sidebar is written here",
     async () => {
@@ -14845,13 +14887,65 @@ jobs:
         id: string;
       } | null;
       expect(stop !== null, "the runner got no stop job");
-      await runner("POST", `/jobs/${stop.id}/ack`, { ok: true, kept: [] });
+      await runner("POST", `/jobs/${stop.id}/ack`, {
+        ok: true,
+        kept: [
+          {
+            repo: "atlas.wiki",
+            repository: "acceptance/atlas.wiki",
+            ref: "left",
+            sha: "a".repeat(40),
+            result: null,
+            notes: [],
+          },
+        ],
+      });
       // The runner's answer ends the session from the runner's queue, after its ack answers.
       r = await until(
         () => b.get(tab),
         // ada reads her own stop as hers: "Ended by you", as "started by you" is.
         (page) => page.html.includes("Ended by you"),
         `${tab}: who stopped the session`,
+      );
+      // The wiki page it left is on its session's page: what it is, a question before it's discarded, and
+      // Publish, after which the wiki's readers have it.
+      r = await b.get(page);
+      v = await audit(page, r.html);
+      const leftTip = /name="tip" value="([0-9a-f]{40})"/.exec(r.html)?.[1];
+      expect(
+        v.length === 0 &&
+          leftTip !== undefined &&
+          plain(r.html).includes("ada-runs left 1 wiki page unpublished"),
+        `${page}: the wiki page it left isn't offered: ${v.join("\n    ")}`,
+      );
+      const asks = await b.get(`${page}?confirm=discard-wiki`);
+      v = await audit(`${page}?confirm=discard-wiki`, asks.html);
+      expect(
+        v.length === 0 &&
+          plain(asks.html).includes("Discard the 1 wiki page ada-runs left?"),
+        `${page}?confirm=discard-wiki: ${v.join("\n    ")}`,
+      );
+      // The same lines changed since: both are linked, and the agent can be asked.
+      const clashing = await b.get(`${page}?clash=Left.md`);
+      v = await audit(`${page}?clash=Left.md`, clashing.html);
+      expect(
+        v.length === 0 &&
+          plain(clashing.html).includes("Ask ada-runs to merge and publish it"),
+        `${page}?clash=Left.md: ${v.join("\n    ")}`,
+      );
+      const publishes = await b.post(page, {
+        action: "publish-wiki",
+        wiki: "acceptance/atlas.wiki",
+        branch: "left",
+        tip: leftTip ?? "",
+      });
+      r = await b.get(page);
+      expect(
+        publishes.status === 303 &&
+          (publishes.location ?? "").includes("done=") &&
+          !r.html.includes('name="tip"') &&
+          (await b.get("/acceptance/atlas/wiki/Left")).status === 200,
+        `publishing what it left: ${publishes.status} ${publishes.location}`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
       r = await b.get(home);

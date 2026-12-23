@@ -8,7 +8,8 @@
 // Above it all is the agent's own header and tabs (AgentHeader), as on the rest of its pages: how it
 // stands now, its spend and its acts are there, and not said again for its current session.
 // Calls: sessionPage's 17 at most, then its goal's repository 1 and its title 1, plus the shell's
-// two: 21. Words to it are 3 calls, then a redirect.
+// two: 21; and 4 more where it left wiki pages (readWikiLeft). Words to it are 3 calls, then a redirect; publishing
+// or discarding those pages is 2.
 import BackLink from "../../../../components/BackLink.astro";
 import { wokenWhen } from "../../../../lib/account/woken-from";
 import Confirm from "../../../../components/Confirm.astro";
@@ -23,7 +24,8 @@ import { deleteTranscript, sessionPage, type ChunkAt, type SessionPage } from ".
 import { CLOSED_THERE, asleepOff, offOf, offWords, restingSince } from "../../../../lib/account/agent-state";
 import { wentWords } from "../../../../lib/account/left-work";
 import { notPushedOf, notPushedWhere } from "../../../../lib/account/not-pushed";
-import { isWikiRepo, PUBLISH_GUIDE } from "../../../../lib/wiki";
+import { pressWikiLeft, readWikiLeft, wikiKept } from "../../../../lib/account/wiki-left";
+import WikiLeft from "../../../../components/agents/WikiLeft.astro";
 import { placesOf } from "../../../../lib/account/profile";
 import NotPushed from "../../../../components/agents/NotPushed.astro";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
@@ -76,6 +78,11 @@ if (Astro.request.method === "POST") {
       back.set("failed", "Only a person who answers for this agent can delete its transcripts.");
     }
     return Astro.redirect(`${Astro.url.pathname}?${back}`, 303);
+  }
+  const pressed = await pressWikiLeft(services, form);
+  if (pressed !== null) {
+    const back = new URLSearchParams("clash" in pressed ? pressed.clash.map((path) => ["clash", path]) : { ...pressed });
+    return Astro.redirect(`${Astro.url.pathname}?${back}${"clash" in pressed ? "#wiki-left" : ""}`, 303);
   }
   const written = await writeToAgent(services, name, form);
   const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
@@ -146,6 +153,9 @@ const acts = sessionActs([...read.events], { id, start: s.startedAt, end: s.ende
 const goalFull = s.goal !== null && "repo" in s.goal ? s.goal.repo : null;
 const repo = await goalRepo(services, goalFull);
 const deleted = read.transcriptDeleted;
+// The wiki pages it left unpublished, with what publishing would change.
+const keptWiki = wikiKept(s.kept);
+const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki);
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -290,7 +300,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             );
           })}
         </ul>}
-        {s.kept !== null && s.kept.some((k) => k.result === null && k.ref !== null && k.repository !== null && isWikiRepo(k.repository)) && <p class="ss-publish">Readers of the wiki don't see its changes until they're published. <a href={PUBLISH_GUIDE}>How to publish them</a></p>}
+        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} clash={asked.getAll("clash")} discarding={asked.get("confirm") === "discard-wiki"} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
       </section>
     )}
     <details class="ss-details">
@@ -377,7 +387,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }
   .ss-h { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
-  .ss-went, .ss-publish { margin: 0; font-size: var(--text-sm); }
+  .ss-went { margin: 0; font-size: var(--text-sm); }
   .ss-kept { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-pair); min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   /* The machine's side, folded: its computer, folder and role are there for whoever looks. */
   .ss-details { font-size: var(--text-sm); color: var(--fg-muted); border-top: 1px solid var(--border-muted); border-bottom: 1px solid var(--border-muted); padding: var(--space-inline) 0; }

@@ -46,6 +46,18 @@ const WIKI_ROUTES: readonly Route[] = [
   },
   {
     aspect: "wiki",
+    method: "POST",
+    path: "/wiki/publish",
+    movesRoots: true,
+    accepts: [principal, COLLAB],
+    subrequests: 28,
+    summary:
+      "In a wiki: a branch of it, such as what an agent left (ended/…), merged into the default branch by the caller ({branch, expected} → Wiki.Published), as one merge commit over the branch's own, whose authors stay. Judged as the caller's push of it (contents:write on the default branch; what the branch changes held to their path grants; push protection; the push hooks). Changes to different lines are both kept; to the same lines, nothing is written and the answer names the files. Its repository asked 1, then as PUT /pulls/:n/update-branch. 409 when the branch isn't at `expected`, or the wiki moved meanwhile; 422 a branch that isn't there, or a repository that isn't a wiki.",
+    // As PUT /pulls/:n/update-branch's merge (merge-routes.ts).
+    rows: { read: 210, written: 100 },
+  },
+  {
+    aspect: "wiki",
     method: "GET",
     path: "/wiki/pages",
     accepts: [principal, COLLAB],
