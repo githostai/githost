@@ -368,8 +368,10 @@ export async function projectActions({
       // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
       // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
       // The mark that the directory is behind reads 6 more (migration 0034): 4 to set it, 1 to clear
-      // it and 1 when the alarm is set. Counted by statement in the Project: 50 awake, 82 asleep.
-      rows: { read: 62, written: ADD_DRAFT.written },
+      // it and 1 when the alarm is set. Counted by statement in the Project: 50 awake, 82 asleep. One that
+      // wakes also reads whether it's deleted, and which of its fields are (migrations 0035 and 0036, #885):
+      // a row each, once a wake, and 108 whole in a run where every object slept, one past what was allowed.
+      rows: { read: 63, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },

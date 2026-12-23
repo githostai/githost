@@ -606,7 +606,11 @@ type RunnerPick =
 
 /** Where a start would go, apart from whether the session it leaves may be left (`live`). */
 /** What POST /runners/pick answers: `startWaits`, refused, with what asked for the start waiting here (githost#870). */
-type RunnerPicked = RunnerPick & { readonly startWaits?: true };
+type RunnerPicked = RunnerPick & {
+  readonly startWaits?: true;
+  /** With it, to the codespaces' own person: the one of theirs where signing in to Claude would start it. */
+  readonly signInAt?: string;
+};
 
 type RunnerPlaced = Exclude<RunnerPick, { readonly why: "live" }>;
 
