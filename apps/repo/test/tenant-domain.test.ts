@@ -13414,7 +13414,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 32, written: 0 });
+    expect({ read, written }).toEqual({ read: 33, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

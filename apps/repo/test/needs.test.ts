@@ -1007,11 +1007,19 @@ describe("agents that asked one that has retired", () => {
     const sent = vi.spyOn(InboxClient, "deliver").mockResolvedValue(undefined);
     onTestFinished(() => sent.mockRestore());
     return async (timed = false): Promise<unknown[]> => {
-      for (let i = 0; i < 4; i++)
-        await within(ORG, async ({ storage }, domain) => {
+      // An alarm makes only so many calls, so a page of tellings takes several.
+      for (let i = 0; i < 40; i++) {
+        const left = await within(ORG, async ({ storage }, domain) => {
           storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
           await domain.alarm();
+          return storage.sql
+            .exec(
+              "SELECT 1 FROM actor_queue WHERE type IN ('waiting/asked-gone', 'waiting/unanswered')",
+            )
+            .toArray().length;
         });
+        if (left === 0) break;
+      }
       const told = sent.mock.calls.flatMap(([, to, d]) =>
         "event" in d && d.event.startsWith("unanswered:")
           ? [
