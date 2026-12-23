@@ -276,6 +276,22 @@ function listAddedBy(
     .map((row) => row.id);
 }
 
+/** A page of the owner's live computers, by RunnerLive. */
+function listLiveIds(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ id: string }>(
+      "SELECT id FROM Runner INDEXED BY RunnerLive WHERE accountId = ? AND kind = 'local' AND revokedAt IS NULL LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray()
+    .map((row) => row.id);
+}
+
 /** Its socket opened or closed at `link.at`: kept unless what's kept is as new. Whether it was. */
 function linkRunner(
   sql: SqlStorage,
@@ -637,6 +653,7 @@ export {
   insertRunner as insert,
   setRunnerEnd as setEnd,
   listAddedBy,
+  listLiveIds,
   revokeRunner as revoke,
   linkRunner as link,
   saidRunner as said,

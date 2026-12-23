@@ -352,17 +352,22 @@ function refusal(
   });
 }
 
-/** Set the most a month may cost. When that changes what holds, it's heard of anew, at 80% of it and at it. */
+/**
+ * Set the most a month may cost. When that changes what holds, it's heard of anew, at 80% of it and at it.
+ * Answers whether its people had been told of the one that held, which isn't true now.
+ */
 function setLimit(
   sql: SqlStorage,
   whose: MachineTimeSql.Whose,
   { limitMicros }: MachineTime.LimitSet,
   now: number,
-): void {
+): boolean {
   const held = limitsOf(sql).limitMicros;
   MachineTimeSql.putLimit(sql, whose, limitMicros);
-  if (limitsOf(sql).limitMicros !== held)
-    MachineTimeSql.clearNoticed(sql, periodOf(now));
+  return (
+    limitsOf(sql).limitMicros !== held &&
+    MachineTimeSql.clearNoticed(sql, periodOf(now))
+  );
 }
 
 export {

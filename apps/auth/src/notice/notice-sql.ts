@@ -48,6 +48,20 @@ function selectNotice(sql: SqlStorage, key: string): NoticeRow | undefined {
     .toArray()[0];
 }
 
+/** The last by key of the notices whose key starts `prefix`, which ends in ":". */
+function selectLast(sql: SqlStorage, prefix: string): NoticeRow | undefined {
+  return sql
+    .exec<NoticeRow>(
+      "SELECT " +
+        NOTICE_COLUMNS +
+        " FROM Notice WHERE noticeKey >= ? AND noticeKey < ? ORDER BY noticeKey DESC LIMIT 1",
+      prefix,
+      // ";" is the character after ":".
+      prefix.slice(0, -1) + ";",
+    )
+    .toArray()[0];
+}
+
 /** Drop what's past the newest MAX_NOTICES. */
 function pruneNotices(sql: SqlStorage): void {
   sql
@@ -82,6 +96,7 @@ export {
   insertNotice,
   noticeMigrations as migrations,
   pruneNotices,
+  selectLast,
   selectNotice,
   selectNotices,
 };
