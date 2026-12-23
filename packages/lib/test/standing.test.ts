@@ -102,6 +102,10 @@ void test("what holds it says whether it goes on by itself; what somebody chose 
   // Its computer is offline: it goes on when that's back.
   const offline = { ...lost, until: null, passes: true } as const;
   assert.equal(is({ hold: offline })[0], "goes-on");
+  // Whoever it asked can answer meanwhile, and what stops it for good comes before that.
+  const ask = { who: ADA, since: 60, holds: true, endsByItself: false };
+  assert.equal(is({ hold: offline, ask })[0], "asking");
+  assert.equal(is({ hold: { ...lost, until: null }, ask })[0], "stuck");
   // What was to come hasn't: somebody has to look, whatever the row still says.
   const late = facts({ hold: { ...lost, until: 99 } });
   assert.equal(standsOf(late, 98 + LATE_MS).is, "goes-on");

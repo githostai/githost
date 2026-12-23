@@ -33,6 +33,8 @@ interface RowFacts {
   readonly incident: Pick<Listing.Incident, "cause" | "since" | "until"> | null;
   /** The computer it sleeps on is offline. */
   readonly offline: { readonly since: number } | null;
+  /** What githost tries again by itself. Absent where the row doesn't say. */
+  readonly trying?: Listing.Trying | undefined;
   /**
    * Its machine, for whether its start waits for a place among those running. Absent as the home works out what the
    * agent needs: that wait is over as another finishes, and tells nobody anything.
@@ -79,8 +81,8 @@ const barred = (asks: NonNullable<RowFacts["asks"]>): boolean =>
 function holdOf({
   incident,
   offline,
+  trying,
   asks,
-  held,
   run,
   machine,
 }: RowFacts): StandingFacts["hold"] {
@@ -92,14 +94,14 @@ function holdOf({
     };
   if (asks !== null && barred(asks))
     return { cause: null, since: asks.at, until: null };
-  // Whoever it asked can answer meanwhile, so that comes first.
-  if (offline !== null && asks === null && held?.state !== "says_done")
+  if (offline !== null)
     return {
       cause: "machine-lost",
       since: offline.since,
       until: null,
       passes: true,
     };
+  if (trying !== undefined) return trying;
   return machine != null && waitsForPlace(run.state, machine.state)
     ? { cause: "no-place", since: machine.since, until: null }
     : null;
@@ -167,6 +169,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
               started: rests.started,
               on: rests.on,
               until: rests.until,
+              who: rests.who,
             },
   };
 }

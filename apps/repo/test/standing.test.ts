@@ -121,6 +121,22 @@ describe("how an agent stands, from its row", () => {
     expect(says({ ...away, asks }).slice(1)).toEqual(["asks", 55]);
   });
 
+  it("goes on by itself while githost tries again, and says whose review it waits for", () => {
+    const trying = {
+      cause: "machine-lost",
+      since: 40,
+      until: NOW + 1,
+    } as const;
+    const asleep = run({ state: "asleep", resting: null });
+    expect(says({ run: asleep, held: IDLE, trying })).toEqual([
+      "Waiting",
+      "waits",
+      40,
+    ]);
+    const rests = { on: ["review"], until: null, started: null, who: ADA };
+    expect(says({ run: run({ rests }) })[0]).toBe("Waiting for you");
+  });
+
   it("waits for a place while its machine is queued, and a list alone says so", () => {
     const starting = run({
       state: "starting",

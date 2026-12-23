@@ -212,6 +212,11 @@ function waitsNow<W extends Who>({
 
 /** How an agent is at `now`, and what it needs. */
 function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
+  const { session, turn } = f;
+  const ask = f.ask ?? null;
+  const goal = f.goal ?? null;
+  const asksSomebody =
+    ask !== null ? !ask.endsByItself : goal?.state === "says_done";
   // What somebody chose comes first, and asks nothing of anyone.
   if (f.retired !== null)
     return { ...NOTHING, is: "retired", since: f.retired.at };
@@ -224,12 +229,12 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   if (
     f.hold !== null &&
     !(f.hold.cause !== null && causeRow(f.hold.cause).asked)
-  )
-    return heldBy(f.hold, now);
+  ) {
+    const held = heldBy(f.hold, now);
+    // Whoever it asked can answer while it waits, and that's theirs to do now. What stops it for good comes first.
+    if (held.is === "stuck" || !asksSomebody) return held;
+  }
 
-  const { session, turn } = f;
-  const ask = f.ask ?? null;
-  const goal = f.goal ?? null;
   const inTurn = session.state === "running" && turn?.in === true;
   if (ask !== null) {
     const { since } = ask;
