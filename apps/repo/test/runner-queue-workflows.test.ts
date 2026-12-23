@@ -60,8 +60,13 @@ async function inside<T>(
 async function fresh(orgOwners: readonly number[] = []): Promise<void> {
   await inside(async (instance, state) => {
     await state.storage.deleteAll();
+    // Marked gone, or its close could be heard in a later test (runner-queue-domain.test.ts fresh).
     for (const ws of state.getWebSockets())
       try {
+        ws.serializeAttachment({
+          ...Object(ws.deserializeAttachment()),
+          gone: true,
+        });
         ws.close(1000, "test over");
       } catch {
         // Closing already.
