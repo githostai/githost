@@ -905,6 +905,10 @@ describe("the owner's listing row", () => {
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
       toTry: { offers: [], more: false },
+      machines: {
+        period: new Date().toISOString().slice(0, 7),
+        usedMicros: 0,
+      },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>

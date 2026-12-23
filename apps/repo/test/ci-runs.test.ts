@@ -6,7 +6,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import * as CiCancelOps from "../src/ci/ci-cancel-ops.ts";
 import * as CiPumpOps from "../src/ci/ci-pump-ops.ts";
-import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiChargeOps from "../src/ci/ci-charge-ops.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiStepOps from "../src/ci/ci-step-ops.ts";
 import { sealValue } from "../src/ci/secret-seal.ts";
@@ -760,38 +760,101 @@ describe("stopping", () => {
       conclusion: "cancelled",
     });
     expect(startedKeys(w)).toEqual(["a", "b"]);
-    // Only what a machine was asked for is charged: a and b, each as long as it lasted, a minute at
-    // least. b never reported a start, so it has none, as GitHub shows it, and counts from when its
-    // machine was asked for. c and d never ran.
-    const minutesOf = async (id: number): Promise<number> => {
-      const job = await withAccess(w, (x) =>
-        CiRunsSql.selectJob(x.context.sql, w.repoId, id),
-      );
-      const sent = await withAccess(
-        w,
-        (x) =>
-          x.context.sql
-            .exec<{ sentAt: number | null }>(
-              "SELECT sent_at AS sentAt FROM ci_job_plans WHERE job_id = ?",
-              id,
-            )
-            .one().sentAt,
-      );
-      const from = job?.startedAt ?? sent ?? undefined;
-      const to = job?.completedAt ?? undefined;
-      if (from === undefined || to === undefined)
-        throw new Error("a job a machine was asked for has a start and an end");
-      return Math.max(1, Math.ceil((to - from) / MINUTE));
-    };
-    const bId = await idOf(w, "b");
-    const b = await withAccess(w, (x) =>
-      CiRunsSql.selectJob(x.context.sql, w.repoId, bId),
-    );
-    expect(b?.startedAt).toBeNull();
+    // Only a is charged: b's machine was asked for and never heard from, and c and d had none.
     await sendCharges(w);
-    expect(w.charges.map((c) => c.seconds)).toEqual([
-      ((await minutesOf(a)) + (await minutesOf(await idOf(w, "b")))) * 60,
+    expect(w.charges.map((c) => c.chargeKey)).toEqual([
+      CiChargeOps.chargeKey(w.repoId, a),
     ]);
+  });
+
+  it("charges a job by githost's clock, on the machine it had, whatever its runner says of its times", async () => {
+    const w = await running({
+      jobs: { a: { instance: "standard-4" }, b: {} },
+    });
+    const a = await idOf(w, "a");
+    await says(w, a, { status: "in_progress", startedAt: 1 });
+    await withAccess(w, ({ context }) =>
+      context.sql.exec(
+        "UPDATE ci_job_plans SET ran_at = ran_at - ? WHERE job_id = ?",
+        90_000,
+        a,
+      ),
+    );
+    await says(w, a, {
+      status: "completed",
+      conclusion: "success",
+      startedAt: 1,
+      completedAt: 2,
+    });
+    await sendCharges(w);
+    const [charge] = w.charges.splice(0);
+    expect(charge).toMatchObject({
+      seconds: 120,
+      workflow: { size: "standard-4" },
+    });
+    expect(charge?.workflow?.ms).toBeGreaterThanOrEqual(90_000);
+    expect(charge?.workflow?.ms).toBeLessThan(119_000);
+    // One whose machine is lost is charged for what it had of it.
+    const b = await idOf(w, "b");
+    await says(w, b, { status: "in_progress" });
+    await drive(w, Date.now() + CiPumpOps.SILENT_MS + 6 * MINUTE);
+    await sendCharges(w);
+    expect(w.charges.map((c) => c.chargeKey)).toEqual([
+      CiChargeOps.chargeKey(w.repoId, b),
+    ]);
+  });
+
+  it("starts no job at a limit for the month, in a run that's going too: what runs finishes, and the rest say why (#919)", async () => {
+    const w = await running({
+      jobs: { a: {}, b: { needs: ["a"] }, own: { needs: ["a"], computer: {} } },
+    });
+    const a = await idOf(w, "a");
+    await says(w, a, { status: "in_progress" });
+    w.refused = {
+      message: "acme's cloud machines have reached their limit for the month",
+      limit: {
+        code: "machine_time_limit",
+        account: "acme",
+        plan: null,
+        setBy: "account",
+        used: 5,
+        included: 5,
+        refusedAt: 5,
+        until: Date.now() + 1000,
+        page: "https://githost.test/billing",
+      },
+    };
+    await drive(w);
+    expect((await conclusions(w))["a"]).toBeNull();
+    await ends(w, a);
+    await drive(w);
+    expect(await conclusions(w)).toMatchObject({ a: "success", b: "failure" });
+    expect(startedKeys(w)).toEqual(["a"]);
+    expect(
+      await withAccess(w, ({ context }) =>
+        context.sql
+          .exec(
+            "SELECT title, message FROM ci_annotations WHERE title LIKE '%limit%'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      {
+        title: "Not started: this month's machine limit is reached",
+        message:
+          "acme's cloud machines have reached their limit for the month Billing: https://githost.test/billing",
+      },
+    ]);
+    // A job for somebody's own computer never asks for a place, so no limit keeps it.
+    expect(
+      await withAccess(w, ({ context }) =>
+        context.sql
+          .exec(
+            "SELECT COUNT(*) AS n FROM ci_annotations WHERE title LIKE '%limit%'",
+          )
+          .one(),
+      ),
+    ).toEqual({ n: 1 });
   });
 
   it("takes nothing more from a job that's over, and nothing from one that isn't started", async () => {

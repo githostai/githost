@@ -319,6 +319,25 @@ describe("usage notices", () => {
     );
   });
 
+  it("names a workflow that used the most by its file and repository, and by its file once that's gone (#919)", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const workflow = ".github/workflows/push.yml";
+    await usageNoticeOne(
+      env,
+      machine({
+        level: 80,
+        used: 41_000_000,
+        agents: [
+          { workflow, repo: "harbor", micros: 11_000_000 },
+          { workflow, repo: null, micros: 2_000_000 },
+        ],
+      }),
+    );
+    expect((await titles())[0]).toMatch(
+      /Using the most: push\.yml in mona\/harbor \(\$11\.00\) and push\.yml \(\$2\.00\)\.$/,
+    );
+  });
+
   it("says a month's machine time once a level for each limit, naming who used the most", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const message: Inbound.UsageNoticeMessage = {
@@ -355,7 +374,7 @@ describe("usage notices", () => {
     const at100 = await titles();
     expect(at100.length).toBe(before.length + 2);
     expect(at100[0]).toMatch(
-      /: December's machine time is used up \(\$50\.00\)\. .*Agents can go on now on a computer of your own\.$/,
+      /: December's machine time is used up \(\$50\.00\)\. .*No workflow job starts there until then either; one that's running finishes. Agents and jobs can go on now on a computer of your own\.$/,
     );
     // Raised: they hear as they come near the new one.
     await usageNoticeOne(env, {

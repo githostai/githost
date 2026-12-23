@@ -10,6 +10,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as MachineTimeOps from "../machine-time/machine-time-ops.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -181,7 +182,7 @@ function spend(
 }
 
 /**
- * GET /agents/home: what its agents spent, and what a merge got done since `since` (outcomes-ops.ts), at the two
+ * GET /agents/home: what its agents spent, what its cloud machines cost this month, and what a merge got done since `since` (outcomes-ops.ts), at the two
  * reads' rows together. For the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(
@@ -191,10 +192,14 @@ function home(
   now: number,
 ): Listing.Home {
   StatusOps.requireAll(access);
+  const { env, sql } = access.context;
+  const rates = MachineTimeOps.ratesOf(env.MACHINE_RATES);
+  const { period, usedMicros } = MachineTimeOps.state(sql, rates, now);
   return {
     spend: spend(access, bounds, now),
     done: OutcomesOps.done(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
+    machines: { period, usedMicros },
   };
 }
 

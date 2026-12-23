@@ -14,11 +14,13 @@ import * as MachineTimeOps from "../src/tenant/machine-time/machine-time-ops.ts"
 import * as MachineTimeSql from "../src/tenant/machine-time/machine-time-sql.ts";
 import * as PlacesOps from "../src/tenant/places/places-ops.ts";
 import * as PlacesSql from "../src/tenant/places/places-sql.ts";
+import { MIGRATIONS } from "../src/tenant/tenant-domain.ts";
 
 const T0 = Date.UTC(2026, 11, 15, 12);
 const HOUR = 3600_000;
 const PAYER = {
   login: "ann",
+  organization: false,
   page: "https://githost.test/settings/billing",
 };
 const RATES = MachineTimeOps.ratesOf('{"standard-1": 0.1, "standard-4": 0.4}');
@@ -35,10 +37,7 @@ async function withMachines(fn: (sql: SqlStorage) => void): Promise<void> {
   await runInDurableObject(
     stub,
     (_instance: RepoDomain, state: DurableObjectState) => {
-      applyAspectMigrations(state.storage, [
-        ...PlacesSql.migrations,
-        ...MachineTimeSql.migrations,
-      ]);
+      applyAspectMigrations(state.storage, MIGRATIONS);
       fn(state.storage.sql);
     },
   );
@@ -136,7 +135,7 @@ describe("machine time", () => {
   it("refuses a start at the limit, and allows one when it's raised, lifted, or the month turns", async () => {
     await withMachines((sql) => {
       const start = (at: number) => () => {
-        const refused = MachineTimeOps.refusal(sql, RATES, PAYER, at);
+        const refused = MachineTimeOps.refusal(sql, RATES, PAYER, "agent", at);
         if (refused !== null) throw refused;
       };
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
@@ -219,7 +218,8 @@ describe("machine time", () => {
         return [s.siteLimitMicros, s.ownLimitMicros, s.limitMicros];
       };
       const said = () =>
-        MachineTimeOps.refusal(sql, RATES, PAYER, T0 + 20 * HOUR)?.message;
+        MachineTimeOps.refusal(sql, RATES, PAYER, "agent", T0 + 20 * HOUR)
+          ?.message;
       MachineTimeOps.hold(sql, "a", SMALL, true, T0);
       own(1_000_000);
       expect(limits()).toEqual([null, 1_000_000, 1_000_000]);
@@ -293,6 +293,67 @@ describe("machine time", () => {
           agents: [{ codespace: "harbor-3-x7", micros: 400_000 }],
         },
       );
+    });
+  });
+
+  it("counts a workflow's jobs in the month and its limit, lists each workflow, and tells a refused job who can raise it (#919)", async () => {
+    await withMachines((sql) => {
+      const job = (
+        path: string,
+        size: "standard-1" | "standard-4",
+        ms: number,
+      ) =>
+        MachineTimeOps.chargeJob(
+          sql,
+          "2026-12",
+          { repoId: 5, path, name: path + "!", size, ms },
+          RATES,
+        );
+      job("push.yml", "standard-4", 2 * HOUR);
+      job("push.yml", "standard-1", HOUR);
+      job("gate.yml", "standard-1", HOUR);
+      MachineTimeOps.hold(sql, "a", SMALL, true, T0);
+      expect(used(sql, T0 + HOUR)).toBe(1_100_000);
+      const { most } = MachineTimeOps.most(sql, RATES, T0 + HOUR);
+      const row = { repoId: 5, repo: null };
+      expect(most).toEqual([
+        {
+          ...row,
+          path: "push.yml",
+          name: "push.yml!",
+          jobs: 2,
+          ms: 3 * HOUR,
+          micros: 900_000,
+        },
+        {
+          ...row,
+          path: "gate.yml",
+          name: "gate.yml!",
+          jobs: 1,
+          ms: HOUR,
+          micros: 100_000,
+        },
+      ]);
+      MachineTimeOps.setLimit(sql, "own", { limitMicros: 1_000_000 }, T0);
+      expect(MachineTimeOps.noticeDue(sql, RATES, T0)).toMatchObject({
+        level: 100,
+        agents: [
+          { workflow: "push.yml", repo: null, micros: 900_000 },
+          { workflow: "gate.yml", repo: null, micros: 100_000 },
+        ],
+      });
+      // Anybody who reads the repository reads the check: it has no amount in it.
+      const said = (payer: typeof PAYER) =>
+        MachineTimeOps.refusal(sql, RATES, payer, "job", T0)?.message ?? "";
+      expect(said(PAYER)).toMatch(
+        /until January 1 \(UTC\), or until ann raises it/,
+      );
+      expect(said({ ...PAYER, organization: true })).toMatch(
+        /until an owner of ann raises it/,
+      );
+      MachineTimeOps.setLimit(sql, "site", { limitMicros: 1 }, T0);
+      expect(said(PAYER)).toMatch(/until whoever runs this githost raises it/);
+      expect(said(PAYER)).not.toContain("$");
     });
   });
 

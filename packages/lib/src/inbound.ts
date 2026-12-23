@@ -885,17 +885,21 @@ function isMemberLeftMessage(
   );
 }
 
-/** A share of the month's machine time, in micro-dollars: an agent's, or a person's own codespace's. */
+/** A share of the month's machine time, in micro-dollars: an agent's, a person's own codespace's, or a workflow's. */
 type InboundUsageBy = { readonly micros: number } & (
   | { readonly id: number }
   | { readonly codespace: string }
+  /** Its file, and its repository's name; null once the account doesn't have it. */
+  | { readonly workflow: string; readonly repo: string | null }
 );
 
 const isUsageBy = (v: unknown): v is InboundUsageBy =>
   isRecord(v) &&
-  (v["codespace"] === undefined
-    ? isId(v["id"])
-    : typeof v["codespace"] === "string") &&
+  (typeof v["workflow"] === "string"
+    ? v["repo"] === null || typeof v["repo"] === "string"
+    : v["codespace"] === undefined
+      ? isId(v["id"])
+      : typeof v["codespace"] === "string") &&
   typeof v["micros"] === "number" &&
   Number.isSafeInteger(v["micros"]) &&
   v["micros"] >= 0;
@@ -918,7 +922,7 @@ interface InboundUsageNoticeMessage {
   readonly used: number;
   /** As `used` is; null, only at level 0: there's no limit now. At level 0 it may be 0. */
   readonly included: number | null;
-  /** machine: the agents and codespaces that used the most, most first, at most USAGE_AGENTS. */
+  /** machine: the agents, codespaces and workflows that used the most, most first, at most USAGE_AGENTS. */
   readonly agents?: readonly InboundUsageBy[] | undefined;
   /** The plan's label, as the payer's limits carry it. */
   readonly plan: string;

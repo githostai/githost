@@ -237,6 +237,12 @@ fn a_failure_stops_its_matrix_and_what_needs_it() {
 }
 
 #[test]
+fn a_job_says_when_it_runs_on_somebodys_own_computer() {
+    let r = Run::new("  mac: {runs-on: [self-hosted, macOS], steps: [{run: x}]}\n  ours: {runs-on: ubuntu-latest, steps: [{run: x}]}\n  either:\n    runs-on: \"${{ github.ref == 'x' && 'self-hosted' || 'ubuntu-latest' }}\"\n    steps: [{run: x}]\n");
+    assert_eq!(r.jobs.iter().map(|j| j.get("own").is_some()).collect::<Vec<_>>(), [true, false, false]);
+}
+
+#[test]
 fn a_matrix_from_an_earlier_jobs_outputs_is_filled_in_when_it_ends() {
     let late = "  list: {runs-on: ubuntu-latest, steps: [{run: x}]}\n  each:\n    needs: list\n    runs-on: ubuntu-latest\n    permissions: {contents: read}\n    strategy: {matrix: {n: \"${{ fromJSON(needs.list.outputs.ns) }}\"}}\n    steps: [{run: x}]\n  after: {needs: each, runs-on: ubuntu-latest, steps: [{run: x}]}\n";
     let mut r = Run::new(late);

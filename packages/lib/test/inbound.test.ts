@@ -47,6 +47,7 @@ void describe("githost-usage-notice", () => {
       { ...ok, level: 0 },
       { ...ok, level: 0, included: 0 },
       { ...ok, level: 0, included: null },
+      { ...ok, agents: [{ workflow: "push.yml", repo: null, micros: 1 }] },
     ])
       assert.equal(Inbound.isUsageNoticeMessage(good), true);
     for (const bad of [

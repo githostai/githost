@@ -231,6 +231,7 @@ type JobRow = {
   readonly sentAt: number | null;
   readonly nextAt: number | null;
   readonly seenAt: number | null;
+  readonly ranAt: number | null;
   readonly cancelAt: number | null;
   readonly tries: number;
   readonly error: string | null;
@@ -247,7 +248,7 @@ type JobRow = {
 
 const JOB_COLUMNS =
   "job_id AS jobId, run_id AS runId, file_id AS fileId, matrix, strategy, late, phase, needs, secrets, " +
-  "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, " +
+  "continues, outputs, placed_at AS placedAt, sent_at AS sentAt, next_at AS nextAt, seen_at AS seenAt, ran_at AS ranAt, " +
   "cancel_at AS cancelAt, tries, error, instance, computer_asks AS computerAsks, computer_id AS computerId, " +
   "computer_name AS computerName, call, environment, environment_id AS environmentId, environment_rules AS environmentRules, environment_secrets AS environmentSecrets";
 
@@ -434,8 +435,8 @@ function heard(sql: SqlStorage, jobId: number, now: number): boolean {
   const phase = selectJob(sql, jobId)?.phase;
   if (phase !== "starting" && phase !== "running") return false;
   sql.exec(
-    "UPDATE ci_job_plans SET phase = 'running', seen_at = ?, next_at = NULL, error = NULL " +
-      "WHERE job_id = ? AND (phase = 'starting' OR (phase = 'running' AND seen_at < ?))",
+    "UPDATE ci_job_plans SET phase = 'running', seen_at = ?1, ran_at = COALESCE(ran_at, ?1), next_at = NULL, error = NULL " +
+      "WHERE job_id = ?2 AND (phase = 'starting' OR (phase = 'running' AND seen_at < ?3))",
     now,
     jobId,
     now - SEEN_EVERY_MS,
