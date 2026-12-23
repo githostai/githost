@@ -104,7 +104,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
         <>
           <section class="sheet padded sp-total" aria-label="In all">
             <p class="sp-big">{shows(s.total_usd) ? usd(s.total_usd) : "Nothing spent"} <span>{over}</span></p>
-            {usual !== null && <p class:list={["sp-usual", usual.high && "high"]}>{usualWords(usual)}</p>}
+            {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
             <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
             {beside !== null && (
               <nav class="sp-days ink-links" aria-label="Another day">

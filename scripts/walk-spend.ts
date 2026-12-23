@@ -13,13 +13,6 @@ export default async function walk({ page, base, shot, check }: Walk) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(base);
-<<<<<<< HEAD
-  // "Three times the usual, about $80.10 a day", or "A usual day is about $80.10": the amount moves with nothing but midnight.
-  const usual = (text: string) => /about (\$[\d,.]+\d)/.exec(text)?.[1];
-  const onHome = usual(
-    await page.locator("section[aria-labelledby=spend-h]").innerText(),
-  );
-=======
   // The seed's last days cost several times the ones before: a usual day is one from before they rose.
   const card = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   check(
@@ -60,7 +53,11 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await page.waitForURL("**/agents/spend");
     await page.goto(base);
   }
->>>>>>> origin/main
+  // "Three times the usual, about $80 a day", "A usual day is about $80" or "was": it moves with nothing but midnight.
+  const usual = (text: string) => /about (\$[\d,]+(?:\.\d+)?)/.exec(text)?.[1];
+  const onHome = usual(
+    await page.locator("section[aria-labelledby=spend-h]").innerText(),
+  );
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
   await page.waitForURL("**/agents/spend");
   const dollars = (text: string): number =>

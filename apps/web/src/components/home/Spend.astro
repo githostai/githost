@@ -11,13 +11,8 @@
  *
  * @example <Spend spend={totals.spend} machines={totals.machines} />
  */
-<<<<<<< HEAD
-import type { Spend } from "@githost/rest/home";
-import { usualOf, usualWords } from "../../lib/account/usual-day.ts";
-=======
 import type { Machines, Spend } from "@githost/rest/home";
-import { timesWords, usualOf } from "../../lib/home/answer";
->>>>>>> origin/main
+import { usualOf, usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, plural } from "../../lib/format";
 import { usd } from "../../lib/money";
 import Time from "../Time.astro";
@@ -41,14 +36,11 @@ const today = shows(s.today_usd);
 /** When the budgets run out at the last hour's pace, said only within a week: past that it's no news. */
 const out = s.runs_out_at === null ? null : Date.parse(s.runs_out_at) - Date.now();
 const WEEK = 7 * 86_400_000;
-/** What's only about right, without cents from $10. */
-const roughly = (n: number) => (n < 10 ? usd(n) : `$${Math.round(n).toLocaleString("en-US")}`);
 const outWords = out === null || out > WEEK ? null : out < 3_600_000 ? "less than an hour" : out < 36 * 3_600_000 ? `about ${plural(Math.round(out / 3_600_000), "hour")}` : `about ${plural(Math.round(out / 86_400_000), "day")}`;
 // Who spent most of a costly day: the agent, with everyone below it.
 const lead = s.leads[0];
 const most = usual?.high === true && lead !== undefined && lead.today_usd * 2 >= s.today_usd ? lead : null;
 const day = (date: string, weekday: "narrow" | "long") => new Intl.DateTimeFormat("en-US", { weekday, timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-const dateOf = (date: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 const short = (login: string) => login.split("/").at(-1) ?? login;
 const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owner);
 ---
@@ -60,15 +52,7 @@ const unread = s.left_out.filter((l) => l.reason === "unread").map((l) => l.owne
         <div class="sp-top">
           <div>
             {today && <p class="sp-big">{usd(s.today_usd)} <span>today so far</span></p>}
-<<<<<<< HEAD
-            {usual !== null && <p class:list={[usual.high && "sp-high"]}>{usualWords(usual)}</p>}
-=======
-            {usual !== null && (usual.high
-              ? <p class="sp-high">{timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about {roughly(usual.usd)} a day{usual.since !== null && `. High since ${dateOf(usual.since)}`}</p>
-              : usual.since !== null
-                ? <p class="sp-high">High since {dateOf(usual.since)}. A usual day was about {roughly(usual.usd)}</p>
-                : <p>A usual day is about {roughly(usual.usd)}</p>)}
->>>>>>> origin/main
+            {usual !== null && <p class:list={[(usual.high || usual.since !== null) && "sp-high"]}>{usualWords(usual)}</p>}
           </div>
           {shows(top) && (
             <div class:list={["sp-bars", usual?.high === true && "high"]} role="img" aria-label={`Spend a day: ${week.flatMap((d, i) => (i < week.length - 1 ? `${day(d.date, "long")} ${usd(d.usd)}` : today ? `today ${usd(d.usd)}` : [])).join(", ")}`}>

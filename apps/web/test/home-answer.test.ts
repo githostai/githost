@@ -2,11 +2,7 @@
 // organization, and never "none is stuck" from something that couldn't be read or wasn't heard from.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  answerOf,
-  moreWords,
-  troublesOf,
-} from "../src/lib/home/answer.ts";
+import { answerOf, moreWords, troublesOf } from "../src/lib/home/answer.ts";
 import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
@@ -476,6 +472,15 @@ void test("the usual day is said in the same words on Home and on Spend", () => 
   };
   assert.equal(says(14), "Three times the usual, about $4.60 a day");
   assert.equal(says(5), "A usual day is about $4.60");
+  const of = { usd: 80.4, times: 3.5, high: true, since: "2026-12-21" };
+  assert.equal(
+    usualWords(of),
+    "Three times the usual, about $80 a day. High since Dec 21",
+  );
+  assert.equal(
+    usualWords({ ...of, times: 0.2, high: false }),
+    "High since Dec 21. A usual day was about $80",
+  );
 });
 
 const failing = (

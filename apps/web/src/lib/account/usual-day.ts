@@ -2,41 +2,72 @@
 // same words, so somebody who goes from one to the other has one number to hold on to (githost#388).
 import type { Spend } from "@githost/rest/home";
 import { usd } from "../money.ts";
+import { dateWords } from "./spent-words.ts";
+
+/** The days a usual one is told from, today included: as many as Home's `month` has. */
+export const USUAL_FROM = 30;
 
 /** A day's spend this many times the usual is worth saying first. */
 const HIGH = 2;
 /** Under this many dollars a day, no multiple of it is worth a word. */
 const SMALL_USD = 1;
 
-/** The days it takes to say what a usual one costs: today, and the seven before it. */
-export const USUAL_DAYS = 8;
+/** As many days as say what a usual one costs. */
+const USUAL_DAYS = 7;
 
 export interface Usual {
-  /** A usual whole day, in dollars: the middle of the seven before today. */
+  /** A usual whole day, in dollars: the middle of the last seven that weren't high. */
   readonly usd: number;
   /** Today so far, in usual days. */
   readonly times: number;
+  /** Today is high already. */
   readonly high: boolean;
+  /** The first of the high days in a row that yesterday ends, as YYYY-MM-DD: null where yesterday wasn't one. */
+  readonly since: string | null;
 }
 
-/** What a usual day costs; null until seven whole days are counted, or where there's nothing to compare. */
+const middle = (usd: readonly number[]): number =>
+  usd.toSorted((a, b) => a - b)[Math.floor((usd.length - 1) / 2)] ?? 0;
+
+/**
+ * What a usual day costs, and since when they've been high; null until seven whole days are counted, or where there's
+ * nothing to compare. A high day is never part of the usual, so spend that stays high is still said to be high, for as
+ * long as a day from before it is kept (githost#388).
+ */
 export function usualOf(
-  spend: Pick<Spend, "days" | "since" | "time_zone" | "today_usd">,
+  spend: Pick<Spend, "month" | "since" | "time_zone" | "today_usd">,
 ): Usual | null {
-  const before = spend.days.slice(-USUAL_DAYS, -1);
-  const first = before[0];
-  if (
-    first === undefined ||
-    before.length < 7 ||
-    spend.since === null ||
-    // The first day whole: counting had begun by the time it did. Compared as days, in the reader's zone.
-    dayIn(spend.since, spend.time_zone) >= first.date
-  )
-    return null;
-  const usd = before.map((d) => d.usd).sort((a, b) => a - b)[3] ?? 0;
+  const { month, since: counted } = spend;
+  if (counted === null) return null;
+  // The first day anything was spent may be half counted, and so may the one counting began in.
+  const first = month.findIndex((d) => d.usd > 0);
+  const whole = month
+    .slice(first + 1, -1)
+    .filter((d) => d.date > dayIn(counted, spend.time_zone));
+  if (first < 0 || whole.length < USUAL_DAYS) return null;
+  const highAt = (day: number, usual: number): boolean =>
+    usual > 0 && day >= HIGH * usual && day >= SMALL_USD;
+  const begins = middle(whole.slice(0, USUAL_DAYS).map((d) => d.usd));
+  let kept: readonly number[] = whole
+    .slice(0, USUAL_DAYS)
+    .map((d) => d.usd)
+    .filter((usd) => !highAt(usd, begins));
+  let since: string | null = null;
+  whole.forEach((d, i) => {
+    if (highAt(d.usd, middle(kept))) since ??= d.date;
+    else {
+      since = null;
+      if (i >= USUAL_DAYS) kept = [...kept, d.usd].slice(-USUAL_DAYS);
+    }
+  });
+  const usd = middle(kept);
   if (usd <= 0) return null;
-  const times = spend.today_usd / usd;
-  return { usd, times, high: times >= HIGH && spend.today_usd >= SMALL_USD };
+  return {
+    usd,
+    times: spend.today_usd / usd,
+    high: highAt(spend.today_usd, usd),
+    since,
+  };
 }
 
 /** The reader's day a moment is in, as YYYY-MM-DD. */
@@ -52,9 +83,22 @@ export function timesWords(times: number): string {
   return `${NUMBERS[n] ?? String(n)} times the usual`;
 }
 
-/** The usual day under today's amount: "Three times the usual, about $80.10 a day", "A usual day is about $80.10". */
-export function usualWords(usual: Usual): string {
-  return usual.high
-    ? `${timesWords(usual.times).replace(/^./, (c) => c.toUpperCase())}, about ${usd(usual.usd)} a day`
-    : `A usual day is about ${usd(usual.usd)}`;
+/** What's only about right, without cents from $10. */
+const roughly = (n: number): string =>
+  n < 10 ? usd(n) : "$" + Math.round(n).toLocaleString("en-US");
+
+/**
+ * The usual day under today's amount: "Three times the usual, about $80 a day. High since Dec 21", or "A usual day is
+ * about $80".
+ */
+export function usualWords({ usd: day, times, high, since }: Usual): string {
+  if (high)
+    return (
+      timesWords(times).replace(/^./, (c) => c.toUpperCase()) +
+      `, about ${roughly(day)} a day` +
+      (since === null ? "" : `. High since ${dateWords(since)}`)
+    );
+  return since === null
+    ? `A usual day is about ${roughly(day)}`
+    : `High since ${dateWords(since)}. A usual day was about ${roughly(day)}`;
 }

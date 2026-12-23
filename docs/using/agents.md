@@ -832,8 +832,8 @@ organization's, is found only by its whole name, `owner/name`. An agent that sea
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
 today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
-to see that day alone. **Today** says what a usual day costs too, once seven whole days are counted: the middle one of
-the seven before it, as Home does. Under that are two lists,
+to see that day alone. **Today** says what a usual day costs too, and since when
+spending has been high, as Home does, once seven whole days are counted. Under that are two lists,
 each with the most first and each adding up to the total:
 
 - **Which agents.** How many there are, and what each one spent itself, with what every agent below it spent beside it, the days it spent it

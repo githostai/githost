@@ -10,7 +10,7 @@ import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
 import type { RefsNow } from "../status-refs.ts";
 import { refsIn } from "./spent-words.ts";
-import { USUAL_DAYS, type Usual, usualOf } from "./usual-day.ts";
+import { USUAL_FROM, type Usual, usualOf } from "./usual-day.ts";
 
 export interface SpentRead {
   readonly spent: SpentRest.Spent;
@@ -26,8 +26,8 @@ export const today = (): string =>
 
 /**
  * What the agents the viewer answers for spent in their last `days` days: one owner's with `only`. With `asked`, the
- * lists are of that day alone, where it's one of them. Today is read with the seven days before it, to say what a
- * usual one costs: `days` is 1 for today alone, and the days answered are then its week's.
+ * lists are of that day alone, where it's one of them. Today is read with the month before it, to say what a
+ * usual day costs: `days` is 1 for today alone, and the days answered are then its week's.
  */
 export async function readSpent(
   s: Services,
@@ -51,7 +51,7 @@ export async function readSpent(
       s.budget.spend("where the money went");
     return SpentRest.spent(await s.rest(on), {
       timeZone: zone,
-      days: day === now ? Math.max(shown, USUAL_DAYS) : shown,
+      days: day === now ? Math.max(shown, USUAL_FROM) : shown,
       day,
       only,
     });
@@ -60,7 +60,13 @@ export async function readSpent(
   return {
     spent,
     usual:
-      day === now ? usualOf({ ...whole, today_usd: whole.total_usd }) : null,
+      day === now
+        ? usualOf({
+            ...whole,
+            month: whole.days.slice(-USUAL_FROM),
+            today_usd: whole.total_usd,
+          })
+        : null,
     links: await readStatusLinks(
       s,
       refsIn(spent).map((issue) => ({ text: "", issue })),
