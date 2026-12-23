@@ -25,6 +25,19 @@ void describe("offerOf", () => {
     );
   });
 
+  void it("opens this githost's own pages where it's served without https, and nobody else's", () => {
+    const here = "http://tides.local:8787";
+    const at = (href: string) =>
+      offerOf(`You can [browse the tables](${href}).`, here)?.href;
+    assert.equal(at(`${here}/mara/tides/wiki`), "/mara/tides/wiki");
+    for (const href of [
+      `${here}//elsewhere.example`,
+      `${here}.elsewhere.example/x`,
+      "http://elsewhere.example/x",
+    ])
+      assert.equal(at(href), undefined, href);
+  });
+
   void it("reads past a heading, a picture, a list's mark and whom it's written to", () => {
     for (const before of [
       "### What's ready\n",
