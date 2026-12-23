@@ -16,6 +16,8 @@ export interface Offered {
   readonly writes: string;
   /** When not to add it. */
   readonly skip: string;
+  /** What it would write, made up: shown where a trial finds nothing, so that somebody sees what they'd get. */
+  readonly example: Would;
   readonly order: number;
   /** The whole file, with whoever adds it still to be written in. */
   readonly code: string;
@@ -33,7 +35,7 @@ export function readOffered(id: string, raw: string): Offered {
   const field = (name: string): string => {
     const at = new RegExp(`^${name}: (.+)$`, "m").exec(head)?.[1];
     if (at === undefined) throw new Error(`content/mods/${id}.md: no ${name}`);
-    return at.replace(/^"(.*)"$/, "$1");
+    return at.startsWith('"') ? String(JSON.parse(at)) : at;
   };
   if (code === undefined) throw new Error(`content/mods/${id}.md: no ts block`);
   return {
@@ -43,6 +45,11 @@ export function readOffered(id: string, raw: string): Offered {
     does: field("does"),
     writes: field("writes"),
     skip: field("skip"),
+    example: {
+      what: field("example_what"),
+      text: field("example"),
+      markdown: false,
+    },
     order: Number(field("order")),
     code,
   };
@@ -56,6 +63,16 @@ export const codeFor = (mod: Offered, login: string): string =>
 export interface Would {
   readonly what: string;
   readonly text: string | null;
+  /** The text is Markdown, as an issue's or a comment's is. */
+  readonly markdown: boolean;
+}
+
+export interface Tried {
+  readonly did: readonly Would[];
+  /** It may have gone on to do more: the trial ended at its first write. */
+  readonly more: boolean;
+  /** Why it failed, for whoever would mend it; null: it didn't. */
+  readonly failed: string | null;
 }
 
 /** A title and a body in a call's JSON, where it has them. */
@@ -92,29 +109,29 @@ function failedAs(h: Trial["hooks"][number]): string {
  * What a trial says its mod would have done now, for `viewer`; empty: nothing. A trial stops at a mod's first call
  * that isn't a read, so what it would have written after that isn't known (`more`).
  */
-export function wouldHave(
-  trial: Trial,
-  viewer: string,
-): { readonly did: readonly Would[]; readonly more: boolean } {
+export function wouldHave(trial: Trial, viewer: string): Tried {
   const did = trial.hooks.flatMap((h): Would[] => {
     if (!h.ran) return [];
     const stop = h.calls.find((c) => c.stopped);
     const said = written(stop?.body ?? null);
     return [
       ...h.notices.map((n) => ({
-        what: `Notify ${n.to.map((t) => (t === viewer ? "you" : t)).join(", ")}`,
+        what: `Notifies ${n.to.map((t) => (t === viewer ? "you" : t)).join(", ")}`,
         text: n.text,
+        markdown: false,
       })),
       ...h.comments.map((c) => ({
-        what: `Comment on #${String("pull" in c.on ? c.on.pull : c.on.issue)}`,
+        what: `Comments on #${String("pull" in c.on ? c.on.pull : c.on.issue)}`,
         text: c.body,
+        markdown: true,
       })),
       ...(h.start === null
         ? []
         : [
             {
-              what: `Start ${h.start.agent ?? "an agent"}`,
+              what: `Starts ${h.start.agent ?? "an agent"}`,
               text: h.start.message,
+              markdown: false,
             },
           ]),
       ...(stop === undefined
@@ -122,17 +139,25 @@ export function wouldHave(
         : stop.method === "POST" && /\/issues$/.test(stop.url)
           ? [
               {
-                what: `Open the issue “${said.title ?? ""}”`,
+                what: `Opens the issue “${said.title ?? ""}”`,
                 text: said.body,
+                markdown: true,
               },
             ]
-          : [{ what: `Call ${stop.method} ${stop.url}`, text: said.body }]),
-      ...(h.message !== null && stop === undefined
-        ? [{ what: "Fail", text: failedAs(h) }]
-        : []),
+          : [
+              {
+                what: `Calls ${stop.method} ${stop.url}`,
+                text: said.body,
+                markdown: false,
+              },
+            ]),
     ];
   });
+  const broke = trial.hooks.find(
+    (h) => h.message !== null && !h.calls.some((c) => c.stopped),
+  );
   return {
+    failed: broke === undefined ? null : failedAs(broke),
     did,
     more: trial.hooks.some((h) => h.calls.some((c) => c.stopped)),
   };

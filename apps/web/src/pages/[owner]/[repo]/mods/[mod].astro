@@ -1,7 +1,7 @@
 ---
 /**
  * One of the mods a repository is offered (`/<owner>/<repo>/mods/<mod>`, githost#881), for whoever can write here:
- * what it does and writes, when to leave it out, what it would do here if it ran now, and its code. Adding it is one
+ * what it would do here if it ran now, what it writes, when to leave it out, and its code. Adding it is one
  * commit to the default branch, or where a rule protects that branch, a new branch to open a pull request from. From
  * then on it's the repository's own file.
  *
@@ -49,19 +49,20 @@ const lines = code.trimEnd().split("\n").length;
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
   <div class="stack-lg offer">
-    <dl class="offer-facts">
-      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
-      <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
-    </dl>
     <section class="offer-sec" aria-labelledby="would">
       <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
       <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
       <div class="panel panel-pad">
-        <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+        <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
       </div>
     </section>
+    <dl class="offer-facts">
+      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
+      <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
+    </dl>
     <form method="post" action={here} class="offer-add">
-      <Button variant="primary" type="submit">Add this mod</Button>
+      <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
+      <Button type="submit" class="offer-anyway">Add it anyway</Button>
       <p class="small muted">{target.kind === "branch" ? <><code>{branch}</code> is protected, so this puts the file on a new branch for you to open a pull request from. Whoever merges it answers for what the mod does.</> : <>Commits <code>.githost/mods/{mod.file}</code> to <code>{branch}</code>. You answer for what the mod does, and can change it or take it out at any time.</>}</p>
     </form>
     <details class="offer-code">
@@ -78,6 +79,11 @@ const lines = code.trimEnd().split("\n").length;
   .offer-facts dd { margin: 0; }
   .offer-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   .offer-add { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
+  /* A trial that failed (LateModTrial): adding it is still there to press, and no longer the page's advice.
+     global: Button's own element, and the island's. */
+  .offer-add > :global(.offer-anyway) { display: none; }
+  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-go) { display: none; }
+  .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-anyway) { display: inline-flex; }
   .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-surface); }
 </style>

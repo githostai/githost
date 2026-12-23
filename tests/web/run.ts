@@ -5255,7 +5255,7 @@ export function register(on) {
           "Before a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
-          "and answers for what it does",
+          "answers for what it does",
         ])
           expect(html.includes(said), `${who}: missing "${said}"`);
       };

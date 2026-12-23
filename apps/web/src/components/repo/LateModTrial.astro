@@ -1,31 +1,33 @@
 ---
 /**
  * What an offered mod would do here if it ran now (githost#881), on its page: githost runs it for real on this
- * repository, and does nothing it asks for. Always `server:defer`, since it takes as long as the mod does.
+ * repository, and does nothing it asks for. Where it finds nothing, or fails, an example shows what the mod writes. Always `server:defer`, since it takes as long as the mod does.
  *
- * Subrequests, at most 3: the shell's two and the trial (1).
+ * Subrequests, at most 6: the shell's two, the trial (1), and its words rendered (3).
  *
- * @example <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><p slot="fallback">…</p></LateModTrial>
+ * @example <LateModTrial server:defer repoId={found.repoId} name={name} id={mod.id} page={here}><p slot="fallback">…</p></LateModTrial>
  */
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
-import { onRepo } from "../../lib/repo/collab";
-import { codeFor, wouldHave } from "../../lib/repo/mods-offered";
+import { bodies, onRepo } from "../../lib/repo/collab";
+import { codeFor, wouldHave, type Tried, type Would } from "../../lib/repo/mods-offered";
 import { OFFERED } from "../../lib/repo/offered";
 
 interface Props {
   repoId: number;
+  /** owner/name. */
+  name: string;
   /** The offered mod's. */
   id: string;
   /** The page this is part of. */
   page: string;
 }
-const { repoId, id, page } = Astro.props;
+const { repoId, name, id, page } = Astro.props;
 const { me, services } = Astro.locals;
 const mod = OFFERED.find((m) => m.id === id);
 Astro.response.headers.set("cache-control", "private, no-store");
-type Answer = ReturnType<typeof wouldHave> | { readonly refused: string } | null;
+type Answer = Tried | { readonly refused: string } | null;
 // An island that throws draws the whole error page in its place, so what fails is said here.
 const got: Answer = me === null || mod === undefined ? null : await onRepo(services, "repo try mod", (a) =>
   PushHooksClient.tryMod(a, repoId, { file: mod.file, code: codeFor(mod, me.name), on: { schedule: true } }),
@@ -40,25 +42,39 @@ const got: Answer = me === null || mod === undefined ? null : await onRepo(servi
     }
   },
 );
+const did = got !== null && "did" in got ? got.did : [];
+const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
+const failed = got === null ? null : "refused" in got ? got.refused : got.failed;
+const shown: { title: string | null; items: readonly Would[] } | null =
+  did.length > 0 ? { title: null, items: did } : mod !== undefined ? { title: "An example of what it writes", items: [mod.example] } : null;
 ---
-{got === null ? <CouldntRead what="what it would do" href={page} />
-  : "refused" in got ? <p class="trial-none">githost couldn't try it here. {got.refused}</p>
-  : got.did.length === 0 ? <p class="trial-none">Nothing. It ran and found nothing here to act on, so it would have written nothing.</p>
-  : (
-    <div class="trials">
-      {got.did.map((d) => (
-        <div class="trial">
-          <p class="trial-what">{d.what}</p>
-          {d.text !== null && <p class="trial-text">{d.text}</p>}
-        </div>
-      ))}
-      {got.more && <p class="trial-none">A trial stops at the first thing a mod writes, so it may go on to do more.</p>}
-    </div>
-  )}
+{got === null ? <CouldntRead what="what it would do" href={page} /> : (
+  <div class="trials">
+    {failed !== null ? (
+      <div class="trial-failed">
+        <p>githost couldn't try it here. Added now, it would likely fail the same way.</p>
+        <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
+      </div>
+    ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
+    {shown !== null && (
+      <div class="trial-items">
+        {shown.title !== null && <p class="trial-eg">{shown.title}</p>}
+        {shown.items.map((d, i) => (
+          <div class="trial">
+            <p class="trial-what">{d.what}</p>
+            {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <p class="trial-text">{d.text}</p>)}
+          </div>
+        ))}
+      </div>
+    )}
+    {"more" in got && got.more && <p class="trial-more">A trial stops at the first thing a mod writes, so it may go on to do more.</p>}
+  </div>
+)}
 <style>
-  .trials { display: flex; flex-direction: column; gap: var(--space-parts); }
-  .trial { display: flex; flex-direction: column; gap: var(--space-line); }
-  .trial-what { margin: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-  .trial-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .trial-none { margin: 0; color: var(--fg-muted); }
+  .trials, .trial-items { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .trials p { margin: 0; }
+  .trial { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
+  .trial-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .trial-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .trial-eg, .trial-more { font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

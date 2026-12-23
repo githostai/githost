@@ -2,7 +2,7 @@
 /**
  * One mod on a repository's Mods page (githost#573, githost#574): its file, what its author says of the whole of it,
  * what sets it off and how it went (ModHookRow, one for each hook, or the mod itself where it has just one), and who
- * put it in place, answers for it, and what it can do here. Whoever can
+ * put it in place, and what it can do that the page doesn't say of them all. Whoever can
  * write here can take it out, which asks first and is one commit; the page owns the POST.
  *
  * @example <ModFile mod={m} repo="acme/web" ref="main" allRuns={true} here="/acme/web/mods" takeOut={{ asking: false, pull: false }} />
@@ -37,13 +37,13 @@ const outside = m.hooks.some((h) => h.outside);
 <li class="mod-file">
   {only !== undefined ? (
     <ModHookRow hook={only} only repo={repo} allRuns={allRuns} file={file}>
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.file}</a></h2>
+      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.title ?? m.file}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </ModHookRow>
   ) : (
     <>
     <div class="mod-file-top">
-      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.file}</a></h2>
+      <h2 class="mod-file-name"><a class="item-title" href={file}>{m.title ?? m.file}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
       {says !== null && <p class="mod-file-says">{says}</p>}
     </div>
     <ul class="mod-file-hooks">{m.hooks.map((h) => <ModHookRow hook={h} repo={repo} allRuns={allRuns} file={file} />)}</ul>
@@ -51,7 +51,7 @@ const outside = m.hooks.some((h) => h.outside);
   )}
   <div class="mod-file-foot">
     <p class="mod-file-by ink-links">
-      {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}, and answers for what it does.</>}{` ${m.can}`}
+      {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}.</>}{m.can !== null && ` ${m.can}`}
       {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
     </p>
     {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${m.file}`}>Take out</Button>}
@@ -67,14 +67,12 @@ const outside = m.hooks.some((h) => h.outside);
   .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows) var(--pad-inline); }
   .mod-file + :global(.mod-file) { border-top: 1px solid var(--border-muted); } /* global: the next row is another instance of this component */
   .mod-file-top { display: flex; flex-direction: column; gap: var(--space-line); }
-  .mod-file-name { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .mod-file-name { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-inline); overflow-wrap: anywhere; }
+  .mod-file-path { font-size: var(--text-meta); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .mod-file-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .mod-file-hooks { list-style: none; display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; padding: 0 0 0 var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
   .mod-file-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
   .mod-file-foot > :global(.btn) { flex: none; } /* global: Button's own element */
-  .mod-file-by { margin: 0; max-width: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); }
+  .mod-file-by { flex: 0 1 var(--measure); margin: 0; max-width: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); }
   .mod-file-outside { color: var(--fg-default); font-weight: var(--fw-medium); }
-  @media (max-width: 40rem) {
-    .mod-file-foot { flex-direction: column; align-items: flex-start; }
-  }
 </style>

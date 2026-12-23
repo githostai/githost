@@ -109,7 +109,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
       <PageHeader title="Mods">
         {mayWrite && <Button slot="actions" href={ready.length > 0 ? "#mod-ready" : "#mod-ask"}>Add a mod</Button>}
         <Fragment slot="description">
-          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself.
+          Code in <a href={treePath(name, ref, ".githost/mods")}>.githost/mods</a> that githost runs here by itself. Whoever put a mod in place answers for what it does. A mod can notify people and comment on issues and pull requests here, and its row says where it can do more, or less.
         </Fragment>
       </PageHeader>
       <div class="stack-lg mods">

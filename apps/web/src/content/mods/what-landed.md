@@ -3,10 +3,14 @@ title: "Read what landed each Monday"
 does: "Every Monday, opens one issue listing the pull requests merged and the issues finished in the week before."
 writes: "One issue a week, and none after a week when nothing landed. It closes the one from the week before."
 skip: "When changes are pushed straight to the default branch: it lists pull requests and issues, not commits."
+example_what: "Opens the issue “What landed in the week of 2026-03-02”"
+example: "Merged\n#41 Faster search in long lists\n#38 Fix the sign-in loop on phones\n\nFinished\n#36 Say which file is too large"
 order: 2
 ---
 
 ```ts
+// Read what landed each Monday
+//
 // Every Monday, opens one issue listing the pull requests merged and the issues finished in the week before.
 interface Item {
   number: number;

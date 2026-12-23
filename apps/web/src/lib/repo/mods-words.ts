@@ -90,14 +90,16 @@ export interface Mod {
   readonly path: string;
   /** Its blob id, which a change to it is made over. */
   readonly bundle: string;
+  /** What its author calls it; null: its file's name is all it has. */
+  readonly title: string | null;
   /** Its author's words for the whole of it: the comment its file opens with. Null: there's none. */
   readonly says: string | null;
   /** Who put it in place, and so answers for it; null: not recorded. */
   readonly by: string | null;
   /** The pull request it landed in. */
   readonly pull: number | null;
-  /** What it can do here (canOf). */
-  readonly can: string;
+  /** What it can do here, beyond what any can (canOf). */
+  readonly can: string | null;
   readonly hooks: readonly ModHook[];
 }
 
@@ -235,8 +237,17 @@ const unmarked = (l: string): string =>
     .replace(/\s*\*\/$/, "")
     .trim();
 
-/** What a mod's file says of itself: the comment it opens with, but not a compiler's `/// <…>`. */
-export function opensWith(source: string): string | null {
+/** The most a comment's first line can be and still be its mod's title. */
+const TITLE_MAX = 80;
+
+/**
+ * What a mod's file says of itself, in the comment it opens with, but not a compiler's `/// <…>`. As in a commit's
+ * message, a short first line alone, with an empty one after it and no full stop, is its title.
+ */
+export function opensWith(source: string): {
+  readonly title: string | null;
+  readonly says: string | null;
+} {
   const lines = source.split("\n").map((l) => l.trim());
   const from = lines.findIndex((l) => l !== "" && !l.startsWith("///"));
   const above: string[] = [];
@@ -245,7 +256,15 @@ export function opensWith(source: string): string | null {
     above.push(unmarked(l));
   }
   while (above[0] === "") above.shift();
-  return firstWords(above);
+  const [first = "", gap, ...rest] = above;
+  while (rest[0] === "") rest.shift();
+  const says = firstWords(rest);
+  return gap === "" &&
+    says !== null &&
+    first.length <= TITLE_MAX &&
+    !/[.:;,]$/.test(first)
+    ? { title: first, says }
+    : { title: null, says: firstWords(above) };
 }
 
 /**
@@ -380,29 +399,27 @@ function failedOf(run: Run, last: LastRun, words: boolean): Failed | null {
 }
 
 /**
- * What a mod can do in its repository, given its permissions and whether any of its hooks calls
- * githost's API (`calls`). `permissions` is a ceiling: without a call, what a mod writes is comments and notices
- * (docs/using/mods.md "What a hook can do"); with one, also what the API lets a mod do ("Call githost's API").
+ * What a mod can do in its repository that the page's words for them all don't say: that a mod can notify people and
+ * comment on issues and pull requests. Null: that's all. Given its permissions, a ceiling, and whether any of its
+ * hooks calls githost's API (`calls`), which lets it do more (docs/using/mods.md, "Call githost's API").
  */
 export function canOf(
   permissions: Readonly<Record<string, string | undefined>>,
   calls = false,
-): string {
+): string | null {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  const base = issues
-    ? "It can comment on issues and pull requests here, and notify people."
-    : pulls
-      ? "It can comment on pull requests here, and notify people."
-      : "It can notify people, and can't comment here.";
-  if (!calls || (!issues && !pulls)) return base;
+  if (!issues && !pulls) return "It can't comment here.";
+  const base = issues ? null : "It can comment on pull requests, not issues.";
+  if (!calls) return base;
   const what =
     issues && pulls
       ? "issues and pull requests here (open, close, label, assign, ask for reviews)"
       : issues
         ? "issues here (open, close, label, assign, set milestones)"
         : "pull requests here (close, reopen, ask for reviews)";
-  return `${base} It can also manage ${what}, but can't merge or change what anyone wrote.`;
+  const more = `It can also manage ${what}, but can't merge or change what anyone wrote.`;
+  return base === null ? more : `${base} ${more}`;
 }
 
 /** How a hook names a secret it sends, exactly: the hooks Worker's door matches the same (apps/hooks/src/door.ts). */
@@ -537,7 +554,9 @@ export function modsOf(
       file: m.file,
       path: m.path,
       bundle: m.bundle,
-      says: m.code === undefined ? null : opensWith(m.code),
+      ...(m.code === undefined
+        ? { title: null, says: null }
+        : opensWith(m.code)),
       by: m.landed?.by ?? null,
       pull: m.landed?.pull ?? null,
       can: canOf(

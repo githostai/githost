@@ -9,6 +9,7 @@ import {
   readOffered,
   wouldHave,
 } from "../src/lib/repo/mods-offered.ts";
+import { opensWith } from "../src/lib/repo/mods-words.ts";
 
 const DIR = new URL("../src/content/mods/", import.meta.url);
 
@@ -21,6 +22,9 @@ void test("every offered mod says what it does, what it writes and when to leave
   for (const m of all) {
     for (const said of [m.title, m.does, m.writes, m.skip])
       assert.match(said, /^[A-Z][^"]+$/, m.id);
+    assert.notEqual(m.example.text, "");
+    // Added, it's called on the page's list what it's called on its card.
+    assert.equal(opensWith(m.code).title, m.title);
     assert.match(m.code, /export function register\(on\)/);
     assert.ok(!codeFor(m, "mona").includes("your-login"), m.id);
   }
@@ -66,7 +70,11 @@ const tried = (over: Partial<Tried>): Trial => ({
 });
 
 void test("a trial says whom it would tell, what it would open, and that it found nothing", () => {
-  assert.deepEqual(wouldHave(tried({}), "mona"), { did: [], more: false });
+  assert.deepEqual(wouldHave(tried({}), "mona"), {
+    did: [],
+    more: false,
+    failed: null,
+  });
   assert.deepEqual(
     wouldHave(
       tried({
@@ -82,7 +90,7 @@ void test("a trial says whom it would tell, what it would open, and that it foun
       }),
       "mona",
     ).did,
-    [{ what: "Notify you, ana", text: "No answer: #4" }],
+    [{ what: "Notifies you, ana", text: "No answer: #4", markdown: false }],
   );
   const opens = wouldHave(
     tried({
@@ -111,8 +119,11 @@ void test("a trial says whom it would tell, what it would open, and that it foun
     "mona",
   );
   assert.deepEqual(opens, {
-    did: [{ what: "Open the issue “What landed”", text: "- #1" }],
+    did: [
+      { what: "Opens the issue “What landed”", text: "- #1", markdown: true },
+    ],
     more: true,
+    failed: null,
   });
   const failed = tried({
     outcome: "threw",
@@ -129,14 +140,15 @@ void test("a trial says whom it would tell, what it would open, and that it foun
       },
     ],
   });
-  assert.deepEqual(wouldHave(failed, "mona").did, [
-    {
-      what: "Fail",
-      text: "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
-    },
-  ]);
-  assert.deepEqual(
-    wouldHave(tried({ outcome: "timeout", message: "timed out." }), "mona").did,
-    [{ what: "Fail", text: "timed out." }],
+  assert.deepEqual(wouldHave(failed, "mona"), {
+    did: [],
+    more: false,
+    failed:
+      "githost answered 422, to GET https://githost.ai/x: since must be an ISO 8601 time",
+  });
+  assert.equal(
+    wouldHave(tried({ outcome: "timeout", message: "timed out." }), "mona")
+      .failed,
+    "timed out.",
   );
 });
