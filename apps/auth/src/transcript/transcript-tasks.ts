@@ -89,10 +89,11 @@ function note(
         const { description } = input;
         if (typeof description !== "string" || going.size >= MAX_TASKS)
           continue;
-        const words = [...description.replace(/\s+/g, " ").trim()];
+        const words = description.replace(/\s+/g, " ").trim();
         going.set(id, {
           callId: id,
-          words: words.slice(0, MAX_WORDS).join(""),
+          // Never half of a character.
+          words: words.slice(0, MAX_WORDS).replace(/[\uD800-\uDBFF]$/, ""),
           at,
           task: null,
         });
