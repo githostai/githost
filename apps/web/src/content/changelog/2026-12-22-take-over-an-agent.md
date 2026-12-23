@@ -1,7 +1,7 @@
 ---
 title: "Take over an agent whose person left"
 date: "2026-12-22"
-order: 15
+order: 16
 added: "2026-12-22T18:16:01Z"
 docs:
   label: "Revoke, restore, retire"

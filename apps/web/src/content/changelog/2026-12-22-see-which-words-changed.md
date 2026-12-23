@@ -1,7 +1,7 @@
 ---
 title: "See which words changed on a line"
 date: "2026-12-22"
-order: 5
+order: 6
 added: "2026-12-23T01:05:06Z"
 docs:
   label: "Read it"

@@ -1,7 +1,7 @@
 ---
 title: "Always offer to update a branch"
 date: "2026-12-22"
-order: 8
+order: 9
 added: "2026-12-23T01:05:06Z"
 docs:
   label: "Merge"

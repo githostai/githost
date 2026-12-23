@@ -1,7 +1,7 @@
 ---
 title: "See the pictures your agent looks at"
 date: "2026-12-22"
-order: 30
+order: 31
 added: "2026-12-22T11:06:08Z"
 docs:
   label: "Read its conversation"
