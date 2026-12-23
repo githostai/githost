@@ -9,6 +9,7 @@ import migration0007 from "../../../migrations/timeline/0007-asks.sql";
 import migration0008 from "../../../migrations/timeline/0008-runs.sql";
 import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
 import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
+import migration0011 from "../../../migrations/timeline/0011-heard-as.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -23,6 +24,7 @@ const timelineMigrations: readonly Migration[] = [
 const timelineMigrationsAfterListing: readonly Migration[] = [
   { aspect: "timeline", version: 9, name: "no-moments", sql: migration0009 },
   { aspect: "timeline", version: 10, name: "heard-again", sql: migration0010 },
+  { aspect: "timeline", version: 11, name: "heard-as", sql: migration0011 },
 ];
 
 type MessageRow = {
@@ -40,13 +42,14 @@ type MessageRow = {
   readonly steering: number;
   readonly heardAt: number | null;
   readonly heardIn: string | null;
+  readonly heardAs: string | null;
   readonly heardAgainAt: number | null;
 };
 
 const COLUMNS =
   "seq, at, account_id AS accountId, direction, from_id AS fromId, from_kind AS fromKind, " +
   "to_id AS toId, to_kind AS toKind, text, session, via, steering, heard_at AS heardAt, " +
-  "heard_in AS heardIn, heard_again_at AS heardAgainAt";
+  "heard_in AS heardIn, heard_as AS heardAs, heard_again_at AS heardAgainAt";
 
 /** One message for one agent; nothing when it's already there. True when it was new. */
 function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
@@ -102,10 +105,11 @@ function hear(sql: SqlStorage, h: Timeline.Heard): void {
     return;
   }
   sql.exec(
-    "UPDATE timeline_message SET heard_at = ?, heard_in = ? WHERE message_id = ? " +
+    "UPDATE timeline_message SET heard_at = ?, heard_in = ?, heard_as = ? WHERE message_id = ? " +
       "AND account_id = ? AND direction = 'received' AND heard_at IS NULL",
     h.at,
     h.session,
+    h.delivery ?? null,
     h.id,
     h.accountId,
   );

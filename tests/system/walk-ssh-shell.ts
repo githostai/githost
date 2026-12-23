@@ -107,6 +107,35 @@ async function walkIn(
       }),
     };
   };
+  /** A command that goes on, once it has begun. */
+  const runs = async (flags: readonly string[], token?: string) => {
+    const p = spawn(
+      ghPath(),
+      [
+        ...["codespace", "ssh", "-c", codespace, "--", ...flags],
+        "while :; do echo cmd-$((n+=1)); sleep 0.2; done",
+      ],
+      {
+        env: {
+          ...env,
+          ...(token === undefined ? {} : { GH_ENTERPRISE_TOKEN: token }),
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    let out = "";
+    const hears = (d: Buffer): void => void (out += d.toString());
+    p.stdout.on("data", hears);
+    p.stderr.on("data", hears);
+    const ended = new Promise<string>((done) => {
+      p.on("close", (exit) => {
+        done(`gh ended with ${String(exit)}`);
+      });
+    });
+    for (let i = 0; i < 600 && !out.includes("cmd-3"); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    return { ended, text: () => out, kill: () => p.kill() };
+  };
   const check = (what: string, ok: boolean, seen: string): void => {
     step(what, JSON.stringify(seen.slice(-1200)));
     if (!ok) fail(what);
@@ -209,28 +238,7 @@ async function walkIn(
   // A command, in a terminal and without one, ends too: gh would otherwise wait for it, saying nothing.
   for (const flags of [["-tt"], []]) {
     const again = await lendToken(base, session);
-    const p = spawn(
-      ghPath(),
-      [
-        ...["codespace", "ssh", "-c", codespace, "--", ...flags],
-        "while :; do echo cmd-$((n+=1)); sleep 0.2; done",
-      ],
-      {
-        env: { ...env, GH_ENTERPRISE_TOKEN: again.token },
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
-    let out = "";
-    const hears = (d: Buffer): void => void (out += d.toString());
-    p.stdout.on("data", hears);
-    p.stderr.on("data", hears);
-    const ended = new Promise<string>((done) => {
-      p.on("close", (exit) => {
-        done(`gh ended with ${String(exit)}`);
-      });
-    });
-    for (let i = 0; i < 600 && !out.includes("cmd-3"); i++)
-      await new Promise((r) => setTimeout(r, 100));
+    const { ended, text, kill } = await runs(flags, again.token);
     const since = Date.now();
     await again.revoke();
     const how = await Promise.race([
@@ -239,11 +247,37 @@ async function walkIn(
     ]);
     check(
       `a command ${flags.length > 0 ? "in a terminal" : "with none"} says why and ends, after ${String(Date.now() - since)} ms (${how})`,
-      how !== "still open" && out.includes(why),
-      out,
+      how !== "still open" && text().includes(why),
+      text(),
     );
-    p.kill();
+    kill();
   }
+
+  // Its person stops it: a shell and a command there both hear why, and gh doesn't wait for either.
+  const fifth = open();
+  await fifth.shows("for a new shell:");
+  fifth.types("\r");
+  await fifth.shows("still-");
+  const sixth = await runs([]);
+  const stopped = Date.now();
+  const stop = await cs("stop", "-c", codespace);
+  check("it's asked to stop", stop.code === 0, stop.out);
+  for (const [what, ends, text] of [
+    ["a shell", fifth.ended.then(String), fifth.text],
+    ["a command", sixth.ended, sixth.text],
+  ] as const) {
+    const how = await Promise.race([
+      ends,
+      new Promise<string>((r) => setTimeout(r, 180_000, "still open")),
+    ]);
+    check(
+      `${what} says it's stopping and ends, after ${String(Date.now() - stopped)} ms (${how})`,
+      how !== "still open" && text().includes(" is stopping."),
+      text(),
+    );
+  }
+  fifth.cut();
+  sixth.kill();
 }
 
 /** A second token of the person's own, and the tokens page's way to revoke it. */

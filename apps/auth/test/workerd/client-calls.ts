@@ -1356,6 +1356,13 @@ const CALLS = {
       days: num(paramsOf(f), "days"),
     });
   },
+  "GET /answers": (f: AnyFixture, sent: Sent[]) => {
+    const access = account(f, sent);
+    const [session = "", delivery = ""] = (paramsOf(f).get("of") ?? "").split(
+      ".",
+    );
+    return SessionClient.getAnswers(access, refOf(f), [{ session, delivery }]);
+  },
   "GET /transcripts/:session": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

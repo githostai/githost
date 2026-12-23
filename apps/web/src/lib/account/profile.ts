@@ -98,6 +98,15 @@ import {
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
+import {
+  answersUnder,
+  toAsk,
+  unsettled,
+  type Asked,
+  type Under,
+  type Unsettled,
+} from "./answers";
+import { readAnswers } from "./read-answers";
 import { mayDo, type MayDo, type RolesRead } from "./may-do";
 
 const accountAccess = async (
@@ -779,6 +788,10 @@ export interface AgentStream {
   readonly entries: readonly StreamEntry[];
   /** How many notes steering it it hasn't heard yet. */
   readonly unheard: number;
+  /** What it said back to those it read, by the message's id (answers.ts). */
+  readonly under: ReadonlyMap<string, Under>;
+  /** Those an open page asks about again. */
+  readonly unsettled: Unsettled;
 }
 
 /**
@@ -965,8 +978,8 @@ async function readableOf(
  * follows), 2, and on the overview those below it 1; on an older page its home's 1, again from the
  * newest for a cursor it refuses 1, or the merged reads instead where the home refuses the viewer
  * 2; on the overview its stream 1; and what it may use, its keys and its owner's Claude login, 2
- * (agent-keys.ts). Then the names and the repositories 2, then which repositories the viewer
- * reads 1 and what its statuses name 1: 14 at most.
+ * (agent-keys.ts). Then the names, the repositories and what it answered 3, then which repositories the viewer
+ * reads 1 and what its statuses name 1: 15 at most.
  */
 export async function agentProfile(
   s: Services,
@@ -1278,7 +1291,19 @@ async function profileOf(
         : [m.held.lastCall.by]),
     ]),
   ];
-  const [{ who, personRevoked }, repo] = await Promise.all([
+  const askedIt = streamEvents.flatMap((e): Asked[] =>
+    e.kind === "message" && e.direction === "received"
+      ? [
+          {
+            id: e.id,
+            fromId: e.fromId,
+            byAgent: isAgentId(e.fromId),
+            heard: e.heard,
+          },
+        ]
+      : [],
+  );
+  const [{ who, personRevoked }, repo, answers] = await Promise.all([
     peopleStanding(s, ids),
     repoNames(s, [
       ...kept.map((e) => e.repoId),
@@ -1289,6 +1314,7 @@ async function profileOf(
       ...saidOn.flatMap((st) => (st.issue === null ? [] : [st.issue.repoId])),
       ...pullEntries.map((e) => e.repoId),
     ]),
+    readAnswers(s, agent.id, toAsk(askedIt)),
   ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   const rows = eventRows(kept, who, repo);
@@ -1736,6 +1762,8 @@ async function profileOf(
             }),
             latest: latestRead === null ? null : statusOf(latestRead),
             unheard: streamRead.unheard ?? 0,
+            under: answersUnder(askedIt, answers),
+            unsettled: unsettled(askedIt, answers, Date.now()),
           },
   };
 }

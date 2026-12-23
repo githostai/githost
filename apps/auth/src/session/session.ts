@@ -1324,6 +1324,48 @@ interface TranscriptPage {
   readonly pluginOld: boolean;
 }
 
+/** Most messages one GET /answers asks about, a page's newest: each may take two reads from R2, and a route has 17 calls. */
+const MAX_ANSWERS = 8;
+
+/** A message its agent was given: the session that took it in, and the delivery it came in (a message's `heard`). */
+interface AnswerAsk {
+  readonly session: string;
+  readonly delivery: string;
+}
+
+/** What the agent said, in its own words. */
+interface AnswerWords {
+  /** Its beginning: at most 1,200 characters. */
+  readonly text: string;
+  /** There's more of it in the session. */
+  readonly cut: boolean;
+  /** When it said it, by the clock where it runs; null where its line doesn't say. */
+  readonly at: number | null;
+  /** The byte its line starts at in the transcript: GET /transcripts/:session's `from`. */
+  readonly from: number;
+}
+
+/**
+ * What the agent answered to a message from a person (GET /answers, githost/githost#874). With neither `first` nor
+ * `last`, it has read it and said nothing: yet, or at all once `over`.
+ */
+interface AnswerView extends AnswerAsk {
+  /** What it said first after reading it, before it used a tool. */
+  readonly first?: AnswerWords | undefined;
+  /** The last it said in the turn that read it, once that's over, where that isn't `first`. */
+  readonly last?: AnswerWords | undefined;
+  /** The turn that read it has ended, or its session has. */
+  readonly over: boolean;
+}
+
+/**
+ * One for each asked about that there's something to say of, in the order asked. One left out was read before
+ * githost kept this, or is in a conversation that isn't kept, or that this reader may not read: which, isn't said.
+ */
+interface Answers {
+  readonly answers: readonly AnswerView[];
+}
+
 /**
  * Where a session's whole transcript stands (GET /transcripts/:session/whole, program#390): ready to
  * read (its bytes from `from` to `to`, of a transcript that ends at `now`; `objectKey` null when it has none), or being assembled, `done`
@@ -2232,6 +2274,10 @@ export type {
   PictureTaken,
   SubagentState,
   SubagentTaken,
+  AnswerAsk,
+  AnswerView,
+  AnswerWords,
+  Answers,
   TranscriptPage,
   TranscriptWholeState,
   ChangedClone,
@@ -2301,6 +2347,7 @@ export {
   DAYS,
   MAX_DAYS,
   LONG_PROMPT,
+  MAX_ANSWERS,
   MAX_MODELS,
   MAX_TURNS,
 };

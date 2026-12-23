@@ -367,6 +367,9 @@ pub struct Door {
     /// Where shells opened over ssh are answered (`serve_ssh_shells`).
     #[cfg(unix)]
     ssh_shells: std::sync::OnceLock<std::path::PathBuf>,
+    /// Why the machine is about to stop, once it is, for each connection to say as it ends (`leave`).
+    #[cfg(unix)]
+    leaving: tokio::sync::watch::Sender<Option<&'static str>>,
     searches: find::Searches,
     names: find::Names,
 }
@@ -434,6 +437,8 @@ impl Door {
             })),
             #[cfg(unix)]
             ssh_shells: std::sync::OnceLock::new(),
+            #[cfg(unix)]
+            leaving: tokio::sync::watch::Sender::new(None),
             searches: find::Searches::default(),
             names: find::Names::default(),
         }))
@@ -556,6 +561,32 @@ impl Door {
         let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
         Ok(env)
+    }
+
+    /// The machine is about to stop: each connection over ssh says `why` and ends, as one whose access is over does
+    /// (tunnel.rs). One that only went with its machine would leave gh open and silent. Returns once they've ended,
+    /// or after `within`.
+    #[cfg(unix)]
+    pub fn leave(&self, why: &'static str, within: Duration) {
+        self.leaving.send_replace(Some(why));
+        let until = Instant::now() + within;
+        while self.held() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Why the machine is about to stop, once it is.
+    #[cfg(unix)]
+    pub(crate) async fn left(&self) -> &'static str {
+        let mut leaving = self.leaving.subscribe();
+        loop {
+            if let Some(why) = *leaving.borrow_and_update() {
+                return why;
+            }
+            if leaving.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
     }
 
     /// Keep the machine up until the guard is dropped.

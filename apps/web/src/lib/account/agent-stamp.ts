@@ -6,6 +6,8 @@ import type { Listing } from "@githost/repo/tenant";
 export interface AgentNow {
   readonly stamp: string;
   readonly at: number;
+  /** What it has said back to the messages asked about (answers.ts answersStamp); null for none asked about. */
+  readonly answers: string | null;
 }
 
 type Listed = Listing.Listed;
@@ -58,7 +60,7 @@ export interface StampSession {
 export function nowOf(
   row: StampRow,
   session: StampSession | undefined,
-): AgentNow {
+): Omit<AgentNow, "answers"> {
   const { run, status, stop, incident, held, withMe } = row;
   const last = withMe?.last ?? null;
   const next = withMe?.next ?? null;
