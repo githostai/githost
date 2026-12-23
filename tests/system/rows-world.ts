@@ -467,7 +467,8 @@ export async function startWorld(): Promise<World> {
         { rate_limit: UNTHROTTLED },
       );
     // The person reads the round's repository, so its open pull requests, none of them theirs, are there
-    // for their Home to leave alone; and one mention is ready for them (githost#386).
+    // for their Home to leave alone; and one question waits for them (githost#386): a
+    // mention that nobody waits for an answer to is news, which Home leaves out (githost#388).
     const invitation = await rest(
       "PUT",
       `/api/v3/repos/${repo}/collaborators/${PERSON}`,
@@ -482,7 +483,8 @@ export async function startWorld(): Promise<World> {
     await tool(writer, "comment", {
       repo,
       number: issue,
-      markdown: `@${PERSON} a round's question`,
+      markdown: `@${PERSON} which color for the door?`,
+      asks: true,
     });
     for (let tries = 0; ; tries++) {
       const ready = await rest("GET", "/api/v3/user/ready", person);
@@ -920,7 +922,7 @@ export async function startWorld(): Promise<World> {
         // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,100 rows
         // read at three owners (the wiki's "What the main pages read"): 1,000, and what a merge got done
         // (githost#218), a result worth ~80 reads and fixed whatever the history, and a visit's markers written
-        // at most once a minute; here one owner, one mention ready, and beside it the grown repository's
+        // at most once a minute; here one owner, one question waiting, and beside it the grown repository's
         // open pull requests, which the person can read and has no part in (githost#386).
         name: "Home, the person signed in",
         act: async () => {
@@ -928,7 +930,7 @@ export async function startWorld(): Promise<World> {
             headers: { cookie: "githost_session=" + signedIn.session },
           });
           const html = await res.text();
-          if (res.status !== 200 || !html.includes("mentions you"))
+          if (res.status !== 200 || !html.includes("which color for the door?"))
             throw new Error(
               "Home: " + String(res.status) + " " + html.slice(0, 300),
             );
