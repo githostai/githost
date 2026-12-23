@@ -52,6 +52,13 @@ export const ON_GITHOST = "githost";
 /** What a budget does, wherever the agent runs (githost and its computers alike). */
 export const STOPS =
   "The agent stops once Claude has cost this much, at Anthropic's prices. The work is saved, and you can raise the budget.";
+/**
+ * The same where the agent uses a Claude its person is signed in to: a budget there is a limit and not a bill, which
+ * "up to $20" on the button read as (githost#267). How that Claude is paid for is only known there, so a plan is an
+ * "on". `free`: it's their own computer, where githost has nothing to charge for.
+ */
+export const stopsOn = (on: string, free: boolean): string =>
+  `${free ? "githost charges nothing for this. " : ""}The agent uses the Claude signed in on ${on}, so on a Claude plan its work counts against that plan. It stops after this much work at Anthropic's prices. The work is saved, and you can raise the budget.`;
 /** A computer, and githost when it's off or full: this alone for any of the owner's, or with ":" and the computer's id. */
 const EITHER = "computer-or-githost";
 
@@ -101,7 +108,7 @@ function inCodespacesChoice(now: InCodespaces): WhereChoice | null {
                 label: "Make another codespace",
               }
             : null,
-    spend: STOPS,
+    spend: stopsOn("your codespace", false),
     onlyNamed: false,
     ...(now.state === "not-standing-by" && !now.back
       ? { refused: true as const }
@@ -179,7 +186,7 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
     label: `On ${c.displayName}, your codespace`,
     detail: `${now} ${CODESPACE_NAMES}`,
     link: null,
-    spend: STOPS,
+    spend: stopsOn(c.displayName, false),
     onlyNamed: !c.standingBy,
   };
 }
@@ -266,7 +273,7 @@ export function whereChoices(of: {
             detail:
               "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             link: null,
-            spend: STOPS,
+            spend: stopsOn("the one it's on", standing === 0),
             onlyNamed: false,
           },
         ]
@@ -315,7 +322,7 @@ export function whereChoices(of: {
                 ? `Offline. It starts if ${r.name} connects within 15 minutes.`
                 : "Offline now.",
       link: null,
-      spend: STOPS,
+      spend: stopsOn(r.name, true),
       onlyNamed: false,
     })),
     ...(inThem === null ? [] : [inThem]),

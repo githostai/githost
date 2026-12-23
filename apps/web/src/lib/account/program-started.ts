@@ -404,11 +404,11 @@ export async function startedPage(
               ? detail?.queued === true
                 ? "waiting"
                 : "starting"
-              : !answered
-                ? "reading"
-                : between
-                  ? "asleep"
-                  : "working";
+              : between
+                ? "asleep"
+                : answered
+                  ? "working"
+                  : "reading";
   const remarks: readonly Remark[] = kept.map((c, i) => ({
     id: c.commentId,
     by: isBy(c, agentId) ? "lead" : "you",
@@ -449,6 +449,7 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
+        wrote: answered,
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,

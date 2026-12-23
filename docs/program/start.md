@@ -26,6 +26,8 @@ Before you press **Start**, the page lists what it will make:
 - **The lead:** an agent of yours that can write to that one repository and nothing else, and start agents that can do no more than
   it can.
 - **The most it may spend:** $20 unless you say otherwise, for the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
+  It's a limit and not a bill: on your own computer githost charges nothing for it, and on a Claude plan the work counts against that
+  plan. The lead stops after that much work at Anthropic's prices, and you can raise it.
 
 In a repository you have, a file that's there already stays as it is, and the page says which ones it would add.
 
@@ -66,6 +68,7 @@ While your lead has helpers at work in its own session, the page lists what each
 - **Your lead says it's done:** open what your lead made, then press **Done** or **Not yet**. Not yet sends your lead back with
   what you say is missing. What you write with either stays here and goes on your issue as a comment, and the page says who can read it there before you press. Done also closes your issue, unless it has sub-issues still open. To add something, press Done, then say what's next.
 - **Your lead is waiting:** something else has to happen first, such as a check finishing. Your lead goes on by itself.
+- **Your lead stopped without writing to you:** its turn ended before it wrote what it understood. Tell your lead to go on, and it starts again.
 - **Your lead is resting:** nothing is under way. Tell your lead something, and it goes on.
 - **Finished:** as soon as you press Done, though your lead may take a minute to wrap up. What your lead made is still linked. Tell your lead what's next, and that's its new goal: it starts again, your issue opens again, and Done and Not yet come back when it says that's done too.
 
