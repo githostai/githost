@@ -986,6 +986,12 @@ function parseDeliver(body: unknown): ParsedBatch {
 
 // ---- applying ----
 
+/** An agent's listing row goes, and what it had spent that wasn't added up yet is, in the same transaction. */
+function unlist(context: Tenant.Context, accountId: number): void {
+  const waiting = ListingSql.remove(context.sql, accountId);
+  if (waiting !== undefined) SpendOps.addUp(context.sql, [waiting], Date.now());
+}
+
 /** Apply one event that belongs to `stream`; false when this Tenant can't (it's then refused). */
 function applyEvent(
   context: Tenant.Context,
@@ -1106,7 +1112,7 @@ function applyEvent(
       return true;
     }
     case "account/spend":
-      if (
+      switch (
         ListingSql.setSpend(
           sql,
           e.accountId,
@@ -1121,8 +1127,16 @@ function applyEvent(
           },
           e.at,
         )
-      )
-        SpendOps.heard(context, Date.now());
+      ) {
+        case "grew":
+          SpendOps.heard(context, Date.now());
+          break;
+        case "unlisted":
+          SpendOps.toldAfter(context, e.accountId, e.on, Date.now());
+          break;
+        case "same":
+          break;
+      }
       return true;
     case "account/model":
       ListingSql.setChoice(
@@ -1158,7 +1172,7 @@ function applyEvent(
       return true;
     case "account/deleted":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
@@ -1211,7 +1225,7 @@ function applyEvent(
       return true;
     case "account/retired":
       AgentTimeOps.leaving(sql, e.accountId, Date.now());
-      ListingSql.remove(sql, e.accountId);
+      unlist(context, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).
       DirectorySql.retireAccount(sql, e.accountId, e.at);
