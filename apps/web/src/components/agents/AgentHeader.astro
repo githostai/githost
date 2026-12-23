@@ -242,8 +242,6 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
           {waitsOnGoal && goalWaits.at !== null && <span><Time at={goalWaits.at} format="lasting" /></span>}
           {!waitsOnGoal && !reviewBadge && state.at !== null && <slot name="since"><span>{state.by !== null && !sameHand && <>by {who(state.by)} · </>}<Time at={state.at} format={state.live ? "lasting" : "relative"} /></span></slot>}
           {state.unheard !== undefined && <span class="ah-unheard">not getting messages <Time at={state.unheard} format="lasting" /></span>}
-          {/* A fresh session is the way out until a session can recover by itself (#470). */}
-          {state.unheard !== undefined && steer && !halted && <a href={`${sessionsPath(login, { confirm: "renew" })}#renew`}>Renew…</a>}
         </span>}
       </p>
       {waitsOnGoal && <p class="ah-need">It says it's done, and waits for {reviewWaits && <>your review of {reviewWhat !== null ? <a href={reviewWhat.href}>{reviewWhat.title}</a> : <a href="#open-h">{reviews.length} of its pull requests</a>} and </>}your Done or Not yet on its goal.{meanwhile}</p>}
@@ -345,6 +343,12 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             : state.stoppedOn !== undefined
             ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
             : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
+        </form>
+      )}
+          {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
+          {steer && !halted && state.unheard !== undefined && !inWindow && (
+        <form method="post" action={here} class="ah-wake" data-live-key="restart">
+          <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
         </form>
       )}
           {steer && !halted && heldHere?.elsewhere !== undefined && (

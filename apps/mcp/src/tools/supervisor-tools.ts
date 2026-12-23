@@ -2180,7 +2180,7 @@ const renewAgent: Tool = {
   name: "renew_agent",
   title: "Renew an agent",
   description:
-    "A fresh session for a report, in the same folder on the same runner, replacing its live one: a clean context with the work in place. Its goal and role carry over unless you give them; its role's guide is read again, as the program has it now.",
+    "A fresh session for a report, in the same folder on the same runner, replacing its live one: a clean context with the work in place. With `keep_conversation`, it's restarted instead: it goes on with the same conversation, for one that's running and takes nothing in. Its goal and role carry over unless you give them; its role's guide is read again, as the program has it now.",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2191,6 +2191,11 @@ const renewAgent: Tool = {
       repos: REPOS,
       model: MODEL,
       effort: EFFORT,
+      keep_conversation: {
+        type: "boolean",
+        description:
+          "Go on with the same conversation, rather than begin a fresh one.",
+      },
     },
     ["agent"],
   ),
@@ -2210,6 +2215,11 @@ const renewAgent: Tool = {
     if (typeof repos === "string") return badArguments(repos);
     const runsOn = runsOnOf(a);
     if (typeof runsOn === "string") return badArguments(runsOn);
+    if (
+      a.keep_conversation !== undefined &&
+      typeof a.keep_conversation !== "boolean"
+    )
+      return badArguments("keep_conversation: true or false");
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const renewed = await ctx.call("auth", (token) =>
@@ -2223,7 +2233,7 @@ const renewAgent: Tool = {
           role,
           repos,
           fresh: true,
-          resume: false,
+          resume: a.keep_conversation === true,
           ...runsOn,
         },
       ),
