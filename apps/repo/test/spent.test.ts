@@ -7,6 +7,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as CreatorPath from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
+import below from "../migrations/agent-spent/0002-below.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -298,6 +299,8 @@ describe("where the money went", () => {
         ],
       ],
     ]);
+    // What the one it made spent is beside the lead's own, and in nobody's twice.
+    expect(week.agents.map((a) => a.below)).toEqual([0, 5_050]);
     expect(sums(week.goals)).toEqual([
       [issue, 5_700],
       ['"Tidy up"', 500],
@@ -310,6 +313,7 @@ describe("where the money went", () => {
       ["lead", 500],
       ["helper", 50],
     ]);
+    expect(today.agents.map((a) => a.below)).toEqual([50, 0]);
     // Home's days are the same sums.
     const home = await send(
       person(A.person),
@@ -350,6 +354,8 @@ describe("where the money went", () => {
     expect(rows).toEqual([
       { id: 0, kept: 7 },
       { id: 0, kept: 7 },
+      // Nothing of its own in the days kept: its row is for what the one it made spent.
+      { id: LEAD, kept: 0 },
       { id: HELPER, kept: 7 },
       { id: HELPER, kept: 7 },
     ]);
@@ -376,6 +382,7 @@ describe("where the money went", () => {
         "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on",
       );
       sql.exec(tables);
+      sql.exec(below);
       return [before, rows()];
     });
     expect(kept.spent).toHaveLength(3);
@@ -398,6 +405,7 @@ describe("where the money went", () => {
                 microUsd: 100 + k,
               })),
             })),
+            new Map(),
             at,
           );
     });
@@ -429,6 +437,8 @@ describe("where the money went", () => {
                 microUsd: 1_000,
               })),
             })),
+            // Each under seven of its own.
+            new Map(Array.from({ length: 7 * n }, (_, i) => [LEAD + n + i, 1])),
             now + QUARTER,
           );
           SpentOps.prune(s.storage.sql, now + 40 * DAY);

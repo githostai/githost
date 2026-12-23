@@ -335,6 +335,7 @@ describe("GET /api/v3/user/home/stops", () => {
         {
           agent: { login: "mona/scout" },
           usd: 2.5,
+          below_usd: 0.75,
           goals: [
             {
               on: { kind: "issue", repository: "mona/site", number: 12 },

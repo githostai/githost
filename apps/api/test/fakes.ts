@@ -2459,12 +2459,19 @@ async function fakeTenant(
             accountId: 2 ** 40 + 77,
             login: "scout",
             ...today(2.5),
+            below: 750_000,
             on: [
               { goal: "mona/site#12", ...today(2) },
               { goal: '"Tidy the docs"', ...today(0.5) },
             ],
           },
-          { accountId: 2 ** 40 + 78, login: null, ...today(0.5), on: [] },
+          {
+            accountId: 2 ** 40 + 78,
+            login: null,
+            ...today(0.5),
+            below: 0,
+            on: [],
+          },
         ],
         goals: [
           { goal: "mona/site#12", ...today(2) },

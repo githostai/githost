@@ -102,6 +102,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>
+                      {shows(a.below_usd) && <p class="sp-below">and {usdRow(a.below_usd)} by agents it started</p>}
                       {on.length > 0 && (
                         <ul class="sp-on" aria-label="What on">
                           {on.map((g) => <li><SpentOn on={g.on} links={links} />{on.length > 1 || shows(a.usd - g.usd) ? <span class="sp-sub">{usdRow(g.usd)}</span> : null}</li>)}

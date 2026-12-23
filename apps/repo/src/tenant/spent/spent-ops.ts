@@ -3,6 +3,7 @@
 // answers a period of the reader's days: the team's, the agents that spent most and what on, and what most
 // was spent on over them all.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as SpendSql from "../listing/spend-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
@@ -34,13 +35,21 @@ const READ_ROWS =
 
 /** The most `heard` and `prune` read and write in a step of `n` listing rows. */
 const stepRows = (n: number) => ({
-  // The team's row, each agent's, each agent's goals and the team's for them, each found and then written
-  // over; then the rows let go.
-  read: 2 * (n + 1 + 2 * n * Spent.MAX_TOLD) + 4 * PRUNED,
-  written: 3 * (n + 1) + 4 * 2 * n * Spent.MAX_TOLD + 7 * PRUNED,
+  // The team's row, each agent's and those above it, each agent's goals and the team's for them, each found
+  // and then written over; then the rows let go.
+  read:
+    2 * (n * CreatorPath.MAX_PATH_DEPTH + 1 + 2 * n * Spent.MAX_TOLD) +
+    4 * PRUNED,
+  written:
+    3 * (n * CreatorPath.MAX_PATH_DEPTH + 1) +
+    4 * 2 * n * Spent.MAX_TOLD +
+    7 * PRUNED,
 });
 
-/** What each of some agents spent itself since the last step, by what for: in the step's transaction. */
+/**
+ * What each of some agents spent itself since the last step, by what for, and what those below each agent did
+ * (`below`): in the step's transaction.
+ */
 function heard(
   sql: SqlStorage,
   spent: readonly {
@@ -48,12 +57,20 @@ function heard(
     readonly microUsd: number;
     readonly on: readonly Spent.On[];
   }[],
+  below: ReadonlyMap<number, number>,
   now: number,
 ): void {
+  const own = new Map(spent.map((s) => [s.accountId, s.microUsd]));
+  for (const id of new Set([...own.keys(), ...below.keys()]))
+    SpentSql.add(
+      sql,
+      id,
+      { own: own.get(id) ?? 0, below: below.get(id) ?? 0 },
+      now,
+    );
   const goals = new Map<string, number>();
   let team = 0;
   for (const { accountId, microUsd, on } of spent) {
-    SpentSql.add(sql, accountId, microUsd, now);
     team += microUsd;
     // As the row was told it; a row whose spend came without what for has it all UNNAMED.
     for (const o of Spent.shared(on, [], microUsd)) {
@@ -62,7 +79,7 @@ function heard(
     }
   }
   if (team === 0) return;
-  SpentSql.add(sql, SpentSql.TEAM, team, now);
+  SpentSql.add(sql, SpentSql.TEAM, { own: team, below: 0 }, now);
   for (const [goal, microUsd] of goals)
     SpentSql.addOn(sql, SpentSql.TEAM, goal, microUsd, now);
 }
@@ -153,17 +170,18 @@ function readOf(
   bounds: readonly number[],
   now: number,
 ): Spent.Val {
+  const agents = SpentSql.agents(sql, now, LOOK);
+  const own = new Map([...agents].map(([id, a]) => [id, a.own]));
   return {
     team: sumIn(SpentSql.team(sql), bounds),
     since: SpendSql.total(sql).since,
-    agents: mostIn(SpentSql.agents(sql, now, LOOK), bounds, SHOWN).map(
-      ([accountId, s]) => ({
-        accountId,
-        login: SpentSql.loginOf(sql, accountId),
-        ...s,
-        on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
-      }),
-    ),
+    agents: mostIn(own, bounds, SHOWN).map(([accountId, s]) => ({
+      accountId,
+      login: SpentSql.loginOf(sql, accountId),
+      ...s,
+      below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
+      on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
+    })),
     goals: goalsIn(sql, SpentSql.TEAM, bounds, now, LOOK, SHOWN),
   };
 }

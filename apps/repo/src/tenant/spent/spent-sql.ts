@@ -3,10 +3,12 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/agent-spent/0001-tables.sql";
+import migration0002 from "../../../migrations/agent-spent/0002-below.sql";
 
 /** After the listing's: it adds a column to agent_listing, and fills its tables from what that keeps. */
 const spentMigrations: readonly Migration[] = [
   { aspect: "agent-spent", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "agent-spent", version: 2, name: "below", sql: migration0002 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -31,7 +33,7 @@ function added(held: Quarters, microUsd: number, at: number) {
       .map(([q, usd]) => [Number(q), usd] as const)
       .filter(([q]) => q >= (day - DAYS + 1) * QUARTERS),
   );
-  all.set(now, (all.get(now) ?? 0) + microUsd);
+  if (microUsd > 0) all.set(now, (all.get(now) ?? 0) + microUsd);
   let kept = 0;
   let recent = 0;
   for (const [q, usd] of all) {
@@ -50,27 +52,28 @@ function added(held: Quarters, microUsd: number, at: number) {
 const quartersOf = (text: string | undefined): Quarters =>
   JSON.parse(text ?? "{}") as Quarters;
 
-/** Add to what `accountId` spent itself. A row read, and one written with its 2 index entries. */
+/** Add to what `accountId` spent itself, and what those below it did. A row read, and one written with its 2 index entries. */
 function add(
   sql: SqlStorage,
   accountId: number,
-  microUsd: number,
+  { own, below }: { readonly own: number; readonly below: number },
   at: number,
 ): void {
   const held = sql
-    .exec<{ quarters: string }>(
-      "SELECT quarters FROM agent_spent WHERE account_id = ?",
+    .exec<{ quarters: string; below: string }>(
+      "SELECT quarters, below FROM agent_spent WHERE account_id = ?",
       accountId,
     )
     .toArray()[0];
-  const w = added(quartersOf(held?.quarters), microUsd, at);
+  const w = added(quartersOf(held?.quarters), own, at);
   sql
     .exec(
-      "INSERT INTO agent_spent (account_id, quarters, kept, recent, last_day) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT (account_id) DO UPDATE SET quarters = excluded.quarters, kept = excluded.kept, " +
+      "INSERT INTO agent_spent (account_id, quarters, below, kept, recent, last_day) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (account_id) DO UPDATE SET quarters = excluded.quarters, below = excluded.below, kept = excluded.kept, " +
         "recent = excluded.recent, last_day = excluded.last_day RETURNING account_id",
       accountId,
       w.quarters,
+      added(quartersOf(held?.below), below, at).quarters,
       w.kept,
       w.recent,
       w.day,
@@ -149,23 +152,33 @@ interface Look {
   readonly recent: number;
 }
 
+/** What an agent spent itself, and what those below it did. */
+interface Both {
+  readonly own: Quarters;
+  readonly below: Quarters;
+}
+
 /** The agents that spent most over the days kept, and most lately: ≤ kept + 2 × recent rows, and one. */
 function agents(
   sql: SqlStorage,
   now: number,
   look: Look,
-): ReadonlyMap<number, Quarters> {
-  type Found = { readonly id: number; readonly quarters: string };
+): ReadonlyMap<number, Both> {
+  type Found = {
+    readonly id: number;
+    readonly quarters: string;
+    readonly below: string;
+  };
   const rows = [
     ...sql.exec<Found>(
-      "SELECT account_id AS id, quarters FROM agent_spent INDEXED BY agent_spent_kept " +
+      "SELECT account_id AS id, quarters, below FROM agent_spent INDEXED BY agent_spent_kept " +
         "WHERE account_id > 0 ORDER BY kept DESC LIMIT ?",
       look.kept,
     ),
     ...[dayOf(now), dayOf(now) - 1].flatMap((day) =>
       sql
         .exec<Found>(
-          "SELECT account_id AS id, quarters FROM agent_spent INDEXED BY agent_spent_recent " +
+          "SELECT account_id AS id, quarters, below FROM agent_spent INDEXED BY agent_spent_recent " +
             "WHERE last_day = ? ORDER BY recent DESC LIMIT ?",
           day,
           look.recent,
@@ -176,7 +189,10 @@ function agents(
   return new Map(
     rows
       .filter((r) => r.id !== TEAM)
-      .map((r) => [r.id, quartersOf(r.quarters)]),
+      .map((r) => [
+        r.id,
+        { own: quartersOf(r.quarters), below: quartersOf(r.below) },
+      ]),
   );
 }
 
@@ -219,7 +235,7 @@ const loginOf = (sql: SqlStorage, accountId: number): string | null =>
     )
     .toArray()[0]?.login ?? null;
 
-export type { Look, Quarters };
+export type { Both, Look, Quarters };
 export {
   DAYS,
   DAY_MS,

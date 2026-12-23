@@ -164,6 +164,8 @@ export async function spent(
           html_url: name === null ? null : deps.origin + "/" + name,
         },
         usd: usd(agent.microUsd),
+        // What the agents it started spent in the same days, all the way down: not in its own `usd`.
+        below_usd: usd(agent.below),
         days: agent.days.map(usd),
         goals: agent.on.map(goalShape),
       };
