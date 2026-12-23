@@ -78,6 +78,9 @@ interface Props {
   shown: boolean;
   /** Opened by a press that asked for one, so it takes the keyboard. */
   take: boolean;
+  /** Asked for from elsewhere on the page, such as by a key: it takes the keyboard once it shows, and says so. */
+  wanted?: boolean | undefined;
+  onTook?: (() => void) | undefined;
   /** Asked to end it, with whatever runs in it. */
   end: boolean;
   /** The button that hands it the keyboard: "Type in the terminal". */
@@ -215,6 +218,8 @@ export default function TerminalView({
   onHere,
   onList,
   onJoined,
+  wanted = false,
+  onTook,
   onEnded,
   onLocal,
 }: Props): ReactNode {
@@ -313,6 +318,8 @@ export default function TerminalView({
     t.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       setSaid(null);
+      // The page's own key: it puts the terminal away, and a shell would get a stray character.
+      if (e.ctrlKey && e.key === "`") return false;
       if (e.key === "F6" || (e.ctrlKey && e.shiftKey && e.key === "Enter")) {
         e.preventDefault();
         t.blur();
@@ -528,6 +535,12 @@ export default function TerminalView({
   useEffect(() => {
     if (shown) fit.current?.fit();
   }, [shown]);
+
+  useEffect(() => {
+    if (!wanted || !shown) return;
+    term.current?.focus();
+    onTook?.();
+  }, [wanted, shown, onTook]);
 
   useEffect(() => {
     setSilent(reach === "offline");

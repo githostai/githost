@@ -87,6 +87,22 @@
   margin-left: auto;
   flex-shrink: 0;
 }
+/* What a list that stays put holds back (lib/live-ask.ts): over the foot of the screen, in nobody's way. */
+.live-held {
+  position: fixed;
+  z-index: var(--z-sticky);
+  inset-inline: 0;
+  bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); /* spacing: the device's own inset */
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.live-held > .btn {
+  pointer-events: auto;
+  max-width: calc(100vw - 2 * var(--space-4));
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-overlay);
+}
 .flash-actions {
   display: flex;
   gap: var(--space-inline);

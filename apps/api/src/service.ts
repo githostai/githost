@@ -2532,6 +2532,10 @@ async function routeIssues(
       return await among(["GET", "PATCH", "DELETE"], () =>
         IssuesOps.commentRoute(call, method, owner, name, c),
       );
+    if (s.length === 4 && d === "pin")
+      return await among(["PUT", "DELETE"], () =>
+        IssuesOps.pinRoute(call, method, owner, name, c),
+      );
     if (s.length === 4 && d === "reactions") {
       if (method === "GET")
         return await IssuesOps.listReactions(

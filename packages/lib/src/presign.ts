@@ -77,8 +77,8 @@ export type Presign = {
   url: URL;
   /** Extra query parameters, signed with the rest. */
   query?: Record<string, string>;
-  /** The request's exact Content-Length, signed with the host: a PUT of any other length fails. */
-  contentLength?: number;
+  /** Request headers signed with the host, by lowercase name: a request without one, or with another value, fails. */
+  headers?: Readonly<Record<string, string>>;
   region: string;
   service: string;
   credentials: S3Credentials;
@@ -88,19 +88,22 @@ export type Presign = {
   expires: number;
 };
 
-/** A presigned URL: the host header is signed, and a PUT's length when it's given; the payload isn't. */
+/** A presigned URL: the host is signed, and the `headers` given; the payload isn't. */
 export async function presign(p: Presign): Promise<string> {
   const stamp = p.at.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const day = stamp.slice(0, 8);
   const scope = `${day}/${p.region}/${p.service}/aws4_request`;
+  const headers = Object.entries({ ...p.headers, host: p.url.host }).sort(
+    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+  );
+  const signed = headers.map(([name]) => name).join(";");
   const params: Record<string, string> = {
     ...p.query,
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
     "X-Amz-Credential": `${p.credentials.accessKeyId}/${scope}`,
     "X-Amz-Date": stamp,
     "X-Amz-Expires": String(p.expires),
-    "X-Amz-SignedHeaders":
-      p.contentLength === undefined ? "host" : "content-length;host",
+    "X-Amz-SignedHeaders": signed,
   };
   const query = Object.keys(params)
     .map((k) => [enc(k), enc(params[k] ?? "")] as const)
@@ -115,10 +118,8 @@ export async function presign(p: Presign): Promise<string> {
     p.method,
     path,
     query,
-    (p.contentLength === undefined
-      ? ""
-      : `content-length:${String(p.contentLength)}\n`) + `host:${p.url.host}\n`,
-    p.contentLength === undefined ? "host" : "content-length;host",
+    headers.map(([name, value]) => `${name}:${value}\n`).join(""),
+    signed,
     "UNSIGNED-PAYLOAD",
   ].join("\n");
   const toSign = [
@@ -154,13 +155,53 @@ export function presignPart(
     method: "PUT",
     url,
     query: { partNumber: String(part), uploadId },
-    contentLength: bytes,
+    headers: { "content-length": String(bytes) },
     region: "auto",
     service: "s3",
     credentials: r2,
     at,
     expires,
   });
+}
+
+/** The header R2 checks a PUT's bytes against, and what it holds for bytes whose SHA-256 is `sha256` (hex). */
+function checksumHeader(sha256: string): Record<string, string> {
+  const raw = sha256.replace(/../g, (h) =>
+    String.fromCharCode(Number.parseInt(h, 16)),
+  );
+  return { "x-amz-checksum-sha256": btoa(raw) };
+}
+
+/**
+ * A presigned PUT of one whole object to R2, path style, of exactly `bytes` bytes whose SHA-256 is
+ * `sha256` (hex). `headers` is what the sender has to send with it, signed: without them, or with
+ * others, R2 refuses the request, and with them it refuses bytes that don't match.
+ */
+export async function presignPut(
+  r2: DirectR2,
+  key: string,
+  bytes: number,
+  sha256: string,
+  at: Date,
+  expires: number,
+): Promise<{ readonly url: string; readonly headers: Record<string, string> }> {
+  const url = new URL(r2.endpoint);
+  url.pathname = `/${r2.bucket}/${key}`;
+  url.search = "";
+  const headers = checksumHeader(sha256);
+  return {
+    url: await presign({
+      method: "PUT",
+      url,
+      headers: { ...headers, "content-length": String(bytes) },
+      region: "auto",
+      service: "s3",
+      credentials: r2,
+      at,
+      expires,
+    }),
+    headers,
+  };
 }
 
 /**
