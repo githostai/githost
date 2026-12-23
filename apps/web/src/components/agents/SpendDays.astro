@@ -15,6 +15,8 @@ const top = Math.max(...days.map((d) => d.usd));
 const most = days.findIndex((d) => d.usd === top);
 const few = days.length <= 7;
 const last = days.length - 1;
+/** Over a bar, from $100 the dollars alone: a phone has no room for more. */
+const over = (n: number) => (n >= 100 ? "$" + Math.round(n).toLocaleString("en-US") : usdRow(n));
 /** Under a month's bars only some have room for their date: every seventh, back from today. */
 const dated = (i: number) => few || (last - i) % 7 === 0;
 const name = (i: number) => (i === last ? "Today" : dateWords(days[i]?.date ?? ""));
@@ -24,7 +26,7 @@ const name = (i: number) => (i === last ? "Today" : dateWords(days[i]?.date ?? "
     <li class:list={["sd-day", i === last && "today", (few ? shows(d.usd) : i === most) && "said"]} tabindex={few ? undefined : 0}>
       <span class="sr-only">{name(i)}: {usdRow(d.usd)}</span>
       <span class="sd-plot" aria-hidden="true">
-        <span class="sd-usd"><span class="sd-at">{few ? "" : `${name(i)} `}</span>{usdRow(d.usd)}</span>
+        <span class="sd-usd"><span class="sd-at">{few ? "" : `${name(i)} `}</span>{over(d.usd)}</span>
         <i style={`height:${(shows(d.usd) ? Math.max(3, (d.usd / top) * 100) : 0).toFixed(1)}%`} />
       </span>
       <b aria-hidden="true">{dated(i) ? name(i) : ""}</b>

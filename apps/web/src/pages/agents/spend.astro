@@ -116,7 +116,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
             </section>
             <section aria-labelledby="what-h">
               <div class="sec-head"><h2 id="what-h">What it went to</h2></div>
-              <SpendRows label="What it went to" rows={goals.length} noun="row" total={s.total_usd} rest={s.goals_rest_usd} restWords="Everything else">
+              <SpendRows label="What it went to" rows={goals.length} noun="goal" total={s.total_usd} rest={s.goals_rest_usd} restWords="Everything else">
                 {(from: number, to: number) => goals.slice(from, to).map((g) => {
                   const by = spentBy(g, s.agents);
                   const [first, ...others] = by.logins;
