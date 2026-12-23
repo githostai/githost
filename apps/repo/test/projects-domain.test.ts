@@ -2,6 +2,7 @@
 // Project decides who reads and writes by the Tenant's word on the caller, and its items copy their
 // issue's facts once, from the issue's own Repo on the caller's seal. Tenants, Repos and the directory
 // are real.
+import { isAgentId } from "@githost/directory/read";
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
