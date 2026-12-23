@@ -255,6 +255,8 @@ export interface MachinePort {
   /** What listens, as the machine names it; null when it can't tell. */
   readonly program: string | null;
   readonly since: number | null;
+  /** Whose it is, `owner/name`: null for a person's own, and where the machine doesn't say (one started before it did). */
+  readonly agent: string | null;
   /** Its own address (lib's app-address.ts), where this githost serves apps; null: `gh` forwards it. */
   readonly address: string | null;
 }

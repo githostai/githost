@@ -217,6 +217,10 @@ pub trait Machine: Send + Sync {
     fn history(&self) -> Option<&'static str> {
         None
     }
+    /// In a machine of githost's, the agents with a session there: each one's login, its session's nonce and its folder.
+    fn sessions_here(&self) -> Vec<(String, String, PathBuf)> {
+        Vec::new()
+    }
     /// The apps that stopped with an agent, each with the agent's login: `session`'s on a person's own computer,
     /// everybody's in a machine of githost's.
     fn stopped(&self, session: Option<&str>) -> Vec<(String, crate::sweep::Stopped)> {
@@ -546,7 +550,13 @@ impl Door {
         session: Option<&str>,
     ) -> (Vec<crate::ports::Listening>, Option<String>) {
         let Some(c) = self.machine.computer(session) else {
-            return (crate::ports::list(), None);
+            let mut all = crate::ports::list();
+            let pids: Vec<u32> = all.iter().filter_map(|l| l.pid).collect();
+            let whose = crate::sweep::whose(&pids, &self.machine.sessions_here());
+            for l in &mut all {
+                l.agent = l.pid.and_then(|p| whose.get(&p).cloned());
+            }
+            return (all, None);
         };
         let theirs = self
             .machine
