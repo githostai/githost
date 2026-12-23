@@ -228,6 +228,12 @@
 .fe-run .mono {
   font-size: var(--text-xs);
 }
+/* What a push did, in its commit's own words: read before where it moved the branch. */
+.fe-did {
+  min-width: 0;
+  color: var(--fg-default);
+  overflow-wrap: anywhere;
+}
 .fe-oid {
   display: inline-block;
   line-height: 24px;

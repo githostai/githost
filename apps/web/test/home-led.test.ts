@@ -530,3 +530,15 @@ void test("one that asked and goes on comes after those that have stopped for th
     ],
   );
 });
+
+void test("one waiting for its computer isn't stopped, and Home asks nobody to do anything (githost#944)", () => {
+  const away = { offline: { computer: "laptop", since: 7 } };
+  const c = conditionOf(row(1, 5, away), null);
+  assert.equal(c.state, "away");
+  assert.equal(
+    c.why,
+    "its computer, laptop, is offline, and it goes on when laptop is back",
+  );
+  assert.equal(c.since, 7);
+  assert.equal(one(away)?.stopped, null);
+});

@@ -107,6 +107,7 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   ready: [],
   asked: [],
   messages: new Map(),
+  answered: new Map(),
   names: new Map([[5, "mara/tides"]]),
   self: 1,
   reader: "mara",
@@ -278,6 +279,19 @@ void test("what it asked in a message is quoted, and the goal it says is done is
       "It says its goal is done: “The tables are right”, and waits for your Done or Not yet.",
     ],
   );
+});
+
+void test("a question answered in a message leaves Home before the agent has read the answer, and its goal still waits", () => {
+  const shown = (why: string, answered: readonly string[]) =>
+    keys({
+      needs: needs(asks("mara/ebb", { why, message_id: "m1", asked_on: null })),
+      messages: new Map([["m1", "Shall I fund it?"]]),
+      answered: new Map(answered.map((id) => [id, T0 + HOUR])),
+    });
+  assert.equal(shown("message", []).length, 1);
+  assert.equal(shown("message", ["another"]).length, 1);
+  assert.deepEqual(shown("message", ["m1"]), []);
+  assert.equal(shown("goal", ["m1"]).length, 1);
 });
 
 void test("a long message is quoted from where it asks", () => {

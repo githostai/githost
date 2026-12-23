@@ -229,6 +229,8 @@ pub struct Machine<'a> {
     pub cache: PathBuf,
     /// Clone a repository's branch into a folder that isn't there yet, as the codespace's person.
     pub clone: &'a dyn Fn(&Repository, &Path) -> Res<Cloned>,
+    /// Bring the files kept in Git LFS into the clone at that path.
+    pub large: &'a dyn Fn(&Repository, &Path),
     /// Bring the rest of its history into the clone at the first path, by way of a folder at the second.
     pub history: &'a dyn Fn(&Repository, &Path, &Path) -> Res<()>,
     /// Where and as whom the setup's commands run, in this workspace.
@@ -677,6 +679,19 @@ impl OwnCodespace {
                 w
             }
         };
+        // Before any step too: a build may read them.
+        if crate::lfs::to_come(&workspace) {
+            k.setup = Setup::Cloning;
+            self.keep(k, m.told)?;
+            log.line("Bringing its large files, kept in Git LFS...");
+            (m.large)(repo, &workspace);
+            log.line(
+                &match std::fs::read_to_string(workspace.join(".git").join(crate::lfs::NOTE)) {
+                    Ok(note) => note,
+                    Err(_) => "Its large files are all here".into(),
+                },
+            );
+        }
         // Before any step, since one may read it. Where it can't be brought, they run all the same: most don't.
         if k.history.is_some() {
             k.setup = Setup::Cloning;
@@ -977,6 +992,7 @@ mod tests {
                 logs: vec![self.d.join("creation.log")],
                 cache: self.d.join("features"),
                 clone: &clone,
+                large: &|_, _| {},
                 history: &history,
                 place: &place,
                 shells: &|_, _, _| self.shells.set(self.shells.get() + 1),

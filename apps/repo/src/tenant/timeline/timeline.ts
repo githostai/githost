@@ -101,6 +101,8 @@ interface TimelineMessage extends TimelineBase {
   readonly via: string | null;
   /** For one received: whether it steers the agent (from a person or its chain). */
   readonly steering: boolean;
+  /** For one sent that asked something (`send`'s asks): the message's own id, by which its reader's Inbox knows it. Null otherwise. */
+  readonly question: string | null;
   /** When the agent heard one it received, and in which session; null while it hasn't. */
   readonly heard: TimelineHeardAt | null;
 }

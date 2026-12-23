@@ -14,11 +14,13 @@ import { downloadAsset } from "@githost/repo/releases-download-client";
 import type * as Releases from "@githost/repo/releases";
 import { HttpError } from "@githost/lib/http-error";
 import { alreadyFound } from "../already-found";
-import type { Kind } from "../api";
+import type { User } from "../collab";
 import { bodyOf } from "../code/shape";
+import { bodyBy } from "@githost/rest/bodies";
+import { authorIds } from "@githost/github-shapes/people";
 import { releasesPath } from "../format";
 import type { Services } from "../services/request";
-import { bodies, onRepo, people, type People } from "./collab";
+import { authorOf, bodies, onRepo, people, type People } from "./collab";
 import type { FoundRepo } from "./page";
 
 /** Releases a page lists. */
@@ -43,13 +45,15 @@ export interface ReleaseRow {
   readonly name: string | null;
   readonly draft: boolean;
   readonly prerelease: boolean;
-  readonly author: { readonly login: string; readonly kind: Kind };
+  readonly author: User;
   readonly createdAt: number;
   readonly publishedAt: number | null;
   /** The notes as HTML; undefined where there are none or the render didn't take them. */
   readonly bodyHtml: string | undefined;
   readonly body: string | null;
   readonly assets: readonly ReleaseAsset[];
+  /** Files attached to it on GitHub, for one copied from there: they stay there. 0 for one made here. */
+  readonly outsideFiles: number;
 }
 
 /** A page of releases; `next` is the `before` of the next page, or null on the last. */
@@ -70,17 +74,13 @@ function rowOf(
   who: People,
   html: string | undefined,
 ): ReleaseRow {
-  const author = who(r.author.accountId);
   return {
     id: r.releaseId,
     tag: r.tag,
     name: r.name,
     draft: r.draft,
     prerelease: r.prerelease,
-    author: {
-      login: author.login,
-      kind: author.type === "Bot" ? "agent" : "user",
-    },
+    author: authorOf(r.author, who),
     createdAt: r.createdAt,
     publishedAt: r.publishedAt,
     // An empty render (no notes) is none.
@@ -96,6 +96,7 @@ function rowOf(
       href: downloadPath(full, r.tag, a.name),
       uploading: a.state !== "uploaded",
     })),
+    outsideFiles: r.outsideFiles ?? 0,
   };
 }
 
@@ -109,13 +110,15 @@ async function named(
   const [who, html] = await Promise.all([
     people(
       s,
-      releases.map((r) => r.author.accountId),
+      releases.flatMap((r) => authorIds(r.author)),
     ),
     releases.some((r) => r.body !== null && r.body !== "")
       ? bodies(
           s,
           repo,
-          releases.map((r) => r.body),
+          releases.map((r) =>
+            r.body === null ? null : bodyBy(r.author, r.body),
+          ),
         )
       : Promise.resolve(releases.map(() => undefined)),
   ]);
