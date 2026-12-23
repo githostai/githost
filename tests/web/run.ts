@@ -2533,7 +2533,7 @@ jobs:
       const page = await b.get(path);
       const top = page.html.slice(
         page.html.indexOf('id="pinned"'),
-        page.html.indexOf('data-more-list="timeline"'),
+        page.html.indexOf('<ol class="conv-list"'),
       );
       const [first, second] = [
         top.indexOf(`id="pinned-${String(friday)}"`),
