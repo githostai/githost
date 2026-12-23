@@ -154,7 +154,16 @@ One push is one HTTP request of at most 100 MB, and updates at most 5,000 refs. 
 100 MB is Cloudflare's limit on a request's body there. A push that's too large is
 refused whole, and nothing is stored. Cloudflare refuses it before githost sees it, so git shows
 `error: RPC failed; HTTP 413`, and may then print `Everything up-to-date`. That line is wrong:
-nothing arrived. Bring a history that large as an [import](#imports), which has no such limit.
+nothing arrived.
+
+**If your change is small, run `git fetch` and push again.** git leaves out of a push only what it can
+tell the repository already has. githost tells git the tip of each branch and tag, and earlier commits
+of the default branch, back to its last force push. A clone that has none of those sends its whole
+history, however small the change. After a fetch, git sends only what's new. git's own setting for
+this, `push.negotiate`, isn't needed, and githost doesn't support it.
+
+If the history is new here and really is that large, bring it as an [import](#imports), which has no
+such limit.
 
 ## Imports
 

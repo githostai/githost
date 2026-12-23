@@ -109,8 +109,8 @@ adds one to a repository sees what it is.
 ### `GET /api/admin/repos?after=<id>&limit=500` (admin)
 
 Every repository on the instance, by id, from the directory's primary, those
-that were deleted and can still be undeleted among them. `200` `[{"name", "full_name", "id", "createdAt", "deletedAt"}]`:
-`deletedAt` is when it was deleted, or `null` for one that's there. `Link: rel="next"` when the page is full. One D1 query.
+that were deleted and can still be restored among them, by themselves or with their organization. `200` `[{"name", "full_name", "id", "createdAt", "deletedAt"}]`:
+`deletedAt` is when the repository or its organization was deleted, or `null` for one that's there. `Link: rel="next"` when the page is full. One D1 query.
 
 ### `GET /api/admin/accounts/:login` (admin)
 
