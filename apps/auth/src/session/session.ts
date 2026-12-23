@@ -655,6 +655,8 @@ interface SessionReach {
    * the viewer may not read its sessions.
    */
   readonly unheardAt: number | null;
+  /** It waits for an answer to a question of its own, and reads nothing before; false too where the viewer may not read its sessions. */
+  readonly asks: boolean;
   /** Its budget is spent: nothing reaches it until it's funded. */
   readonly exhausted: boolean;
   /** The viewer is its person owner or in its chain: they may start and fund it. */

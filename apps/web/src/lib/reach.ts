@@ -72,6 +72,8 @@ export interface ReachRead {
   limited_until: string | null;
   /** Since when it runs with nothing taking what's sent to it; null: it takes messages, or not the viewer's to know. */
   unheard_since: string | null;
+  /** It waits for an answer to a question of its own, and reads nothing before. */
+  asks: boolean;
   /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
   read?: { at: string | null; session: string | null } | null;
 }
@@ -177,6 +179,10 @@ const restartIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Restart it…", href: agentPath(login), cls: "reach-go" },
 ];
+const answerIt = (login: string): Piece[] => [
+  { text: " " },
+  { text: "See its question…", href: agentPath(login), cls: "reach-go" },
+];
 const fundIt = (login: string): Piece[] => [
   { text: " " },
   { text: "Fund it…", href: `${agentPath(login)}#budget`, cls: "reach-go" },
@@ -195,6 +201,11 @@ export function statePieces(
 ): Piece[] {
   if (r.state === "uncertain")
     return [{ text: " may not read this right away." }];
+  if (isWorking(r.state) && r.asks)
+    return [
+      { text: " is waiting for an answer. It reads this once it has one." },
+      ...(r.manage ? answerIt(login) : []),
+    ];
   // Its page says the same (OnCard.astro), with Restart for whoever may press it.
   if (isWorking(r.state) && r.unheard_since !== null)
     return [
@@ -446,6 +457,11 @@ export function unreadPieces(
     ];
   if (r.state === "asleep" && r.limited_until !== null)
     return [{ text: ". " }, ...limitPieces(short, r.limited_until)];
+  if (isWorking(r.state) && r.asks)
+    return [
+      { text: `. ${short} is waiting for an answer to a question first.` },
+      ...(r.manage ? answerIt(login) : []),
+    ];
   if (isWorking(r.state) && r.unheard_since !== null)
     return [
       { text: `. ${short} isn't taking what's sent to it.` },
