@@ -127,6 +127,7 @@ async function receiveAccountMessage(
     case "machine/ask":
       return await MachineActor.receive(access, message);
     case "notice/page":
+    case "notice/over":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
     case "runner/ends":
