@@ -36,7 +36,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
+import { declared, ownRowsOf, rowsIn, rowsOf } from "./rows-of.ts";
 import {
   DELIVERY_LINES,
   INBOX_ROUTES,
@@ -5363,6 +5363,210 @@ describe("push: devices, the allowlist, quiet hours", () => {
     ]);
   });
 
+  it("sends an account notice that says so, held through quiet hours, and none once it's settled or read (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const start = now();
+    let n = 0;
+    const notice = (title: string, over: Partial<Inbox.Delivery> = {}) =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "asks" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:" + String(A.agent),
+            title,
+            url: "/agents/mona/scout#asks",
+          },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    const push = "mona/scout is waiting for you";
+    const sent = () => fake.pushes.map((p) => [p.push.title, p.push.body]);
+    // Most go no further than the page.
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    // Settled before the queue runs, and one that says something newer.
+    await notice("It wants to run a command on studio", { push });
+    await notice("It has its answer", { settled: true });
+    await settle(name);
+    await notice("It wants to run a command on studio", { push });
+    await notice("mona/scout's disk is filling");
+    await settle(name);
+    expect(sent()).toEqual([]);
+    await notice("It wants to edit a file on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toEqual(
+      Array.from({ length: MAX_DEVICES }, () => [
+        push,
+        "It wants to edit a file on studio",
+      ]),
+    );
+    expect(fake.pushes[0]?.push.url).toBe("/agents/mona/scout#asks");
+    // Once it has settled, the next one goes too.
+    await notice("It has its answer", { settled: true });
+    await notice("It wants to run a command on studio", { push });
+    await settle(name);
+    await settle(name);
+    expect(sent()).toHaveLength(2 * MAX_DEVICES);
+    // Held for quiet hours, and settled in them.
+    const quiet = await fresh("stranger");
+    const minute = Math.floor((now() % 86_400_000) / 60_000);
+    const hours = { start: (minute + 1435) % 1440, end: (minute + 120) % 1440 };
+    await (
+      await put(quiet, "q", "https://push.example.test/q", {
+        quiet: { ...hours, zone: "UTC" },
+      })
+    ).text();
+    fake.pushes.length = 0;
+    const held = (title: string, over: Partial<Inbox.Delivery>) =>
+      deliver(
+        quiet,
+        delivery(0, {
+          event: "held" + String(n++),
+          at: start + n,
+          repo: null,
+          subject: { type: "AccountNotice", id: "agent:1", title, url: "/x" },
+          reason: "account",
+          state: null,
+          ...over,
+        }),
+      );
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet);
+    await held("It has its answer", { settled: true });
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    // Or its line has said something else in them; what still stands goes when they end.
+    await held("It wants to run a command on studio", { push });
+    await settle(quiet, 22 * 60 * 60_000);
+    fake.pushes.length = 0;
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    await held("mona/scout's disk is filling", {});
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 21 * 60 * 60_000);
+    await held("It wants to edit a file on studio", { push });
+    await settle(quiet);
+    expect(sent()).toEqual([]);
+    await settle(quiet, 3 * 60 * 60_000);
+    expect(sent()).toEqual([[push, "It wants to edit a file on studio"]]);
+  });
+
+  it("queues a notice's push within its rows, however many wait (githost#841)", async () => {
+    const name = await fresh("stranger");
+    for (let i = 0; i < MAX_DEVICES; i++)
+      await (
+        await put(
+          name,
+          "p" + String(i),
+          "https://push.example.test/p" + String(i),
+        )
+      ).text();
+    const used = await runInDurableObject(
+      stubOf(name),
+      async (object: InboxDomain) => {
+        const { context } = object;
+        if (context === undefined) throw new Error("no context");
+        const { sql } = context;
+        const at = now();
+        for (const d of PushSql.listDevices(sql))
+          for (let i = 0; i < 60; i++) {
+            const key = "k" + String(i);
+            const push = {
+              key,
+              title: "t",
+              body: "b",
+              url: "/",
+              threadId: 9,
+              at,
+            };
+            PushSql.queuePush(
+              sql,
+              d.device.deviceId,
+              null,
+              push,
+              at + 9e6,
+              at + 9e7,
+            );
+          }
+        const threadId = ThreadsSql.foldNotice(
+          sql,
+          {
+            key: "account|AccountNotice|agent:1",
+            repo: null,
+            subject: {
+              type: "AccountNotice",
+              id: "agent:1",
+              title: "t",
+              url: "/x",
+            },
+            reason: "account",
+            at,
+            actor: null,
+            relation: null,
+            role: null,
+            retiredMentionId: null,
+            retiredMentionAt: null,
+            watch: null,
+          },
+          true,
+        );
+        expect(threadId).toBeDefined();
+        const message: PushOps.NoticeMessage = {
+          type: "push/notice",
+          key: "account|AccountNotice|agent:1",
+          title: "t",
+          body: "b",
+          url: "/x",
+          at,
+        };
+        return await rowsIn(sql, () =>
+          PushOps.queueNotice({ context }, message),
+        );
+      },
+    );
+    expect(used).toEqual(PushOps.noticePolicy.rows);
+    // The delivery itself only queues that, within what it declares.
+    const came = await rowsOf(stubOf(name), () =>
+      deliver(
+        name,
+        delivery(0, {
+          event: "newer",
+          at: now(),
+          repo: null,
+          subject: {
+            type: "AccountNotice",
+            id: "agent:1",
+            title: "t",
+            url: "/x",
+          },
+          reason: "account",
+          state: null,
+          push: "mona/scout is waiting for you",
+        }),
+      ),
+    );
+    const most = declared(INBOX_ROUTES, "POST", "/deliver");
+    expect(came.read).toBeLessThanOrEqual(most.read);
+    expect(came.written).toBeLessThanOrEqual(most.written);
+  });
+
   it("keeps a push about what they're looking at until they've looked away, and sends it only if it's still unread (githost#793)", async () => {
     const name = await fresh("stranger");
     await (await put(name, "p", "https://push.example.test/p")).text();
@@ -5668,12 +5872,14 @@ async function openChannel(
       typeof v === "object" &&
       v !== null &&
       "kind" in v &&
-      (v.kind === "hello" || v.kind === "ready")
+      (v.kind === "hello" || v.kind === "ready" || v.kind === "answered")
     )
       frames.push(
-        v.kind === "hello"
-          ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
-          : readyOf(v),
+        v.kind === "answered"
+          ? { kind: "answered" }
+          : v.kind === "hello"
+            ? { kind: "hello", pending: "pending" in v ? Number(v.pending) : 0 }
+            : readyOf(v),
       );
   });
   ws.accept();
@@ -6605,6 +6811,129 @@ describe("taking without the channel, and a narrowed token", () => {
     await settle(name, 5 * 60_000);
     const again = await InboxClient.waitForDelivery(access, ref, 20_000);
     expect(again.delivery?.deliveryId).toBe(got.delivery?.deliveryId);
+  });
+
+  describe("word that a question the agent asked is answered (githost#841)", () => {
+    /** The agent's access, on a session of its own where one is named. */
+    const accessOf = async (name: string, session?: string) => ({
+      InboxDomain: { getByName: () => stubOf(name) },
+      token: await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("agent"),
+          ...(session === undefined ? {} : { session }),
+        },
+      }),
+    });
+    const ref = { accountId: A.agent };
+    const answered = (name: string, live?: number, sessionId = "s-1") =>
+      ok(name, "POST", "/question-answered", auth("question-answered"), {
+        sessionId,
+        ...(live === undefined ? {} : { live }),
+        until: now() + 30_000,
+      });
+
+    it("ends the wait of the window that asked, and no other's, and hands nothing over as it does", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      // A script of the agent's waits too, in the same window: it isn't told, and doesn't count as listening.
+      const script = await openChannel(name, "/channel?live=7");
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(script.frames).toEqual([{ kind: "hello", pending: 0 }]);
+      // The plugin's next wait ends at once, and the one after it waits.
+      expect(
+        await InboxClient.waitForDelivery(access, ref, 20_000, {
+          live: 7,
+          questions: true,
+        }),
+      ).toEqual({ delivery: null, answered: true });
+      const waiting = InboxClient.waitForDelivery(access, ref, 20_000, {
+        live: 7,
+        questions: true,
+      });
+      await until(async () => (await openSockets(name)) === 2);
+      expect(await answered(name, 7)).toEqual({ hears: "now" });
+      expect(await waiting).toEqual({ delivery: null, answered: true });
+      expect(script.frames).toHaveLength(1);
+      script.ws.close(1000, "bye");
+    });
+
+    it("keeps what's ready for the wait after the one an answer ended", async () => {
+      const name = await fresh("agent");
+      const { ws, frames } = await openChannel(
+        name,
+        "/channel?live=7&questions=1",
+      );
+      await answered(name, 7);
+      await deliver(name, delivery(1, { event: "q1" }));
+      await settle(name, 10_000);
+      await until(() => frames.length >= 2);
+      expect(frames).toEqual([
+        { kind: "hello", pending: 0 },
+        { kind: "answered" },
+      ]);
+      ws.close(1000, "bye");
+      await until(async () => (await openSockets(name)) === 0);
+      const next = (await ok(
+        name,
+        "POST",
+        "/deliveries/take?live=7",
+        as("agent"),
+      )) as { delivery: unknown };
+      expect(takenOf(next.delivery)?.threads).toHaveLength(1);
+    });
+
+    it("tells a runner's session by its credential, and not another session of the agent's", async () => {
+      const name = await fresh("agent");
+      const mine = await accessOf(name, "s-1");
+      const other = await accessOf(name, "s-2");
+      await InboxClient.take(mine, ref, false, { questions: true });
+      expect(await answered(name)).toEqual({ hears: "next" });
+      expect(
+        await InboxClient.take(other, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+      // Beside a turn that starts, it isn't said: the plugin's own wait hears it.
+      expect(
+        await InboxClient.take(mine, ref, true, { questions: true }),
+      ).toEqual({ delivery: null });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null, answered: true });
+      expect(
+        await InboxClient.take(mine, ref, false, { questions: true }),
+      ).toEqual({ delivery: null });
+    });
+
+    it("says nobody's there only once the plugin has gone, and forgets a word whose time has passed", async () => {
+      const name = await fresh("agent");
+      const access = await accessOf(name);
+      const take = (live: number) =>
+        InboxClient.take(access, ref, false, { live, questions: true });
+      // Nothing has ever listened.
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      await take(7);
+      // Between two waits, or after a failed call: it may be back within a minute.
+      fake.skew += 61_000;
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      fake.skew += 31_000;
+      expect(await take(7)).toEqual({ delivery: null });
+      // Quiet for longer than it ever pauses.
+      fake.skew += 76_000;
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // The object restarted: it isn't known, so it isn't said.
+      await take(7);
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      // The agent went on in another window.
+      await take(9);
+      expect(await answered(name, 7)).toEqual({ hears: "nobody" });
+      // Its session was told gone, and a program that names no window doesn't bring it back.
+      await settle(name, 6 * 60_000);
+      await ok(name, "POST", "/deliveries/take", as("agent"));
+      await evictDurableObject(env.InboxDomain.getByName(name));
+      expect(await answered(name, 9)).toEqual({ hears: "nobody" });
+    });
   });
 
   it("wakes an agent that took without the channel, then stopped, while work waits", async () => {
@@ -11188,6 +11517,15 @@ describe("what each of the Inbox's uses costs", () => {
       key: "DELETE /devices/:deviceId",
       before: (n) => device(n, "d1"),
       run: (n) => ok(n, "DELETE", "/devices/d1", as("stranger")),
+    },
+    {
+      key: "POST /question-answered",
+      run: (n) =>
+        ok(n, "POST", "/question-answered", auth("question-answered"), {
+          sessionId: "s-1",
+          live: 7,
+          until: now() + 30_000,
+        }),
     },
     {
       key: "POST /let-in",

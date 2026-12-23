@@ -11,6 +11,7 @@ import type {
   RemoteControlCause,
   RemoteControlLink,
 } from "@githost/lib/remote-control";
+import type { SessionSetup } from "@githost/lib/session-setup";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
@@ -103,6 +104,11 @@ export interface AgentSession {
   /** Asleep with something against it: why, and what starts it again; null for a plain sleep. */
   asleepWhy: AsleepWhy | null;
   /**
+   * Asleep again after a wake that took none of what waits for it, though nothing refused it: when githost wakes it
+   * next. Null for any other sleep.
+   */
+  wokeUnread: number | null;
+  /**
    * Starting, or asked awake, while as many of its owner's agents run as may at once: it starts when one of them
    * finishes or is stopped (auth's `queued`, cause `no-place`).
    */
@@ -144,6 +150,8 @@ export interface AgentSession {
    * `for`, its kind, only for the person who may answer it. Asleep, it's one nobody answered in time.
    */
   asking: { readonly for: string | null; readonly since: number } | null;
+  /** How the setup its repository asks for went on its machine; null for nothing to say. */
+  setup: SessionSetup | null;
 }
 
 /** One repository's work at a session's end, as its runner kept it (or couldn't). */
@@ -253,6 +261,8 @@ export interface Budget {
   unpriced: string[];
   /** Running low, as auth calls it (Budget.View's lowAt), and what an hour of its work costs; null: it isn't, or the page didn't ask. */
   low: { perHour: number } | null;
+  /** What of `spent` was other agents', which spent it from this budget; 0: none, or the page didn't ask. */
+  spentBelow: number;
 }
 
 /**

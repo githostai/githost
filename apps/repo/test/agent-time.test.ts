@@ -74,6 +74,7 @@ const spend = (
   exhaustedAt: null,
   own: 1,
   ownSince: null,
+  on: [],
 });
 
 const made = (

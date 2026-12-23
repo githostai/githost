@@ -75,6 +75,10 @@ import {
 
 /** What recording needs: the object's SQL, so construction can record before there's a context. */
 type Recording = Pick<Repo.Context, "sql">;
+/** What working out an event's sends needs besides: where this githost is, for the links in its words. */
+type Telling = Recording & {
+  readonly env: Pick<Repo.Context["env"], "PUBLIC_ORIGIN">;
+};
 
 /** The first retry waits this long, doubling to RETRY_CAP_MS. */
 const RETRY_BASE_MS = 2_000;
@@ -202,7 +206,7 @@ const streams = (repo: Repo.Val): boolean => repo.wikiOf === null;
  * Tenant nor anyone: what its edits tell is its parent's.
  */
 function sendsOf(
-  context: Recording,
+  context: Telling,
   repo: Repo.Val,
   event: Events.Val,
   before: EventsSql.Payer | undefined,
@@ -229,7 +233,10 @@ function sendsOf(
     sends.push({ to: before, item: removed("repository-transferred") });
   if (event.type === "repo.purged")
     sends.push({ to: "tenant", item: removed("repository-purged") });
-  for (const item of translate(sql, repo, event))
+  for (const item of translate(sql, repo, event, {
+    now: event.at,
+    origin: context.env.PUBLIC_ORIGIN,
+  }))
     sends.push({ to: "tenant", item });
   if (savedWork(event)) return sends;
   // An organization's webhooks hear every repository it owns (tenant/org-hooks): what they'd be told
@@ -1268,6 +1275,7 @@ export type {
   Pending,
   Send,
   Recording,
+  Telling,
   RetellMessage,
   RetryMessage,
 };

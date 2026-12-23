@@ -22,7 +22,13 @@ const RESET = Date.UTC(2026, 11, 18, 12);
 
 // Only what agentState reads of a live session: its id and what's against it.
 const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
-  ({ id: "s1", runner, asleepWhy, asking: null }) as AgentSession;
+  ({
+    id: "s1",
+    runner,
+    asleepWhy,
+    wokeUnread: null,
+    asking: null,
+  }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
   agentState({
@@ -64,6 +70,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       exhaustedAt: 4,
       unpriced: [],
       low: null,
+      spentBelow: 0,
     },
     gone: null,
   });
@@ -182,6 +189,22 @@ void test("refused a wake githost tries again by itself, it waits, with nothing 
     }).trying,
     undefined,
   );
+});
+
+void test("woken, and asleep again before it read what waits, it isn't resting: it says so, and when githost tries next", () => {
+  const s = agentState({
+    compact: { state: "asleep", since: 5, session: "s1" },
+    newest: Object.assign(session(null), { wokeUnread: RESET }),
+    budget: null,
+    gone: null,
+  });
+  assert.equal(s.state, "asleep");
+  assert.equal(s.label, "Waiting");
+  assert.equal(s.trying, true);
+  assert.equal(s.until, RESET);
+  assert.match(s.why ?? "", /went back to sleep before it read/);
+  assert.equal(notHeard(s, 2), TRYING_READS);
+  assert.equal(asleep(null).state, "done");
 });
 
 void test("asleep since its computer went offline, it waits, and says for which: it hasn't failed (githost#470)", () => {

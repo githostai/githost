@@ -103,6 +103,11 @@ export function shownOf(
 export const answerWords = (verdict: "done" | "not_yet", why: string): string =>
   `**${verdict === "done" ? "Done" : "Not yet"}:** ${why.trim()}`;
 
+/** Whether Done closes the issue the program was started on: it's open, and so is nothing under it. */
+export const doneCloses = (
+  issue: { readonly open: boolean; readonly under: number } | null,
+): boolean => issue !== null && issue.open && issue.under === 0;
+
 /** Said beside a box whose words go on the issue, before they're sent: who can read them there. */
 export const whoReads = (full: string, isPublic: boolean | null): string =>
   isPublic === true

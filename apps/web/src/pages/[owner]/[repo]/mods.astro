@@ -28,7 +28,7 @@ import ModsFrame from "../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../lib/can";
 import { repoParam, repoSettingsPath, treePath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
-import { assignable } from "../../../lib/repo/assignable";
+import { agentWhoCan, assignableAgents } from "../../../lib/repo/assignable";
 import { askForMod } from "../../../lib/repo/mod-ask";
 import { modsHere, takeBack } from "../../../lib/repo/mods-here";
 import { repoPage } from "../../../lib/repo/page";
@@ -40,24 +40,27 @@ const here = `/${name}/mods`;
 const mayTakeBack = viewerCan(found.detail, "secrets:write");
 const mayWrite = viewerCan(found.detail, "contents:write");
 const mayAsk = mayWrite && viewerCan(found.detail, "issues:write");
+let refused: { readonly words: string; readonly agent: string } | undefined;
 if (Astro.request.method === "POST" && (mayTakeBack || mayAsk)) {
   const form = await Astro.request.formData();
   const [words, agent, secret] = [form.get("words"), form.get("agent"), form.get("name")];
-  if (mayAsk && form.get("action") === "ask" && typeof words === "string" && words.trim() !== "" && typeof agent === "string")
-    return Astro.redirect(askForMod(name, words, agent, Astro.url.origin), 303);
-  if (mayTakeBack && form.get("action") === "take-back" && typeof secret === "string" && secret !== "") {
+  if (mayAsk && form.get("action") === "ask" && typeof words === "string" && words.trim() !== "" && typeof agent === "string") {
+    const who = await agentWhoCan(Astro.locals.services, name, agent);
+    if (who !== undefined) return Astro.redirect(askForMod(name, words, who, Astro.url.origin), 303);
+    refused = { words, agent };
+    Astro.response.status = 422;
+  } else if (mayTakeBack && form.get("action") === "take-back" && typeof secret === "string" && secret !== "") {
     const did = (await takeBack(Astro.locals.services, found.repoId, secret)) ? "taken-back" : "gone";
     return Astro.redirect(`${here}?${new URLSearchParams({ did, secret })}`, 303);
   }
-  return Astro.redirect(here, 303);
+  else return Astro.redirect(here, 303);
 }
 const ref = found.detail.defaultBranch ?? "";
-const [read, people] = await Promise.all([
+const [read, anyAgent] = await Promise.all([
   loadFound(Astro, "This repository's mods", () => modsHere(Astro.locals.services, found.repoId, { words: mayWrite, secrets: mayTakeBack })),
-  mayAsk ? assignable(Astro.locals.services, true, name, "").then((a) => a.items, () => []) : [],
+  mayAsk ? assignableAgents(Astro.locals.services, name, "").then((a) => a.more || a.agents.length > 0, () => false) : false,
 ]);
 const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
-const agents = people.filter((p) => p.type === "Bot").map((p) => p.login);
 if (read instanceof Response) return read;
 const { mods, allRuns, secrets } = read;
 const outside = mods.some((m) => m.hooks.some((h) => h.outside));
@@ -75,7 +78,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
     <>
       <PageHeader title="Mods" description={mayWrite ? "A mod is code in the repository that githost runs when something happens, or on a schedule. There are none here yet." : undefined} />
       <div class="stack-lg mods">
-      {mayWrite ? <ModAsk here={here} accessHref={accessHref} agents={agents} /> : <Blankslate level={2} icon="code" title="No mods here">
+      {mayWrite ? <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} /> : <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>}
       {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}
@@ -91,7 +94,7 @@ const shown = secrets !== null && (outside || secrets.length > 0) ? secrets : nu
       </PageHeader>
       <div class="stack-lg mods">
         {mods.map((m) => <ModFile mod={m} repo={name} ref={ref} allRuns={allRuns} />)}
-        {mayWrite && <ModAsk here={here} accessHref={accessHref} agents={agents} />}
+        {mayWrite && <ModAsk here={here} accessHref={accessHref} repo={name} anyAgent={anyAgent} refused={refused} />}
         {shown !== null && <ModSecrets secrets={shown} repo={name} ref={ref} here={here} confirming={confirming} />}
       </div>
     </>

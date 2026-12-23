@@ -95,6 +95,13 @@ pub struct FoundThere {
     pub whole: bool,
 }
 
+/// A repository's wiki: where it's cloned from, and about what a clone of it brings.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Wiki {
+    pub url: String,
+    pub bytes: u64,
+}
+
 /// Who an agent that was taken over answers to now, by login, and since when (an ISO time).
 #[derive(Deserialize, Clone, Debug)]
 pub struct TakenOver {
@@ -157,6 +164,9 @@ pub struct Job {
     /// For `wake`: the session's container ended while it was running, and how, in words.
     #[serde(default)]
     pub cut: Option<String>,
+    /// For `wake`: somebody asked for it just now (Wake, or Start it again), rather than githost by itself.
+    #[serde(default)]
+    pub pressed: bool,
     /// What its role's program gives its agents (kit.rs): with a start, a renew or a resume.
     #[serde(default)]
     pub kit: Option<crate::kit::Kit>,
@@ -171,6 +181,9 @@ pub struct Job {
     /// later jobs, which don't carry it.
     #[serde(default)]
     pub devcontainer: Option<crate::devcontainer::Devcontainer>,
+    /// On a start, fresh or resume: the repository's wiki, where it has pages (githost/program#477).
+    #[serde(default)]
+    pub wiki: Option<Wiki>,
     /// On a start, fresh, resume or wake: the machine's idle timeout, GitHub's codespace field, as
     /// githost sets it from its one rule (liveness.md). Absent or null, githostd's configured
     /// default; 0, never put to sleep for idleness (something reaches the session that githost can't

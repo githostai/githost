@@ -15,7 +15,11 @@ import * as ForksClient from "../forks/forks-client.ts";
 import {
   callRepo,
   type CollabAccess,
+  freshOf,
+  type FromV57,
   type Mentions,
+  type PageFromV57,
+  viewerOf,
 } from "../issues/issues-client.ts";
 import type * as Issues from "../issues/issues.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -74,10 +78,10 @@ async function getPull(
   access: CollabAccess,
   repoId: number,
   number: number,
-): Promise<Pulls.Val> {
-  return (
-    await callRepo(access, repoId, "GET", pullPath(number))
-  ).json<Pulls.Val>();
+): Promise<Pulls.Val & Pulls.ApprovedChecks> {
+  return (await callRepo(access, repoId, "GET", pullPath(number))).json<
+    Pulls.Val & Pulls.ApprovedChecks
+  >();
 }
 
 /** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */
@@ -87,7 +91,7 @@ async function readPullPage(
   number: number,
   params: Issues.PageParams & { readonly placed?: boolean | undefined } = {},
 ): Promise<Pulls.PageRead> {
-  return (
+  const page = await (
     await callRepo(
       access,
       repoId,
@@ -97,10 +101,19 @@ async function readPullPage(
         query({
           timeline_after: params.timelineAfter ?? null,
           timeline_from: params.timelineFrom ?? null,
+          since: params.since ?? null,
           placed: params.placed === true ? "1" : null,
         }),
     )
-  ).json<Pulls.PageRead>();
+  ).json<
+    PageFromV57<FromV57<Pulls.PageRead, "fresh" | "pinned" | "freshLines">>
+  >();
+  return {
+    ...page,
+    ...freshOf(page),
+    viewer: viewerOf(page.viewer),
+    freshLines: page.freshLines ?? 0,
+  };
 }
 
 /** `GET /pulls/:n/view`: the pull with its first reviews, first and last comments, and head checks. */

@@ -143,6 +143,8 @@ type CollabEventType =
   | "issues.cross_referenced"
   | "issues.comment_edited"
   | "issues.comment_deleted"
+  | "issues.comment_pinned"
+  | "issues.comment_unpinned"
   | "issues.comment_restored"
   // A version taken out of a thing's history (…/versions/delete): who, which thing, which version; never its text.
   | "issues.revision_deleted"

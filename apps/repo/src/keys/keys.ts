@@ -417,6 +417,11 @@ interface UseRef extends KeyRef {
   readonly user: UseBy;
 }
 
+/** A use to take away: one, or everyone's of the key, its repositories, workflows and mirror among them. */
+interface TakeRef extends KeyRef {
+  readonly user: UseBy | "everyone";
+}
+
 /** A use somebody gave: of which key, by its name now, to whom, and until when. */
 interface GivenUse extends UseRef {
   readonly name: string;
@@ -447,8 +452,8 @@ const MAX_TAKEN = MAX_KEYS;
 
 /** POST /keys/take, from Repo. */
 interface TakeBody extends KeysWrite {
-  /** At most MAX_TAKEN. */
-  readonly uses: readonly UseRef[];
+  /** At most MAX_TAKEN, or one key's `everyone` alone. */
+  readonly uses: readonly TakeRef[];
 }
 
 /** A request that would carry a key: each header it was found in. */
@@ -857,6 +862,7 @@ export type {
   DeclineBody,
   GiveBody,
   TakeBody,
+  TakeRef,
   UseBy,
   ByAnswer,
   GivenUse,

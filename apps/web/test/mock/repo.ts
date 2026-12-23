@@ -890,11 +890,23 @@ draw();
 </html>
 `;
 
+/** A file kept in Git LFS, 4.2 MB: all that git holds of it. */
+const LFS_POINTER = `version https://git-lfs.github.com/spec/v1
+oid sha256:${"4d7a2146".repeat(8)}
+size 4404019
+`;
+
+/** Another, a picture whose contents are here. */
+const LFS_HERE = "5e0c91b3".repeat(8);
+
 function blob(p: Record<string, unknown>): Response {
   if (
     p.path !== "README.md" &&
     p.path !== "src/parse.ts" &&
     p.path !== "tally.html" &&
+    p.path !== "assets/film.md" &&
+    p.path !== "assets/photo.png" &&
+    p.path !== "assets/set.csv" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -904,7 +916,15 @@ function blob(p: Record<string, unknown>): Response {
       ? new Uint8Array([
           0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
         ])
-      : new TextEncoder().encode(p.path === "tally.html" ? WEB_PAGE : README);
+      : new TextEncoder().encode(
+          p.path === "tally.html"
+            ? WEB_PAGE
+            : p.path === "assets/film.md"
+              ? LFS_POINTER
+              : p.path === "assets/photo.png" || p.path === "assets/set.csv"
+                ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
+                : README,
+        );
   return new Response(bytes, {
     headers: {
       "content-type": "application/octet-stream",
@@ -1253,6 +1273,29 @@ export default {
         },
       });
     }
+    // The files kept in Git LFS: whether each is here, and the one that is.
+    if (request.method === "POST" && url.pathname === "/lfs/batch") {
+      const { files } = (await request.json()) as {
+        files: { oid: string; bytes: number }[];
+      };
+      return json({
+        most: 5e9,
+        files: files.map((f) =>
+          f.oid === LFS_HERE
+            ? { ...f, is: "here", from: "through" }
+            : { ...f, is: "missing" },
+        ),
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/lfs/file")
+      return url.searchParams.get("oid") === LFS_HERE
+        ? new Response("the picture", {
+            headers: {
+              "content-type": "application/octet-stream",
+              "content-length": "11",
+            },
+          })
+        : json({ type: "lfs-no-file", message: "This file isn't here" }, 404);
     // RepoService's asset download: atlas's one asset, with its attachment headers.
     if (
       request.method === "GET" &&
@@ -1475,9 +1518,22 @@ export default {
           repoId?: number;
           number?: number;
         }[];
+        landedSince?: number;
       };
-      const held = new Map([
-        [3, { title: "Search is slow", isPull: false, state: "open" }],
+      const held = new Map<number, object>([
+        [
+          3,
+          {
+            title: "Search is slow",
+            isPull: false,
+            state: "open",
+            // Whole days, as the money beside it is: from a midnight.
+            ...(body.landedSince === undefined ||
+            body.landedSince % 86_400_000 !== 0
+              ? {}
+              : { landed: { pulls: 1, commits: 12, more: false } }),
+          },
+        ],
         [12, { title: "Cache the tiles", isPull: true, state: "merged" }],
       ]);
       return json({
@@ -1912,8 +1968,11 @@ function listed<T>(
   };
   const want = asked ?? "open";
   const items = want === "all" ? all : all.filter((x) => state(x) === want);
-  return json({ items, next: null, counts });
+  return json({ items, next: null, counts, quiet: [QUIET_BUILDER] });
 }
+
+/** The agent issue 5 is assigned to, which has done nothing here for days. */
+const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
 
 /** empty-repo's object: its view, and empty lists. */
 /**
@@ -3554,6 +3613,7 @@ export class RepoDomain {
             close: yes,
             triage: yes,
             lock: yes,
+            pin: yes,
             react: yes,
           },
           reactions: [],
@@ -3569,6 +3629,9 @@ export class RepoDomain {
           tailFrom: 0,
           tail: [],
         },
+        fresh: null,
+        pinned: [],
+        freshLines: 0,
         reviews: [commented],
         // ada's standing review is her earlier approval, outside the window.
         verdicts: {
@@ -3757,6 +3820,7 @@ export class RepoDomain {
             close: yes,
             triage: yes,
             lock: yes,
+            pin: yes,
             react: yes,
           },
           reactions: [],
@@ -3776,9 +3840,12 @@ export class RepoDomain {
           tailFrom: items.length,
           tail: [],
         },
+        fresh: null,
+        pinned: [],
         labels: { items: [BUG, DOCS], total: 2 },
         milestones: { items: milestones, total: 1 },
         // Blocked by one open issue and one done; blocks another, closed as not planned.
+        quiet: it.number === 5 ? [QUIET_BUILDER] : [],
         dependencies: {
           blockedBy: [
             dependency(8, "Decide what an empty row is", "open", null),
@@ -3901,7 +3968,8 @@ export class RepoDomain {
         (i) =>
           (lbl === null ||
             i.labels.some((l) => (l as { name: string }).name === lbl)) &&
-          (who === null || i.assignees.includes(Number(who))),
+          (who === null ||
+            i.assignees.includes(who === "quiet" ? BUILDER : Number(who))),
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
@@ -4485,6 +4553,12 @@ const COURIER = 2 ** 40 + 15;
 const TRIAGE = 2 ** 40 + 16;
 
 const LEDGER = 2 ** 40 + 5;
+/** The logins Collaborators is asked for by name. */
+const FOUND: ReadonlyMap<number, string> = new Map([
+  [SCOUT, "acceptance/scout"],
+  [LOOKOUT, "acceptance/lookout"],
+  [LEDGER, "ada/ledger-bot"],
+]);
 const teamRow = (
   accountId: number,
   login: string,
@@ -5492,16 +5566,24 @@ const TENANTS: Record<
         );
       // Members' groups: highest role first, people (ids under 2^40) before agents, all on one page.
       const asked = url.searchParams.get("role");
+      const find = url.searchParams.get("find");
+      const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
+        p.sources.some((x) => x.kind === "all");
+      const here = answer.people
+        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+        .filter(
+          (p) =>
+            (find === null || FOUND.get(p.accountId) === find) &&
+            (url.searchParams.get("everywhere") !== "1" || isAll(p)),
+        );
       const roles =
         asked === null
           ? ["admin", "maintain", "write", "triage", "read", null]
           : [asked === "none" ? null : asked];
       return json({
         groups: roles.flatMap((role) => {
-          const people = answer.people
-            .filter(
-              (p) => (p.limitedBy?.role === null ? null : p.role) === role,
-            )
+          const people = here
+            .filter((p) => p.role === role)
             .sort((a, b) => {
               const kind =
                 Number(isAgentId(a.accountId)) - Number(isAgentId(b.accountId));
@@ -5511,6 +5593,7 @@ const TENANTS: Record<
             ? []
             : [{ role, people, next: null, total: people.length }];
         }),
+        everywhere: here.filter(isAll).length,
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,
@@ -6256,6 +6339,8 @@ const TENANTS: Record<
       url.pathname === `/reach/agent-keys/${String(BUILDER)}/uses`
     )
       return json({
+        accounts: [],
+        moreAccounts: false,
         repos: [
           {
             repoId: 7,
@@ -6438,6 +6523,7 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    toTry: { offers: [], more: false },
     done: {
       closed: org
         ? [
@@ -6474,6 +6560,56 @@ function agentsHome(url: URL, org: boolean): Response {
       since: Date.now() - 20 * 86_400_000,
       leads: [],
     },
+  });
+}
+
+/**
+ * `GET /agents/spent?at=`: where ada's agents' money went (pages/agents/spend.astro): ledger-bot most of it, over the
+ * whole period, on an issue and on nothing it was set; an agent since removed; and some by others.
+ */
+function agentsSpent(url: URL): Response {
+  const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
+  /** `usd` over the period's last `on` days. */
+  const spent = (usd: number, on = n) => {
+    const over = Math.min(on, n);
+    return {
+      microUsd: usd * 1_000_000,
+      days: Array.from({ length: n }, (_, i) =>
+        i >= n - over ? (usd * 1_000_000) / over : 0,
+      ),
+    };
+  };
+  const issue = "acceptance/atlas#3";
+  return json({
+    team: spent(20),
+    since: Date.now() - 60 * 86_400_000,
+    agents: [
+      {
+        accountId: 201,
+        login: "ledger-bot",
+        retired: false,
+        ...spent(12),
+        below: 5_000_000,
+        on: [
+          { goal: issue, ...spent(9) },
+          { goal: "", ...spent(3) },
+        ],
+      },
+      {
+        accountId: 202,
+        login: null,
+        retired: false,
+        ...spent(5, 1),
+        below: 0,
+        on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
+      },
+    ],
+    goals: [
+      { goal: issue, ...spent(9) },
+      { goal: '"Tidy the <docs>"', ...spent(5, 1) },
+      { goal: "", ...spent(3) },
+      { goal: "?", ...spent(2) },
+    ],
   });
 }
 
@@ -6544,6 +6680,13 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/agents/spent" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return agentsSpent(url);
     if (
       request.method === "GET" &&
       url.pathname === "/audit" &&

@@ -1041,6 +1041,16 @@ async function judgePush(
 ): Promise<PushHooks.Verdict | null> {
   if (a.kind !== "received" || a.error !== null) return null;
   const h = s.hooks;
+  if ("registration" in h) {
+    // It can't take this version's verdict. Without mods there's none to give; with them nothing goes in unjudged.
+    if (h.registration === null && a.hooks?.githost === undefined) return null;
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "githost is being updated and can't ask this repository's mods about the push yet: push again in a few minutes",
+    });
+  }
   if (h.mods.length === 0 && a.hooks?.githost === undefined) return null;
   if (!s.engine.commands.some((c) => PushHooksJudge.judged(c.ref, h.isPublic)))
     return null;
@@ -1155,6 +1165,7 @@ function outcomeOf(a: ReceiveAnswer): ReceiveOutcome {
     sessions: a.sessions ?? [],
     sessionsTruncated: a.sessions_truncated ?? false,
     sessionsIgnored: a.sessions_ignored ?? 0,
+    lfs: a.lfs ?? null,
     githost: a.hooks?.githost?.ref ?? null,
     tokens: a.tokens ?? [],
     tokensMore: a.tokens_more ?? false,
@@ -1267,6 +1278,8 @@ async function readJson(request: Request): Promise<unknown> {
 }
 
 export {
+  gitClaim,
+  missing,
   wholeError,
   watched,
   STALLED,

@@ -12,6 +12,7 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import { isEffortName, isModelName, ranOnOf } from "@githost/lib/agent-model";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { sessionAskingOf } from "@githost/lib/session-asking";
+import { sessionSetupOf } from "@githost/lib/session-setup";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
@@ -50,6 +51,7 @@ import {
   type Goal,
   type JobKind,
   type JobKey,
+  type JobWiki,
   type JobKit,
   type JobResult,
   type JobSpec,
@@ -297,6 +299,19 @@ function devcontainerOf(v: unknown): JobDevcontainer | undefined {
   return typeof d === "string" ? contract("spec." + d) : d;
 }
 
+/** A repository's wiki, beside its code. */
+function wikiOf(v: unknown): JobWiki | undefined {
+  if (v === undefined) return undefined;
+  if (
+    !isObject(v) ||
+    !isText(v.url) ||
+    typeof v.bytes !== "number" ||
+    !isCount(v.bytes)
+  )
+    return contract("spec.wiki must be {url, bytes}");
+  return { url: v.url, bytes: v.bytes };
+}
+
 function kitOf(v: unknown): JobKit | undefined {
   if (v === undefined) return undefined;
   if (
@@ -398,8 +413,10 @@ function specOf(v: unknown): JobSpec {
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
     cut: optStr(v, "cut"),
+    pressed: v.kind === "wake" && v.pressed === true ? true : undefined,
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
+    wiki: wikiOf(v.wiki),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,
     key: v.kind === "key" ? jobKeyOf(v.key) : undefined,
     by_id:
@@ -725,6 +742,7 @@ function parseReport(body: Json): Report {
         remote_control_link: remoteControlLinkOf(s.remote_control_link),
         ran: ranOnOf(s.ran),
         asking: sessionAskingOf(s.asking),
+        setup: sessionSetupOf(s.setup),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
         cause: causeOfWire(s.cause) ?? undefined,

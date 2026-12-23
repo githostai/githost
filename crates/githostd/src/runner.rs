@@ -895,6 +895,9 @@ const CLONE_STALL: Duration = Duration::from_secs(1200);
 /// before each try again (that times the try).
 const CLONE_TRIES: u32 = 5;
 const CLONE_BACKOFF: Duration = Duration::from_secs(10);
+/// The largest wiki cloned beside an agent's code unasked: a wiki is text, and one past this is mostly files
+/// attached to it, which few agents need and every start would bring.
+const WIKI_MOST: u64 = 50_000_000;
 
 /// Whether a failed clone may go through if tried again: githost said so, or the connection broke
 /// or timed out on the way. Refusals (not found, no access) won't.
@@ -920,8 +923,9 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long one launched with words may be listed with no process before it counts as gone: a busy
-/// machine took more than `LAUNCH_SECS`, and the words were lost with the container.
+/// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
+/// machine took more than `LAUNCH_SECS`, and the words, or the turn it was woken for, were lost with the
+/// container.
 const BEGIN_LISTED_SECS: i64 = 60;
 
 /// Tries in a row without an answer before a report says so: about half a minute of them.
@@ -1230,6 +1234,8 @@ pub struct Runner {
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
+    /// Per session: when its process was last listed as alive (`coming_up`).
+    listed_alive: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// A turn has ended since the last save, in a container.
@@ -1285,8 +1291,11 @@ pub struct Runner {
     /// Claude Code's own sign-in is open at this terminal: githost hears that, and nothing starts until it ends
     /// (`signs_in`).
     signing_in: AtomicBool,
-    /// What `check_claude` last said against Claude Code here, as the condition it stands as.
+    /// What `claude_stands_in_the_way` last said against Claude Code here, as the condition it stands as.
     claude_wanting: Mutex<Option<String>>,
+    /// When the person's Claude Code settings were last written, as `claude_stands_in_the_way` last asked: written
+    /// since, they may say something else.
+    settings_asked: Mutex<Option<std::time::SystemTime>>,
     /// How many times running Claude Code couldn't list its sessions (`claude_may_be_gone`).
     claude_unlisted: AtomicU32,
     /// In a codespace, its person's login, once githost has said it since this started.
@@ -1347,6 +1356,23 @@ struct Behind {
     restoring: Vec<Coming>,
     /// Its codespace's devcontainer.json to apply, once the clones are made (`apply_codespace`).
     devcontainer: bool,
+}
+
+/// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
+/// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
+fn setup_said(cs: &Codespace, boot: &str, size: Option<&str>) -> Option<serde_json::Value> {
+    let mut said = serde_json::Map::new();
+    if cs.config.recovery {
+        if let Some(why) = cs.config.notes.first() {
+            said.insert("skipped".into(), json!(why));
+        }
+    } else if let Some(size) = size.filter(|s| cs.config.size.as_deref() == Some(s)) {
+        said.insert("size".into(), json!(size));
+    }
+    if let Some(failed) = cs.failed.as_ref().filter(|_| cs.boot == boot) {
+        said.insert("failed".into(), json!(failed));
+    }
+    (!said.is_empty()).then(|| said.into())
 }
 
 /// An agent's codespace, as githostd keeps it between its jobs: the config from the start that
@@ -1976,6 +2002,13 @@ fn claude_dir() -> PathBuf {
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
+/// When the person's own Claude Code settings were last written. None: there are none.
+fn settings_written() -> Option<std::time::SystemTime> {
+    std::fs::metadata(claude_dir().join("settings.json"))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
 /// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
 fn names_fallback(settings: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(settings)
@@ -2336,14 +2369,27 @@ const HELD: &str = "Your last turn ended on an error before you were done";
 
 /// What a session woken after its last turn failed on something that has since been put right, or may have, is
 /// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
-/// began the turn counts as heard. None for a failure that would only come again.
-fn held(cause: Cause) -> Option<String> {
-    let why = match cause {
+/// began the turn counts as heard. A failure that would only come again gives githost's own wake nothing to
+/// say, or it would send the session into it over and over. Somebody who pressed Wake (`pressed`) wants
+/// another try (githost#844). They may not know why the turn failed, so nothing here says that they do.
+fn held(end: &crate::harness::TurnEnd, pressed: bool) -> Option<String> {
+    let why = match end.cause {
         Cause::Limit => "Claude's usage limit was reached",
         Cause::ProviderAway => "Claude's API kept failing",
         Cause::BudgetSpent => "your budget was spent",
         Cause::NoKey => "there was no Claude key that you could use",
         Cause::Credential => "Claude refused the key or sign-in you run on",
+        Cause::NoModel if pressed => "there was no model by the name you run on",
+        _ if pressed => {
+            return Some(format!(
+                "{HELD}: Claude refused it, saying \u{201c}{}\u{201d}. Somebody pressed Wake, so try \
+                 again, in the same conversation. If something you sent caused it, such as a file or a picture \
+                 that's too large, go on without it. Say what went wrong to whoever you \
+                 answer to if it matters to them, and carry on from where you stopped. If you had finished, end \
+                 your turn.",
+                end.text.trim()
+            ));
+        }
         _ => return None,
     };
     Some(format!(
@@ -2351,6 +2397,12 @@ fn held(cause: Cause) -> Option<String> {
          stopped. If you had finished, end your turn."
     ))
 }
+
+/// What a session is told that somebody woke with nothing wrong and nothing else to say: resumed without a word,
+/// it would sit there until it slept again (githost#844).
+const PRESSED: &str = "Somebody pressed Wake, so you're started again, in the same conversation. Look at whether anything has changed for \
+     you, and carry on with what's left to do. If you're still waiting for something, or had finished, say so in \
+     a sentence and end your turn.";
 
 /// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
 /// Claude Code's own kinds of question.
@@ -2839,6 +2891,7 @@ impl Runner {
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
+            listed_alive: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -2867,6 +2920,7 @@ impl Runner {
             sign_in: Mutex::default(),
             signing_in: AtomicBool::new(false),
             claude_wanting: Mutex::default(),
+            settings_asked: Mutex::default(),
             claude_unlisted: AtomicU32::new(0),
             persons_login: Mutex::new(own.as_ref().and_then(|o| o.login())),
             persons: Mutex::default(),
@@ -3251,7 +3305,13 @@ impl Runner {
                     }
                     return Ok(());
                 }
-                Err(e) => last = format!("helpers at {a}: {e}"),
+                Err(e) => {
+                    last = format!(
+                        "couldn't open {a}, where agents' git asks githost-runner for access: {e}. To have it \
+                         somewhere else, set `helper` to another path in {}",
+                        crate::trust::shown(&self.home.join("config.json"))
+                    )
+                }
             }
         }
         Err(last)
@@ -5339,7 +5399,7 @@ impl Runner {
         self.signing_in.load(Ordering::SeqCst)
     }
 
-    /// Whether Claude Code is missing or too old here, so no agent can start yet.
+    /// Whether Claude Code is missing, too old or refuses to start here, so no agent can start yet.
     pub fn wants_claude(&self) -> bool {
         self.claude_wanting.lock().unwrap().is_some()
     }
@@ -5637,6 +5697,23 @@ impl Runner {
             l.held = None;
             l.spent = true;
         });
+    }
+
+    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
+    /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
+        let seen = self
+            .listed_alive
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .is_some_and(|at| *at >= s.woken);
+        let finished = || {
+            self.transcript_path(s)
+                .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
+        };
+        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
     }
 
     /// What a session was launched with and hasn't answered, as its conversation has it.
@@ -6047,6 +6124,34 @@ impl Runner {
             return Ok(());
         }
         crate::claude_code::claude_ready(&self.cfg.claude, &self.base_env())
+    }
+
+    /// What's in the way of every agent here: `check_claude`'s, or, on a person's machine, that Claude Code
+    /// refuses to start by their own settings (`claude_code::wont_start`). That takes a moment, so it isn't asked of
+    /// every start: only as githost-runner starts, when those settings change, and of a session that ended
+    /// before it began.
+    fn claude_stands_in_the_way(&self) -> Option<String> {
+        *self.settings_asked.lock().unwrap() = settings_written();
+        if let Err(w) = self.check_claude() {
+            return Some(w);
+        }
+        if !self.cfg.persons() {
+            return None;
+        }
+        crate::claude_code::wont_start(&self.cfg.claude, &self.base_env())
+    }
+
+    /// Whether no agent can start here until Claude Code is put right, asked now and said if it's news.
+    fn claude_refuses(&self) -> bool {
+        if self.wants_claude() {
+            return true;
+        }
+        let Some(w) = self.claude_stands_in_the_way() else {
+            return false;
+        };
+        self.tell_person(&w);
+        self.claude_is_wanting(&w);
+        true
     }
 
     // ---- jobs ----
@@ -6761,10 +6866,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, true);
+            behind.clones.extend(wiki);
             let l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             record(
@@ -7011,7 +7118,16 @@ impl Runner {
         note += &kept_note(&s.workdir);
         let devcontainer =
             self.cfg.agents_machine().is_some() && self.codespace(&s.agent.login).is_some();
-        if devcontainer {
+        let skipped = self
+            .codespace(&s.agent.login)
+            .filter(|cs| cs.config.recovery)
+            .and_then(|cs| cs.config.notes.into_iter().next());
+        if let Some(why) = skipped.filter(|_| devcontainer) {
+            note += &format!(
+                "\n\nThis repository has a setup for the machine it's worked on. {why} Read it first, and run \
+                 what your work needs."
+            );
+        } else if devcontainer {
             note += &format!(
                 "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
@@ -7045,6 +7161,64 @@ impl Runner {
             },
             note,
         ))
+    }
+
+    /// The repository's wiki, to clone beside its code once the session runs, and what the agent is told of it
+    /// (githost/program#477). Nothing about it can fail a start. `begins`: a conversation begins, which hasn't heard of
+    /// a wiki that's there already, or too large to clone; one that goes on has.
+    fn wiki_beside(&self, s: &Session, job: &Job, begins: bool) -> (Option<Coming>, String) {
+        let Some(wiki) = &job.wiki else {
+            return (None, String::new());
+        };
+        let name = repo_dir(&crate::api::Repo {
+            url: wiki.url.clone(),
+            dir: None,
+        });
+        if name.is_empty() || name.contains("..") {
+            return (None, String::new());
+        }
+        let dest = s.workdir.join(&name);
+        let at = dest.display();
+        let coming = self
+            .coming
+            .as_ref()
+            .is_some_and(|c| c.paths().contains(&dest));
+        let what = "This repository's wiki, where its people and agents write down what they know about it,";
+        if !coming && crate::clones::unfinished(&dest) {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        if coming || dest.exists() {
+            let said = format!(
+                "\n\n{what} is in {at}, as an earlier session of yours left it: `git pull` there refreshes it."
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        if wiki.bytes > WIKI_MOST {
+            let said = format!(
+                "\n\n{what} is {} MB, so it isn't cloned for you: `git clone {} {at}` gets it.",
+                wiki.bytes.div_ceil(1_000_000),
+                wiki.url
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        let _ = std::fs::remove_file(failed_note(&dest));
+        let t = stamp(now());
+        let said = format!(
+            "\n\n{what} is being cloned into {at} in the background, as it is now ({}-{}-{} {}:{} UTC): \
+             `git pull` there refreshes it, and if it can't be cloned, {} says why.",
+            &t[..4],
+            &t[4..6],
+            &t[6..8],
+            &t[9..11],
+            &t[11..13],
+            failed_note(&dest).display()
+        );
+        let clone = Coming {
+            name,
+            url: wiki.url.clone(),
+            dest,
+        };
+        (Some(clone), said)
     }
 
     /// Put back the clones the memory's restore left, one after another, on a thread of their own:
@@ -7231,6 +7405,8 @@ impl Runner {
         if let Some(cs) = self.codespace(&job.agent.login)
             && cs.config.hash == dc.hash
             && cs.config.commit == dc.commit
+            // Whether it may be applied can change with the file as it was: its person joined the organization.
+            && cs.config.recovery == dc.recovery
             && cs.workspace == workspace
         {
             return;
@@ -7707,10 +7883,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, false);
+            behind.clones.extend(wiki);
             let mut l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             l.rechosen = rechosen;
@@ -7860,7 +8038,10 @@ impl Runner {
                 self.own.is_some(),
                 s.went_back,
             );
-        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+        } else if let Some(words) = self
+            .ended_without_answer(&s)
+            .and_then(|e| held(&e, job.pressed))
+        {
             told = words;
         }
         // `cut_off` says it itself.
@@ -7871,8 +8052,11 @@ impl Runner {
             let words = commands_stopped(&s.commands_stopped, self.on_own_computer());
             told = format!("{told}\n\n{words}").trim_start().to_string();
         }
+        if told.is_empty() && job.pressed {
+            told = PRESSED.to_string();
+        }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK, PRESSED]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {
@@ -9381,6 +9565,12 @@ impl Runner {
                         || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id))
                 });
                 let mut alive = row.map(|r| r.alive()).unwrap_or(false);
+                if alive {
+                    self.listed_alive
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(s.session.clone(), listed_at);
+                }
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
@@ -9399,7 +9589,8 @@ impl Runner {
                 // githostd started (`note_cut_off`): its process is known to be gone.
                 let launching = !s.cut
                     && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at));
+                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at)
+                        || self.coming_up(&s, listed_at));
                 let mut gave_up = false;
                 // Not while githostd stops: what it ran is going with it.
                 if s.state == "running"
@@ -9409,6 +9600,11 @@ impl Runner {
                     && (self.stuck(&s, w)
                         || (!alive && !launching && self.begun(&s, w) != Begun::Asked))
                 {
+                    // Claude Code ends at once where it refuses to start, whatever it's told: this one is
+                    // started again once that's put right, and nothing is until then.
+                    if !alive && self.claude_refuses() {
+                        continue;
+                    }
                     let said = json!({ "session": s.session, "agent": s.agent.login,
                         "never_began": { "after_secs": now() - w.at, "alive": alive,
                             "listed": row.and_then(|r| r.status.clone()),
@@ -9883,10 +10079,13 @@ impl Runner {
         }
     }
 
-    /// While Claude Code is missing or too old here, whether it has been put right since: then the page stops
-    /// saying so, as a start already would.
+    /// While Claude Code is missing, too old or refuses to start here, whether it has been put right since: then
+    /// the page stops saying so, as a start already would.
     fn recheck_claude(&self) {
         let Some(stood) = self.claude_wanting.lock().unwrap().clone() else {
+            if self.cfg.persons() && *self.settings_asked.lock().unwrap() != settings_written() {
+                self.claude_refuses();
+            }
             return;
         };
         {
@@ -9896,7 +10095,14 @@ impl Runner {
             }
             *at = now();
         }
-        if self.check_claude().is_ok() {
+        if let Some(w) = self.claude_stands_in_the_way() {
+            // Something else now: one just installed may refuse to start.
+            if homeless(&w) != stood {
+                self.conditions.lock().unwrap().retain(|c| *c != stood);
+                self.tell_person(&w);
+                self.claude_is_wanting(&w);
+            }
+        } else {
             // Which one it is goes with the same report, not up to a keepalive later.
             self.versions.lock().unwrap().1 = 0;
             self.read_versions();
@@ -9952,7 +10158,10 @@ impl Runner {
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
                 {
-                    v["devcontainer"] = json!({ "phase": cs.phase, "at": cs.at, "failed": cs.failed, "hash": cs.config.hash, "commit": cs.config.commit, "wait_for": cs.config.wait_for });
+                    let size = std::env::var("GITHOST_SIZE").ok();
+                    if let Some(said) = setup_said(&cs, &container_start(), size.as_deref()) {
+                        v["setup"] = said;
+                    }
                 }
                 v
             })
@@ -11336,7 +11545,7 @@ impl Runner {
         // Restored and listening: what reaches it now is answered.
         self.machine_is("Available");
         // Said before anyone starts an agent here, not only when one can't.
-        if let Err(w) = self.check_claude() {
+        if let Some(w) = self.claude_stands_in_the_way() {
             crate::warn!("githost-runner: {w}");
             if self.on_own_computer() {
                 crate::warn!(
@@ -11816,7 +12025,7 @@ fn what_for(job: &Job) -> String {
         (Some(n), Some(w), _) => format!(", for {}: {w}", plain(&n, 60)),
         (Some(n), None, _) => format!(", for {}", plain(&n, 60)),
         (None, Some(w), _) => format!(", for: {w}"),
-        (None, None, Some(t)) => format!(", with no goal, told \u{201c}{t}\u{201d}"),
+        (None, None, Some(t)) => format!(", told \u{201c}{t}\u{201d}"),
         (None, None, None) => String::new(),
     }
 }
@@ -12951,6 +13160,13 @@ mod tests {
         std::fs::write(system.join("fail-post"), "").unwrap();
         r.apply_codespace(&s);
         assert_eq!(failed().as_deref(), Some("postCreateCommand failed"));
+        // Said of the machine it failed on, and not of the next until it has failed there too.
+        let cs = r.codespace(login).unwrap();
+        assert_eq!(
+            setup_said(&cs, &cs.boot, None),
+            Some(json!({ "failed": "postCreateCommand failed" }))
+        );
+        assert_eq!(setup_said(&cs, "the-next-container", None), None);
         let log = std::fs::read_to_string(r.codespace_path(login, "log")).unwrap();
         assert!(log.contains("postCreateCommand failed"), "{log}");
         // Not again in the same container.
@@ -12960,6 +13176,62 @@ mod tests {
         new_container(None);
         r.apply_codespace(&s);
         assert_eq!((failed(), read("post")), (None, "post\n".into()));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_setup_says_why_it_was_skipped_and_the_size_its_file_asked_for() {
+        let of = |config: serde_json::Value| Codespace {
+            config: serde_json::from_value(config).unwrap(),
+            ..Codespace::default()
+        };
+        let skipped = of(json!({ "recovery": true, "notes": ["It wasn't applied.", "more"] }));
+        assert_eq!(
+            setup_said(&skipped, "", Some("standard-1")),
+            Some(json!({ "skipped": "It wasn't applied." }))
+        );
+        // A person who chose a larger machine has it for that, and not for the file.
+        let asks = of(json!({ "size": "standard-3" }));
+        assert_eq!(
+            setup_said(&asks, "", Some("standard-3")),
+            Some(json!({ "size": "standard-3" }))
+        );
+        assert_eq!(setup_said(&asks, "", Some("standard-4")), None);
+        assert_eq!(setup_said(&of(json!({})), "", Some("standard-1")), None);
+    }
+
+    /// The same file at the same commit, which may be applied now: its person has joined the organization since.
+    #[test]
+    fn a_file_that_may_be_applied_now_replaces_the_one_that_was_withheld() {
+        let d = std::env::temp_dir().join(format!("githostd-allowed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let login = "o/a";
+        std::fs::create_dir_all(&d).unwrap();
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                codespace: false,
+                gateway: "http://127.0.0.1:9".into(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        let start = |recovery: bool| {
+            let job: Job = serde_json::from_value(json!({
+                "id": "j", "kind": "start", "session": "s1",
+                "agent": { "login": login, "name": "a", "email": "a@x.example" },
+                "goal": { "repo": "o/app", "number": 1 },
+                "repos": [{ "url": "https://githost.example/o/app.git", "dir": "app" }],
+                "devcontainer": { "hash": "h", "commit": "c", "recovery": recovery }
+            }))
+            .unwrap();
+            r.keep_devcontainer(&job, Path::new("/w"));
+            r.codespace(login).unwrap().config.recovery
+        };
+        assert!(start(true));
+        assert!(!start(false));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -14110,6 +14382,54 @@ mod tests {
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].contains("can be used here again"), "{told:?}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_claude_code_that_refuses_to_start_is_said_until_it_would() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("githostd-claude-refuses");
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        let (claude, refuses) = (d.join("claude"), d.join("refuses"));
+        // As Claude Code 2.1.354 ends either way: with 1, and its reason on stderr.
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\nagents) echo '[]' ;;\n-p) [ -e '{}' ] && echo 'Error: sandbox required but \
+             unavailable: bubblewrap (bwrap) not installed' >&2 || echo 'Error: Input must be provided' >&2; exit 1 ;;\n\
+             *) echo '2.9999.0 (Claude Code)' ;;\nesac\n",
+            refuses.display()
+        );
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config {
+            claude: claude.display().to_string(),
+            ..Config::default()
+        };
+        let r = Runner::new(d.join("githostd"), cfg, "t", None);
+        let heard = r.tell_me();
+        let said = || heard.try_iter().collect::<Vec<String>>();
+        assert!(!r.claude_refuses());
+        assert_eq!((r.cannot_start(), said()), (None, vec![]));
+        std::fs::write(&refuses, "").unwrap();
+        assert!(r.claude_refuses());
+        assert!(r.claude_refuses());
+        assert_eq!(r.cannot_start(), Some("claude-missing"));
+        let told = said();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("Claude Code won't start"), "{told:?}");
+        assert!(
+            told[0].contains("bubblewrap (bwrap) not installed"),
+            "{told:?}"
+        );
+        // It stands while that's so, though this Claude Code is there and new enough.
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!((r.cannot_start(), said()), (Some("claude-missing"), vec![]));
+        std::fs::remove_file(&refuses).unwrap();
+        *r.claude_checked.lock().unwrap() = 0;
+        r.recheck_claude();
+        assert_eq!(r.cannot_start(), None);
+        assert!(r.conditions.lock().unwrap().is_empty());
+        assert!(said()[0].contains("can be used here again"));
     }
 
     #[test]
@@ -16211,7 +16531,7 @@ mod tests {
                 &ok
             )
             .unwrap(),
-            "harbor/scout started by lead, with no goal, told \u{201c}Look at [2Kthis\u{201d}"
+            "harbor/scout started by lead, told \u{201c}Look at [2Kthis\u{201d}"
         );
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),

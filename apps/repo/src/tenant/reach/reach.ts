@@ -276,6 +276,17 @@ interface AgentKeyRepo {
   readonly keys: readonly AgentKey[];
 }
 
+/** A person's or an organization's keys an agent was given by name, to have wherever it works. */
+interface AgentKeyAccount {
+  readonly accountId: number;
+  /** Null for one the directory doesn't have now. */
+  readonly login: string | null;
+  readonly type: "User" | "Organization";
+  /** Whether they're the reader's own keys, or those of an organization the reader owns here: nobody else takes them away. */
+  readonly mayTakeAway: boolean;
+  readonly keys: readonly AgentKey[];
+}
+
 /** A key an agent was given, with who gave it by name. */
 interface AgentKey extends Keys.Given {
   /** A person's login or an agent's `owner/name`; null for one the directory doesn't have now. */
@@ -283,11 +294,17 @@ interface AgentKey extends Keys.Given {
 }
 
 /**
- * `GET /reach/agent-keys/:accountId/uses`: the keys an agent has, read from each repository as it is now.
+ * `GET /reach/agent-keys/:accountId/uses`: the keys an agent has, read from each repository, and each person or
+ * organization that gave it one by name, as it is now. A key an organization gave to a repository isn't among them:
+ * whoever writes there has it, only while working there.
  * It doesn't say whether the agent may use them this moment: a stopped one may not, and has them again
  * once it's started.
  */
 interface AgentKeyUses {
+  /** Those with any, all on the first page: empty on a later one. */
+  readonly accounts: readonly AgentKeyAccount[];
+  /** Whether it may have been given a key by more people or organizations than the page asks; false on a later one. */
+  readonly moreAccounts: boolean;
   /** Those with any; a page may have none and still have a `next`. */
   readonly repos: readonly AgentKeyRepo[];
   /** The `after` of the next page; null: that's all. */
@@ -860,6 +877,10 @@ interface PeopleByRoleQuery {
   readonly after: string | null;
   /** 1–100: a group's page, when `role` is given. */
   readonly limit: number;
+  /** Only logins with this in them, in any case; absent: everyone. */
+  readonly find?: string | undefined;
+  /** Only agents with a role on every repository of the owner's (a source of kind `all`). */
+  readonly everywhere?: boolean | undefined;
 }
 
 /** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
@@ -875,6 +896,8 @@ interface PeopleGroup {
 interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
+  /** How many of them are here by a role on every repository of the owner's; null where they weren't all read. */
+  readonly everywhere: number | null;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
@@ -1093,6 +1116,7 @@ const countedAs = (
 
 export type {
   AgentKey,
+  AgentKeyAccount,
   AgentKeyUses,
   AgentKeyRepo,
   KeysBy,

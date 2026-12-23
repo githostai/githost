@@ -33,6 +33,24 @@ whatever was missed is right at the next request. So:
 Deleting a repository takes its wiki with it, and restoring brings both back. Purging tells the wiki to purge itself
 before the directory forgets which wiki it was.
 
+## An agent has it beside its code
+
+Where githost starts an agent on a repository, on a person's own computer too, the repository's wiki is cloned into
+`<name>.wiki` beside the code (githost/program#477).
+
+- **The start is told, and doesn't wait.** auth asks the wiki whether it has pages and how large it is as it prepares the
+  runner's job (`wikiBeside` in `session-ops.ts`), alongside its read of the repository's `devcontainer.json`. The wiki
+  answers from its own rows (`starts-wiki.ts`), since a cold engine takes seconds. One that fails or takes over three
+  seconds is left out, and the agent starts without it.
+- **githostd clones it once the session runs** (`wiki_beside` in `runner.rs`), as it does the code, and says so in the
+  agent's first words: what it is, when the copy was taken, and that `git pull` refreshes it. Past 50 MB it says how to
+  clone it instead. With no pages there's no folder and nothing is said.
+- **It isn't refreshed at a wake.** It ages as the code beside it does.
+- **It isn't one of the job's `repos`.** Those are the code: with one of them, its `devcontainer.json` is the machine's.
+- **A page the agent never pushed is saved as its code is,** on `ended/<agent>/<time>` in the wiki's own repository. It's
+  never put on the default branch, which would publish it for an agent that hadn't. The agent's page says the
+  wiki has changes nobody published, and the session's page links the branch and the commit.
+
 ## Finding a page by its name
 
 `wiki-links.ts` is the one statement of these rules, and the web, saves and the agents' tools all read it:

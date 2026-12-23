@@ -318,6 +318,8 @@ function sessionOut(
     remote_control_url: s.state === "running" ? s.remoteControlUrl : null,
     // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
     remote_control_link: linkOut(s.remoteControlLink),
+    // How the setup its repository asks for went on its machine: null for nothing to say.
+    setup: s.setup,
     // What it runs on, in its harness's own words, and where each came from.
     model: s.model,
     effort: s.effort,
@@ -1368,6 +1370,7 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
       : (named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null);
   const response = json({
     ...budgetOut(view.state),
+    spent_below_usd: usd(view.spentBelow),
     pace: {
       usd_per_hour: usd(view.pace.perHour),
       usd_last_day: usd(view.pace.lastDay),

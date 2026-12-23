@@ -18,6 +18,7 @@ import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
+import { type SessionSetup, sessionSetupOf } from "./session-setup.ts";
 import { type DeletedWith, deletedWithOf } from "./codespace-deleted.ts";
 import { machineCrashOf, type MachineCrash } from "./machine-crash.ts";
 import { machineUnsavedOf, type MachineUnsaved } from "./machine-unsaved.ts";
@@ -303,6 +304,8 @@ interface InboundSessionMovedMessage {
   readonly remoteControlLink: RemoteControlLink | null;
   /** The question Claude Code has open in it as of the move; null for none. */
   readonly asking: SessionAsking | null;
+  /** How its machine's setup went, as of the move; left out for nothing to say. */
+  readonly setup?: SessionSetup | undefined;
   /**
    * What its newest answer really ran on, as of the move; null until a turn said.
    */
@@ -1442,6 +1445,7 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
     (v["remoteControlLink"] === null ||
       remoteControlLinkOf(v["remoteControlLink"]) !== undefined) &&
     (v["asking"] === null || sessionAskingOf(v["asking"]) !== undefined) &&
+    (v["setup"] === undefined || sessionSetupOf(v["setup"]) !== undefined) &&
     (v["ran"] === null || ranOnOf(v["ran"]) !== undefined) &&
     (v["incident"] === undefined ||
       (typeof v["incident"] === "string" &&

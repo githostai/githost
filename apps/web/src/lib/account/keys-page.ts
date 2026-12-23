@@ -45,12 +45,15 @@ import {
   keyChoices,
   keysPath,
   removeAccountKey,
+  repositoryChoices,
   saveAccountKey,
   takeFromAgent,
+  takeFromEveryone,
   takeFromRepository,
   type KeyChoices,
   type KeysPlace,
 } from "./keys";
+import { ownedBy } from "../people-box/login-text";
 import { whoSteers, type Steerer } from "./who-steers";
 
 export type Mode =
@@ -97,6 +100,7 @@ export interface NewView {
 
 type Asking =
   | "remove"
+  | "everyone"
   | { readonly agent: number }
   | { readonly repository: number }
   | undefined;
@@ -115,8 +119,8 @@ export interface KeyView {
   /** The form that gives it, when that's open. */
   readonly give:
     | {
-        readonly agents: readonly string[];
-        readonly more: boolean;
+        /** The agents who have it already, by login. */
+        readonly having: readonly string[];
         readonly repositories: readonly string[];
         readonly to: string;
         readonly until: string;
@@ -372,6 +376,11 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
         ? undefined
         : gave("Done.", agents.map(nameOf), repositories.map(placeOf));
     }
+    case "took-all":
+      return {
+        title: "Taken from everyone.",
+        text: "The next use of it fails, wherever it is.",
+      };
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };
     case "moved":
@@ -390,6 +399,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
 
 function askingOf(q: URLSearchParams): Asking {
   if (q.get("confirm") === "remove") return "remove";
+  if (q.get("confirm") === "take-all") return "everyone";
   if (q.get("confirm") !== "take") return undefined;
   const agent = Number(q.get("agent"));
   if (agent > 0) return { agent };
@@ -422,6 +432,7 @@ async function keyView(
   let about = key.about;
   // Opened for one agent (?give=1&to=owner/name): its field starts filled in.
   let to = q.get("to") ?? "";
+  if (!to.startsWith(IN)) to = ownedBy(p.login, to);
   let until = q.get("until") ?? "";
   let problems: KeyProblems = {};
   let stale = false;
@@ -440,6 +451,10 @@ async function keyView(
         `${list}?${new URLSearchParams({ did: "removed", key: held.name }).toString()}`,
         303,
       );
+    }
+    if (action === "take-all") {
+      await takeFromEveryone(services, p, number);
+      return done("took-all", {}, "#who");
     }
     if (action === "take") {
       const [agent] = idsIn(posted, "agent");
@@ -460,6 +475,7 @@ async function keyView(
       if (edit === "where") typed = readTyped(posted);
       if (edit === "about") about = formText(posted, "about").trim();
       to = formText(posted, "to").trim();
+      if (!to.startsWith(IN)) to = ownedBy(p.login, to);
       until = formText(posted, "until");
       const where = edit === "where" ? readWhere(typed, held.where) : undefined;
       const ends = readUntil(until, Date.now());
@@ -536,18 +552,16 @@ async function keyView(
   async function giving(): Promise<KeyView["give"]> {
     const held = key;
     const seeing = posted === undefined && q.get("reach") === "1" && to !== "";
-    const [choices, by] = await Promise.all([
-      keyChoices(services, p),
+    const [repositories, by] = await Promise.all([
+      repositoryChoices(services, p),
       seeing && !to.startsWith(IN) ? whoSteers(services, to) : undefined,
     ]);
-    const has = new Set(
-      held?.agents.filter((h) => !ended(h, now)).map((h) => h.login),
-    );
     const hasRepo = new Set(held?.repositories.map((r) => r.repoId));
     return {
-      agents: choices.agents.map((a) => a.name).filter((l) => !has.has(l)),
-      more: choices.moreAgents,
-      repositories: (choices.repositories ?? [])
+      having: (held?.agents ?? []).flatMap((h) =>
+        ended(h, now) || h.login === undefined ? [] : [h.login],
+      ),
+      repositories: (repositories ?? [])
         .filter((r) => !hasRepo.has(r.id))
         .map((r) => r.name),
       to,

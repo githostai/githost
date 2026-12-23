@@ -79,7 +79,7 @@ const CANNOT_START: Readonly<
 > = {
   "claude-missing": (n, mine) => ({
     head: `Waiting for Claude Code on ${n}`,
-    line: `Waiting for Claude Code on ${n}: it isn't installed there, or it's too old. ${mine ? "Install or update it there, and it starts by itself." : "It starts by itself once that's installed or updated there."}`,
+    line: `Waiting for Claude Code on ${n}: it's missing, too old or won't start there. ${mine ? "The computer's page says which. Once you've put that right, it starts by itself." : "It starts by itself once that's put right."}`,
   }),
   "not-trusted": (n, mine) =>
     mine

@@ -861,6 +861,8 @@ export interface Suggested {
   /** A person's login, or an agent's `owner/name`. */
   readonly login: string;
   readonly type: "User" | "Bot";
+  /** An agent's owner, where it was found among one owner's: whose list says who may be told of it. */
+  readonly ownerId?: number | undefined;
 }
 
 /** Past every login or name that starts with `prefix`: "~" sorts after every character one may hold. */
@@ -880,7 +882,10 @@ export function peopleStartingQuery(prefix: string): Query<Suggested[]> {
   };
 }
 
-/** `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. */
+/**
+ * `owner`'s agents whose name starts with `prefix`, by name: a range on (owner_id, name_lc)'s index. Part of a name is
+ * answered only to whoever may read the owner's list, which the caller asks (apps/web/src/lib/people-box/suggest-people.ts).
+ */
 export function agentsStartingQuery(
   owner: string,
   prefix: string,
@@ -888,8 +893,8 @@ export function agentsStartingQuery(
   const from = prefix.toLowerCase();
   return {
     sql:
-      "SELECT id, owner || '/' || name AS login, 'Bot' AS type FROM (" +
-      "SELECT g.id, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
+      "SELECT id, owner || '/' || name AS login, 'Bot' AS type, ownerId FROM (" +
+      "SELECT g.id, a.id AS ownerId, a.login AS owner, g.name, g.name_lc, g.retired_at, g.revoked, g.placeholder " +
       "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
       "WHERE a.login_lc = ? AND a.deleted_at IS NULL AND g.name_lc >= ? AND g.name_lc < ? " +
       "ORDER BY g.name_lc LIMIT ?) " +
@@ -902,6 +907,26 @@ export function agentsStartingQuery(
       MAX_SUGGESTED,
     ],
   };
+}
+
+/**
+ * An owner's live agents with `part` anywhere in their name, those that start so first: at most MAX_SUGGESTED. One query.
+ * Who may be told of them is the caller's to ask, as for agentsStartingQuery.
+ */
+export async function agentsWithin(
+  r: Reads,
+  owner: string,
+  part: string,
+): Promise<Suggested[]> {
+  return query<Suggested>(r, {
+    sql:
+      "SELECT g.id, a.login || '/' || g.name AS login, 'Bot' AS type, a.id AS ownerId " +
+      "FROM accounts a JOIN agents g ON g.owner_id = a.id " +
+      "WHERE a.login_lc = ?1 AND a.deleted_at IS NULL AND g.retired_at IS NULL AND g.revoked = 0 " +
+      "AND g.placeholder = 0 AND instr(g.name_lc, ?2) > 0 " +
+      "ORDER BY substr(g.name_lc, 1, length(?2)) <> ?2, g.name_lc LIMIT ?3",
+    params: [owner.toLowerCase(), part.toLowerCase(), MAX_SUGGESTED],
+  });
 }
 
 /**
@@ -1835,13 +1860,15 @@ interface AssignableRow {
 /**
  * Of `ids` (a repository's collaborators, which its object decides), the live ones whose login
  * starts with `prefix` in any case, ordered by login: one query. An owned agent matches by its
- * owner's login, its own name or the whole `owner/name`. Retired and revoked accounts and retired
+ * owner's login, the whole `owner/name`, or any part of its own name, since a team's agents often start alike;
+ * those that start so come first. `first`: ids that come before the rest, in their order. Retired and revoked accounts and retired
  * agents, and revoked ones, are left out: an assignment names someone who can act.
  */
 export function assignableQuery(
   ids: readonly number[],
   prefix = "",
   limit = MAX_ASSIGNABLE,
+  first: readonly number[] = [],
 ): Query<AssignableRow[]> {
   if (ids.length > MAX_ASSIGNABLE_IDS)
     throw new RangeError(
@@ -1856,23 +1883,35 @@ export function assignableQuery(
   // ?2 is the lower-cased prefix; substr compares it literally (LIKE would read % and _ in it).
   const starts = (col: string): string =>
     "substr(" + col + ", 1, length(?2)) = ?2";
+  const some = first.length > 0;
   return {
     sql:
       "SELECT id, login, type FROM (" +
-      "SELECT a.id, a.login, a.type, a.login_lc AS k FROM accounts a " +
+      "SELECT a.id, a.login, a.type, a.login_lc AS k, 0 AS inside FROM accounts a " +
       "WHERE a.id IN (SELECT value FROM json_each(?1)) AND a.retired_at IS NULL AND a.revoked = 0 " +
       "AND " +
       starts("a.login_lc") +
       " UNION ALL " +
-      "SELECT g.id, a.login || '/' || g.name, 'Bot', a.login_lc || '/' || g.name_lc " +
+      "SELECT g.id, a.login || '/' || g.name, 'Bot', a.login_lc || '/' || g.name_lc, NOT (" +
+      starts("a.login_lc || '/' || g.name_lc") +
+      " OR " +
+      starts("g.name_lc") +
+      ") " +
       "FROM agents g JOIN accounts a ON a.id = g.owner_id " +
       "WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.retired_at IS NULL AND g.revoked = 0 " +
       "AND (" +
       starts("a.login_lc || '/' || g.name_lc") +
-      " OR " +
-      starts("g.name_lc") +
-      ")) ORDER BY k, id LIMIT ?3",
-    params: [JSON.stringify([...new Set(ids)]), prefix.toLowerCase(), limit],
+      " OR instr(g.name_lc, ?2) > 0)) x ORDER BY " +
+      (some
+        ? "(SELECT f.key FROM json_each(?4) f WHERE f.value = x.id) NULLS LAST, "
+        : "") +
+      "inside, k, id LIMIT ?3",
+    params: [
+      JSON.stringify([...new Set(ids)]),
+      prefix.toLowerCase(),
+      limit,
+      ...(some ? [JSON.stringify([...new Set(first)])] : []),
+    ],
   };
 }
 
@@ -1892,13 +1931,15 @@ export async function assignableLists(
   lists: readonly {
     readonly ids: readonly number[];
     readonly prefix: string;
+    /** Ids that come before the rest, in their order. */
+    readonly first?: readonly number[] | undefined;
   }[],
   limit = MAX_ASSIGNABLE,
 ): Promise<Assignable[][]> {
   if (lists.every((l) => l.ids.length === 0)) return lists.map(() => []);
   const rows = await batch(
     r,
-    lists.map((l) => assignableQuery(l.ids, l.prefix, limit)),
+    lists.map((l) => assignableQuery(l.ids, l.prefix, limit, l.first)),
   );
   return rows.map((list) =>
     list.map((x) => ({ id: x.id, login: x.login, type: x.type })),

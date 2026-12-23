@@ -78,6 +78,7 @@ mod tail;
 mod flight;
 mod readable;
 mod leaked;
+mod lfs;
 mod outside;
 mod logzip;
 mod jobs;
@@ -2373,6 +2374,9 @@ struct ReceiveRes {
     sessions_truncated: bool,
     #[serde(skip_serializing_if = "is_zero")]
     sessions_ignored: usize,
+    /// The files the pack's Git LFS pointers stand for, which a pack never holds (lfs.rs); absent: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lfs: Option<lfs::Told>,
     /// githost's own tokens in the push (leaked.rs Found: account, hash, where; never a token), at most
     /// leaked::MAX_TOKENS, and whether there were more. With `error`, they refused it and nothing was stored;
     /// without, they were let through (tokens_allow, tokens_report). The Repo has them revoked either way.
@@ -2549,6 +2553,8 @@ struct Found {
     tokens: leaked::Seen,
     /// Other services' keys, when they were looked for (outside.rs).
     outside: outside::Seen,
+    /// The files its Git LFS pointers stand for (lfs.rs).
+    lfs: lfs::Seen,
 }
 
 /// A pack the engine made (a merge's, a suggestion's, the git database API's), looked through whole before any of
@@ -2558,13 +2564,14 @@ struct Found {
 /// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
 /// Refused, or `clean` failing, they're removed with `scratch`. With `outside` (the hashes its writer took a bypass for),
 /// another service's key refuses it too (outside.rs), as one in a push does: an object made over the git database API.
+/// Beside the outcome, the files its Git LFS pointers stand for (lfs.rs).
 fn look_made(
     scratch: &Path,
     pack: &Path,
     into: &Path,
     outside: Option<&[String]>,
     clean: impl FnOnce() -> Res<()>,
-) -> Res<gix_pack::bundle::write::Outcome> {
+) -> Res<(gix_pack::bundle::write::Outcome, Option<lfs::Told>)> {
     struct Gone<'a>(&'a Path);
     impl Drop for Gone<'_> {
         fn drop(&mut self) {
@@ -2576,7 +2583,7 @@ fn look_made(
     let mut out = index_in(&scratch.join("pack"), &mut std::io::BufReader::new(std::fs::File::open(pack)?))?;
     let (Some(idx_path), Some(data_path)) = (out.index_path.clone(), out.data_path.clone()) else {
         clean()?;
-        return Ok(out);
+        return Ok((out, None));
     };
     let found = references(&idx_path, &data_path, false, outside.is_some())?;
     let db = gix::odb::at(scratch, gix::hash::Kind::Sha1)?;
@@ -2603,7 +2610,7 @@ fn look_made(
     std::fs::rename(&idx_path, &idx_to)?;
     out.data_path = Some(data_to);
     out.index_path = Some(idx_to);
-    Ok(out)
+    Ok((out, found.lfs.told()))
 }
 
 /// Decode every object of a pack once, in parallel, walking its delta trees (each base is
@@ -2625,9 +2632,10 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let sessions = Arc::new(Mutex::new((session::Distinct::default(), 0usize)));
     let tokens = Arc::new(Mutex::new(leaked::Seen::default()));
     let outside = Arc::new(Mutex::new(outside::Seen::default()));
+    let lfs = Arc::new(Mutex::new(lfs::Seen::default()));
     let processor = {
-        let (refs, links, commits, failed, sessions, tokens, outside) =
-            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone());
+        let (refs, links, commits, failed, sessions, tokens, outside, lfs) =
+            (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone());
         let mut local = Vec::<ObjectId>::new();
         move |kind: Kind, data: &[u8], entry: &gix_pack::index::Entry, _: &dyn gix::progress::Progress| {
             local.clear();
@@ -2641,7 +2649,12 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
             }
             let decoded = gix::objs::ObjectRef::from_bytes(data, kind, gix::hash::Kind::Sha1);
             match (kind, decoded) {
-                (Kind::Blob, _) => return Ok(()),
+                (Kind::Blob, _) => {
+                    if let Some((oid, size)) = lfs::pointer(data) {
+                        lfs.lock().unwrap().add(oid, size);
+                    }
+                    return Ok(());
+                }
                 (Kind::Commit, Ok(gix::objs::ObjectRef::Commit(c))) => {
                     local.push(c.tree());
                     local.extend(c.parents());
@@ -2711,7 +2724,8 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
     let sessions_truncated = sessions.truncated;
     let tokens = std::mem::take(&mut *tokens.lock().unwrap());
     let outside = std::mem::take(&mut *outside.lock().unwrap());
-    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside })
+    let lfs = std::mem::take(&mut *lfs.lock().unwrap());
+    Ok(Found { refs, links, commits, sessions: sessions.into_vec(), sessions_truncated, sessions_ignored, tokens, outside, lfs })
 }
 
 /// The indexes of every live (accepted) pack of a repository.
@@ -2910,6 +2924,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut commits = Vec::new();
     let mut cut = None;
     let (mut sessions, mut sessions_truncated, mut sessions_ignored) = (Vec::new(), false, 0);
+    let mut lfs = None;
     let mut protected = Vec::new();
     let mut paths = Vec::new();
     let mut hooks = pushhooks::Answer::default();
@@ -2980,6 +2995,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             }
             (sessions, sessions_truncated) = (found.sessions, found.sessions_truncated);
             sessions_ignored = found.sessions_ignored;
+            lfs = found.lfs.told();
             // Existence is answered by the pack indexes themselves (binary search), not through
             // an object database: a miss there rescans the pack directory, once per object.
             let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
@@ -3183,6 +3199,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             res.sessions = std::mem::take(&mut sessions);
             res.sessions_truncated = sessions_truncated;
             res.sessions_ignored = sessions_ignored;
+            res.lfs = lfs.take();
             res.tips = tips;
             res.used = used;
             res.duplicates = duplicates;
@@ -7968,6 +7985,27 @@ mod leaked_tests {
             let f = &keys.found[0];
             assert_eq!((f.commit.as_deref(), f.path.as_deref(), f.line), (Some(brought.as_str()), Some("config.env"), 1));
         }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A pushed pack's Git LFS pointers are counted in the same pass: each file once, and its size as the pointer
+    /// says it. A page about pointers isn't one.
+    #[test]
+    fn a_push_answers_the_files_its_lfs_pointers_stand_for() {
+        let root = std::env::temp_dir().join(format!("lfs-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], "");
+        let pointer = |fill: &str, size: u32| format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {size}\n", fill.repeat(64));
+        let blob = |text: &str| git(&src, &["hash-object", "-w", "--stdin"], text);
+        let (a, b, page) = (blob(&pointer("a", 1000)), blob(&pointer("b", 24)), blob(&format!("A pointer:\n\n{}", pointer("c", 9))));
+        let tree = git(&src, &["mktree"], &format!("100644 blob {a}\ta.png\n100644 blob {a}\tagain.png\n100644 blob {b}\tb.bin\n100644 blob {page}\tREADME\n"));
+        let commit = git(&src, &["commit-tree", &tree, "-m", "pictures"], "");
+        let out = git(&src, &["pack-objects", "-q", "--revs", "pushed"], &format!("{commit}\n"));
+        let at = |ext: &str| src.join(format!("pushed-{out}.{ext}"));
+        let found = references(&at("idx"), &at("pack"), true, true).unwrap();
+        assert_eq!(serde_json::to_value(found.lfs.told()).unwrap(), serde_json::json!({"files": 2, "bytes": 1024, "named": [["a".repeat(64), 1000], ["b".repeat(64), 24]]}));
         std::fs::remove_dir_all(&root).ok();
     }
 

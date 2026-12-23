@@ -11,8 +11,10 @@
 // 5 matches a file, 100 in all, fragments of 300.
 import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import { codeClient } from "@githost/repo/code-client";
+import * as LfsClient from "@githost/repo/lfs-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { HttpError } from "@githost/lib/http-error";
+import { lfsPointer } from "@githost/lib/lfs";
 import * as WikiClient from "@githost/repo/wiki-client";
 import type * as Wiki from "@githost/repo/wiki";
 import { nameOfFile } from "@githost/repo/wiki-links";
@@ -309,6 +311,53 @@ function numbered(text: string, first: number): string {
   );
 }
 
+/** What read_file says of a Git LFS pointer: where the file it stands for is, or that it isn't here. */
+async function lfsNote(
+  ctx: ToolContext,
+  repo: { readonly owner: string; readonly name: string },
+  text: string,
+  raw: string,
+) {
+  const file = lfsPointer(text);
+  if (file === undefined) return {};
+  // It's beside the read: one that fails leaves the pointer, and says so.
+  const told = await ctx
+    .call(
+      "repo",
+      (token) =>
+        LfsClient.batch(code(ctx, token), repo, {
+          operation: "download",
+          files: [{ oid: file.oid, bytes: file.size }],
+        }),
+      CODE_PURPOSE,
+    )
+    .catch((error: unknown) => {
+      if (error instanceof HttpError) return undefined;
+      throw error;
+    });
+  if (told === undefined)
+    return {
+      git_lfs: {
+        size: file.size,
+        note: "This is a pointer to a file kept in Git LFS. githost couldn't tell just now whether its contents are here: read it again.",
+      },
+    };
+  const here = "files" in told && told.files[0]?.is === "here";
+  return {
+    git_lfs: {
+      size: file.size,
+      ...(here
+        ? {
+            url: raw,
+            note: "This is a pointer to a file kept in Git LFS. Its contents are on githost: `url` serves them, with the credential you use here, and so does `git lfs pull` in a clone.",
+          }
+        : {
+            note: "This file's contents aren't on githost. They're kept in Git LFS, and only this pointer to them came with the repository. They're still wherever they were stored before.",
+          }),
+    },
+  };
+}
+
 const readFile: Tool = {
   name: "read_file",
   title: "Read a file",
@@ -345,7 +394,7 @@ const readFile: Tool = {
   ),
   annotations: { title: "Read a file", ...READ },
   purpose: CODE_PURPOSE,
-  bound: 1,
+  bound: 2,
   write: false,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -456,6 +505,12 @@ const readFile: Tool = {
       ...(from > 0 ? { offset: from } : {}),
       truncated,
       ...(truncated ? { next_offset: end } : {}),
+      ...(await lfsNote(
+        ctx,
+        r,
+        whole,
+        repoPage(ctx, r) + "/raw" + qs({ ref, path }),
+      )),
       page: ranged ? file + "#L" + String(first) + "-L" + String(last) : page,
     });
   },

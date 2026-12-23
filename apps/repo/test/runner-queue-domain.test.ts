@@ -488,9 +488,15 @@ async function fresh(name: string): Promise<ReturnType<typeof fakes>> {
     stub,
     async (instance: RunnerQueueDomain, state: DurableObjectState) => {
       await state.storage.deleteAll();
-      // A socket a test left open would be handed the next test's jobs.
+      // A socket a test left open would be handed the next test's jobs. Marked gone as githost's own closes are
+      // (link-ops.ts shut): one nobody holds is heard to close seconds later, and a later test's computer would
+      // have left then, with the job it took back in line.
       for (const ws of state.getWebSockets())
         try {
+          ws.serializeAttachment({
+            ...Object(ws.deserializeAttachment()),
+            gone: true,
+          });
           ws.close(1000, "test over");
         } catch {
           // Closing already.
@@ -1667,6 +1673,7 @@ describe("the outbox", () => {
             ran: null,
             remoteControlLink: null,
             asking: null,
+            setup: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1821,6 +1828,44 @@ describe("a question open in a session (githost#760)", () => {
       ["running", open],
       ["asleep", open],
       ["running", null],
+    ]);
+  });
+});
+
+describe("how the setup its repository asks for went", () => {
+  it("tells how its machine's setup went each time a report changes it, and not again", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, setup?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, setup }],
+        folders: [],
+      });
+    const failed = { failed: "postCreateCommand failed" };
+    await report("running");
+    await report("running", failed);
+    await report("running", failed);
+    await report("asleep", failed);
+    await report("running");
+    await report("running");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.setup])).toEqual([
+      ["running", undefined],
+      ["running", failed],
+      ["asleep", failed],
+      ["running", undefined],
     ]);
   });
 });
@@ -1991,6 +2036,22 @@ describe("a turn its computer stopped under", () => {
     await drain();
   };
   const HOW = "its machine stopped in the middle of its turn";
+
+  it("a wake that waits says that somebody pressed for it, once somebody has (githost#844)", async () => {
+    await buildWorld();
+    const press = {
+      agentId: A.agent,
+      ownerId: A.person,
+      spec: { kind: "wake", agent, session: "s-1", pressed: true },
+    };
+    // The one githost asked for is still in line: it's the same wake.
+    expect(await ok(RN1, "POST", "/jobs", session("wake"), press)).toEqual({
+      jobId: "j-1",
+    });
+    const job = await handed();
+    expect(job).toMatchObject({ id: "j-1", kind: "wake", pressed: true });
+    await ackOk(job);
+  });
 
   it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
     const f = await buildWorld();
