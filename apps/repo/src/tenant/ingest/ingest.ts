@@ -177,6 +177,8 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** With `resting`: whether something it started still runs, as Listing.Run's `going`; absent where it isn't known. */
+  readonly going?: boolean | undefined;
   /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */

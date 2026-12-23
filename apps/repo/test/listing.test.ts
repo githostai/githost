@@ -2586,6 +2586,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "running" | "asleep",
       resting: number | null,
+      going?: boolean,
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2595,6 +2596,7 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      ...(going === undefined ? {} : { going }),
       cause: null,
       last: null,
       asks: null,
@@ -2642,15 +2644,23 @@ describe("the owner's listing row", () => {
       run: { state: "running", resting: 25 },
       changedAt: 20,
     });
+    // Whether something it started still runs isn't known until its Account says so (githost#981).
+    expect((await row())?.run).not.toHaveProperty("going");
+    await deliver(AGENT, [run(4, "running", 25, true)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, going: true });
+    await deliver(AGENT, [run(5, "running", 25, false)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, going: false });
     // The next turn starts: in one again.
-    await deliver(AGENT, [run(4, "running", null)]);
+    await deliver(AGENT, [run(6, "running", null, true)]);
     expect((await row())?.run.resting).toBeNull();
+    expect((await row())?.run).not.toHaveProperty("going");
     // Said of any other state, it's none.
-    await deliver(AGENT, [run(5, "asleep", 45)]);
+    await deliver(AGENT, [run(7, "asleep", 45, true)]);
     expect((await row())?.run).toMatchObject({
       state: "asleep",
       resting: null,
     });
+    expect((await row())?.run).not.toHaveProperty("going");
   });
 
   it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {

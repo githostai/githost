@@ -503,6 +503,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.since) &&
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         isIntOrNull(v.resting) &&
+        (v.going === undefined || typeof v.going === "boolean") &&
         (v.cause === null || isStr(v.cause)) &&
         (v.last === null || (isStr(v.last) && v.last !== "")) &&
         isIntOrNull(v.asks) &&
@@ -528,6 +529,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting,
+            ...(v.going === undefined ? {} : { going: v.going }),
             // A cause this table doesn't have yet is read as none.
             cause: causeOfWire(v.cause),
             last: v.last,
@@ -1105,6 +1107,7 @@ function applyEvent(
         since: e.since,
         session: e.session,
         resting: e.state === "running" ? e.resting : null,
+        going: e.going,
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
       };

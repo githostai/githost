@@ -344,6 +344,8 @@ function noteTurn(
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);
+    else if (written === "again" && turn.state === "idle")
+      SessionOps.goingMoved(context, ref);
     if (turn.answered) {
       SessionOps.turnRan(context, ref, turn.at);
       TimerOps.answered(context);

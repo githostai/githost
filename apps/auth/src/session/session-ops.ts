@@ -1128,6 +1128,7 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      ...goingOf(compact, resting, live),
       cause: compact.cause,
       last: compact.last,
       ...(held !== null
@@ -1164,6 +1165,20 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** While it's told as between turns: whether something it started still runs. Nothing where its plugin hasn't said. */
+function goingOf(
+  compact: Session.Run,
+  resting: number | null,
+  live: Session.Val | undefined,
+): { readonly going?: boolean } {
+  const doing = live?.doing ?? null;
+  return compact.state === "running" &&
+    resting !== null &&
+    doing?.activity === "idle"
+    ? { going: doing.waits === "started" }
+    : {};
 }
 
 /** What the session that just ended said at its last turn's end, with none live. */
@@ -1451,6 +1466,15 @@ function activityMoved(
   if (row.restingSince !== null)
     SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
+}
+
+/**
+ * A session between turns said again what it still has going: its home, told already that it's between turns,
+ * hears that too.
+ */
+function goingMoved(context: Account.Context, ref: Session.Ref): void {
+  const row = SessionSql.selectState(context.sql, ref.accountId);
+  if (row !== undefined && row.restingSince !== null) recordNow(context);
 }
 
 /**
@@ -11277,6 +11301,7 @@ export {
   tellListing,
   wakeCheck,
   activityMoved,
+  goingMoved,
   tellResting,
   covered,
   wakeSession,

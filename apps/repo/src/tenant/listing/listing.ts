@@ -34,6 +34,11 @@ interface ListingRun {
    */
   readonly resting: number | null;
   /**
+   * While it's `resting`: whether something it started still runs, such as a test run or a helper, so it goes on by
+   * itself. Absent where that isn't known, which isn't a no (githost#981), and while it isn't resting.
+   */
+  readonly going?: boolean | undefined;
+  /**
    * Why it isn't working, as a key of lib's causes table: with no live session, why its newest ended;
    * asleep, why its last wake was refused. Null otherwise, and where nobody named a cause.
    */

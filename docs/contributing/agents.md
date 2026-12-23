@@ -197,6 +197,10 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
 
+**An agent between turns may still have something going,** such as a test run it started. Its row says so in `run.going`: true or
+false once its account has told it, with `resting`, and absent where nobody has said. Read an absent one as "not known", never
+as a no.
+
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
 **Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
