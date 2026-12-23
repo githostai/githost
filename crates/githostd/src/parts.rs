@@ -379,12 +379,13 @@ impl<'a> Plan<'a> {
             }
             let small = match self.files.get(id) {
                 Some(data) => data.len() < crate::lfs::MAX_POINTER,
-                None => self
-                    .repo
-                    .find_header(*id)
-                    .map_err(|x| format!("object {id}: {x}"))?
-                    .size()
-                    < crate::lfs::MAX_POINTER as u64,
+                None => {
+                    self.repo
+                        .find_header(*id)
+                        .map_err(|x| format!("object {id}: {x}"))?
+                        .size()
+                        < crate::lfs::MAX_POINTER as u64
+                }
             };
             if small
                 && let Some(p) = crate::lfs::pointer(&self.read(id)?.1)
@@ -392,7 +393,9 @@ impl<'a> Plan<'a> {
             {
                 out.push((
                     p,
-                    gix::path::from_bstr(path.as_bstr()).map_err(e)?.into_owned(),
+                    gix::path::from_bstr(path.as_bstr())
+                        .map_err(e)?
+                        .into_owned(),
                 ));
             }
         }

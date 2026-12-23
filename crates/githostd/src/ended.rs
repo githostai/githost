@@ -1113,7 +1113,29 @@ fn keep_inner(
     {
         return Err(why.clone());
     }
+    // The contents of the files the commits have only pointers to, before the commits: once those are on githost,
+    // nothing would say that these aren't, and the disk may go. A push that skipped git-lfs left them out too.
+    let mut large = match &whole {
+        Some(whole) => whole.plan.large_files()?,
+        None => Vec::new(),
+    };
+    let (mut never, mut unsent) = (false, None);
+    if refused.is_none() && untold.is_none() {
+        for (p, path) in large_at(&repo, tips.iter().map(|(_, t)| *t)) {
+            if !large.iter().any(|(l, _)| l.oid == p.oid) {
+                large.push((p, path));
+            }
+        }
+        match send_large(&repo, repo_dir, &large, ctx, &url, http, k) {
+            Ok(all) => never = !all,
+            Err(why) => unsent = Some(why),
+        }
+    }
     let Some(whole) = whole else {
+        if let Some(why) = unsent {
+            k.because = because(&why);
+            return Err(format!("{why}. What's there is in {} on the disk", k.repo));
+        }
         k.result = "nothing";
         k.notes.push(if refused.is_some() || untold.is_some() {
             "nothing was changed since it was last fetched".into()
@@ -1122,6 +1144,7 @@ fn keep_inner(
         });
         return Ok(());
     };
+    let refused = refused.or(unsent);
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
     // another clone of the same repository: each gets one of its own, named for its folder.
@@ -1160,80 +1183,6 @@ fn keep_inner(
         taken.insert(format!("{url} {branch}"));
         branch
     };
-    // The contents of the files the commits have only pointers to, before the commits: once those are on githost,
-    // nothing would say that these aren't, and the disk may go.
-    let files: Vec<(crate::lfs::Pointer, PathBuf, Option<PathBuf>)> = whole
-        .plan
-        .large_files()?
-        .into_iter()
-        .map(|(p, path)| {
-            let copy = repo.common_dir().join(p.copy());
-            let at = [copy, repo_dir.join(&path)]
-                .into_iter()
-                .find(|at| crate::lfs_send::is_at(&p, at));
-            (p, path, at)
-        })
-        .collect();
-    left.large = files
-        .iter()
-        .filter_map(|(_, _, at)| within(workdir, at.as_deref()?))
-        .collect();
-    let mut never = false;
-    if refused.is_none() && !files.is_empty() {
-        let sending: Vec<crate::lfs_send::File> = files
-            .iter()
-            .map(|(p, _, at)| crate::lfs_send::File {
-                is: p.clone(),
-                at: at.clone(),
-            })
-            .collect();
-        let refname = format!("refs/heads/{}", ctx.branch);
-        let not = crate::lfs_send::send(http, &url, ctx, &refname, &sending, ctx.until);
-        use crate::lfs_send::Not;
-        let said = |is: &dyn Fn(&Not) -> bool| -> Vec<String> {
-            files
-                .iter()
-                .filter(|(p, _, _)| not.get(&p.oid).is_some_and(is))
-                .map(|(_, path, _)| path.display().to_string())
-                .collect()
-        };
-        let gone = said(&|n| *n == Not::Anywhere);
-        if !gone.is_empty() {
-            k.notes.push(format!(
-                "{} file(s) kept in Git LFS are neither on githost nor in this clone, so only their pointers are saved: {}",
-                gone.len(),
-                named(&gone)
-            ));
-        }
-        let ever = said(&|n| matches!(n, Not::Ever(_)));
-        if !ever.is_empty() {
-            never = true;
-            let why = not.values().find_map(|n| match n {
-                Not::Ever(why) => Some(why.as_str()),
-                _ => None,
-            });
-            k.notes.push(format!(
-                "{} {LEFT_OUT}, kept in Git LFS, which githost doesn't take ({}): {}",
-                ever.len(),
-                why.unwrap_or_default(),
-                named(&ever)
-            ));
-            k.left_out.extend(ever);
-        }
-        let yet = said(&|n| matches!(n, Not::Yet(_)));
-        if !yet.is_empty() {
-            let why = not.values().find_map(|n| match n {
-                Not::Yet(why) => Some(why.as_str()),
-                _ => None,
-            });
-            refused = Some(format!(
-                "{} file(s) kept in Git LFS couldn't be sent to githost ({}): {}",
-                yet.len(),
-                why.unwrap_or_default(),
-                named(&yet)
-            ));
-        }
-    }
     // A file no push can take, in a commit: the commit goes without it, so that all the rest does.
     let big = if refused.is_none() {
         whole.plan.too_large(ctx.limits.sizes)?
@@ -1316,6 +1265,14 @@ fn keep_inner(
             k.repo
         ));
         let (target, last) = whole.last(None, 0)?;
+        left.large = large
+            .iter()
+            // One that's only at its path in the clone is among the changed files already.
+            .filter_map(|(p, _)| {
+                let copy = repo.common_dir().join(p.copy());
+                within(workdir, &copy).filter(|_| crate::lfs_send::is_at(p, &copy))
+            })
+            .collect();
         let wrote = write_bundle(
             workdir,
             &name,
@@ -1372,6 +1329,135 @@ fn keep_inner(
     Ok(())
 }
 
+/// Where the file `p` names may be on this disk: git-lfs's own copy, or at `path` in the clone. By size alone, as it
+/// may be large: whoever reads one looks whether it's the file.
+fn places(
+    repo: &gix::Repository,
+    repo_dir: &Path,
+    p: &crate::lfs::Pointer,
+    path: &Path,
+) -> Vec<PathBuf> {
+    [repo.common_dir().join(p.copy()), repo_dir.join(path)]
+        .into_iter()
+        .filter(|at| std::fs::symlink_metadata(at).is_ok_and(|m| m.is_file() && m.len() == p.bytes))
+        .collect()
+}
+
+/// Of the files kept in Git LFS that `tips` have pointers to, those git-lfs has its own copy of here. An agent's commits
+/// may be on githost without them: `git push --no-verify` sends no file. Older versions, which only commits before the
+/// tips have, aren't looked for.
+fn large_at(
+    repo: &gix::Repository,
+    tips: impl Iterator<Item = ObjectId>,
+) -> Vec<(crate::lfs::Pointer, PathBuf)> {
+    // Most clones have none, and then nothing more is read.
+    if !std::fs::read_dir(repo.common_dir().join("lfs/objects"))
+        .is_ok_and(|mut d| d.next().is_some())
+    {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut stack: Vec<(PathBuf, ObjectId)> = tips
+        .filter_map(|t| Some((PathBuf::new(), tree_of(repo, &t)?)))
+        .collect();
+    while let Some((at, t)) = stack.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        let Ok(o) = repo.find_object(t) else { continue };
+        for en in gix::objs::TreeRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1).flatten() {
+            let Ok(name) = gix::path::from_bstr(en.filename) else {
+                continue;
+            };
+            let (path, id) = (at.join(name), en.oid.to_owned());
+            if en.mode.is_tree() {
+                stack.push((path, id));
+            } else if en.mode.is_blob()
+                && seen.insert(id)
+                && repo
+                    .find_header(id)
+                    .is_ok_and(|h| h.size() < crate::lfs::MAX_POINTER as u64)
+                && let Ok(held) = repo.find_object(id)
+                && let Some(p) = crate::lfs::pointer(&held.data)
+                && std::fs::symlink_metadata(repo.common_dir().join(p.copy())).is_ok()
+            {
+                out.push((p, path));
+            }
+        }
+    }
+    out
+}
+
+/// The contents of `files`, sent to githost where it hasn't got them. → whether it has them all now, but for what
+/// nobody can mend: those neither has, and those githost never takes, which are said in `k`. Why not, where another try
+/// may do it.
+fn send_large(
+    repo: &gix::Repository,
+    repo_dir: &Path,
+    files: &[(crate::lfs::Pointer, PathBuf)],
+    ctx: &Ctx,
+    url: &str,
+    http: &ureq::Agent,
+    k: &mut Kept,
+) -> Res<bool> {
+    use crate::lfs_send::{File, Not, send};
+    if files.is_empty() {
+        return Ok(true);
+    }
+    let sending: Vec<File> = files
+        .iter()
+        .map(|(p, path)| File {
+            is: p.clone(),
+            at: places(repo, repo_dir, p, path),
+        })
+        .collect();
+    let refname = format!("refs/heads/{}", ctx.branch);
+    let not = send(http, url, ctx, &refname, &sending, ctx.until);
+    let (mut gone, mut ever, mut yet) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut why_ever, mut why_yet) = (String::new(), String::new());
+    for (p, path) in files {
+        let name = path.display().to_string();
+        match not.get(&p.oid) {
+            None => {}
+            Some(Not::Anywhere) => gone.push(name),
+            Some(Not::Ever(why)) => {
+                why_ever.clone_from(why);
+                ever.push(name);
+            }
+            Some(Not::Yet(why)) => {
+                why_yet.clone_from(why);
+                yet.push(name);
+            }
+        }
+    }
+    if !gone.is_empty() {
+        k.notes.push(format!(
+            "{} file(s) kept in Git LFS are neither on githost nor in this clone, so only their pointers are saved: {}",
+            gone.len(),
+            named(&gone)
+        ));
+    }
+    let all = ever.is_empty();
+    if !all {
+        k.notes.push(format!(
+            "{} {LEFT_OUT}, kept in Git LFS, which githost doesn't take ({why_ever}): {}",
+            ever.len(),
+            named(&ever)
+        ));
+        k.left_out.extend(ever);
+    }
+    if yet.is_empty() {
+        Ok(all)
+    } else {
+        Err(format!(
+            "{} file(s) kept in Git LFS couldn't be sent to githost ({why_yet}): {}",
+            yet.len(),
+            named(&yet)
+        ))
+    }
+}
+
 /// `at`, by where it is in the agent's folder, as [`name_of`] writes it.
 fn within(workdir: &Path, at: &Path) -> Option<String> {
     let at = at.real().ok()?;
@@ -1392,7 +1478,7 @@ fn to_lfs(
         .filter_map(|name| {
             let at = repo_dir.join(path_of(name));
             let is = crate::lfs::Pointer::of(open_itself(&at).ok()?).ok()?;
-            Some((name, crate::lfs_send::File { is, at: Some(at) }))
+            Some((name, crate::lfs_send::File { is, at: vec![at] }))
         })
         .collect();
     let sending: Vec<crate::lfs_send::File> = files.iter().map(|(_, f)| f.clone()).collect();
@@ -1946,7 +2032,10 @@ fn broken(why: impl std::fmt::Display) -> Refused {
 }
 
 /// `ask`, again after each wait githost names, until `until`. The last refusal stands.
-pub(crate) fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Refused>) -> Result<T, Refused> {
+pub(crate) fn patiently<T>(
+    until: Instant,
+    mut ask: impl FnMut() -> Result<T, Refused>,
+) -> Result<T, Refused> {
     loop {
         match ask() {
             Err(Refused {
@@ -2296,9 +2385,9 @@ fn snapshot(
             attributes
                 .at_entry(named.as_ref(), None)
                 .is_ok_and(|at| at.matching_attributes(&mut filter))
-                && filter.iter_selected().any(|m| {
-                    m.assignment.state.as_bstr().is_some_and(|v| v == "lfs")
-                })
+                && filter
+                    .iter_selected()
+                    .any(|m| m.assignment.state.as_bstr().is_some_and(|v| v == "lfs"))
         })
     };
     let mut snap = Snap {

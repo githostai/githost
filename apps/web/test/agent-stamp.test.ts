@@ -1,7 +1,7 @@
 // lib/account/agent-stamp.ts: what an open agent's page asks every few seconds, from its home's one row.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nowOf } from "../src/lib/account/agent-stamp.ts";
+import { behind, nowOf } from "../src/lib/account/agent-stamp.ts";
 
 type Row = Parameters<typeof nowOf>[0];
 const row = (over: Partial<Row>): Row => ({
@@ -84,4 +84,19 @@ void test("a turn of its session starting or ending is one, though its home hasn
   assert.equal(turn("idle", 150).at, 150);
   assert.equal(turn("working", 130).stamp, working.stamp);
   assert.equal(nowOf(row({}), undefined).at, 100);
+});
+
+void test("a page read while its question was being answered is behind, though nothing newer has a time", () => {
+  const asks = nowOf(row({}), {
+    state: "running",
+    asking: { since: 150 },
+    usage: null,
+  });
+  const done = nowOf(row({}), { state: "running", asking: null, usage: null });
+  assert.equal(asks.asking, 150);
+  assert.ok(behind(done, { since: 200, asking: 150 }));
+  assert.ok(!behind(done, { since: 200, asking: null }));
+  assert.ok(!behind(asks, { since: 200, asking: 150 }));
+  assert.ok(behind(asks, { since: 200, asking: null }));
+  assert.ok(behind(done, { since: 90, asking: null }));
 });

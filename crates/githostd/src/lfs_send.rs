@@ -11,8 +11,9 @@ use crate::lfs::{Pointer, is_file_of};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const TYPE: &str = "application/vnd.git-lfs+json";
@@ -23,11 +24,13 @@ const AT_ONCE: usize = 8;
 /// What one file is given however little time is left, so that every try gets further.
 const LEAST: Duration = Duration::from_secs(20);
 
-/// A file to be sent: what it is, and where it's read from. Nowhere: this disk hasn't got it.
+const LATE: &str = "there wasn't time to send it";
+
+/// A file to be sent: what it is, and where it may be on this disk.
 #[derive(Debug, Clone)]
 pub struct File {
     pub is: Pointer,
-    pub at: Option<PathBuf>,
+    pub at: Vec<PathBuf>,
 }
 
 /// What became of one that isn't on githost now.
@@ -58,17 +61,16 @@ pub(crate) fn send(
         refname,
         until,
     };
-    let (here, gone): (Vec<&File>, Vec<&File>) = files.iter().partition(|f| f.at.is_some());
+    let (here, gone): (Vec<&File>, Vec<&File>) = files.iter().partition(|f| !f.at.is_empty());
     let mut not = BTreeMap::new();
-    let mut first = true;
+    let sent = AtomicBool::new(false);
     for some in here.chunks(BATCH) {
-        if !first && Instant::now() > until {
-            let late = Not::Yet("there wasn't time to send it".into());
+        if sent.load(Ordering::Relaxed) && Instant::now() > until {
+            let late = Not::Yet(LATE.into());
             not.extend(some.iter().map(|f| (f.is.oid.clone(), late.clone())));
             continue;
         }
-        first = false;
-        to.some(some, &mut not);
+        to.some(some, &sent, &mut not);
     }
     // Asked apart: githost makes room for each it doesn't have, and may have none to make.
     for some in gone.chunks(BATCH) {
@@ -103,8 +105,8 @@ enum Told {
 }
 
 impl To<'_> {
-    /// One batch of files that are on this disk.
-    fn some(&self, files: &[&File], not: &mut BTreeMap<String, Not>) {
+    /// One batch of files that are on this disk. `sent`: whether one has been, as past its time only the first is.
+    fn some(&self, files: &[&File], sent: &AtomicBool, not: &mut BTreeMap<String, Not>) {
         let told = match self.batch(files) {
             Ok(told) => told,
             Err(why) => {
@@ -127,12 +129,20 @@ impl To<'_> {
             for _ in 0..AT_ONCE.min(files.len()) {
                 scope.spawn(|| {
                     while let Some((f, told)) = next() {
+                        let late = Instant::now() > self.until;
                         let why = match told {
                             Told::There => continue,
                             Told::Never(why) => Not::Ever(why),
-                            Told::Wanted(actions) => match self.one(f, &actions) {
-                                Ok(()) => continue,
-                                Err(why) => Not::Yet(why),
+                            Told::Wanted(_) if sent.swap(true, Ordering::Relaxed) && late => {
+                                Not::Yet(LATE.into())
+                            }
+                            // Read whole first: the agent could write over git-lfs's copy.
+                            Told::Wanted(to) => match f.at.iter().find(|at| is_at(&f.is, at)) {
+                                Some(at) => match self.one(&f.is, at, &to) {
+                                    Ok(()) => continue,
+                                    Err(why) => Not::Yet(why),
+                                },
+                                None => Not::Anywhere,
                             },
                         };
                         said.lock()
@@ -178,11 +188,11 @@ impl To<'_> {
     }
 
     /// One file sent, and said to have been.
-    fn one(&self, f: &File, actions: &Value) -> Result<(), String> {
+    fn one(&self, is: &Pointer, at: &Path, actions: &Value) -> Result<(), String> {
         let mut tried = 0;
         loop {
             tried += 1;
-            match patiently(self.until, || self.put(f, &actions["upload"])) {
+            match patiently(self.until, || self.put(is, at, &actions["upload"])) {
                 Ok(()) => break,
                 // A connection that broke, once more.
                 Err(r) if tried < 2 && r.status.is_none_or(|s| s >= 500) => {}
@@ -190,19 +200,18 @@ impl To<'_> {
             }
         }
         match actions["verify"]["href"].as_str() {
-            Some(at) => self.post(at, &named(&f.is)).map(|_| ()),
+            Some(href) => self.post(href, &named(is)).map(|_| ()),
             None => Ok(()),
         }
     }
 
-    fn put(&self, f: &File, to: &Value) -> Result<(), Refused> {
+    fn put(&self, is: &Pointer, at: &Path, to: &Value) -> Result<(), Refused> {
         let said = |why: String| Refused::said(why);
-        let at = f.at.as_deref().ok_or_else(|| said("not here".into()))?;
         let href = to["href"]
             .as_str()
             .ok_or_else(|| said("githost named no address for it".into()))?;
         let file = open_itself(at).map_err(|e| said(e.to_string()))?;
-        if file.metadata().map_or(0, |m| m.len()) != f.is.bytes {
+        if file.metadata().map_or(0, |m| m.len()) != is.bytes {
             return Err(said("it changed as it was sent".into()));
         }
         let mut put = self
@@ -271,7 +280,10 @@ fn named(p: &Pointer) -> Value {
 }
 
 /// Whether the file at `at` is the one `p` names. Its size first: it may be large.
-pub(crate) fn is_at(p: &Pointer, at: &std::path::Path) -> bool {
-    open_itself(at)
-        .is_ok_and(|f| f.metadata().is_ok_and(|m| m.is_file() && m.len() == p.bytes) && is_file_of(p, f))
+pub(crate) fn is_at(p: &Pointer, at: &Path) -> bool {
+    open_itself(at).is_ok_and(|f| {
+        f.metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == p.bytes)
+            && is_file_of(p, f)
+    })
 }

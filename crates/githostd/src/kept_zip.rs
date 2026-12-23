@@ -516,7 +516,11 @@ mod tests {
         put(&wd.join(".githost-kept/t-harbor.bundle"), "the bundle");
         put(
             &wd.join(".githost-kept/t-harbor.json"),
-            r#"{"changed":["src/dock.rs"],"ignored":[".env"]}"#,
+            r#"{"changed":["src/dock.rs"],"ignored":[".env"],"large":["harbor/.git/lfs/objects/ab/cd/abcd12"]}"#,
+        );
+        put(
+            &wd.join("harbor/.git/lfs/objects/ab/cd/abcd12"),
+            "a picture",
         );
         put(&wd.join("notes/plan.md"), "the plan");
         put(&wd.join(".xdg/token"), "githost-runner's own");
@@ -538,7 +542,7 @@ mod tests {
                 .map(|l| (l.name.as_str(), l.repo.as_deref(), l.files))
                 .collect::<Vec<_>>(),
             [
-                ("left-1.zip", Some("harbor"), 1),
+                ("left-1.zip", Some("harbor"), 2),
                 ("left-files.zip", None, 1)
             ]
         );
@@ -548,8 +552,14 @@ mod tests {
         let harbor = read(&objects["left-1.zip"]);
         assert_eq!(
             harbor.keys().collect::<Vec<_>>(),
-            [NOTE, "commits.bundle", "files/src/dock.rs"]
+            [
+                NOTE,
+                "commits.bundle",
+                "files/src/dock.rs",
+                "lfs/objects/ab/cd/abcd12"
+            ]
         );
+        assert_eq!(harbor["lfs/objects/ab/cd/abcd12"], "a picture");
         assert_eq!(harbor["files/src/dock.rs"], "dock");
         for said in [
             "acme/harbor",
@@ -557,6 +567,7 @@ mod tests {
             ".env",
             "git fetch /path/to/commits.bundle refs/heads/ended/ada/scout/t",
             "git switch -c from-scout",
+            "git lfs checkout",
         ] {
             assert!(harbor[NOTE].contains(said), "{said}: {}", harbor[NOTE]);
         }
