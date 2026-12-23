@@ -5673,6 +5673,8 @@ interface FakeReach {
   readonly sees?: readonly number[] | undefined;
   /** acceptance/pin is public: anyone reads it. */
   readonly open?: boolean | undefined;
+  /** scout's object still runs the version before this one, which doesn't send all of it. */
+  readonly older?: boolean | undefined;
   /** The branches a direct grant keeps an account's writes to; one not named has no limit. */
   readonly refs?: Readonly<Record<number, readonly string[]>> | undefined;
 }
@@ -5709,7 +5711,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       halted: false,
       held: null,
       limitedUntil: null,
-      unheardAt: null,
+      ...(reach.older === true ? {} : { unheardAt: null }),
       exhausted: reach.exhausted,
       manage: viewer === 101,
       sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,
