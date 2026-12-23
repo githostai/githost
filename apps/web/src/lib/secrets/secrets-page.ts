@@ -504,7 +504,11 @@ async function save(
     // A held-back secret's new host, or no longer holding it back, takes the value again.
     // And a Claude key Anthropic refuses is the value's to put right.
     if (e.type === "value-needed" || e.type === "key-refused") {
-      problems.value = sentence(e.message);
+      problems.value =
+        sentence(e.message) +
+        (e.type === "key-refused"
+          ? " Nothing was saved. Paste the key again, whole, or make a new one."
+          : "");
       return again(e.status);
     }
     if (e.type === "own-address") {
