@@ -3,12 +3,14 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/github-import/0001-tables.sql";
 import migration0002 from "../../migrations/github-import/0002-pulls.sql";
+import migration0003 from "../../migrations/github-import/0003-releases.sql";
 import type * as GithubImport from "./github-import.ts";
 import type { List } from "./github-read.ts";
 
 const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 1, name: "tables", sql: migration0001 },
   { aspect: "github-import", version: 2, name: "pulls", sql: migration0002 },
+  { aspect: "github-import", version: 3, name: "releases", sql: migration0003 },
 ];
 
 type Row = {
@@ -28,6 +30,7 @@ type Row = {
   readonly came: string;
   readonly missed: string;
   readonly pulls: number;
+  readonly releases: number;
   readonly reviewed: number;
   readonly elsewhere: string;
 };
@@ -36,7 +39,7 @@ function select(sql: SqlStorage): Row | undefined {
   return sql
     .exec<Row>(
       "SELECT run, repository, act, owner_id AS ownerId, token, state, list, next, wait_until AS waitUntil, failed, " +
-        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, reviewed, elsewhere FROM github_import WHERE id = 1",
+        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere FROM github_import WHERE id = 1",
     )
     .toArray()[0];
 }
@@ -71,6 +74,13 @@ function again(sql: SqlStorage, first: List): void {
   );
 }
 
+/** On to releases alone, in a copy made before they came: the rest is here, and stays counted as it was. */
+function onToReleases(sql: SqlStorage): void {
+  sql.exec(
+    "UPDATE github_import SET list = 'releases', next = NULL WHERE id = 1",
+  );
+}
+
 /** Where run `run` is after a page: `from` is the page it read, so one that another step passed changes nothing. */
 function advance(
   sql: SqlStorage,
@@ -78,19 +88,27 @@ function advance(
   from: Pick<Row, "list" | "next">,
   to: Pick<
     Row,
-    "list" | "next" | "came" | "missed" | "pulls" | "reviewed" | "elsewhere"
+    | "list"
+    | "next"
+    | "came"
+    | "missed"
+    | "pulls"
+    | "releases"
+    | "reviewed"
+    | "elsewhere"
   >,
 ): boolean {
   return (
     sql
       .exec(
-        "UPDATE github_import SET list = ?, next = ?, came = ?, missed = ?, pulls = ?, reviewed = ?, elsewhere = ?, wait_until = NULL, failed = 0 " +
+        "UPDATE github_import SET list = ?, next = ?, came = ?, missed = ?, pulls = ?, releases = ?, reviewed = ?, elsewhere = ?, wait_until = NULL, failed = 0 " +
           "WHERE id = 1 AND run = ? AND state = 'running' AND list = ? AND next IS ? RETURNING id",
         to.list,
         to.next,
         to.came,
         to.missed,
         to.pulls,
+        to.releases,
         to.reviewed,
         to.elsewhere,
         run,
@@ -146,6 +164,7 @@ export {
   again,
   end,
   githubImportMigrations as migrations,
+  onToReleases,
   putRun,
   select,
   wait,
