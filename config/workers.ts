@@ -309,6 +309,8 @@ export const QUEUES: Readonly<
   "githost-hook-deliveries": { consumer: "repo", producers: ["repo"] },
   "githost-mod-runs": { consumer: "repo", producers: ["repo"] },
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
+  // What's stuck in a container's object: the engine has no database to say it in.
+  "githost-stuck": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
   // What repo tells Account (repo never calls auth).
@@ -316,7 +318,7 @@ export const QUEUES: Readonly<
   "githost-session-moved": { consumer: "auth", producers: ["repo"] },
   "githost-member-left": { consumer: "auth", producers: ["repo"] },
   "githost-usage-notice": { consumer: "auth", producers: ["repo"] },
-  "githost-mod-start": { consumer: "auth", producers: ["repo"] },
+  "githost-mod-start": { consumer: "auth", producers: ["auth", "repo"] },
   "githost-credential-leaked": { consumer: "auth", producers: ["repo"] },
 };
 

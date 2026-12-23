@@ -11,6 +11,8 @@ interface Props {
   keyId: string;
   publicKey: string;
   label: string;
+  /** How many lines the box shows: a certificate needs more than a key. */
+  rows: number;
   /** Required for a new secret; an update may leave it empty to keep the value. */
   required: boolean;
   /** Ids of the hint and of the reason it was refused, for aria-describedby. */
@@ -23,6 +25,7 @@ export default function SealedValue({
   keyId,
   publicKey,
   label,
+  rows,
   required,
   describedBy,
   invalid,
@@ -71,7 +74,7 @@ export default function SealedValue({
         id="secret-value"
         ref={field}
         className="mono"
-        rows={4}
+        rows={rows}
         required={required && ready}
         autoComplete="off"
         spellCheck={false}

@@ -4,7 +4,9 @@
 // Account, and no agent of its is made. The organization's owners are its fake Tenant's (worker.ts).
 import { reads } from "@githost/directory/d1";
 import { deletedOrgByLogin } from "@githost/directory/read";
+import { endDay } from "@githost/lib/end-day";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
+import * as QueueSql from "@githost/lib/queue-sql";
 import {
   env,
   runDurableObjectAlarm,
@@ -25,7 +27,11 @@ import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as DeletionOps from "../../src/deletion/deletion-ops.ts";
 import * as DeletionSql from "../../src/deletion/deletion-sql.ts";
+import * as NoticeOps from "../../src/notice/notice-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
+import * as TranscriptOps from "../../src/transcript/transcript-ops.ts";
+import * as TranscriptSql from "../../src/transcript/transcript-sql.ts";
+import * as Transcript from "../../src/transcript/transcript.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const stubOfId = (id: number) =>
@@ -303,6 +309,106 @@ describe("deleting an organization", () => {
     ).toBeUndefined();
   });
 
+  it("reminds its owners a week before nobody can restore it, once, unless it was restored", async () => {
+    const owner = await signedIn("person");
+    const deleted = await call(org, owner, "PUT", "/deletion");
+    const at = Number(
+      Reflect.get(Object(Reflect.get(Object(deleted.body), "deletion")), "at"),
+    );
+    const inOrg = <T>(
+      run: (context: Account.Context) => T | Promise<T>,
+    ): Promise<T> =>
+      runInDurableObject(stubOfId(org), async (instance) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
+        if (context === undefined) throw new Error("not constructed");
+        return await run(context);
+      });
+    const said = (): Promise<{ title: string; url: string }[]> =>
+      inOrg((c) =>
+        c.sql
+          .exec<{ title: string; url: string }>(
+            "SELECT title, url FROM Notice WHERE noticeKey LIKE 'org-ends:%'",
+          )
+          .toArray(),
+      );
+    // Queued for a week before the end.
+    expect(
+      await inOrg((c) =>
+        c.sql
+          .exec(
+            "SELECT scheduled FROM actor_queue WHERE type = 'deletion/remind'",
+          )
+          .toArray(),
+      ),
+    ).toEqual([{ scheduled: at + RESTORE_WINDOW_MS - 7 * 24 * 3600_000 }]);
+    const soon = at + RESTORE_WINDOW_MS - 7 * 24 * 3600_000;
+    expectWithin(
+      "deletion/remind",
+      await inOrg((c) =>
+        spentBy(c, (context) => {
+          DeletionOps.remind(context, at, soon);
+        }),
+      ),
+    );
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon + 1);
+    });
+    const day = endDay(at + RESTORE_WINDOW_MS, true);
+    expect(await said()).toEqual([
+      {
+        title: `octo-org is gone for good after ${day}. ${text(deleted.body, "deletion", "byLogin")} deleted it. Until then you can restore octo-org from its page.`,
+        url: "/octo-org",
+      },
+    ]);
+    // Each owner hears it, and whoever deleted it hears that they did.
+    await setMembers("org", ["person", "stranger"], []);
+    const heard = async (as: "person" | "stranger"): Promise<string> => {
+      const sent = await sentTo(env.InboxDomain, "i" + String(ACCOUNTS[as]));
+      return JSON.stringify(sent.map((x) => x.body));
+    };
+    await inOrg((c) => NoticeOps.deliverPage(c, "org-ends:" + String(at), 0));
+    expect(await heard("person")).toContain("You deleted it. Until then");
+    expect(await heard("stranger")).toContain(
+      text(deleted.body, "deletion", "byLogin") + " deleted it. Until then",
+    );
+    // Another deletion's, one that's late, and one for an organization that's back say nothing.
+    await inOrg((c) => {
+      c.sql.exec("DELETE FROM Notice");
+      DeletionOps.remind(c, at - 1, soon);
+      DeletionOps.remind(c, at, at + RESTORE_WINDOW_MS);
+    });
+    expect((await call(org, owner, "DELETE", "/deletion")).status).toBe(200);
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon);
+    });
+    expect(await said()).toEqual([]);
+    // Deleted again, it has one of its own, for the later end; the first one's, due sooner, says nothing.
+    const again = await call(org, owner, "PUT", "/deletion");
+    const later = Number(
+      Reflect.get(Object(Reflect.get(Object(again.body), "deletion")), "at"),
+    );
+    expect(later).toBeGreaterThan(at);
+    await inOrg((c) => {
+      DeletionOps.remind(c, at, soon);
+      DeletionOps.remind(c, later, later + RESTORE_WINDOW_MS - 1);
+    });
+    expect((await said()).map((n) => n.title)).toEqual([
+      expect.stringContaining(endDay(later + RESTORE_WINDOW_MS, true)),
+    ]);
+    expect(
+      await inOrg((c) =>
+        c.sql
+          .exec<{ k: string }>("SELECT noticeKey AS k FROM Notice")
+          .toArray(),
+      ),
+    ).toEqual([{ k: "org-ends:" + String(later) }]);
+  });
+
   it("makes no agent of it, even one githost itself asks for", async () => {
     const owner = await signedIn("person");
     expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
@@ -399,6 +505,143 @@ describe("its agents", () => {
         .exec("SELECT 1 FROM actor_queue WHERE type = 'session/stop'")
         .toArray().length,
     }));
+
+  it("go for good once nobody can restore the organization, a step each time they're asked, and say nothing to anyone (githost/githost#862)", async () => {
+    const owner = await signedIn("person");
+    const { id } = await agent(owner, "gone");
+    const retired = await agent(owner, "retired");
+    expect((await call(retired.id, owner, "POST", "/retire", {})).status).toBe(
+      202,
+    );
+    await working(id);
+    // Its conversation, in R2.
+    await env.transcripts.put("transcripts/gone", "{}");
+    await runInDurableObject(stubOfId(id), (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      state.storage.transactionSync(() => {
+        TranscriptOps.begin(context, "s1", 30);
+        state.storage.sql.exec(
+          "INSERT INTO TranscriptPart (accountId, session, start, length, objectKey) VALUES (?, 's1', 0, 2, 'transcripts/gone')",
+          id,
+        );
+      });
+    });
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    await drain(org);
+    await drain(id);
+    const over = { at: 1_000, until: 2_000 };
+    const tenantSays = (deletion: unknown, status = 200): Promise<void> =>
+      runInDurableObject(
+        env.TenantDomain.getByName("t" + String(org)),
+        async (_i, state) => {
+          await state.storage.put(
+            "answers:GET /removal",
+            Array.from({ length: 30 }, () => ({
+              status,
+              body:
+                status === 200
+                  ? { deletion, repos: [] }
+                  : { type: "not-found", message: "Not Found" },
+            })),
+          );
+        },
+      );
+    const go = async (of: number, from: number = org): Promise<unknown> => {
+      const { status, body } = await call(
+        of,
+        await serviceSeal("auth", "org-removed", { for: from }),
+        "PUT",
+        "/org-removed",
+        { at: over.at, machine: "m1" },
+      );
+      return status === 200 ? Reflect.get(Object(body), "answer") : status;
+    };
+    const retiredAt = (): Promise<number | null> =>
+      runInDurableObject(
+        stubOfId(id),
+        (_i, state) =>
+          state.storage.sql
+            .exec<{ at: number | null }>("SELECT retiredAt AS at FROM Account")
+            .one().at,
+      );
+
+    // Not by another organization's word, nor before its own Tenant says that this deletion is over.
+    expect(await go(id, ACCOUNTS.person)).toBe(403);
+    for (const deletion of [
+      null,
+      { at: over.at + 1, until: over.until },
+      { at: over.at, until: Date.now() + 60_000 },
+    ]) {
+      await tenantSays(deletion);
+      expect(await go(id)).toBe(409);
+    }
+    // No Tenant to say so: a 404 of its own would read as the agent's being gone.
+    await tenantSays(null, 404);
+    expect(await go(id)).toBe(409);
+    expect(await retiredAt()).toBeNull();
+
+    await tenantSays(over);
+    const inbox = async (path: string, method: string): Promise<number> =>
+      (await sentTo(env.InboxDomain, "i" + String(id))).filter(
+        (s) => s.path === path && s.method === method,
+      ).length;
+    expect(await go(id)).toBe("going");
+    expect(await retiredAt()).not.toBeNull();
+    expect(await inbox("/", "DELETE")).toBe(1);
+    await drain(id);
+    // Its machine at githost is forgotten, and no session of its is asked to save anything.
+    const machine = await sentTo(env.RunnerQueueDomain, "rm1");
+    expect(machine.map((s) => s.method + " " + s.path)).toEqual([
+      "DELETE /left",
+    ]);
+    // Its conversation waits out the minutes a read of it may take, and the agent with it.
+    expect(await go(id)).toBe("going");
+    expect(await env.transcripts.head("transcripts/gone")).not.toBeNull();
+    await runInDurableObject(stubOfId(id), async (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      const mark = TranscriptSql.selectRetention(state.storage.sql, id);
+      if (mark === undefined) throw new Error("nothing due");
+      await TranscriptOps.retain(
+        context,
+        mark.generation,
+        Date.now() + 2 * Transcript.GONE_GRACE_MS,
+      );
+    });
+    expect(await env.transcripts.head("transcripts/gone")).toBeNull();
+    expect(await go(id)).toBe("gone");
+    const tables = await runInDurableObject(
+      stubOfId(id),
+      (_i, state) =>
+        state.storage.sql
+          .exec("SELECT name FROM sqlite_master WHERE name = 'Account'")
+          .toArray().length,
+    );
+    expect(tables).toBe(0);
+    expect(await go(id)).toBe(404);
+
+    // One retired before goes the same way, once its own hand-back is over: here it waits some minutes more.
+    expect(await go(retired.id)).toBe("going");
+    await drain(retired.id);
+    await runInDurableObject(stubOfId(retired.id), (_i, state) => {
+      expect(QueueSql.pending(state.storage.sql, "tree/step")).toBe(true);
+      state.storage.sql.exec(
+        "DELETE FROM actor_queue WHERE type = 'tree/step'",
+      );
+    });
+    expect(await go(retired.id)).toBe("gone");
+  });
 
   it("that are working stop first when an owner asks: their work pushed, nothing revoked, and the rest left as they were", async () => {
     const owner = await signedIn("person");

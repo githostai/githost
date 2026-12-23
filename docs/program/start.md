@@ -39,8 +39,9 @@ The lead needs somewhere to run, with Claude to run on. The page offers what you
   signed in there.
 - **In your codespaces:** any of your own where you've let agents work, with the Claude signed in there.
 
-If it has nowhere to run yet, the page says what's missing and takes you to set it up. Nothing is made until that's done, and what
-you wrote is there when you come back.
+If you have none of these yet, the page offers each of them, and what you wrote stays while you set one up. You can also press
+**Start** first: everything is made, and your lead begins by itself on the first one you set up. Until then its page shows the
+same ways, and tells you what it's waiting for.
 
 ## The first minutes
 
@@ -55,6 +56,7 @@ nothing is made twice.
 
 The page you land on says how your lead stands, with what it last said and what it has spent of your limit:
 
+- **Everything is made:** your lead has nothing to run on yet, and starts by itself once you've set something up.
 - **Your lead needs your answer:** it can't go on without you. Answer there, or on the issue.
 - **Sent to your lead:** your lead goes on once it has read what you said, and the page follows by itself. A Not yet counts too.
   What you told your lead stays on the page. In a long conversation, your lead's older messages leave the page first, and your issue

@@ -1564,6 +1564,40 @@ describe("what's written down", () => {
     expect((await homesOf(repoId)).length).toBe(waiting);
   });
 
+  it("says it's stuck once a copy has failed for half an hour, whose keys they are, and no more once it's taken", async () => {
+    const { repoId } = await ready();
+    const stub = keysOf(repoId) as DurableObjectStub<KeysDomain>;
+    const home = (to: number) =>
+      runInDurableObject(stub, (_: KeysDomain, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE audit_out SET home = ?", to);
+      });
+    const stuck = async () =>
+      (
+        await env.directory
+          .prepare("SELECT step, means, kind FROM stuck_steps WHERE number = ?")
+          .bind(repoId)
+          .all()
+      ).results;
+    await home(999_999);
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([]);
+    await runInDurableObject(
+      stub,
+      (_: KeysDomain, state: DurableObjectState) => {
+        state.storage.kv.put("alarm-stuck", {
+          since: { "keys/audit": Date.now() - 31 * 60_000 },
+        });
+      },
+    );
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([
+      { step: "keys/audit", means: "waiting", kind: "repository" },
+    ]);
+    await home(OWNER);
+    await runDurableObjectAlarm(stub);
+    expect(await stuck()).toEqual([]);
+  });
+
   it("a copy goes at once though an agent's home that doesn't answer is tried again only in an hour", async () => {
     const { repoId } = await ready();
     await sendKeys(repoId);
@@ -3806,6 +3840,18 @@ describe("rows at two sizes", () => {
         },
       ),
     );
+    await at("KEYS DELETE /asks/:id(\\d+)/agent", async () =>
+      call(
+        keysOf(repoId),
+        await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "keys", for: asker.id },
+        }),
+        "DELETE",
+        "/asks/" + String(open) + "/agent",
+      ),
+    );
     await at(
       "KEYS PUT /keys/:number(\\d+)/users/:agentId(\\d+)/there",
       async () =>
@@ -3908,7 +3954,7 @@ describe("rows at two sizes", () => {
     async () => {
       for (const size of [3, Keys.MAX_KEYS]) {
         const used = await measured(size);
-        expect(used.size).toBe(40);
+        expect(used.size).toBe(41);
         for (const [route, { repo, keys, status }] of used) {
           expect(status, route).toBeLessThan(300);
           if (route.startsWith("KEYS ")) {

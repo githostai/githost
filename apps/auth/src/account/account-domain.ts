@@ -57,6 +57,8 @@ import * as PlanOps from "../plan/plan-ops.ts";
 import * as PlanSql from "../plan/plan-sql.ts";
 import * as CapsDomain from "../caps/caps-domain.ts";
 import * as CapsSql from "../caps/caps-sql.ts";
+import type * as Deletion from "../deletion/deletion.ts";
+import * as DeletionAgentOps from "../deletion/deletion-agent-ops.ts";
 import * as DeletionDomain from "../deletion/deletion-domain.ts";
 import * as DeletionOps from "../deletion/deletion-ops.ts";
 import * as DeletionSql from "../deletion/deletion-sql.ts";
@@ -84,6 +86,8 @@ import * as LeftDomain from "../left/left-domain.ts";
 import * as LeftSql from "../left/left-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
+import * as WaitingStartDomain from "../waiting-start/waiting-start-domain.ts";
+import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
 import * as PortSql from "../port/port-sql.ts";
 import * as ProposalLead from "../proposal/proposal-lead.ts";
@@ -157,6 +161,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...SessionAppsSql.migrations,
   ...ProposalSql.migrations,
   ...RemovalSql.migrations,
+  ...WaitingStartSql.migrations,
 ];
 
 /**
@@ -556,6 +561,8 @@ class AccountDomain extends DurableObject<Env> {
         return await DeletionDomain.putOrgDeleted(access, request);
       case "DELETE /org-deleted":
         return await DeletionDomain.deleteOrgDeleted(access, request);
+      case "PUT /org-removed":
+        return await this.goWithOrg(access, request);
       case "POST /agents":
         return await AgentsDomain.postAgents(access, request);
       case "POST /agents/by-admin":
@@ -740,6 +747,14 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.refuseNarrowPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "GET /waiting-starts":
+        return await WaitingStartDomain.getList(access);
+      case "DELETE /waiting-starts/:agentId":
+        return WaitingStartDomain.remove(
+          access,
+          params["agentId"] ?? "",
+          url.searchParams,
+        );
       case "POST /ports/code":
         return await PortDomain.postCode(access, request);
       case "POST /ports/pass":
@@ -916,6 +931,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMod(access, request);
       case "POST /session/assign":
         return await SessionDomain.postAssign(access, request);
+      case "POST /session/asked":
+        return await SessionDomain.postAsked(access, request);
       case "POST /session/first":
         return await SessionDomain.postFirst(access, request);
       case "POST /session/program":
@@ -1407,6 +1424,29 @@ class AccountDomain extends DurableObject<Env> {
     const entity = AccountOps.setProfile(context, change);
     await StreamOps.deliverNow(context, access.rid);
     return AccountOps.json(entity);
+  }
+
+  /** PUT /org-removed: an organization's agent goes for good with it (deletion-agent-ops.ts), all it holds here too. */
+  async goWithOrg(
+    access: Account.ContextAccess,
+    request: Request,
+  ): Promise<Response> {
+    const over = await DeletionAgentOps.go(
+      access,
+      DeletionAgentOps.parseAgentRemoved(await AccountOps.readJson(request)),
+      Date.now(),
+    );
+    if (over) {
+      this.context = undefined;
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      QueueSql.forget(this.ctx.storage.sql);
+      this.schema.forget();
+    }
+    const answer: Deletion.AgentRemovedAnswer = {
+      answer: over ? "gone" : "going",
+    };
+    return AccountOps.json(answer);
   }
 
   /** The caller's own account, session and budget: itself only. */

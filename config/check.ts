@@ -655,13 +655,22 @@ void it("work no request waits for is held to a number: every alarm, and every f
   deepStrictEqual(unaskedProblems([alarm], { git: { Two: 1 } }), []);
   strictEqual(unaskedProblems([alarm], {}).length, 1);
   strictEqual(unaskedProblems([alarm], { git: { Two: 1, One: 1 } }).length, 1);
-  for (const call of ["setInterval", "ctx.waitUntil", "ctx.acceptWebSocket"]) {
+  for (const call of ["setInterval", "ctx.waitUntil"]) {
     strictEqual(unaskedProblems([file(call + "(x)")], {}).length, 1);
     deepStrictEqual(
       unaskedProblems([file("// Unasked calls: none.\n" + call + "(x)")], {}),
       [],
     );
   }
+  // A connection held open says what closes it when access ends, too.
+  const socket = "ctx.acceptWebSocket(x)";
+  strictEqual(unaskedProblems([file(socket)], {}).length, 2);
+  const calls = "// Unasked calls: none.\n";
+  strictEqual(unaskedProblems([file(calls + socket)], {}).length, 1);
+  deepStrictEqual(
+    unaskedProblems([file(calls + "// Access ends: at once.\n" + socket)], {}),
+    [],
+  );
 });
 
 void it("each directory table has one writer: only its Worker imports the module that writes it", () => {

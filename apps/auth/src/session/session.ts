@@ -63,6 +63,8 @@ const HARNESS = "claude-code";
 const MAX_TURNS = 20;
 /** Most models one usage report names, across its turns. */
 const MAX_MODELS = 8;
+/** A prompt over this many tokens is long: a turn says what its long calls used apart (UsageTurnUse). */
+const LONG_PROMPT = 100_000;
 /** The goals GET /usage/goals lists when none is asked, and the most it lists. */
 const GOALS_TOP = 10;
 const MAX_GOALS_TOP = 50;
@@ -546,6 +548,24 @@ type SessionStartWaits =
 type SessionOverflow = Exclude<SessionShort, "signing-in"> | "removed";
 
 /**
+ * POST /session's answer to a person where the agent has nowhere to run (githost#870): the start waits, with all it
+ * asked, and is made as them once there's a key, a computer or a codespace for it.
+ */
+interface SessionWaitingStart {
+  readonly id: null;
+  /** Since when: this start. */
+  readonly waitsToStart: number;
+  /** Why it can't run yet and what to do about it, and that as a word (PickRefused). */
+  readonly why: string;
+  readonly type: string;
+}
+
+/** POST /session/program's answer: the session; null while its start waits for somewhere to run. */
+interface SessionProgramStarted {
+  readonly session: string | null;
+}
+
+/**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
  * session it started.
@@ -764,6 +784,12 @@ interface SessionLost {
   readonly movesAt: number | null;
 }
 
+/** What a start by hand asked, while it waits for somewhere to run (githost#870). */
+interface SessionWaitsOn {
+  readonly goal: SessionGoal | null;
+  readonly message: string | null;
+}
+
 interface SessionList {
   /** Its live session waits for a computer that's offline; null when it doesn't. */
   readonly lost: SessionLost | null;
@@ -789,6 +815,16 @@ interface SessionList {
   readonly held: SessionListHeld | null;
   /** The next of the timers it set itself, null with none to come (githost#861). */
   readonly timer: Timer.Next | null;
+  /**
+   * It starts by itself once there's somewhere for it to run (githost#870): when what it starts on was written or
+   * assigned, null when nothing waits.
+   */
+  readonly waitsToStart: number | null;
+  /**
+   * What the start by hand that waits asked, so its page shows that it was kept; null when none does. Its words are
+   * null for whoever couldn't read them on the session it starts.
+   */
+  readonly waitsOn: SessionWaitsOn | null;
   readonly next: number | null;
 }
 
@@ -1045,15 +1081,28 @@ interface UsageModelTokens extends UsageTokens {
   readonly model: string;
 }
 
-/** One model's use in a turn or a call, in the Messages API's terms. */
-interface UsageTurnTokens {
-  readonly model: string;
+/** Tokens by what they cost, in the Messages API's terms. */
+interface UsageTokenCounts {
   readonly input: number;
   readonly output: number;
   readonly cacheCreation: number;
   readonly cacheRead: number;
   /** The part of `cacheCreation` written to the one-hour cache, which costs more. */
   readonly cacheCreation1h: number;
+}
+
+/** One model's use in a turn or a call. */
+interface UsageTurnTokens extends UsageTokenCounts {
+  readonly model: string;
+}
+
+/** One model's use in a turn, which is many calls added up. */
+interface UsageTurnUse extends UsageTurnTokens {
+  /**
+   * The part of it from calls whose prompt was over LONG_PROMPT tokens, cached ones included, which some
+   * models charge more for. Absent where there was none, or where its plugin didn't say.
+   */
+  readonly long?: UsageTokenCounts | undefined;
 }
 
 /** What one call to Claude used, with what else sets its price: only the engine, which reads each answer, knows it. */
@@ -1072,7 +1121,7 @@ interface UsageTurn {
   readonly turn: string;
   readonly state: UsageActivity;
   readonly at: number;
-  readonly usage: readonly UsageTurnTokens[];
+  readonly usage: readonly UsageTurnUse[];
   /** At an idle turn's end, what it still has going of its own. */
   readonly waits?: UsageWaits | undefined;
   /** What it started that still runs, where its plugin counted it. */
@@ -1867,7 +1916,7 @@ type SessionStateRow = {
   readonly toldSession: string | null;
   readonly toldCause: string | null;
   readonly toldLast: string | null;
-  /** The computer the live session it was told runs on (session-ops.ts computerOf). */
+  /** The computer the live session it was told runs on (session-ops.ts runnerOf). */
   readonly toldComputer: string | null;
   /** Why a message would wait, as its Inbox was last told (githost#200): a cause, or null. */
   readonly toldWaits: string | null;
@@ -2112,9 +2161,12 @@ export type {
   SessionRun as Run,
   SessionTold as Told,
   SessionStartBody as StartBody,
+  SessionWaitsOn as WaitsOn,
   SessionStarted as Started,
   SessionShort as Short,
   SessionStartWaits as StartWaits,
+  SessionWaitingStart as WaitingStart,
+  SessionProgramStarted as ProgramStarted,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
@@ -2157,7 +2209,9 @@ export type {
   UsageModelTokens as ModelTokens,
   UsageWaits as Waits,
   UsageCallTokens as CallTokens,
+  UsageTokenCounts as TokenCounts,
   UsageTurnTokens as TurnTokens,
+  UsageTurnUse as TurnUse,
   UsageDay as Day,
   UsageDays as Days,
   UsageTurn as Turn,
@@ -2241,6 +2295,7 @@ export {
   MAX_GOALS_TOP,
   DAYS,
   MAX_DAYS,
+  LONG_PROMPT,
   MAX_MODELS,
   MAX_TURNS,
 };

@@ -9,6 +9,7 @@ import * as ListingActor from "./listing/listing-actor.ts";
 import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as NeedsActor from "./needs/needs-actor.ts";
 import * as OrgHooksActor from "./org-hooks/org-hooks-actor.ts";
+import * as OrgStandsActor from "./org-stands/org-stands-actor.ts";
 import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as PlacesActor from "./places/places-actor.ts";
 import * as ReachActor from "./reach/reach-actor.ts";
@@ -19,6 +20,7 @@ import * as SteppedInOps from "./stepped-in/stepped-in-ops.ts";
 import type * as Tenant from "./tenant.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
+import * as WaitingActor from "./waiting/waiting-actor.ts";
 
 type TenantMessage =
   | ClaudeSavedActor.Message
@@ -31,6 +33,7 @@ type TenantMessage =
   | NeedsActor.Message
   | OrgCodespacesActor.Message
   | OrgHooksActor.Message
+  | OrgStandsActor.Message
   | PlacesActor.Message
   | ReachActor.Message
   | RepoStandsActor.Message
@@ -38,7 +41,8 @@ type TenantMessage =
   | ReviewsActor.Message
   | SteppedInOps.Message
   | UsageActor.Message
-  | ViewsActor.Message;
+  | ViewsActor.Message
+  | WaitingActor.Message;
 
 async function receiveTenantMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
@@ -72,6 +76,8 @@ async function receiveTenantMessage(
       return OrgCodespacesActor.receive(access, message);
     case "org-hooks/fanout":
       return OrgHooksActor.receive(access, message);
+    case "org/stands":
+      return OrgStandsActor.receive(access, message);
     case "places/free":
     case "places/lapsed":
       return PlacesActor.receive(access, message);
@@ -114,6 +120,8 @@ async function receiveTenantMessage(
     case "views/agent-reach":
     case "views/deletion":
       return ViewsActor.receive(access, message);
+    case "waiting/asker-gone":
+      return WaitingActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -130,6 +138,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...NeedsActor.policies,
   ...OrgCodespacesActor.policies,
   ...OrgHooksActor.policies,
+  ...OrgStandsActor.policies,
   ...PlacesActor.policies,
   ...ReachActor.policies,
   ...RepoStandsActor.policies,
@@ -138,6 +147,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...SteppedInOps.policies,
   ...UsageActor.policies,
   ...ViewsActor.policies,
+  ...WaitingActor.policies,
 };
 
 export type { TenantMessage as Message };

@@ -4044,6 +4044,47 @@ fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
     git(dir, &["remote", "set-url", "origin", url]);
 }
 
+/// Claude Code's first run on a new machine takes seconds, its program read from a disk nothing has read yet
+/// (githost#856): an agent's start doesn't wait for that one, and githost hears its version once it's over.
+#[test]
+fn an_agent_starts_on_a_new_machine_while_claude_codes_first_run_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = Fake::start();
+    fake.agent("wren", "unused-until-minted");
+    let person = home();
+    let (bin, go) = (person.join(".cache/slow"), person.join(".cache/go"));
+    std::fs::create_dir_all(&bin).unwrap();
+    // The first run is the one with a settings folder of its own.
+    let script = format!(
+        "#!/bin/sh\nif [ \"$CLAUDE_CONFIG_DIR\" != '{}' ]; then until [ -e '{}' ]; do sleep 0.1; done; fi\nexec '{}' \"$@\"\n",
+        person.join(".claude").display(),
+        go.display(),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fake-claude.ts")
+            .display()
+    );
+    std::fs::write(bin.join("claude"), script).unwrap();
+    std::fs::set_permissions(bin.join("claude"), PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let c = Contained::start_as(&fake, &person, &[("PATH", &path)]);
+    fake.push_job(
+        json!({ "id": "j1", "kind": "start", "agent": { "login": "wren" }, "session": "s-1" }),
+    );
+    let a = ack_of(&fake, "j1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let records =
+        || std::fs::read_to_string(person.join(".githostd/records.jsonl")).unwrap_or_default();
+    assert!(!records().contains("claude_read_ms"), "{}", records());
+    let version = |c: &(String, String, serde_json::Value)| {
+        c.1 == "/api/runner/report" && c.2["versions"]["claude"].is_string()
+    };
+    assert!(!fake.state.0.lock().unwrap().calls.iter().any(version));
+    std::fs::write(&go, "").unwrap();
+    fake.wait_call(30, version);
+    assert!(records().contains("claude_read_ms"));
+    c.sleeps();
+}
+
 /// An agent's own machine may start long before a session does (githost#815): each one has the agent's secrets as
 /// githost says them at its launch, for its commands and for its hooks and MCP servers, whatever the machine or the
 /// session before had.

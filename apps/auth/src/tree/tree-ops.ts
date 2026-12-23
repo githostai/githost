@@ -63,6 +63,7 @@ import * as StopWalkOps from "../stop/stop-walk-ops.ts";
 import * as BelowOps from "./below-ops.ts";
 import * as BelowSql from "./below-sql.ts";
 import { CHILD_MOVED_ON, REPO_GONE, logRefused } from "./step-log.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as TreeSql from "./tree-sql.ts";
 
 /** Children revoked per tree/step: with the listing's call, its cost fits any invocation's budget. */
@@ -264,6 +265,7 @@ async function revoke(
         RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
+        WaitingStartQueue.end(context, null, Date.now());
         // Nobody has a start of it to put right any more.
         OwedOps.lookNow(context);
         StreamOps.record(
@@ -462,13 +464,22 @@ async function restore(
 /** The service purpose an organization's deletion walk calls its agents with (deletion-ops.ts). */
 const ORG_DELETED = "org-deleted";
 
-/** The organization a deletion walk calls for, when it's this agent's own; 403 otherwise. */
-function orgDeleting(access: Account.ContextAccess): number {
+/** The organization auth calls for, for `purpose`, when it's this agent's own; 403 otherwise. */
+function orgCalling(access: Account.ContextAccess, purpose: string): number {
   const { entity } = access.context;
-  const org = actingFor(access, ORG_DELETED);
+  const org = actingFor(access, purpose);
   if (org === undefined || entity.type !== "Bot" || entity.ownerId !== org)
     throw forbidden("An organization's deletion reaches only its own agents");
   return org;
+}
+
+const orgDeleting = (access: Account.ContextAccess): number =>
+  orgCalling(access, ORG_DELETED);
+
+/** Its listing is owed this account's mark as it is now, from its queue. In the caller's transaction. */
+function queueListed(context: Account.Context, now: number): void {
+  TreeSql.markListed(context.sql, now);
+  queueStep(context, now);
 }
 
 /**
@@ -636,6 +647,7 @@ async function retire(
       // its last session's runner is told to reclaim it, and may still have its work to save.
       // So are the machines it left before, which have a folder of its each (githost#780).
       const stops = SessionOps.stopEnded(context, ender, now);
+      WaitingStartQueue.end(context, null, Date.now());
       const saves = SessionOps.reclaimFolders(context, ender, now);
       if ((stops || saves) && by !== undefined)
         StopOps.putRetired(context, by, now);
@@ -1467,6 +1479,17 @@ const isFinal = (error: unknown): boolean =>
   error.status !== 408 &&
   error.status !== 429;
 
+/** Its Inbox hears that it's retired; one removed with its organization is gone already. */
+async function toldRetired(
+  ...told: Parameters<typeof InboxClient.retired>
+): Promise<void> {
+  try {
+    await InboxClient.retired(...told);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
+  }
+}
+
 /**
  * Tell the listing this account's mark as of `at` (1): an agent's owner, or the directory's copy
  * for a person or an organization; and an agent's Inbox who it answers to, or that it's retired (1). True when it's told, or refused for good.
@@ -1501,7 +1524,7 @@ async function tellListing(
       );
       // Retired: its Inbox passes on what's addressed to it, to whom the directory now says.
       if (entity.retiredAt !== null)
-        await InboxClient.retired(
+        await toldRetired(
           {
             InboxDomain: env.InboxDomain,
             token: await signService({
@@ -2530,6 +2553,8 @@ export {
   rechain,
   rechainBodyOf,
   pendingMove,
+  orgCalling,
+  queueListed,
   retireMove,
   recordChild,
   restore,

@@ -142,6 +142,7 @@ import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
+import * as OrgStandsSql from "./org-stands/org-stands-sql.ts";
 import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
@@ -181,6 +182,7 @@ import * as ViewsSql from "./views/views-sql.ts";
 import * as Views from "./views/views.ts";
 import type * as Waiting from "./waiting/waiting.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
+import * as WaitingActor from "./waiting/waiting-actor.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -1034,6 +1036,17 @@ class TenantDomain extends DurableObject<Env> {
       return notFound();
     switch (route.aspect) {
       case "tenant": {
+        if (key === "GET /removal") {
+          const { deletion } = context.entity;
+          const answer: Tenant.Removal = {
+            deletion:
+              deletion === undefined
+                ? null
+                : { at: deletion.at, until: deletion.until },
+            repos: OrgStandsSql.selectRepos(context.sql, 0, 8).map((r) => r.id),
+          };
+          return json(answer);
+        }
         // An org's base role is its members' to know (main's default_repository_permission).
         const outsider =
           TenantAuth.isPrincipal(access) &&
@@ -1178,8 +1191,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.status(access, key, url, params, request);
       case "waiting":
         if (key === "PUT /waiting/key") {
-          WaitingSql.setKey(
-            context.sql,
+          WaitingActor.setKey(
+            context,
             keyWaitIn(
               TenantAuth.claimedAgentId(access),
               await readObject(request),
@@ -3123,12 +3136,14 @@ class TenantDomain extends DurableObject<Env> {
         return json(UsageOps.usage(sql, now));
       case "GET /usage/deletion": {
         TenantAuth.requireOwner(access, "read");
+        // As its own list counts them, and not the plan's count of what it's stored.
+        const counts = DirectorySql.selectRepoCounts(
+          sql,
+          access.context.entity.tenantId,
+        );
         const facts: Usage.DeletionFacts = {
-          // As its own list counts them, and not the plan's count of what it's stored.
-          repositories: DirectorySql.selectRepoCounts(
-            sql,
-            access.context.entity.tenantId,
-          ).total,
+          repositories: counts.total,
+          notPublic: counts.total - counts.public,
           ...ListingSql.deletionCounts(sql),
         };
         return json(facts);

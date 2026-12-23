@@ -13,16 +13,29 @@ import * as Credential from "../credential/credential.ts";
 import * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
-/** `POST /session`: start the agent's session. */
+/**
+ * `POST /session`: start the agent's session. A person's start with nowhere for the agent to run waits, and
+ * answers that (`id` null); a renewal never does.
+ */
+async function startSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.StartBody & { readonly fresh: true },
+): Promise<Session.Started>;
 async function startSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Session.StartBody,
-): Promise<Session.Started> {
+): Promise<Session.Started | Session.WaitingStart>;
+async function startSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.StartBody,
+): Promise<Session.Started | Session.WaitingStart> {
   const response = await Client.callAccount(access, ref, "POST", "/session", {
     json: body,
   });
-  return response.json<Session.Started>();
+  return response.json<Session.Started | Session.WaitingStart>();
 }
 
 /** `DELETE /session`: stop it; answers once its home Tenant has the new grant version. */
@@ -481,12 +494,28 @@ async function startByMessage(
   return response.json<Session.ModStart>();
 }
 
+/** `POST /session/asked`: a start by hand that waited, tried again (auth `asked-start`). */
+async function startAsked(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.AskedStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/asked",
+    { json: body },
+  );
+  return response.json<Session.ModStart>();
+}
+
 /** `POST /session/program` on S(auth, program): a program's lead started for the person who pressed Start. */
 async function startByProgram(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Session.ProgramStart,
-): Promise<{ readonly session: string }> {
+): Promise<Session.ProgramStarted> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -494,7 +523,7 @@ async function startByProgram(
     "/session/program",
     { json: body },
   );
-  return response.json<{ readonly session: string }>();
+  return response.json<Session.ProgramStarted>();
 }
 
 /** `POST /session/wake-check`: whether what waits for the agent wakes it (auth `inbox/wake`). */
@@ -1057,6 +1086,7 @@ export {
   runnerKey,
   runnerBack,
   sessionMoved,
+  startAsked,
   startByAssign,
   startByMessage,
   startByMod,

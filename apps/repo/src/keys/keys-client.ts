@@ -75,6 +75,16 @@ async function forget(
   await call(access, home, "DELETE", "/", body);
 }
 
+/** `POST /org-removed` (S(auth, org-removed)): the organization goes for good, so these do, once its Tenant says so. */
+const goWithOrg = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  told: { readonly org: number; readonly at: number },
+): Promise<Keys.OrgRemovedAnswer> =>
+  (
+    await call(access, home, "POST", "/org-removed", told)
+  ).json<Keys.OrgRemovedAnswer>();
+
 const keyPath = (ref: Keys.Ref): string => "/keys/" + String(ref.number);
 
 const list = async (
@@ -174,6 +184,15 @@ async function decline(
   body: Keys.DeclineBody,
 ): Promise<void> {
   await call(access, home, "DELETE", "/asks/" + String(id), body);
+}
+
+/** DELETE /asks/:id/agent: the agent the claim is for has ended, and its ask with it. */
+async function askerGone(
+  access: KeysAccess,
+  home: Keys.Home,
+  id: number,
+): Promise<void> {
+  await call(access, home, "DELETE", "/asks/" + String(id) + "/agent");
 }
 
 /** GET /keys/:number/uses?after=: the record of use, a page. */
@@ -457,6 +476,7 @@ export {
   askAnswer,
   asks,
   there,
+  askerGone,
   decline,
   told,
   change,
@@ -466,6 +486,7 @@ export {
   giveWorkflows,
   giveMirror,
   givenTo,
+  goWithOrg,
   held,
   nearer,
   list,

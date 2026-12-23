@@ -83,9 +83,11 @@ export function viewerCan(
   repo: {
     permissions?: RepoPermissions | undefined;
     archived?: boolean | undefined;
+    blocked?: boolean | undefined;
   },
   action: RepoAction,
 ): boolean {
+  if (repo.blocked === true && !action.endsWith(":read")) return false;
   if (repo.archived === true && READ_ONLY_WHEN_ARCHIVED.has(action))
     return false;
   return repo.permissions?.[NEEDS[action]] === true;

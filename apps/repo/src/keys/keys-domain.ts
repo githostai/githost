@@ -14,9 +14,11 @@ import { Schema } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
 import { matchRoute, requireAccepted, type Matched } from "../route-guard.ts";
 import { contract, readObject } from "../tenant/tenant-parse.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import type * as Keys from "./keys.ts";
 import * as Audit from "@githost/lib/audit";
 import * as AsksTell from "./keys-asks-tell.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 import * as KeysAudit from "./keys-audit.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as KeysOps from "./keys-ops.ts";
@@ -24,6 +26,8 @@ import * as KeysParse from "./keys-parse.ts";
 import { KEYS_ROUTES } from "./keys-routes.ts";
 import * as KeysSql from "./keys-sql.ts";
 import { Shared } from "./shared.ts";
+import * as AlarmStuck from "@githost/lib/alarm-stuck";
+import { tellStuck } from "@githost/directory/stuck";
 import * as Codespaces from "../codespaces/codespaces.ts";
 import * as CodespacesHttp from "../codespaces/codespaces-http.ts";
 import { CODESPACES_ROUTES } from "../codespaces/codespaces-routes.ts";
@@ -170,20 +174,13 @@ class KeysDomain extends DurableObject<Env> {
     const ref = this.home();
     const empties =
       matched.route.method === "DELETE" && matched.route.path === "/";
+    if (matched.route.path === "/org-removed")
+      return await this.goWithOrg(ref, await readObject(request), opened);
     // An organization's Actions secrets have no saved keys beside them: that object is only ever emptied here.
     if ("accountId" in ref && !empties)
       requireAccountRoute(ref, matched, opened);
     this.build(true);
-    const access: Keys.ContextAccess = {
-      context: {
-        env: this.env,
-        storage: this.ctx.storage,
-        sql: this.ctx.storage.sql,
-        ref,
-        standings: this.standings,
-      },
-      opened,
-    };
+    const access = this.accessTo(ref, opened);
     if (empties) return await this.purge(access, await readObject(request));
     try {
       return await this.answer(request, matched, access);
@@ -273,7 +270,6 @@ class KeysDomain extends DurableObject<Env> {
     access: Keys.ContextAccess,
     body: Record<string, unknown>,
   ): Promise<Response> {
-    const { storage } = this.ctx;
     if (!KeysOps.purged(access, KeysParse.parsePurge(body), Date.now())) {
       await this.ensureSending();
       throw new HttpError({
@@ -282,12 +278,68 @@ class KeysDomain extends DurableObject<Env> {
         message: "The keys' audit log is still being copied to its owner",
       });
     }
+    await this.empty();
+    return noContent();
+  }
+
+  private accessTo(
+    ref: Keys.Home,
+    opened: Keys.ContextAccess["opened"],
+  ): Keys.ContextAccess {
+    return {
+      context: {
+        env: this.env,
+        storage: this.ctx.storage,
+        sql: this.ctx.storage.sql,
+        ref,
+        standings: this.standings,
+      },
+      opened,
+    };
+  }
+
+  /** Nothing left here, its alarm too. */
+  private async empty(): Promise<void> {
+    const { storage } = this.ctx;
     await storage.deleteAlarm();
     await storage.deleteAll();
     this.keysSchema.forget();
     this.codespacesSchema.forget();
     this.kept = false;
-    return noContent();
+  }
+
+  /**
+   * POST /org-removed: the organization whose these are is removed for good (githost/githost#862). The first call
+   * takes every key and secret away; the object stays until who has to hear of it has, and is empty at the next.
+   */
+  private async goWithOrg(
+    ref: Keys.Home,
+    body: Record<string, unknown>,
+    opened: Keys.ContextAccess["opened"],
+  ): Promise<Response> {
+    const told = OrgRemoved.read(body);
+    if (!("accountId" in ref) || ref.accountId !== told.org)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: "Not Found",
+      });
+    const mark = await OrgRemoved.markOf(this.env, told.org);
+    OrgRemoved.requireOver(this.name(), told, mark, Date.now());
+    if (!this.keysSchema.built() && !this.codespacesSchema.built())
+      return json({ answer: "gone" } satisfies Keys.OrgRemovedAnswer);
+    this.build(true);
+    const over = KeysOps.purged(
+      this.accessTo(ref, opened),
+      { tenantId: told.org, cause: null },
+      Date.now(),
+      "organization-over",
+    );
+    if (over) await this.empty();
+    else await this.ensureSending();
+    return json({
+      answer: over ? "gone" : "copying",
+    } satisfies Keys.OrgRemovedAnswer);
   }
 
   /**
@@ -302,6 +354,51 @@ class KeysDomain extends DurableObject<Env> {
       await KeysHomes.sendWords(this.env, storage, this.name());
     if (this.keysSchema.built())
       await AsksTell.sendOver(this.env, storage, this.name());
+    await this.sayStuck();
+  }
+
+  /** What of the alarm's has been failing for half an hour, told to the directory. */
+  private async sayStuck(): Promise<void> {
+    const { storage } = this.ctx;
+    const scope = Codespaces.scopeOf(this.name());
+    if (scope === undefined) return;
+    const now = Date.now();
+    await AlarmStuck.sayStuck(storage.kv, {
+      entity: "keys:" + this.name(),
+      steps: [
+        // The Tenant starts the agents that wait for a Claude secret by these, besides keeping the record.
+        {
+          type: "keys/audit",
+          means: "waiting",
+          failing: KeysAudit.failing(storage),
+        },
+        {
+          type: "keys/homes",
+          means: "tidying",
+          failing: KeysHomes.failing(storage),
+        },
+        // The agent that asked may be waiting to hear.
+        {
+          type: "keys/ask-over",
+          means: "waiting",
+          failing: this.keysSchema.built() && KeysSql.tellFailing(storage.sql),
+        },
+      ],
+      retryMs: KeysAlarm.RETRY_CAP_MS,
+      now,
+      tell: (stuck) =>
+        tellStuck(
+          this.env.directory,
+          {
+            object: this.ctx.id.toString(),
+            ...(scope.kind === "repository"
+              ? { kind: "repository", number: scope.repoId }
+              : { kind: "account", number: scope.accountId }),
+          },
+          stuck,
+          now,
+        ),
+    });
   }
 
   /** What a request left to send: the alarm set for it. Every request asks, so what a migration left goes too. */
@@ -484,6 +581,9 @@ class KeysDomain extends DurableObject<Env> {
           KeysParse.readDecline(await readObject(request)),
           Date.now(),
         );
+        return noContent();
+      case "DELETE /asks/:id(\\d+)/agent":
+        KeysOps.askerGone(access, Number(params["id"]), Date.now());
         return noContent();
       case "GET /asks/:id(\\d+)":
         return json(KeysOps.askAnswer(access, Number(params["id"])));

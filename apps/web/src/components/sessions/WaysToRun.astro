@@ -2,23 +2,31 @@
 /**
  * What an agent with nothing to run on needs, before anybody presses Start (githost#870): each way open to this
  * reader (lib/ways.ts), the likeliest first, each a button. They open beside the page, so what's typed
- * there stays.
+ * there stays. With none open to them, it says who can: an owner of the agent's organization.
  *
- * @example <WaysToRun ways={ways} short="tide-reader" />
+ * @example <WaysToRun ways={ways} org={null} short="tide-reader" waits={false} />
  */
 import Icon from "../Icon.astro";
 import { needsAWay } from "../../lib/account/agent-state";
+import { orgPeoplePath } from "../../lib/format";
 import type { Way } from "../../lib/ways";
 
 interface Props {
   ways: readonly Way[];
+  /** The organization whose agent it is, whose owners are named when no way is open to this reader. */
+  org?: string | null | undefined;
   short: string;
+  /** How it's named inside a sentence, where that isn't as it's named at the start of one: "your lead". */
+  within?: string | undefined;
+  /** It starts by itself after that, on what it was sent. */
+  waits: boolean;
 }
-const { ways, short } = Astro.props;
+const { ways, org = null, short, within = short, waits } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
-  <p class="ways-h">{needsAWay(short)}</p>
-  <ul>
+  <p class="ways-h">{waits ? `${short} starts as soon as it can use Claude.` : needsAWay(short)}</p>
+  {ways.length === 0 && org !== null && <p>An <a href={orgPeoplePath(org)} target="_blank" rel="noopener">owner of {org}</a> can connect a computer or add an Anthropic API key.</p>}
+  {ways.length > 0 && <ul>
     {ways.map((w) => (
       <li>
         <Icon name={w.icon} />
@@ -26,8 +34,8 @@ const { ways, short } = Astro.props;
         <a class="btn btn-sm" href={w.href} target="_blank" rel="noopener">{w.act}</a>
       </li>
     ))}
-  </ul>
-  <p class="hint">{ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Come back here when you're done.</p>
+  </ul>}
+  {!waits && <p class="hint">{ways.length === 0 ? `Press Start now, and ${within} starts by itself once they have.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${within} starts by itself once one is set up.`}</p>}
 </div>
 <style>
   .ways { display: grid; gap: var(--space-parts); }

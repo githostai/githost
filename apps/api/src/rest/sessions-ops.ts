@@ -673,13 +673,26 @@ function onOut({ name, codespace, others }: Session.On) {
 /**
  * A start's or renew's answer: the session, recorded as starting, and what's still `pending` (its
  * role's guide to read, its runner's job to queue), which githost does next, 202. The same start
- * asked again while its session is live answers that session, 200.
+ * asked again while its session is live answers that session, 200. A person's start with nowhere for the agent
+ * to run waits, and is made once there is: 202 too, `id` null, with why.
  */
 async function startedOut(
   call: RestCall,
   r: Awaited<ReturnType<typeof resolve>>,
-  s: Session.Started,
+  s: Session.Started | Session.WaitingStart,
 ): Promise<Response> {
+  if (s.id === null)
+    return json(
+      {
+        id: null,
+        agent: r.agent,
+        state: "waiting",
+        waits_to_start: iso(s.waitsToStart),
+        why: s.why,
+        type: s.type,
+      },
+      202,
+    );
   const name = await namesOf(call, [s]);
   return json(
     {
@@ -1162,6 +1175,15 @@ function countOf(m: object, k: string): number {
   throw fail(422, `${k} is a count, 0 or more`);
 }
 
+/** Tokens by what they cost, in the Messages API's names as the plugin reports them. */
+const countsOf = (u: object): Session.TokenCounts => ({
+  input: countOf(u, "input_tokens"),
+  output: countOf(u, "output_tokens"),
+  cacheCreation: countOf(u, "cache_creation_input_tokens"),
+  cacheRead: countOf(u, "cache_read_input_tokens"),
+  cacheCreation1h: countOf(u, "ephemeral_1h_input_tokens"),
+});
+
 /** One turn of main's report, in auth's terms; auth checks the bounds (usage-ops.ts). */
 function turnOf(v: unknown): Session.Turn {
   if (typeof v !== "object" || v === null || Array.isArray(v))
@@ -1196,19 +1218,16 @@ function turnOf(v: unknown): Session.Turn {
     ...(waits === undefined ? {} : { waits }),
     ...(started === undefined ? {} : { started }),
     ...(wake === undefined ? {} : { wakeAt: wake }),
-    usage: usage.map((u: unknown): Session.TurnTokens => {
+    usage: usage.map((u: unknown): Session.TurnUse => {
       if (typeof u !== "object" || u === null || Array.isArray(u))
         throw fail(422, "each usage is an object");
       const model: unknown = Reflect.get(u, "model");
       if (typeof model !== "string") throw fail(422, "model is the model's id");
-      return {
-        model,
-        input: countOf(u, "input_tokens"),
-        output: countOf(u, "output_tokens"),
-        cacheCreation: countOf(u, "cache_creation_input_tokens"),
-        cacheRead: countOf(u, "cache_read_input_tokens"),
-        cacheCreation1h: countOf(u, "ephemeral_1h_input_tokens"),
-      };
+      const long: unknown = Reflect.get(u, "long_prompts");
+      if (long === undefined || long === null) return { model, ...countsOf(u) };
+      if (typeof long !== "object" || Array.isArray(long))
+        throw fail(422, "long_prompts is an object of counts");
+      return { model, ...countsOf(u), long: countsOf(long) };
     }),
   };
 }

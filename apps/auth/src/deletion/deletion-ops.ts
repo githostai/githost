@@ -18,6 +18,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as BillingOps from "../billing/billing-ops.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
 import { organizationsCap } from "../caps/organizations-cap.ts";
 import { actsAsPerson } from "@githost/lib/claims";
 import * as RunnerOps from "../runner/runner-ops.ts";
@@ -27,11 +28,14 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import type * as Deletion from "./deletion.ts";
 import * as DeletionClient from "./deletion-client.ts";
 import * as DeletionSql from "./deletion-sql.ts";
+import * as DeletionWords from "./deletion-words.ts";
 
 /** Agents a walk's step calls, one each: member-left's page, for the same calls. */
 const DELETION_PAGE = 8;
 /** A step's subrequests at most: its agents. */
 const STEP_COST = DELETION_PAGE;
+/** How long before nobody can restore it its owners are reminded that they still can. */
+const REMIND_BEFORE_MS = 7 * 24 * 3600_000;
 /** How long a step that couldn't reach an agent waits before it tries again. */
 const STEP_RETRY_MS = 30_000;
 
@@ -165,6 +169,19 @@ async function remove(access: Account.ContextAccess): Promise<Deletion.View> {
     queueStep(context, now);
     RunnerOps.endWithOrg(context);
     BillingOps.endWithOrg(context, now);
+    QueueSql.enqueue(
+      context.sql,
+      { type: "deletion/remind", at: mark.at },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: mark.until - REMIND_BEFORE_MS,
+      },
+    );
+    QueueSql.enqueue(
+      context.sql,
+      { type: "deletion/end", at: mark.at },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: mark.until },
+    );
     return true;
   });
   if (set) await tell(access);
@@ -473,6 +490,26 @@ async function writeDirectory(context: Account.Context): Promise<void> {
   }
 }
 
+/**
+ * deletion/remind: a week before the organization deleted at `at` can't be restored any more, its owners
+ * hear it, with where to. Nothing for one restored since, one deleted again (which has its own), or one
+ * whose time is over by the time this runs. No calls: the notice is delivered from its own queue.
+ */
+function remind(context: Account.Context, at: number, now: number): void {
+  const mark = markOf(context);
+  if (mark?.at !== at || now >= mark.until) return;
+  const { login } = context.entity;
+  context.storage.transactionSync(() => {
+    NoticeOps.record(
+      context,
+      DeletionWords.endsKey(mark),
+      DeletionWords.endsWords(login, mark, null),
+      "/" + login,
+      now,
+    );
+  });
+}
+
 /** deletion/told: the directory's copy again, as the mark stands when it runs. Throws to be retried. */
 async function told(context: Account.Context): Promise<void> {
   await writeDirectory(context);
@@ -488,6 +525,7 @@ export {
   pause,
   refuseMaking,
   refuseWhileDeleted,
+  remind,
   remove,
   restore,
   step,

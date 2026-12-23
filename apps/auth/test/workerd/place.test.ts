@@ -592,9 +592,11 @@ describe("a start in its person's codespaces (program#474)", () => {
       why: "no-codespace",
       name: null,
     });
-    const refused = await start();
-    expect(refused.status).toBe(422);
-    expect(field(refused.body, "type")).toBe("no-codespace");
+    // Its person's own start waits until agents may work there (githost#870).
+    expect(await start()).toMatchObject({
+      status: 202,
+      body: { id: null, type: "no-codespace" },
+    });
     await runInDurableObject(stubOf("person"), (_i, state) => {
       expect(
         CodespaceSql.selectById(state.storage.sql, "harbor"),
@@ -660,6 +662,32 @@ describe("a start in its person's codespaces (program#474)", () => {
     expect(
       await pick({ runner: "codespaces", by: ACCOUNTS.agent }),
     ).toMatchObject({ picked: false, why: "not-there", chosen: false });
+  });
+
+  it("is where a lead nobody chose a place for begins, and every agent it starts, with no key and no computer (githost#870)", async () => {
+    await world();
+    await keep(false);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec("DELETE FROM Runner WHERE id = 'r1'");
+    });
+    expect(await pick()).toMatchObject({ picked: false, why: "none" });
+    await codespaces({ harbor: ready });
+    const lead = await start();
+    expect(lead.status, JSON.stringify(lead.body)).toBe(202);
+    // Where it runs is written at its owner by its own queue.
+    await runDurableObjectAlarm(stubOf("agent"));
+    const child = await pick({ by: ACCOUNTS.agent }, CHILD);
+    expect(child).toMatchObject({ picked: true, id: "harbor" });
+    // Full, it's still the only place: one more waits there, never for a key.
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Runner SET capacity = 1 WHERE id = 'harbor'",
+      );
+    });
+    expect(await pick({ by: ACCOUNTS.agent }, CHILD)).toMatchObject({
+      picked: true,
+      id: "harbor",
+    });
   });
 
   it("names no one codespace: that's a computer's id", async () => {
@@ -944,6 +972,32 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await start()).body).toMatchObject({ runner: "r1" });
   });
 
+  it("that one an agent on githost starts goes beside it, though a computer was joined since, unless a person chose (githost#870)", async () => {
+    await world();
+    await keep(true);
+    const lead = { by: ACCOUNTS.agent, asked: false };
+    // Its lead isn't at work anywhere yet: the computer, which the lead isn't let start agents on.
+    expect(await pick(lead, CHILD)).toMatchObject({ picked: false });
+    const { body } = await start("githost");
+    expect(body).toMatchObject({ place: "githost" });
+    // The lead tells its owner where it runs, as its session begins (session/listed).
+    await runDurableObjectAlarm(stubOf("agent"));
+    expect(await pick(lead, CHILD)).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    // Named, it's the same place.
+    expect(await pick({ ...lead, runner: "githost" }, CHILD)).toMatchObject({
+      picked: true,
+      kind: "container",
+    });
+    // Its person starts it themselves: on their computer, as before.
+    expect(await pick({}, CHILD)).toMatchObject({ id: "r1" });
+    // Chosen for the lead, a computer holds for those it starts.
+    await choose(on("computer"));
+    expect(await pick(lead, CHILD)).toMatchObject({ picked: false });
+  });
+
   it("that one that never ran, with no computer, goes to githost", async () => {
     await world();
     await keep(true);
@@ -965,9 +1019,11 @@ describe("with nobody having chosen, the page and the start agree", () => {
   it("that one that ran on githost isn't sent to a computer when its credential is gone", async () => {
     await world();
     await ranOn("c1", "githost");
-    const { status, body } = await start();
-    expect(status).toBe(422);
-    expect(body).toMatchObject({ type: "no-container" });
+    // It waits for one (githost#870).
+    expect(await start()).toMatchObject({
+      status: 202,
+      body: { id: null, type: "no-container" },
+    });
   });
 
   it("that one whose computer is off waits for it, and never goes to githost", async () => {
@@ -991,11 +1047,21 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",
     });
-    expect(String(field((await start()).body, "message"))).toContain(
+    const waits = await start();
+    expect(waits).toMatchObject({ status: 202, body: { id: null } });
+    expect(String(field(waits.body, "why"))).toContain(
       "runs on a computer that isn't there now. Choose where it runs",
     );
     expect((await choose(on("githost"))).body).toMatchObject({
       next: on("githost"),
+    });
+    // The choice is what it waited for (githost#870).
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      expect(
+        state.storage.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'waiting-start/look'")
+          .toArray(),
+      ).toHaveLength(1);
     });
     expect((await start()).body).toMatchObject({ place: "githost" });
   });

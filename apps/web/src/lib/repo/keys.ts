@@ -21,7 +21,7 @@ import type * as Keys from "@githost/repo/keys";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
-import type { AskedKey, KeyAsk } from "../keys-asked";
+import { agentGone, type AskedKey, type KeyAsk } from "../keys-asked";
 import type { KeyAct, KeyTaken, KeyThere, UsedIn } from "../keys-held";
 import type { FoundRepo } from "./page";
 
@@ -553,6 +553,7 @@ export async function keyAsks(
 const askOf = (n: Named, x: Keys.AskView): KeyAsk => ({
   id: x.id,
   agent: loginOf(n, x.agentId),
+  gone: agentGone(n.agents.get(x.agentId)),
   name: x.name,
   place: x.place,
   why: x.why,
@@ -588,6 +589,7 @@ export async function keyAsked(
             at: over.at,
             by: by === null ? undefined : loginOf(n, by),
             byViewer: by !== null && by === s.viewerId,
+            unanswered: by === null || by === ask.agentId,
             given: over.given,
             because: over.because,
           },

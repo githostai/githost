@@ -5,7 +5,8 @@
 // answer has gone; a repeat is answered as the first was, so a retry starts nothing twice. Retried
 // and dead-lettered as session-queue.ts's consumers are. An assign-start (program#393 J4) is 1: the
 // agent's Account starts it or tells the assigner why not (POST /session/assign), answering no one. A
-// message-start (githost#813) is 1 too (POST /session/first).
+// message-start (githost#813) is 1 too (POST /session/first), and so is an asked-start (githost#870; POST
+// /session/asked).
 import type { MessageBatch } from "@cloudflare/workers-types";
 import * as Inbound from "@githost/lib/inbound";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
@@ -84,7 +85,27 @@ async function messageStartOne(
   );
 }
 
+/** One asked-start: a start by hand that waited, tried again at the agent (githost#870). */
+async function askedStartOne(
+  env: Env,
+  message: Inbound.AskedStartMessage,
+): Promise<void> {
+  const asked = await signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "asked-start",
+    aud: ["auth"],
+    acting: { for: message.agentId },
+    rid: crypto.randomUUID(),
+  });
+  await SessionClient.startAsked(
+    { AccountDomain: env.AccountDomain, token: asked },
+    { accountId: message.agentId },
+    message,
+  );
+}
+
 type StartMessage =
+  | Inbound.AskedStartMessage
   | Inbound.ModStartMessage
   | Inbound.AssignStartMessage
   | Inbound.MessageStartMessage;
@@ -97,6 +118,8 @@ function startOne(env: Env, m: StartMessage): Promise<void> {
       return assignStartOne(env, m);
     case "message-start":
       return messageStartOne(env, m);
+    case "asked-start":
+      return askedStartOne(env, m);
   }
 }
 
@@ -111,9 +134,16 @@ async function consumeModStarts(
     (v): v is StartMessage =>
       Inbound.isModStartMessage(v) ||
       Inbound.isAssignStartMessage(v) ||
-      Inbound.isMessageStartMessage(v),
+      Inbound.isMessageStartMessage(v) ||
+      Inbound.isAskedStartMessage(v),
     startOne,
   );
 }
 
-export { assignStartOne, consumeModStarts, messageStartOne, modStartOne };
+export {
+  askedStartOne,
+  assignStartOne,
+  consumeModStarts,
+  messageStartOne,
+  modStartOne,
+};

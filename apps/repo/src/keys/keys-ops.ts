@@ -239,7 +239,11 @@ const PERSONS_KEY =
 function causedBy(
   cause: Audit.Cause | null,
   now: number,
-  why: "repository-transferred" | "repository-purged" | "account-purged",
+  why:
+    | "repository-transferred"
+    | "repository-purged"
+    | "account-purged"
+    | "organization-over",
   homes: readonly number[],
 ): AuditSql.ActParams {
   return {
@@ -393,6 +397,12 @@ function purged(
   access: Keys.ContextAccess,
   body: Keys.PurgeBody,
   now: number,
+  why:
+    | "repository-purged"
+    | "account-purged"
+    | "organization-over" = "repoId" in access.context.ref
+    ? "repository-purged"
+    : "account-purged",
 ): boolean {
   const { context } = access;
   const { sql, storage } = context;
@@ -401,12 +411,9 @@ function purged(
       meet(context, { tenantId: body.tenantId, generation: 0 }, now);
     AuditSql.act(
       storage,
-      causedBy(
-        body.cause,
-        now,
-        "repoId" in context.ref ? "repository-purged" : "account-purged",
-        [KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId],
-      ),
+      causedBy(body.cause, now, why, [
+        KeysSql.selectOwner(sql)?.tenantId ?? body.tenantId,
+      ]),
       () => {
         CodespacesSql.deleteAll(sql);
         KeysSql.deleteKeys(sql);
@@ -2109,6 +2116,21 @@ function decline(
 }
 
 /**
+ * DELETE /asks/:id/agent: the agent the claim is for has ended, and so has what it asked for. Kept as ended by the agent
+ * itself, so its page can say that nobody answered. One that's over already stays as it ended.
+ */
+function askerGone(access: Keys.ContextAccess, id: number, now: number): void {
+  const { sql, storage } = access.context;
+  const by = actingFor(access);
+  storage.transactionSync(() => {
+    const asked = KeysSql.selectAsk(sql, id);
+    if (asked === undefined) return;
+    if (asked.agentId !== by) throw notFound();
+    KeysSql.endAsk(sql, id, { at: now, by, given: false, because: null });
+  });
+}
+
+/**
  * In the write that gives an agent a key called `name`, however it's given: its ask for one is over, and its home is
  * told it asked, so the agent hears once it has the key.
  */
@@ -2249,6 +2271,7 @@ export {
   ask,
   asks,
   change,
+  askerGone,
   decline,
   endJob,
   give,

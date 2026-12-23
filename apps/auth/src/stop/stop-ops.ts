@@ -9,6 +9,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as Stop from "./stop.ts";
 import * as StopSql from "./stop-sql.ts";
 
@@ -203,6 +204,8 @@ function putStop(
   if (held !== undefined && compare(context, who, held.by) <= 0) return false;
   const mark = { at: now, by: who, why };
   StopSql.putMark(context.sql, context.entity.accountId, mark);
+  // What waited for somewhere to run waits no more: starting it again is somebody's to press.
+  WaitingStartQueue.end(context, null, Date.now());
   auditStop(context, held ?? null, mark);
   tellRoots(context);
   return true;
@@ -319,6 +322,7 @@ function putTree(context: Account.Context, mark: Stop.TreeMark): boolean {
     resume: held?.resume ?? mark.resume,
     outside: held?.outside ?? mark.outside,
   });
+  WaitingStartQueue.end(context, null, Date.now());
   auditTree(context, treeState(held), treeState(mark));
   return true;
 }

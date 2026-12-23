@@ -57,6 +57,17 @@ const KEYS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "keys",
+    method: "DELETE",
+    path: "/asks/:id(\\d+)/agent",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: As DELETE /asks/:id.
+    rows: { read: 15, written: 4 },
+    summary:
+      "The agent the claim is for has ended (its home says so), and its ask with it, answered by nobody. 204, and again the same; 404 for another agent's. The alarm settles the lines of those told.",
+  },
+  {
+    aspect: "keys",
     method: "GET",
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
@@ -117,7 +128,18 @@ const KEYS_ROUTES: readonly Route[] = [
     // Rows: Every key and giving goes with its entry: 101,102 read and 90,619 written at MAX_KEYS keys of MAX_USERS agents; the record of use stays. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220) An account's has MAX_REPOS repositories a key besides, and what each agent's home is to hear: 187,195 read and 177,267 written at every cap. (account-keys.test.ts "rows at two sizes", githost#757)
     rows: { read: 235_000, written: 222_000 },
     summary:
-      "At the repository's purge, and there for an account's once accounts are purged, which nothing does yet (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
+      "At the repository's purge, or an account's (its Codespaces secrets with its keys; an organization's Actions secrets, in `o<id>`): everything here, for good. 204; 409 audit-not-sent until every copy of the log, and each agent's home, has heard.",
+  },
+  {
+    aspect: "keys",
+    method: "POST",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    subrequests: 1,
+    // What `DELETE /` costs: it does the same.
+    rows: { read: 235_000, written: 222_000 },
+    summary:
+      "From the Account of an organization, once nobody can restore it ({org, at} → {answer: gone | copying}), at its own keys (`a<id>`) and its Actions secrets (`o<id>`): everything here, for good, by nobody. Its Tenant has to say that the deletion at `at` stands and is over (1), or it's 409 and nothing changes. `copying` until every copy of the log, each agent's home and whoever an ask was for has heard. One with nothing in it is gone. 404 at any other account's, and a repository's.",
   },
   {
     aspect: "keys",

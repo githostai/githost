@@ -70,16 +70,16 @@ async function settled(
   return true;
 }
 
-async function receiveForgetMessage(
-  access: Queue.ReceiveAccess<Ctx.Context>,
-  message: ForgetMessage,
-): Promise<void> {
-  const { context } = access;
+/** Its container ended and its disk deleted, if it has them. Whether the engine took that; asked again, it answers the same. */
+async function forgetNow(
+  context: Ctx.Context,
+  message: Pick<ForgetMessage, "why">,
+): Promise<boolean> {
   const { ownerId, runnerId, kind, revokedAt } = context.entity;
   // A codespace's disk goes only once it's deleted.
-  if (kind === "codespace" && revokedAt === null) return;
+  if (kind === "codespace" && revokedAt === null) return true;
   const user = userOf(context);
-  if (user === undefined) return;
+  if (user === undefined) return true;
   const deleted =
     kind === "codespace" ? { deleted: true as const, why: message.why } : {};
   const forgotten = await context.ports.forget({
@@ -88,8 +88,15 @@ async function receiveForgetMessage(
     ...user,
     ...deleted,
   });
-  if (forgotten !== undefined && (await settled(context, forgotten.ran)))
-    return;
+  return forgotten !== undefined && (await settled(context, forgotten.ran));
+}
+
+async function receiveForgetMessage(
+  access: Queue.ReceiveAccess<Ctx.Context>,
+  message: ForgetMessage,
+): Promise<void> {
+  const { context } = access;
+  if (await forgetNow(context, message)) return;
   QueueSql.enqueue<ForgetMessage>(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: Date.now() + AGAIN_MS,
@@ -113,6 +120,7 @@ const forgetPolicies: Queue.Policies<ForgetMessage> = {
 export type { ForgetMessage as Message };
 export {
   AGAIN_MS,
+  forgetNow,
   forgetPolicies as policies,
   queueForget,
   receiveForgetMessage as receive,

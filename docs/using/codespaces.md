@@ -143,8 +143,20 @@ and push it yourself.
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:
 `https://<codespace name>-3000.<apps domain>`, live updates included, where this githost has a domain for apps. Only
 you can open it, and githost signs you in on the way. Each app is a site of its own, apart from githost, so a page
-there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
-on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
+there can't act as you.
+
+Without a domain for apps, the codespace's page shows the app beside your files. Press the app's name above the
+terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
+browser's picture: save a file, and if the app updates itself, the picture changes. You can press, scroll and type in it,
+go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
+page. If the connection drops, the app is as you left it for three minutes.
+
+- Looking at an app doesn't keep the codespace awake. Pressing and typing in it does.
+- At most two views are open at once. A third closes the oldest.
+- Files can't be downloaded through it, and a screen reader can't read a picture. For those, and to work in the app for
+  long, use your own browser: `gh codespace ports forward 3000:3000` brings the app to `localhost:3000` on your computer
+  ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
+- A codespace on an image of your own shows no apps this way unless the image is built on githost's, which has the browser.
 
 **When githost is updated,** a connection made with `gh` can be cut. Your codespace stays up, and so does your app.
 

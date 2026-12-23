@@ -599,7 +599,7 @@ async function startLead(
   context: Account.Context,
   going: Going,
   made: { readonly agentId: number; readonly issue: number },
-): Promise<string> {
+): Promise<string | null> {
   const { id, plan, start } = going;
   const full = fullName(plan);
   const { login } = context.entity;

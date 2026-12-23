@@ -976,6 +976,17 @@ function isModStartMessage(v: unknown): v is InboundModStartMessage {
 }
 
 /**
+ * A start that waited for somewhere to run (githost#870), sent again by auth itself: the account it waited at, which
+ * is the agent's owner as it was asked for. Absent the first time.
+ */
+interface InboundWaited {
+  readonly ownerId: number;
+}
+
+const isWaited = (v: unknown): boolean =>
+  v === undefined || (isRecord(v) && isId(v["ownerId"]));
+
+/**
  * Someone assigned an issue or a pull request to an agent (program#393 journey 4: assigning is
  * handing over), and the repository checked what it can alone: the assigner was a writer here acting
  * as themselves, and the assignee is an agent that isn't the assigner. auth starts the agent at its
@@ -1006,6 +1017,7 @@ interface InboundAssignStartMessage {
   readonly byOwner: number | null;
   /** The repository's clock when it was assigned. */
   readonly at: number;
+  readonly waited?: InboundWaited | undefined;
 }
 
 /** Is `v` an assign-start auth's `githost-mod-start` consumer accepts? */
@@ -1025,7 +1037,8 @@ function isAssignStartMessage(v: unknown): v is InboundAssignStartMessage {
     typeof v["pull"] === "boolean" &&
     isPerson(v["by"]) &&
     (v["byOwner"] === null || isId(v["byOwner"])) &&
-    isTime(v["at"])
+    isTime(v["at"]) &&
+    isWaited(v["waited"])
   );
 }
 
@@ -1050,6 +1063,7 @@ interface InboundMessageStartMessage {
   readonly byOwner: number | null;
   /** The Inbox's clock when it was written. */
   readonly at: number;
+  readonly waited?: InboundWaited | undefined;
 }
 
 /** Is `v` a message-start auth's `githost-mod-start` consumer accepts? */
@@ -1064,7 +1078,48 @@ function isMessageStartMessage(v: unknown): v is InboundMessageStartMessage {
     v["message"].length <= 64 &&
     isPerson(v["by"]) &&
     (v["byOwner"] === null || isId(v["byOwner"])) &&
-    isTime(v["at"])
+    isTime(v["at"]) &&
+    isWaited(v["waited"])
+  );
+}
+
+/**
+ * Somebody pressed Start on an agent while there was nowhere for it to run, and there may be now (githost#870).
+ * Only auth sends it, to itself: what the start asked stays with the agent, which has at most one waiting. Same
+ * queue as mod-start; answered to no one.
+ */
+interface InboundAskedStartMessage {
+  readonly kind: "asked-start";
+  readonly key: typeof ASKED_KEY;
+  readonly agentId: number;
+  /** Who pressed Start: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** The issue or pull request it was given as its goal, for its owner's pages to name; null without one. */
+  readonly on: { readonly repo: string; readonly number: number } | null;
+  /** When they did. */
+  readonly at: number;
+  readonly waited?: InboundWaited | undefined;
+}
+
+/** An agent's one start by hand that waits: pressed again, the newer takes the older's place. */
+const ASKED_KEY = "asked";
+
+/** Is `v` an asked-start auth's `githost-mod-start` consumer accepts? */
+function isAskedStartMessage(v: unknown): v is InboundAskedStartMessage {
+  if (!isRecord(v)) return false;
+  const { on } = v;
+  return (
+    v["kind"] === "asked-start" &&
+    (on === null ||
+      (isRecord(on) &&
+        typeof on["repo"] === "string" &&
+        on["repo"].length <= 200 &&
+        isId(on["number"]))) &&
+    v["key"] === ASKED_KEY &&
+    isId(v["agentId"]) &&
+    isPerson(v["by"]) &&
+    isTime(v["at"]) &&
+    isWaited(v["waited"])
   );
 }
 
@@ -1456,8 +1511,11 @@ export type {
   InboundModStartPerson as ModStartPerson,
   InboundAssignStartMessage as AssignStartMessage,
   InboundMessageStartMessage as MessageStartMessage,
+  InboundAskedStartMessage as AskedStartMessage,
 };
 export {
+  ASKED_KEY,
+  isAskedStartMessage,
   HELD_NAMES,
   NOT_RENEWED,
   LEFT_NAME,

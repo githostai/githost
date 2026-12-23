@@ -314,6 +314,11 @@ interface PurgeBody {
   readonly cause: Audit.Cause | null;
 }
 
+/** `gone`: nothing of it is left here. `copying`: its keys are, and who has to hear of that hasn't yet. */
+interface OrgRemovedAnswer {
+  readonly answer: "gone" | "copying";
+}
+
 interface KeysWrite extends KeysOwner {
   readonly actor: Audit.Actor;
 }
@@ -491,7 +496,10 @@ interface AskLine {
 /** How an ask ended. */
 interface AskOver {
   readonly at: number;
-  /** Null: nobody's answer, since the repository changed hands or went (KeysSql.closeAsks). Never on a page. */
+  /**
+   * Null: nobody's answer, since the repository changed hands or went (KeysSql.closeAsks). Never on a page.
+   * The asking agent itself: it ended before anybody answered (KeysOps.askerGone).
+   */
   readonly by: number | null;
   readonly given: boolean;
   /** A no's reason, in the words of whoever said it. */
@@ -868,6 +876,7 @@ export type {
   KeysContextAccess as ContextAccess,
   KeysOwner as Owner,
   MovedBody,
+  OrgRemovedAnswer,
   PurgeBody,
   KeysWrite as Write,
   KeysRef as Home,

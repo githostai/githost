@@ -102,11 +102,11 @@ export async function askPage(
     looksElsewhere: undefined,
     directed: undefined,
     working: null,
-    declining: Astro.url.searchParams.get("no") === "1",
+    declining: !ask.gone && Astro.url.searchParams.get("no") === "1",
   };
   // Over already, whoever pressed: the page says how, and nothing is sent twice.
   const about = async (): Promise<Pick<AskView, "directed" | "working">> => {
-    if (asked.over !== null || ask.agent === undefined)
+    if (asked.over !== null || ask.gone || ask.agent === undefined)
       return { directed: undefined, working: null };
     const { services } = Astro.locals;
     const id = await agentId(services, ask.agent);
@@ -131,6 +131,8 @@ export async function askPage(
     );
     return Astro.redirect(here, 303);
   }
+  // Retired since the form was opened: there's no agent to give it to, and the page says so.
+  if (ask.gone) return Astro.redirect(here, 303);
   const until = formText(form, "until");
   const sure = formText(form, "sure") === "1";
   const day = readUntil(until, Date.now());

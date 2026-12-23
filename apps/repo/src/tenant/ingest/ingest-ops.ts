@@ -34,6 +34,7 @@ import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
@@ -48,7 +49,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { excerptIn } from "../../events/excerpt.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as WaitingOps from "../waiting/waiting-ops.ts";
-import * as WaitingSql from "../waiting/waiting-sql.ts";
+import * as WaitingActor from "../waiting/waiting-actor.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
@@ -1088,7 +1089,7 @@ function applyEvent(
       RetiredSql.remove(sql, e.accountId);
       DirectorySql.removeAccount(sql, e.accountId);
       ReachSql.deleteAgentKeys(sql, e.accountId);
-      WaitingSql.dropKeys(sql, e.accountId);
+      WaitingActor.askerGone(sql, e.accountId, true);
       // The audit log keeps the id, and no longer says whose it was.
       AuditSql.removeNames(
         sql,
@@ -1115,6 +1116,15 @@ function applyEvent(
         ReachAskersOps.changed(context);
         context.entity = TenantSql.select(sql) ?? context.entity;
         ViewsOps.deletionChanged(context, Date.now());
+        // Other people's private forks of its private repositories go with it, or come back.
+        OrgStandsActor.queue(sql, {
+          org: e.accountId,
+          at: e.deletion?.at ?? e.at,
+          deletion:
+            e.deletion === null
+              ? null
+              : { by: e.deletion.by, until: e.deletion.until },
+        });
       }
       return true;
     case "account/caps":
@@ -1137,7 +1147,6 @@ function applyEvent(
       // It stays retired: no key reaches it again, so it holds nobody above it to the rule on replacing
       // tokens. A revoked agent can be restored, and keeps its rows.
       ReachSql.deleteAgentKeys(sql, e.accountId);
-      WaitingSql.dropKeys(sql, e.accountId);
       ReachOps.retired(context, e.accountId, Date.now());
       // Revoked before: it's over already.
       retiredLeaves(context, e.accountId, e.at);

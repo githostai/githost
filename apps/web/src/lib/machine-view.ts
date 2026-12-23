@@ -386,6 +386,7 @@ export function machineUrl(
     | "search"
     | "watch"
     | "follow"
+    | "view"
     | "unpushed"
     | "clear"
     | "shell"

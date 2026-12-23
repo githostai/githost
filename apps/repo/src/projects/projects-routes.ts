@@ -121,6 +121,16 @@ const PROJECTS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "POST",
+    path: "/org-removed",
+    accepts: [service(["auth"], "org-removed")],
+    subrequests: 3,
+    rows: { read: 20, written: 8 },
+    summary:
+      "From the Account of the organization that owns it, once nobody can restore that organization ({id, org, at} → {answer: gone | copying | not-its}): emptied, and out of the directory. Its audit log's last copies to the Tenant first (1; `copying` while they haven't arrived), the Tenant, which has to say that the deletion at `at` stands and is over (1), or it's 409 and nothing changes, then the directory (1). One already emptied, or never finished, only leaves the directory. not-its: another account owns it.",
+  },
+  {
+    aspect: "projects",
     method: "PUT",
     path: "/links/:repoId(\\d+)",
     accepts: WRITE,

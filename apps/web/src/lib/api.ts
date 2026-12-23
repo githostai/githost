@@ -77,6 +77,8 @@ export interface RepoDetail {
   owner?: string;
   /** Its owner is an organization, not a person or an agent. */
   ownerIsOrg?: boolean | undefined;
+  /** Whoever owns it has blocked the viewer: they read here, and change nothing. */
+  blocked?: boolean | undefined;
   visibility: "private" | "public";
   /** The repository's stored id: what a read marker names it by, so a rename keeps it. */
   id?: number;

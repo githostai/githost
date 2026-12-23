@@ -2,6 +2,7 @@
 // repository and an agent from Home, then goes back there before the agent has been started. Only made-up people.
 //
 //   node scripts/look.ts --walk scripts/walk-first-agent.ts
+import { randomBytes } from "node:crypto";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
@@ -111,26 +112,32 @@ export default async function walk(w: Walk): Promise<void> {
   const ways = form.locator("[data-sf-ways]");
   const offered = await ways.getByRole("link").allInnerTexts();
   check(
-    "it says what the agent needs, and offers their own computer, a codespace and an API key",
+    "it says what the agent needs, and offers a codespace, their own computer and an API key",
     (await ways.innerText()).startsWith(
       "tide-reader needs a way to use Claude before it can start.",
     ) &&
-      offered.join() === "Connect a computer,Make a codespace,Add an API key",
+      offered.join() === "Make a codespace,Connect a computer,Add an API key",
     offered,
   );
   const start = form.getByRole("button", { name: /^Start/ });
-  check("Start waits until there's a way", await start.isDisabled());
+  check("Start can be pressed already", await start.isEnabled());
+  const hint = await form.locator("[data-sf-spend]").innerText();
+  check(
+    "the budget says nobody is billed by a way that isn't set up",
+    !hint.includes("bills"),
+    hint,
+  );
   await shots("ways");
 
   await page.goto(`${base}/agents/ines/tide-reader`);
   const before = await words();
   check(
     "its page says the same, and its box says what's written is kept",
-    /tide-reader needs a way to use Claude before it can start\. Your own computer/.test(
+    /tide-reader needs a way to use Claude before it can start\. A codespace/.test(
       before,
     ) &&
       before.includes(
-        "What you write is kept. Once that's set up, press Start.",
+        "Send this, and tide-reader starts by itself once that's set up.",
       ),
     before.slice(0, 900),
   );
@@ -149,7 +156,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and its page says what the message waits for",
     sent.includes(
-      "Not read yet. It needs a way to use Claude before it can start.",
+      "Not read yet. It starts by itself, and reads this, once it has a way to use Claude.",
     ),
     sent.slice(0, 900),
   );
@@ -165,30 +172,174 @@ export default async function walk(w: Walk): Promise<void> {
   } while (Date.now() < until);
   check(
     "Notifications says why it hasn't started, with each way to give it that",
-    /tide-reader needs a way to use Claude before it can start\. That can be your own computer/.test(
+    /tide-reader needs a way to use Claude before it can start\. That can be a codespace/.test(
       told,
     ),
     told.slice(0, 900),
   );
   await shots("told-no-way");
 
-  // The key saved in a page beside this one, which notices and keeps what was typed.
+  // What it was sent waits, so its start form has nothing more to press.
   await page.goto(`${base}/agents/ines/tide-reader?tab=sessions&start=1`);
+  const waiting = await words();
+  check(
+    "its start form says it starts by itself, with nothing left to press",
+    waiting.includes("tide-reader starts as soon as it can use Claude.") &&
+      (await start.count()) === 0,
+    waiting.slice(0, 900),
+  );
+  await shots("waits");
+
+  // One waits: each page that sets a way up names it, before the press.
+  const names = async (
+    what: string,
+    path: string,
+    want: RegExp,
+    name: string,
+  ): Promise<void> => {
+    const until = Date.now() + 30_000;
+    let saw = "";
+    do {
+      await page.goto(new URL(path, base).href);
+      saw = await words();
+      if (want.test(saw)) break;
+      await page.waitForTimeout(1_000);
+    } while (Date.now() < until);
+    check(what, want.test(saw), saw.slice(0, 1500));
+    await shots(name);
+  };
+  await names(
+    "a new codespace names who starts once its person has signed in to Claude there",
+    "/codespaces/new?agents=1",
+    /tide-reader starts by itself once you've signed in to Claude there\./,
+    "names-codespace",
+  );
+  await names(
+    "a key's button says it starts the one agent that waits",
+    "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com",
+    /tide-reader starts by itself once a key for it is saved\..*Save and start tide-reader/,
+    "names-key",
+  );
+  await page.getByText("Change who can use it").click();
+  await page.locator('input[name="agents"][value="selected"]').check();
+  check(
+    "and doesn't while the key is for chosen agents and none is chosen",
+    (await page.getByRole("button", { name: "Save key" }).count()) === 1,
+  );
+  await page
+    .getByText("No agent can use this key until you choose one.")
+    .waitFor();
+  await page.getByRole("checkbox", { name: /tide-reader/ }).check();
+  await page.getByText("The agent you chose can use this key.").waitFor();
+  check(
+    "and does again once that agent is among them",
+    (await page
+      .getByRole("button", { name: "Save and start tide-reader" })
+      .count()) === 1,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide = await page.evaluate<number>(
+    "document.documentElement.scrollWidth",
+  );
+  check("open, the form fits a phone", wide <= 390, wide);
+  await shot("names-key-chosen-390", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A computer, joined as githost-runner joins one, as far as the yes here; then it's turned away.
+  await page.goto(`${base}/settings/runners`);
+  await page.getByRole("button", { name: /^Add a computer$/ }).click();
+  await page.waitForSelector("#join-command");
+  const command = await page.locator("#join-command").innerText();
+  const code = /([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(command)?.[1];
+  const waitAt = await page
+    .locator("[data-join-wait]")
+    .getAttribute("data-join-wait");
+  if (code === undefined || waitAt === null) throw new Error("no code shown");
+  const secret = randomBytes(32).toString("hex");
+  const computer = async (path: string, body: unknown): Promise<unknown> => {
+    const r = await fetch(new URL(path, base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    return text === "" ? null : JSON.parse(text);
+  };
+  const offer = await computer("/api/runner/join", {
+    code,
+    secret,
+    name: "studio",
+    system: "macOS 26.1 (arm64)",
+    capacity: null,
+  });
+  const join =
+    typeof offer === "object" && offer !== null && "join" in offer
+      ? String(offer.join)
+      : "";
+  await computer("/api/runner/join/answer", { join, secret, yes: true });
+  await names(
+    "adding a computer names who starts once it's added",
+    waitAt,
+    /tide-reader starts by itself once this computer is added\./,
+    "names-computer",
+  );
+  await page.getByRole("button", { name: "Not this computer" }).click();
+  await page.waitForLoadState("load");
+
+  // A second one, started from the form itself before there's a way.
+  await page.goto(`${base}/settings/agents?new=1`);
+  await page.locator("#agent-login").fill("tide-keeper");
+  await page.getByRole("button", { name: "Create agent" }).click();
+  await page.waitForURL(/\/agents\/ines\/tide-keeper/);
   await page.locator("#start-message").fill("List the harbors with tables.");
+  // An issue, a role and a model are offered before there's a way too, and go with it.
+  await page.getByText("It can also take its work from an issue").click();
+  await page.locator("#start-goal").fill("Say which harbors have tide tables.");
+  await start.click();
+  await page.waitForURL(/waits=1/);
+  const pressed = await words();
+  check(
+    "Start, pressed before there's a way, says it starts as soon as there is one",
+    pressed.includes("tide-keeper starts as soon as it can use Claude."),
+    pressed.slice(0, 900),
+  );
+  check(
+    "and shows what it was asked",
+    pressed.includes(
+      "What tide-keeper was asked Say which harbors have tide tables. List the harbors with tables.",
+    ),
+    pressed.slice(0, 900),
+  );
+  await shots("asked");
+
+  // The key saved in a page beside this one, which says who starts.
   const [beside] = await Promise.all([
     context.waitForEvent("page"),
     ways.getByRole("link", { name: "Add an API key" }).click(),
   ]);
   await beside.waitForLoadState("load");
+  const named = async (): Promise<string> =>
+    (await beside.locator("main").first().innerText()).replace(/\s+/g, " ");
+  // The start waits at the owner a moment after it was asked for.
+  for (let i = 0; i < 20 && !/2 agents start/.test(await named()); i++) {
+    await beside.waitForTimeout(1_000);
+    await beside.reload();
+  }
+  const who = await named();
+  check(
+    "the key's form names who starts once it's saved, on what, and what each may spend",
+    /2 agents start by themselves once a key for them is saved/.test(who) &&
+      /tide-reader starts on what you asked/.test(who) &&
+      /tide-keeper starts on what you asked.*It can spend \$20/.test(who),
+    who.slice(0, 1500),
+  );
+  await shot("who-starts-1440-light", true, beside);
   await beside
     .locator("#secret-value")
     .fill("sk-ant-stand-in-" + "w".repeat(40));
-  await beside.getByRole("button", { name: "Add secret" }).click();
+  await beside.getByRole("button", { name: /^(Add secret|Save)/ }).click();
   await beside.waitForLoadState("load");
-  const saved = (await beside.locator("main").first().innerText()).replace(
-    /\s+/g,
-    " ",
-  );
+  const saved = await named();
   check(
     "the key is saved",
     /ANTHROPIC_API_KEY/.test(saved),
@@ -197,17 +348,20 @@ export default async function walk(w: Walk): Promise<void> {
   await beside.close();
   // A headless page is never hidden, so it's told that it's looked at again.
   await page.evaluate('document.dispatchEvent(new Event("visibilitychange"))');
-  await ways.waitFor({ state: "detached", timeout: 20_000 }).catch(() => null);
-  const now = await words();
+  await page
+    .waitForURL((u) => !u.search.includes("start=1"), { timeout: 20_000 })
+    .catch(() => null);
+  let begun = "";
+  for (let i = 0; i < 30; i++) {
+    await page.goto(`${base}/agents/ines/tide-keeper?tab=sessions`);
+    begun = await words();
+    if (/starting|running|working|started/i.test(begun)) break;
+    await page.waitForTimeout(1_000);
+  }
   check(
-    "back here, there's a way: what was typed is still there, and Start can be pressed",
-    now.includes(
-      "There's a way to run it now. Press Start when you're ready.",
-    ) &&
-      (await page.locator("#start-message").inputValue()) ===
-        "List the harbors with tables." &&
-      (await start.isEnabled()),
-    now.slice(0, 900),
+    "it starts by itself once the key is there",
+    /starting|running|working|started/i.test(begun),
+    begun.slice(0, 900),
   );
-  await shots("way-found");
+  await shots("started-by-itself");
 }

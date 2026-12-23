@@ -9,6 +9,7 @@ import {
   overflowWords,
   placeWords,
   stillThere,
+  usualPlace,
   whereChoices,
   whereOf,
   type ClaudeHere,
@@ -467,8 +468,7 @@ void describe("any of a person's own codespaces", () => {
   const here = "/codespaces/wren-1";
 
   void it("says what a start there does now, and links the one to act on", () => {
-    const never =
-      " Never on your own computer, or in a container of githost's.";
+    const never = " The agent never runs anywhere else.";
     const ready = { state: "ready", at, ...fresh } as const;
     assert.equal(
       line({ ...ready, wakes: false })?.detail,
@@ -498,12 +498,36 @@ void describe("any of a person's own codespaces", () => {
     const none = line({ state: "not-standing-by", at, ...fresh });
     assert.match(
       none?.detail ?? "",
-      /^Agents can't work in any of them now\. Never/,
+      /^Agents can't work in any of them now\. The agent never/,
     );
     assert.deepEqual(none?.link, {
       href: here,
       label: "Let agents work in wren",
     });
+  });
+
+  void it("is where a new lead would run, before a githost that still needs a key", () => {
+    const none = claude({ state: "none" });
+    const chosen = (
+      here: ClaudeHere,
+      runners: readonly WhereRunner[],
+      now: InCodespaces | null,
+    ) =>
+      usualPlace(
+        offered(runners, here, true, [], now),
+        here,
+        runners.filter((r) => r.online).map((r) => r.id),
+      );
+    // Made from the start form a moment ago, and nobody has signed in to Claude there yet: a start waits for that.
+    const made = { state: "sign-in", at, ...fresh } as const;
+    assert.equal(chosen(none, [], made), "codespaces");
+    assert.equal(chosen(none, [laptop], made), "r2");
+    assert.equal(chosen(none, [studio], made), "codespaces");
+    assert.equal(chosen(kept, [laptop], made), "githost");
+    // One where agents can't work would refuse the start.
+    const shut = { state: "not-standing-by", at, ...fresh } as const;
+    assert.equal(chosen(none, [], shut), "githost");
+    assert.equal(chosen(none, [], null), "githost");
   });
 
   void it("says where an agent goes back to, and when it can't because its person stopped agents there", () => {
@@ -646,12 +670,12 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   const acts = (over: Partial<Parameters<typeof waysFor>[0]> = {}) =>
     ways(over)?.map((w) => w.act);
 
-  void it("offers a person their own computer first, then a codespace, then an API key", () => {
+  void it("offers a person a codespace first, then their own computer, then an API key", () => {
     assert.deepEqual(
       ways()?.map((w) => [w.act, w.href]),
       [
-        ["Connect a computer", "/settings/runners#add-computer"],
         ["Make a codespace", "/codespaces/new?agents=1"],
+        ["Connect a computer", "/settings/runners#add-computer"],
         [
           "Add an API key",
           "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com",
@@ -663,7 +687,9 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   void it("offers an organization's owner no codespace, which is one person's", () => {
     const owner = { login: "acme", org: true, mine: false };
     assert.deepEqual(acts({ owner }), ["Connect a computer", "Add an API key"]);
-    assert.equal(ways({ owner, maySet: false }), null);
+    // Nobody but an owner can set one up, so the page names them (githost#870).
+    assert.deepEqual(ways({ owner, maySet: false }), []);
+    assert.equal(ways({ owner, maySet: false, runners: [studio] }), null);
   });
 
   void it("sends a person to the key they keep where this agent isn't chosen for it", () => {
@@ -678,7 +704,7 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   });
 
   void it("offers no key where githost runs no agents, or the viewer can't save one", () => {
-    const two = ["Connect a computer", "Make a codespace"];
+    const two = ["Make a codespace", "Connect a computer"];
     assert.deepEqual(
       acts({ claude: { containers: false, credential: null } }),
       two,
