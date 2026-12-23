@@ -62,6 +62,7 @@ import StandingIn from "./workspace/Starting.tsx";
 import { DiskLines } from "./workspace/DiskLines.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
+import { howItIs } from "../lib/workspace/doing";
 import { useWhoIsHere, WhoIsHere } from "./workspace/WhoIsHere.tsx";
 import type { LeftThere } from "../lib/folder-words.ts";
 import { ImageLine } from "./workspace/ImageLine.tsx";
@@ -172,6 +173,9 @@ const LimitNote = ({
 const isDown = (whose: Whose, r: MachineRefusal): boolean =>
   r.kind === "asleep" || (whose.agent === undefined && r.kind === "not-yours");
 
+/** How an agent is said to be while its session runs. */
+const AT_WORK: ReadonlySet<string> = new Set(["awake", "working", "resting"]);
+
 /** The machine as read on arriving: its folder and what changed in the last hour. */
 interface Opened {
   readonly folder: MachineListing;
@@ -191,6 +195,43 @@ type Arrival =
   | { readonly kind: "waking"; readonly since: number }
   /** Up, with its repository on its way to it. */
   | { readonly kind: "cloning"; readonly since: number };
+
+/**
+ * Why nothing answers in an agent's place in a codespace that's up: the agent hasn't started there yet, and what it
+ * waits for. Undefined where that isn't why.
+ */
+async function notStarted(
+  whose: Whose,
+  codespaceName: string | undefined,
+): Promise<MachineRefusal | undefined> {
+  if (whose.as === undefined) return undefined;
+  const res = await fetch(
+    machineUrl({ codespace: whose.codespace }, "agents"),
+    {
+      credentials: "same-origin",
+    },
+  ).catch(() => null);
+  if (res?.ok !== true) return undefined;
+  const agents = (await res.json()) as readonly AgentThere[];
+  const it = agents.find((a) => a.session === whose.as);
+  if (it?.state !== "starting") return undefined;
+  return {
+    kind: "starting",
+    held:
+      it.needs === null
+        ? undefined
+        : {
+            on: "codespace",
+            reason: it.needs === "room" ? "full" : it.needs,
+            mine: true,
+            machine: {
+              name: whose.codespace,
+              displayName: codespaceName ?? whose.codespace,
+            },
+          },
+    atATime: it.atATime ?? undefined,
+  };
+}
 
 /** Where an answer leaves it. */
 const arrivedAt = (r: MachineRefusal | Opened | "cloning"): Arrival =>
@@ -219,6 +260,7 @@ export default function Machine(props: Props): ReactNode {
   const [tick, setTick] = useState(0);
 
   const hasStandIn = props.standIn !== undefined;
+  const { codespaceName } = props;
   const arrive = useCallback(async (): Promise<
     MachineRefusal | Opened | "cloning"
   > => {
@@ -228,7 +270,10 @@ export default function Machine(props: Props): ReactNode {
     if (res === null) return { kind: "unreachable", status: 0 };
     if (!res.ok) {
       const { type, message, body } = await refusalBody(res);
-      return refusalOf(res.status, type, message, body);
+      const refusal = refusalOf(res.status, type, message, body);
+      return refusal.kind === "unreachable"
+        ? ((await notStarted(whose, codespaceName)) ?? refusal)
+        : refusal;
     }
     const folder = (await res
       .json()
@@ -250,7 +295,7 @@ export default function Machine(props: Props): ReactNode {
       limitedAt: limitedAtOf(changed.ok ? changed.headers : res.headers),
       computer: answeredBy(res.headers),
     };
-  }, [whose, hasStandIn]);
+  }, [whose, hasStandIn, codespaceName]);
 
   /** How many times this page has asked for it to start: the first is its own, the rest are presses. */
   const wakes = useRef(0);
@@ -577,7 +622,16 @@ export default function Machine(props: Props): ReactNode {
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
       {r.kind === "starting" && (
-        <Starting short={short} back={back} held={r.held} />
+        <Starting
+          // In an agent's place in a codespace it's the agent that starts, and the codespace is where.
+          short={props.short}
+          back={back}
+          backTo={backTo}
+          held={r.held}
+          atATime={r.atATime}
+          // Its codespace is where the way back goes.
+          isBack={whose.codespace !== undefined}
+        />
       )}
       {r.kind === "offline" && (
         <>
@@ -924,15 +978,23 @@ export default function Machine(props: Props): ReactNode {
 function Starting({
   short,
   back,
+  backTo,
   held,
+  atATime,
+  isBack,
 }: {
   short: string;
   back: string;
+  backTo: string;
   held: Session.MachineHeld | undefined;
+  /** Where it waits for room: how many agents work there at a time, if that's known. */
+  atATime: number | undefined;
+  /** What it waits in is what `back` goes to. */
+  isBack: boolean;
 }): ReactNode {
   const backLink = (
     <a className="btn" href={back}>
-      Back to {short}
+      Back to {backTo}
     </a>
   );
   if (held === undefined)
@@ -940,8 +1002,8 @@ function Starting({
       <>
         <h1 id="mc-refused-h">{short} is starting</h1>
         <p>
-          Its machine opens here once {short} is running. This page looks again
-          by itself.
+          Its files open here once {short} is running. This page looks again by
+          itself.
         </p>
         <div className="mc-acts">{backLink}</div>
       </>
@@ -959,17 +1021,25 @@ function Starting({
   );
   const left =
     said === undefined ? "" : words.line.slice(words.head.length + said.length);
-  const rest =
-    left === "" ? words.line : left.charAt(0).toUpperCase() + left.slice(1);
+  const rest = (
+    left === "" ? words.line : left.charAt(0).toUpperCase() + left.slice(1)
+  )
+    // After how many work there, "It" would be the codespace.
+    .replace(/^It /, `${short} `);
   return (
     <>
       {/* Somebody may have come by a link: the heading says who waits. */}
       <h1 id="mc-refused-h">
         {short} is {words.head.charAt(0).toLowerCase() + words.head.slice(1)}
       </h1>
-      <p>{rest} This page looks again by itself.</p>
+      <p>
+        {atATime !== undefined &&
+          `${atATime === 1 ? "One agent works" : `${String(atATime)} agents work`} there at a time. `}
+        {rest} This page looks again by itself.
+      </p>
       <div className="mc-acts">
         {held.on === "codespace" &&
+          !isBack &&
           held.machine !== null &&
           held.reason !== "access-ended" && (
             <a
@@ -1383,6 +1453,7 @@ function Open({
     short,
     to: whose.agent ?? itself?.login,
     trouble: trouble !== null || up.kind === "offline",
+    about: itself?.doing,
     mark: (
       <span
         className="mark critter square"
@@ -1398,7 +1469,14 @@ function Open({
    * In an agent's place, how the agent is. What keeps it from working or hearing leads, since the machine doesn't know
    * it; then as its machine says, or as githost knew it until the machine has said.
    */
-  const how = trouble ?? following.how ?? itself?.state ?? "";
+  const known =
+    itself === undefined ? undefined : howItIs(itself, up.kind === "up");
+  const how = trouble ?? following.how ?? known?.words ?? "";
+  const waitsForYou =
+    trouble === null &&
+    (following.how === undefined
+      ? known?.yours === true
+      : following.waitsForYou);
   // Its machine says its session is gone: githost is asked until it says so too, and the page can say what that means.
   const ending = how === ENDING;
   const { look } = here;
@@ -1463,9 +1541,9 @@ function Open({
             className={
               up.kind !== "up" || stale !== undefined
                 ? "mc-dot off"
-                : trouble !== null
+                : trouble !== null || waitsForYou
                   ? "mc-dot trouble"
-                  : whose.as === undefined || how === "awake"
+                  : whose.as === undefined || AT_WORK.has(how)
                     ? "mc-dot"
                     : "mc-dot off"
             }

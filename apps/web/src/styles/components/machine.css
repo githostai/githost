@@ -1297,6 +1297,10 @@ tr.ch-del {
   .mc-who li {
     flex: none;
   }
+  /* Two names fit across, and whoever waits for its person mustn't be the one out of sight. */
+  .mc-who li:has(.label-attention) {
+    order: -1;
+  }
   .mc-who-n {
     max-inline-size: 12ch;
     overflow: hidden;
