@@ -8319,6 +8319,26 @@ void describe("server rendering", () => {
       await boxOf("ada/new-hand"),
       /name="answers" value="a5ced00000000001"/,
     );
+    // Just answered, before the list has heard of it (githost#388): it says so, and never asks her again. One sent before
+    // it asked answers nothing.
+    const sentAt = async (at: number): Promise<string> =>
+      rowOf(
+        await getAs(
+          `/agents?${new URLSearchParams({ sent: "ada/new-hand", sent_at: String(at) })}`,
+          SESSION,
+        ),
+        "/agents/ada/new-hand",
+      );
+    const justSent = await sentAt(Date.now());
+    assert.match(
+      justSent,
+      /You<\/b> <time[^>]*>[^<]*<\/time>\.[\s\S]*?Not read yet\./,
+    );
+    assert.doesNotMatch(justSent, /Waiting for you|Wrote to you|>Answer/);
+    assert.match(
+      await sentAt(Date.parse("2020-01-01")),
+      /Wrote to you<\/a>[\s\S]*?class="sr-act"[^>]*>Answer/,
+    );
     const plain = await boxOf("ada/scribe");
     assert.match(plain, /data-write-box/);
     assert.doesNotMatch(plain, /name="answers"/);
