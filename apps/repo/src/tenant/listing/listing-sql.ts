@@ -29,6 +29,7 @@ import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sq
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
+import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
@@ -220,6 +221,13 @@ const listingMigrations: readonly Migration[] = [
     name: "rests",
     sql: listingRests0001,
   },
+  // What githost tries again by itself to start it past: one more column, an aspect of its own.
+  {
+    aspect: "listing-trying",
+    version: 1,
+    name: "trying",
+    sql: listingTrying0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -289,7 +297,7 @@ const COLUMNS =
   "machine_size AS machineSize, machine_state AS machineState, machine_since AS machineSince, " +
   "machine_idle_minutes AS machineIdleMinutes, machine_repo_id AS machineRepoId, " +
   "machine_login_of AS machineLoginOf, needs, needs_who AS needsWho, goal_idle_since AS goalIdleSince, " +
-  "run_offline AS runOffline, run_offline_since AS runOfflineSince";
+  "run_offline AS runOffline, run_offline_since AS runOfflineSince, run_trying AS runTrying";
 
 type Row = {
   readonly accountId: number;
@@ -365,6 +373,7 @@ type Row = {
   readonly goalIdleSince: number | null;
   readonly runOffline: string | null;
   readonly runOfflineSince: number | null;
+  readonly runTrying: string | null;
 };
 
 /** How long a change waits for others like it before a person is told of them all. */
@@ -693,6 +702,9 @@ function fromRow(r: Row): Listing.Row {
       state !== "asleep" || r.runOffline === null || r.runOfflineSince === null
         ? null
         : { computer: r.runOffline, since: r.runOfflineSince },
+    ...(state !== "asleep" || r.runTrying === null
+      ? {}
+      : { trying: Listing.tryingOf(JSON.parse(r.runTrying)) }),
     spend:
       r.spent === null
         ? null
@@ -1056,6 +1068,7 @@ function setRun(
   wroteBack: Listing.WroteBack | null,
   stopped: Ingest.AgentStopped | null,
   offline: Ingest.AgentOffline | null,
+  trying: Listing.Trying | null,
   at: number,
 ): boolean {
   let changed = false;
@@ -1107,6 +1120,7 @@ function setRun(
         incident_until: stopped?.until ?? null,
         run_offline: offline?.computer ?? null,
         run_offline_since: offline?.since ?? null,
+        run_trying: trying === null ? null : JSON.stringify(trying),
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
         // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
         // Only when it moves: setting an indexed column, even to itself, writes its index.

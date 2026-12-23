@@ -24284,6 +24284,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             null,
             null,
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -24332,6 +24333,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           null,
           null,
