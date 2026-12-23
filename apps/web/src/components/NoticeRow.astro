@@ -17,7 +17,7 @@ import * as Inbox from "../lib/inbox/read";
 import { notificationsPath } from "../lib/format";
 import { askOf, isPeopleNews } from "../lib/inbox/subject";
 import { NOT_STARTED } from "@githost/repo/ci-rerun";
-import { forYou, READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
+import { actorWaits, forYou, READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
 
 interface Props {
   thread: Inbox.Thread;
@@ -173,13 +173,14 @@ const at = since ?? (t.updated_at === null ? 0 : Date.parse(t.updated_at));
  * button (lib/ready.ts), so the two lists read alike. A run's own line says what waits in its title ("Deploy
  * to production: Fix sign-in"), so it goes first.
  */
-const by = stands === undefined && forYou(t) && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(t.reason) : undefined;
+const waiting = actorWaits(t);
+const by = stands === undefined && (forYou(t) || waiting) && t.actor !== null && t.repository !== null && t.subject.type !== "CheckSuite" ? readyKindOf(waiting ? "mention" : t.reason) : undefined;
 /** A person who mentions them waits on an answer too, but may only be saying thanks: an agent said it can't go on. */
 const kind = by === "mention" && t.answer_awaited && t.actor?.type === "Bot" ? "answer" : by;
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : forYou(t) && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
+const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>

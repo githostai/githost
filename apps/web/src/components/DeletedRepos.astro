@@ -21,8 +21,6 @@ interface Props {
   /** Whose: a login. */
   owner: string;
   rows: readonly DeletedRow[];
-  /** The page's title says "Deleted repositories" already, so the list's heading is only for screen readers. */
-  titled?: boolean | undefined;
   /** The page's own path, where Restore… links and posts. */
   here: string;
   /** What's being confirmed, of which repository; `typed`, what was typed when it didn't match. */
@@ -32,10 +30,10 @@ interface Props {
   /** Who gets access back with the one a restore is asked of; null where that isn't known. */
   returning?: readonly Returning[] | null | undefined;
 }
-const { owner, rows, here, confirming, going = null, returning = null, titled = false } = Astro.props;
+const { owner, rows, here, confirming, going = null, returning = null } = Astro.props;
 ---
 <section class="set-sec" aria-labelledby="deleted-h">
-  <h2 id="deleted-h" class:list={{ "sr-only": titled }}>Deleted repositories</h2>
+  <h2 id="deleted-h">Deleted repositories</h2>
   <slot name="note" />
   <div class="set-sheet">
     {rows.length === 0 ? (
