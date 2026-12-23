@@ -142,7 +142,10 @@ const PAGES: readonly (readonly [
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],
-  ["/orgs/acceptance/settings/repositories", "Deleted repositories"],
+  [
+    "/orgs/acceptance/settings/repositories",
+    "Deleted repositories and Projects",
+  ],
   ["/orgs", "Your organizations"],
   ["/orgs/acceptance/people", "Acceptance"],
   ["/acceptance/atlas/people", "Members"],
@@ -11523,10 +11526,6 @@ void describe("server rendering", () => {
       /In ada's work, .*, account 999001's work, .* and 1 other place Failing since .*The step is reach\/cut\./,
     );
     assert.match(words, /In ada's computers/);
-    assert.match(
-      words,
-      /What this page can't see yet .*Something that was deleted may still be stored\. The step is packs\/reclaim\./,
-    );
     const said = `${access} githost keeps trying. See what's stuck`;
     assert.ok((await as("/", SESSION)).words.includes(said));
     assert.ok(!(await as("/", AGENT_SESSION)).words.includes(access));

@@ -1,4 +1,4 @@
-// Deleted repositories (the deleted-repository window): an owner's
+// Deleted repositories and Projects (the 90 days each can be restored in). First, an owner's
 // repositories deleted within the window and not yet purged, newest deletion first, to restore or to
 // delete for good. GitHub lists these only on its settings page; api serves the list as
 // `GET /user/deleted-repos` (the caller's own) and `GET /orgs/:org/deleted-repos` (an org's, for its
@@ -9,15 +9,20 @@
 //
 // These names are hidden everywhere else, so only the owner, or an organization's owner, sees them;
 // anyone else gets the 404 a missing page gets, which says nothing of what was deleted.
+//
+// An owner's deleted Projects are listed the same way (githost#885); restoring one and deleting it for good are
+// the Project's own to decide (api's deleted-projects-ops.ts).
 
 import {
   accountsByIds,
   deletedRepos,
   restorableRepoByName,
   isAgentId,
+  type DeletedCursor,
   type DeletedRepo,
   type DirectoryAccount,
 } from "@githost/directory/read";
+import { deletedProjects } from "@githost/directory/project-reads";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
@@ -34,6 +39,8 @@ export const BOUNDS = {
   restoreDeletedRepo: 2,
   restoreRepoNamed: 3,
   purgeDeletedRepo: 1,
+  deletedProjects: 3,
+  viewerDeletedProjects: 2,
 } as const;
 
 /** A deleted repository as api answers it (ours: GitHub has no such list in its API). */
@@ -63,6 +70,20 @@ const badCursor = (): HttpError =>
     message: "cursor isn't one this list gave",
   });
 
+/** A deleted Project as api answers it (ours: GitHub has none of this; githost#885). */
+export interface DeletedProjectShape {
+  readonly id: number;
+  readonly number: number;
+  readonly title: string;
+  readonly owner: string;
+  readonly created_at: string | null;
+  readonly deleted_at: string | null;
+  /** Who deleted it, by login; null once nobody has that account. */
+  readonly deleted_by: string | null;
+  /** When it's gone for good; until then it can be restored. */
+  readonly restorable_until: string | null;
+}
+
 /** A deleted list's cursor: the last deletion's time and id (the directory's keyset). */
 function deletedKeyOf(q: PageQuery): { at: number; id: number } | undefined {
   const key = keyOf(q, "deleted");
@@ -90,6 +111,17 @@ export async function listDeletedRepos(
   login: string,
   q: PageQuery,
 ): Promise<Page<DeletedRepoShape>> {
+  return await pageOf(deps, await ownedBy(deps, login), q);
+}
+
+/**
+ * The account `login` names, for its owner: the person themselves, or an owner of the organization. 2, and
+ * 1 for a person.
+ */
+async function ownedBy(
+  deps: Deps,
+  login: string,
+): Promise<Pick<DirectoryAccount, "id" | "login">> {
   const viewer = signedIn(deps);
   const owner = await accountNamed(deps, login);
   if (owner.type === "Organization") {
@@ -100,7 +132,16 @@ export async function listDeletedRepos(
     );
     if (!which.owners.includes(viewer.accountId)) throw notFound();
   } else if (owner.id !== viewer.accountId) throw notFound();
-  return await pageOf(deps, owner, q);
+  return owner;
+}
+
+/** listDeletedRepos for Projects: an owner's deleted ones, for that owner. Calls: ownedBy, directory deletedProjects (3). */
+export async function listDeletedProjects(
+  deps: Deps,
+  login: string,
+  q: PageQuery,
+): Promise<Page<DeletedProjectShape>> {
+  return await projectsPageOf(deps, await ownedBy(deps, login), q);
 }
 
 /**
@@ -111,13 +152,68 @@ export async function viewerDeletedRepos(
   deps: Deps,
   q: PageQuery,
 ): Promise<Page<DeletedRepoShape>> {
+  const me = await viewerOwner(deps);
+  return me === undefined
+    ? { items: [], next: null }
+    : await pageOf(deps, me, q);
+}
+
+/** The caller's own deleted Projects; none for an agent, which owns none. Calls: directory accountsByIds, deletedProjects (2). */
+export async function viewerDeletedProjects(
+  deps: Deps,
+  q: PageQuery,
+): Promise<Page<DeletedProjectShape>> {
+  const me = await viewerOwner(deps);
+  return me === undefined
+    ? { items: [], next: null }
+    : await projectsPageOf(deps, me, q);
+}
+
+/** The caller as an owner; undefined for an agent. One directory query. */
+async function viewerOwner(
+  deps: Deps,
+): Promise<Pick<DirectoryAccount, "id" | "login"> | undefined> {
   const { accountId } = signedIn(deps);
   // An agent's id is never an account's, so looking it up would answer 404.
-  if (isAgentId(accountId)) return { items: [], next: null };
+  if (isAgentId(accountId)) return undefined;
   const me = (await accountsByIds(deps.directory, [accountId])).get(accountId);
   if (me === undefined) throw notFound();
-  return await pageOf(deps, me, q);
+  return me;
 }
+
+/** One directory query. */
+async function projectsPageOf(
+  deps: Deps,
+  owner: Pick<DirectoryAccount, "id" | "login">,
+  q: PageQuery,
+): Promise<Page<DeletedProjectShape>> {
+  const { limit, skip } = spanOf(q);
+  const page = await deletedProjects(
+    deps.directory,
+    owner.id,
+    deletedKeyOf(q),
+    limit,
+    skip,
+  );
+  return {
+    items: page.items.map((p) => ({
+      id: p.id,
+      number: p.number,
+      title: p.title,
+      owner: owner.login,
+      created_at: iso(p.createdAt),
+      deleted_at: iso(p.deletedAt),
+      deleted_by: p.deletedByLogin,
+      restorable_until: iso(p.deletedAt + RESTORE_WINDOW_MS),
+    })),
+    next: nextOf(page.next),
+  };
+}
+
+const nextOf = (next: DeletedCursor | undefined): string | null =>
+  next === undefined
+    ? null
+    : cursorOf("deleted", String(next.at) + "." + String(next.id));
 
 /** One directory query. */
 async function pageOf(
@@ -135,13 +231,7 @@ async function pageOf(
   );
   return {
     items: page.items.map((r) => shape(owner.login, r)),
-    next:
-      page.next === undefined
-        ? null
-        : cursorOf(
-            "deleted",
-            String(page.next.at) + "." + String(page.next.id),
-          ),
+    next: nextOf(page.next),
   };
 }
 

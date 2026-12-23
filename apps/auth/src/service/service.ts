@@ -8,7 +8,6 @@
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
 import type { StuckRow } from "@githost/directory/stuck";
-import type { Unseen } from "@githost/lib/stuck-unseen";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import type * as PlanConfig from "@githost/lib/plan-config";
 
@@ -244,8 +243,6 @@ interface ServiceStuckStep extends Omit<StuckRow, "number"> {
 interface ServiceStuck {
   /** The longest first, at most STUCK_MAX. */
   readonly steps: readonly ServiceStuckStep[];
-  /** The kinds of step that can't say yet when they're stuck. */
-  readonly unseen: readonly Unseen[];
 }
 
 /** PUT /version. */

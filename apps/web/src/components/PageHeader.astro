@@ -14,7 +14,7 @@ import { filled } from "../lib/slots";
 
 interface Props {
   title: string;
-  description?: string;
+  description?: string | undefined;
   /** An issue's or a pull request's title: its `inline code` reads as code (TitleText). */
   code?: boolean;
   /** A name in the title that goes to the next line whole, where one line can hold it: `ada/tide-reader`. */

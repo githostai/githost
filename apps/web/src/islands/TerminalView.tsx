@@ -541,6 +541,7 @@ export default function TerminalView({
 
   // The page may read itself again under a terminal (lib/renew.ts) only where joining it again shows all that's
   // here now: not what the page says of typing that didn't go in, nor one that's over, nor where they'd scrolled to.
+  // On a codespace that fell asleep, what the terminal last said is worth more than a newer page.
   const settled = useRef(false);
   settled.current = state === "open" && said === null;
   useEffect(() => {
