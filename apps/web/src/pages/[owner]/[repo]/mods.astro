@@ -26,7 +26,7 @@ import ModRow from "../../../components/repo/ModRow.astro";
 import ModSecrets from "../../../components/repo/ModSecrets.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
-import { blobPath, pullPath, repoParam } from "../../../lib/format";
+import { blobPath, pullPath, repoParam, repoSettingsPath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
 import { assignable } from "../../../lib/repo/assignable";
 import { askForMod } from "../../../lib/repo/mod-ask";
@@ -57,6 +57,7 @@ const [read, people] = await Promise.all([
   loadFound(Astro, "This repository's mods", () => modsHere(Astro.locals.services, found.repoId, name, ref, { words: mayWrite, secrets: mayTakeBack })),
   mayAsk ? assignable(Astro.locals.services, true, name, "").then((a) => a.items, () => []) : [],
 ]);
+const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
 const agents = people.filter((p) => p.type === "Bot").map((p) => p.login);
 if (read instanceof Response) return read;
 const { mods, allRuns, listing, secrets } = read;
@@ -84,7 +85,7 @@ const groups = [
     <>
       <PageHeader title="Mods" description={mayWrite ? "A mod is code in the repository that githost runs when something happens, or on a schedule. There are none here yet." : undefined} />
       <div class="stack-lg mods">
-      {mayWrite ? <ModAsk here={here} agentsHref={`/${name}/agents`} agents={agents} /> : <Blankslate level={2} icon="code" title="No mods here">
+      {mayWrite ? <ModAsk here={here} accessHref={accessHref} agents={agents} /> : <Blankslate level={2} icon="code" title="No mods here">
         A mod is code in the repository that githost runs when something happens, or on a schedule. <a href="/docs/using/mods">How to write one</a>
       </Blankslate>}
       {shown !== null && <ModSecrets secrets={shown} file={file} here={here} confirming={confirming} />}
@@ -104,7 +105,7 @@ const groups = [
             <ul class="sheet">{g.mods.map((m) => <ModRow mod={m} repo={name} allRuns={allRuns} file={file} />)}</ul>
           </section>
         ))}
-        {mayWrite && <ModAsk here={here} agentsHref={`/${name}/agents`} agents={agents} />}
+        {mayWrite && <ModAsk here={here} accessHref={accessHref} agents={agents} />}
         {shown !== null && <ModSecrets secrets={shown} file={file} here={here} confirming={confirming} />}
       </div>
     </>

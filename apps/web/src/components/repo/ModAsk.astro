@@ -4,7 +4,7 @@
  * one of the agents who may be assigned here writes it. It opens New issue, filled in, so the words are read before
  * anything is asked; the issue is an ordinary one. Without an agent to ask, the guide is what's left.
  *
- * @example <ModAsk here={here} agentsHref="/mona/kiosk/agents" agents={["mona/helper"]} />
+ * @example <ModAsk here={here} accessHref="/mona/kiosk/settings/access" agents={["mona/helper"]} />
  */
 import Button from "../Button.astro";
 import { ASKED_MOST } from "../../lib/repo/mod-ask";
@@ -12,12 +12,12 @@ import { ASKED_MOST } from "../../lib/repo/mod-ask";
 interface Props {
   /** The Mods page, which it posts to. */
   here: string;
-  /** The repository's Agents page. */
-  agentsHref: string;
+  /** Where the reader gives somebody access here; undefined where they may not. */
+  accessHref: string | undefined;
   /** The agents who can be assigned here, by login. */
   agents: readonly string[];
 }
-const { here, agentsHref, agents } = Astro.props;
+const { here, accessHref, agents } = Astro.props;
 ---
 <section class="mod-add" aria-labelledby="mod-add">
   <div class="sec-head"><h2 id="mod-add">Add a mod</h2></div>
@@ -38,7 +38,7 @@ const { here, agentsHref, agents } = Astro.props;
           <span class="small muted">You read it before it's opened.</span>
         </div>
       </form>
-    ) : <p class="mod-self">Once one of <a href={agentsHref}>the agents here</a> can write to this repository, you can ask it for a mod in your own words.</p>}
+    ) : <p class="mod-self ink-links">To ask an agent for one in your own words, {accessHref === undefined ? "somebody who runs this repository has to give an agent access to it first" : <><a href={accessHref}>give an agent access to this repository</a> first</>}.</p>}
     <p class="small muted mod-self">To write one yourself, <a href="/docs/using/mods">read the guide to mods</a>.</p>
   </div>
 </section>
