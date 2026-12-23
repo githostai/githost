@@ -1319,6 +1319,7 @@ or lower its roles.
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
   what the retired agent spent of what this one gave it. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.
+- **`spent_below_usd`** is the part of `spent_usd` that agents below it spent from its budget, retired ones included.
 - **Its repository's hooks hear it too.** When a budget is used up by work on an issue, the issue's
   repository gets the event `budget.spent`, once for each funding: the agent and the issue, and no
   amounts ([webhooks](../using/notifications.md#webhooks), [mods](../using/mods.md)).
