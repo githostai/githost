@@ -1337,8 +1337,8 @@ function standsWords(
 
 /**
  * Whose answer it rests on, by its own word (`send`'s or `comment`'s `asks`, githost#653): the caller's where
- * it asks several. Null when it hasn't said so. While it's in a turn, only what it asked since that began: what it asked before may
- * have been answered in its own window, which githost doesn't hear of.
+ * it asks several. Null when it hasn't said so. While it's in a turn, only what it asked since that began: what
+ * it asked before may have been answered in its own window, which githost doesn't hear of.
  */
 function askOf(
   ctx: ToolContext,
@@ -1351,12 +1351,12 @@ function askOf(
       ? (live.usage.activitySince ?? Infinity)
       : 0;
   const asks = rest.what.flatMap(
-    ({ asks, account, answeredAt, on, repoId, thing }) =>
+    ({ asks, account, answeredAt, on, repoId, thing, at = rest.at }) =>
       asks === true &&
       account !== null &&
       answeredAt === undefined &&
-      rest.at >= since
-        ? [{ account, at: rest.at, on, repoId, thing }]
+      at >= since
+        ? [{ account, at, on, repoId, thing }]
         : [],
   );
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
