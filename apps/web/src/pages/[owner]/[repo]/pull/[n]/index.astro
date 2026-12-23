@@ -492,7 +492,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
         {!me && <Locked locked={pull.locked} reason={pull.active_lock_reason} />}
         {!me && composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} can={can} />}
       </div>
-      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} assigning={Astro.url.searchParams.get("assign") === "1"} pull>
+      <Sidebar repo={name} issue={pull} asked={unread.assigned} labels={labels.items} milestones={milestones.items} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)} assigning={Astro.url.searchParams.get("assign") === "1"} pull>
         {pull.additions != null && pull.deletions != null && (
           <section class="side-sec diffstat" aria-labelledby="side-diff">
             <h2 id="side-diff" class="sr-only">Changes</h2>

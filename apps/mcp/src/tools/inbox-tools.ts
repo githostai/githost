@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/read";
 import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
+import type * as Goal from "@githost/auth/goal";
 import * as InboxClient from "@githost/repo/inbox";
 import {
   WAIT_MAX_S,
@@ -34,6 +35,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
+import { ASKS_PURPOSE, tellAnswered, tellAsked } from "./asks-kit.ts";
 import * as IssuesClient from "@githost/repo/issues-client";
 import {
   COLLAB_PURPOSE,
@@ -377,8 +379,10 @@ const takeDelivery: Tool = {
   ),
   annotations: { title: "Take a delivery", ...READ },
   purpose: INBOX_PURPOSE,
-  // The Inbox's take (or its channel, to wait on), for a person which senders are their own agents
-  // (githost#287), then the directory batch that names its lines.
+  otherPurposes: [ASKS_PURPOSE],
+  // The Inbox's take (or its channel, to wait on), then the directory batch that names its lines, and
+  // beside it, for a person which senders are their own agents (githost#287), or for an agent its
+  // account, told what others wrote (asks-kit.ts).
   bound: 3,
   write: false,
   async handler(a, ctx) {
@@ -395,13 +399,15 @@ const takeDelivery: Tool = {
         live,
       ),
     );
-    return toolResult(false, {
-      ...(await namedDelivery(
+    const [named] = await Promise.all([
+      namedDelivery(
         { directory: ctx.directory, origin: ctx.links },
         answer,
         inboxOf(ctx).accountId,
-      )),
-    });
+      ),
+      tellAnswered(ctx, answer.delivery),
+    ]);
+    return toolResult(false, { ...named });
   },
 };
 
@@ -495,8 +501,10 @@ const send: Tool = {
     openWorldHint: false,
   },
   purpose: INBOX_PURPOSE,
-  // The directory batch, then each recipient's Inbox, and the first that doesn't answer once more.
-  bound: 1 + MAX_TO + 1,
+  otherPurposes: [ASKS_PURPOSE],
+  // The directory batch, then each recipient's Inbox, and the first that doesn't answer once more. Then,
+  // with asks, the agent's account (asks-kit.ts).
+  bound: 1 + MAX_TO + 1 + 1,
   write: true,
   async handler(a, ctx) {
     const to = recipients(a);
@@ -535,6 +543,9 @@ const send: Tool = {
     // Asked again once in all, so a send to many whose Inboxes are silent isn't longer still.
     let spare = 1;
     const refused: { to: string; status: number; error: string }[] = [];
+    // An answer may come before the last of them is sent.
+    const at = Date.now();
+    const asked: Goal.Ask[] = [];
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
       if (id === undefined) {
@@ -573,6 +584,9 @@ const send: Tool = {
           },
           spare > 0 ? 2 : 1,
         );
+        // A retired agent's question is with who stands in for it, and it answers none.
+        if (a.asks === true && answer.to === undefined)
+          asked.push({ on: "message", account: id, repoId: null, thing: null });
         const words =
           answer.waits === undefined
             ? undefined
@@ -598,6 +612,7 @@ const send: Tool = {
         refused.push({ to: login, status: error.status, error: error.message });
       }
     }
+    await tellAsked(ctx, asked, at);
     const said =
       refused.length === 0
         ? "sent to " +

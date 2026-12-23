@@ -68,7 +68,7 @@ type AuditWhy =
   | "repository-transferred"
   /** An organization's time to be restored was over, and what it held went for good (githost#862). */
   | "organization-over"
-  /** A deleted repository's window ended; `act` is the deletion's. */
+  /** A deleted repository's window ended (`act` is the deletion's), or a deleted Project's. */
   | "window-ended"
   /** A person's codespace, asleep for as long as they keep one; it's deleted. */
   | "codespace-kept"
@@ -364,6 +364,11 @@ type AuditWhat =
    * write of history, not of access: an agent may delete an issue, and this says who did.
    */
   | "issue"
+  /**
+   * A Project deleted, restored or deleted for good (githost#885), `on` it: `{deleted}` before and after, null after for
+   * good. Never its title. A write of history, not of access: an agent may delete a Project, and this says who did.
+   */
+  | "project"
   /**
    * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
    * And a web sign-in link a person's full personal token made for them, `on` their account (`link:

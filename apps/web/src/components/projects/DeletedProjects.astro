@@ -1,0 +1,63 @@
+---
+/**
+ * An owner's deleted Projects (Settings › Repositories, below the deleted repositories), newest deletion first, with
+ * who deleted each and until when it can be restored. Restore does it at once; each one's own page
+ * (DeletedProject) deletes it for good. Shown only to the owner, or an organization's owners.
+ *
+ * @example <DeletedProjects owner="ada" kind="users" rows={rows} more={false} />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+import { profilePath } from "../../lib/format";
+import { DELETED_PROJECTS, deletedProjectPath, type DeletedProjectRow } from "../../lib/projects/deleted-projects";
+
+interface Props {
+  /** Whose: a login. */
+  owner: string;
+  kind: "orgs" | "users";
+  rows: readonly DeletedProjectRow[];
+  /** There are more than are listed. */
+  more: boolean;
+}
+const { owner, kind, rows, more } = Astro.props;
+---
+<section class="set-sec" aria-labelledby="deleted-projects-h">
+  <h2 id="deleted-projects-h">Deleted Projects</h2>
+  <div class="set-sheet">
+    {rows.length === 0 ? (
+      <p class="set-empty"><Icon name="project" /> No deleted Projects.</p>
+    ) : (
+      <ul class="set-rows" aria-labelledby="deleted-projects-h">
+        {rows.map((r) => {
+          const page = deletedProjectPath(kind, owner, r.number);
+          return (
+            <li>
+              <div class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="project" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a class="set-name" href={page}>{r.title}</a></p>
+                    <dl class="set-facts">
+                      <div><dt>Deleted</dt><dd><Time at={r.deletedAt} />{r.deletedBy !== null && <> by <a href={profilePath(r.deletedBy)}>{r.deletedBy}</a></>}</dd></div>
+                      <div><dt>Restorable until</dt><dd><Time at={r.until} format="long" /></dd></div>
+                    </dl>
+                  </div>
+                </div>
+                <form method="post" action={page} class="set-row-side dp-acts">
+                  <Button type="submit" size="sm" name="action" value="restore" aria-label={`Restore ${r.title}`}>Restore</Button>
+                  <Button size="sm" variant="outline-danger" href={`${page}?confirm=end#end`}><span>Delete for good…<span class="sr-only"> {r.title}</span></span></Button>
+                </form>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {more && <p class="set-body small muted dp-more">These are the {DELETED_PROJECTS} deleted last. To restore an older one, open its address.</p>}
+  </div>
+</section>
+<style>
+  .dp-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); justify-content: flex-end; margin: 0; }
+  .dp-more { margin: 0; }
+</style>

@@ -51,8 +51,9 @@ sentences. Speed, polish and repairs get no entry. Each entry is a file in `apps
 - **`date` is the day it went live on githost.ai, Pacific time.** If a deploy slips past midnight, change the date.
 - **`order` places an entry in its day,** 1 at the top. What most people would want to know goes first, so a new deploy's
   entries go above the day's earlier ones, and those are renumbered.
-- **`added` marks the entry as new** to somebody who has looked before. Set it, in UTC, just before the deploy's commit is
-  picked: an earlier time can fall before somebody's last look, and then the entry never shows as new to them.
+- **`added` marks the entry as new** to somebody who has looked before. The page remembers the latest `added` they were
+  shown, not when they looked. So the time you write the entry, in UTC, is right if it's later than every `added` already
+  live. If a deploy goes up with a later one while the entry waits, set the entry's again.
 - **The file's name is the entry's public address.** Never rename one that's live.
 - **`docs` links to the guide's section.** Renaming that heading breaks the link quietly.
 - **`shot` names a picture** ([how they're taken](checking-pages.md#pictures-for-the-changelog-and-features)). Its `alt` has
