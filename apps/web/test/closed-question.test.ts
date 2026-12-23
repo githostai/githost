@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   afterClose,
   justClosed,
+  justClosedOne,
   placeOf,
 } from "../src/lib/account/closed-question.ts";
 
@@ -45,6 +46,9 @@ void test("closed, the page it comes back to says so for that question alone, fo
   assert.equal(says("mara/ebb", ON), false);
   assert.equal(says("mara/tidewater", ON, AT + 60_000), false);
   assert.equal(says("mara/tidewater", ON, AT - 1), false);
+  assert.equal(justClosedOne(url, "mara/tidewater", AT), true);
+  assert.equal(justClosedOne(url, "mara/tide", AT), false);
+  assert.equal(justClosedOne(url, "mara/tidewater", AT + 60_000), false);
 });
 
 void test("a message's question is the agent's alone, and one that wasn't closed is still offered", () => {

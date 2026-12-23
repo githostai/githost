@@ -50,6 +50,7 @@ import Button from "../../components/Button.astro";
 import Confirm from "../../components/Confirm.astro";
 import WhyStepIn from "../../components/WhyStepIn.astro";
 import Flash from "../../components/Flash.astro";
+import { justClosedOne } from "../../lib/account/closed-question.ts";
 import Icon from "../../components/Icon.astro";
 import Label from "../../components/Label.astro";
 import Time from "../../components/Time.astro";
@@ -639,7 +640,8 @@ const goalChanging = tab === "overview" && Astro.url.searchParams.get("goal") ==
 const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
 const goalFirst = goalWaitsHere || goalChanging;
 // The header has Answer, the one act that stands out, so Send beside it is plain.
-const headAnswers = head !== null && me.name !== null && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
+// Not once they have just closed its question: then there is nothing to answer (githost#886).
+const headAnswers = head !== null && me.name !== null && !justClosedOne(Astro.url, login, Date.now()) && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
 const sessionForm = tab === "sessions" && canAct && a?.revoked !== true ? (startRefused !== null || Astro.url.searchParams.get("start") !== null ? "start" : Astro.url.searchParams.get("goal") !== null && live !== undefined ? "goal" : Astro.url.searchParams.get("where") !== null ? "where" : null) : null;
 // The start form (StartForm): whether its owner keeps a Claude credential for it, read only when it's open (1), and for
 // an organization's agent it has none for, whether the viewer is an owner who may set one.

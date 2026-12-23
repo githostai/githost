@@ -49,6 +49,13 @@ export function afterClose(
   return url.pathname + url.search;
 }
 
+/** Whether the reader has just closed a question of this agent's, whichever it was, by the page's address. */
+export function justClosedOne(url: URL, login: string, now: number): boolean {
+  const at = Number(url.searchParams.get("closed_at"));
+  const [whose] = (url.searchParams.get("closed") ?? "").split(" ");
+  return whose === login.toLowerCase() && at <= now && now - at < FRESH;
+}
+
 /** Whether the reader has just closed this question, by the page's address. */
 export function justClosed(
   url: URL,
@@ -56,10 +63,8 @@ export function justClosed(
   on: string | null,
   now: number,
 ): boolean {
-  const at = Number(url.searchParams.get("closed_at"));
   return (
     url.searchParams.get("closed") === keyOf(login, on) &&
-    at <= now &&
-    now - at < FRESH
+    justClosedOne(url, login, now)
   );
 }
