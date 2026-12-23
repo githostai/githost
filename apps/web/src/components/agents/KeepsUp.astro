@@ -10,7 +10,7 @@
  * are. Scripts that add to what the page drew hear `githost:page-written` on the document, and add to
  * it again.
  *
- * @example <KeepsUp agent="harbor/team-pages" at={now} until={head.until} />
+ * @example <KeepsUp agent="harbor/team-pages" at={now} asking={null} until={head.until} />
  */
 import type { Unsettled } from "../../lib/account/answers";
 
@@ -19,17 +19,20 @@ interface Props {
   agent: string;
   /** When the page was read. */
   at: number;
+  /** Since when the question its header was drawn with has waited; null for none. */
+  asking: number | null;
   /** When what the header says stops being so by itself (AgentHead.until); null for never. */
   until: number | null;
   /** The messages whose answers may still come (answers.ts). */
   answers: Unsettled | undefined;
 }
-const { agent, at, until, answers } = Astro.props;
+const { agent, at, asking, until, answers } = Astro.props;
 ---
-<p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-until={until ?? undefined} data-of={answers?.of.join(",")} data-answers={answers?.stamp}></p>
+<p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-asking={asking ?? undefined} data-until={until ?? undefined} data-of={answers?.of.join(",")} data-answers={answers?.stamp}></p>
 <p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
   import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update, WORKING_MS } from "../../lib/live-page";
+  import { behind, type AgentNow } from "../../lib/account/agent-stamp";
   import { localizeAll } from "../../lib/local-times";
   import { bindWriteBox } from "../../lib/write-box";
   /** The page read again at least this often while it's looked at. */
@@ -52,6 +55,8 @@ const { agent, at, until, answers } = Astro.props;
       return Math.min(ms, state() === "Working" ? WORKING_MS : ms, due > 0 ? Math.max(1_000, due) : ms);
     };
     let stamp: string | null = null;
+    /** The question the header was drawn with, for the first ask: after it, the stamp tells. */
+    const drawn = say.dataset["asking"] === undefined ? null : num(say, "asking");
     let since = num(say, "atRead") - LAG_MS;
     let until = num(say, "until");
     let readAt = Date.now();
@@ -116,9 +121,9 @@ const { agent, at, until, answers } = Astro.props;
         const res = await fetch(ask(), { credentials: "same-origin" });
         if (!res.ok) wait = refused(res);
         else {
-          const now = (await res.json()) as { stamp: string; at: number; answers: string | null };
+          const now = (await res.json()) as AgentNow;
           const answered = now.answers !== null && now.answers !== answers;
-          const changed = answered || (stamp === null ? now.at > since : now.stamp !== stamp);
+          const changed = answered || (stamp === null ? behind(now, { since, asking: drawn }) : now.stamp !== stamp);
           const due = (until > 0 && Date.now() >= until) || Date.now() - readAt >= SLOW_MS;
           if (changed) moved = Date.now();
           if (changed || due) wait = await again();

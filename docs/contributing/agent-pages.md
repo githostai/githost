@@ -85,6 +85,10 @@ when that has changed does the page read itself again, and write what differs in
 (`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
 comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.
 
+A page just loaded has no earlier answer to compare, so its first ask goes by times: has anything happened since the page
+was read? A question that ended leaves no time behind, so the page also says which question its header was drawn with
+(`behind` in `lib/account/agent-stamp.ts`). Pressing an answer loads the page, and the agent may take that answer meanwhile.
+
 What the reader holds stays theirs. The box they write in is never touched (`data-live-keep`), and neither is a menu they
 have open; a part with a form they're filling in waits. A list's rows and a control that may give way to another carry a
 `data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
