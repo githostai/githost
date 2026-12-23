@@ -1,7 +1,6 @@
 // Going back to a page the browser kept in memory shows it as it was: a list somebody just removed an agent from still
 // has them, which reads as a removal that failed (githost#902). So a page older than the tab's last change is read again
-// as it's shown. One with something typed in it stays as it was left: nobody's words go for a fresher list.
-import { typedIn } from "./typed-fields.ts";
+// as it's shown. One with something begun in it stays as it was left: nobody's work goes for a fresher list.
 
 const CHANGED = "githost:changed";
 
@@ -19,6 +18,35 @@ const stored = (use: (tab: Storage) => string | null): string | null => {
     return null;
   }
 };
+
+/**
+ * Whether a field holds something other than what the page came with: words, a choice, a tick or a file. Not a search,
+ * which is looking and nothing to lose.
+ */
+function isChanged(field: Element): boolean {
+  if (field instanceof HTMLTextAreaElement)
+    return field.value !== field.defaultValue;
+  if (field instanceof HTMLSelectElement) {
+    const options = [...field.options];
+    // With none marked, a list of one starts on its first.
+    return options.some((o) => o.defaultSelected)
+      ? options.some((o) => o.selected !== o.defaultSelected)
+      : field.multiple
+        ? options.some((o) => o.selected)
+        : field.selectedIndex > 0;
+  }
+  if (!(field instanceof HTMLInputElement)) return false;
+  if (field.type === "hidden" || field.type === "search") return false;
+  if (field.type === "file") return (field.files?.length ?? 0) > 0;
+  if (field.type === "checkbox" || field.type === "radio")
+    return field.checked !== field.defaultChecked;
+  return field.value !== field.defaultValue;
+}
+
+/** Whether the page would ask before it closes: how one that holds work outside its fields, as an editor does, says so. */
+function wouldAsk(): boolean {
+  return !dispatchEvent(new Event("beforeunload", { cancelable: true }));
+}
 
 /**
  * On every page: note each form posted from it, and read it again when it's gone back to after one. Not a page that
@@ -46,10 +74,12 @@ export function freshWhenBack(answered: boolean): void {
     // Once the page's own handlers have run: a box empties itself of words that were sent (box-keep.ts).
     setTimeout(() => {
       const changed = stored((tab) => tab.getItem(CHANGED));
-      const typing = [...document.forms].some(
-        (form) => typedIn(form, false).length > 0,
-      );
-      if (!answered && isStale(was, changed) && !typing) location.reload();
+      if (answered || !isStale(was, changed)) return;
+      const begun =
+        [...document.querySelectorAll("input, textarea, select")].some(
+          isChanged,
+        ) || wouldAsk();
+      if (!begun) location.reload();
     });
   });
 }

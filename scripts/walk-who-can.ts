@@ -102,7 +102,7 @@ export default async function walk(w: Walk): Promise<void> {
         .getByRole("link", { name, exact: true })
         .first()
         .click();
-      await own.waitForURL(/\/agents\/harbor\/box-trial-9/);
+      await own.waitForURL((at) => at.pathname === `/agents/${name}`);
       await own.waitForLoadState("load");
     };
     await own.goto(`${base}/harbor/host/settings/access`);
@@ -157,6 +157,32 @@ export default async function walk(w: Walk): Promise<void> {
       { at: own.url(), text: (await text()).slice(0, 600) },
     );
     await shot("back-to-collaborators", true, own);
+
+    // Something begun with no words typed, a role chosen: the page stays as it was left, though the tab changed something since.
+    await own.goto(
+      `${base}/harbor/host/settings/access?add=1&find=box-trial-8`,
+    );
+    const other = own
+      .locator("main input[type=radio][name=permission]:not(:checked)")
+      .first();
+    const chosen = await other.inputValue();
+    // By its value from here on: once chosen, it's no longer the first that isn't.
+    const choice = own.locator(
+      `main input[type=radio][name=permission][value="${chosen}"]`,
+    );
+    await choice.check({ force: true });
+    await own.evaluate("window.wasHere = true");
+    await follow("harbor/box-trial-8");
+    await own.evaluate(
+      "sessionStorage.setItem('githost:changed', String(Date.now()))",
+    );
+    await goBack(own);
+    await own.waitForTimeout(1500);
+    check(
+      "a role chosen and not saved is still chosen after Back",
+      (await kept()) && (await choice.isChecked()),
+      { at: own.url(), chosen },
+    );
   });
   const role = await api(
     "GET",
