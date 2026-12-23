@@ -294,6 +294,7 @@ async function repository(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
+        hasMember: async () => false,
         issueTypes: async () => [],
       },
       engine: noEngine,

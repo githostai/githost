@@ -1992,6 +1992,22 @@ describe("a turn its computer stopped under", () => {
   };
   const HOW = "its machine stopped in the middle of its turn";
 
+  it("a wake that waits says that somebody pressed for it, once somebody has (githost#844)", async () => {
+    await buildWorld();
+    const press = {
+      agentId: A.agent,
+      ownerId: A.person,
+      spec: { kind: "wake", agent, session: "s-1", pressed: true },
+    };
+    // The one githost asked for is still in line: it's the same wake.
+    expect(await ok(RN1, "POST", "/jobs", session("wake"), press)).toEqual({
+      jobId: "j-1",
+    });
+    const job = await handed();
+    expect(job).toMatchObject({ id: "j-1", kind: "wake", pressed: true });
+    await ackOk(job);
+  });
+
   it("puts it to sleep saying how, for its Account to wake, and fails it the third time in a row", async () => {
     const f = await buildWorld();
     await ackOk(await handed());

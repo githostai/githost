@@ -520,10 +520,11 @@ const unapplied = (
 });
 
 /**
- * `start` where the file may be someone else's: the repository isn't the agent's owner's (`other`), or is
- * a fork, whose files came from its parent (`fork`). The file was there, and nothing it says is applied, neither its commands, environment and features nor the size and image it asks. They'd run
- * as the agent, whose login reaches the rest of its owner's work, before it has read a line; and a larger
- * machine is its owner's cost. The agent can still read the file and run what it judges right.
+ * `start` where the file is somebody's the agent's owner hasn't accepted (repo's starts-from.ts): the repository's
+ * own account (`other`), or, in a fork, whoever it was forked from (`fork`). Nothing it says is applied, neither its
+ * commands, environment and features nor the size and image it asks. They'd run as the agent, whose login reaches the
+ * rest of its owner's work, before it has read a line; and a larger machine is its owner's cost. The agent can still
+ * read the file and run what it judges right, and the note says so, to it and to its owner.
  */
 const withheld = (
   start: DevcontainerStart,
@@ -532,11 +533,11 @@ const withheld = (
   unapplied(
     start.devcontainer,
     start.devcontainer.path +
-      " isn't applied: " +
+      " wasn't applied, because " +
       (why === "fork"
-        ? "this repository is a fork, so the file may be someone else's"
-        : "this repository belongs to someone other than the agent's owner") +
-      ", and its commands would run with the agent's access. The machine runs on githost's image.",
+        ? "this repository is a fork of somebody else's"
+        : "this repository is somebody else's") +
+      ". The agent can read the file and run what it needs.",
   );
 
 /**

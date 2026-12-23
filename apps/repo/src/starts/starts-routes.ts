@@ -52,9 +52,9 @@ const STARTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/starts/devcontainer",
     accepts: [service(["auth"], "session")],
-    subrequests: 4,
+    subrequests: 8,
     summary:
-      "?owner=&chain=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file where the agent's owner doesn't own the repository or it's a fork, since its commands would run with the agent's access. null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
+      "?owner=&chain=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file that came from somebody the agent's owner isn't with, since its commands would run with the agent's access: the repository's account, and for a fork those of its parent and of the first of them all, are each the agent's owner or an organization its owner is in now (the directory's primary, 1, for a fork; each such organization's members/which, ≤3). null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
     // Rows: 1 R / 0 W beside one branch and beside 300, and at most 4 for a named config's three engine calls (each grant reads the live packs, which pack upkeep bounds) (starts.test.ts), with room.
     rows: { read: 10, written: 0 },
   },

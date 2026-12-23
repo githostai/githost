@@ -233,7 +233,7 @@ void test("withheld applies nothing of the file, asks no size or image, and says
   });
   strictEqual(hash.length, 64);
   strictEqual(notes.length, 1);
-  strictEqual(notes[0]?.includes("isn't applied"), true);
+  strictEqual(notes[0]?.includes("wasn't applied"), true);
   // It crosses to the runner's queue as any other does.
   strictEqual(typeof jobDevcontainerOf(made.devcontainer), "object");
 });
