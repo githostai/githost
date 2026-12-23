@@ -91,6 +91,14 @@ export default async function walk(w: Walk): Promise<void> {
     await page.emulateMedia({ colorScheme });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
+      const tallest = await page.evaluate<number>(
+        "Math.max(...[...document.querySelectorAll('.pja-row')].map((r) => r.getBoundingClientRect().height))",
+      );
+      check(
+        `rows are as tall as what they hold, ${String(width)}`,
+        tallest < 180,
+        tallest,
+      );
       await shot(`access-${String(width)}-${colorScheme}`, true);
     }
   }
