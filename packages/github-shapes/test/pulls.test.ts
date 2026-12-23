@@ -59,6 +59,7 @@ const pullIssue = (
   updatedAt: T0 + 500,
   closedAt: state === "closed" ? T0 + 3000 : null,
   closedBy: state === "closed" ? OWNER : null,
+  mergedAt: null,
   parent: null,
   subIssues: { total: 0, completed: 0 },
   dependencies: {

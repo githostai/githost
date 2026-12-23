@@ -1,0 +1,63 @@
+---
+/**
+ * A deleted Project's page (githost#885), its admins' alone: who deleted it, until when it can come back, and
+ * Restore. Restoring needs no question, since it can be deleted again; deleting it for good asks for its name
+ * (`?confirm=end`). Whoever deletes a Project lands here, and so does an admin who opens its old address.
+ *
+ * @example <DeletedProject project={project} url={Astro.url} viewer="ada" person />
+ */
+import type { DeletedProjectVal } from "@githost/repo/projects";
+import Layout from "../../layouts/Layout.astro";
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Flash from "../Flash.astro";
+import PageHeader from "../PageHeader.astro";
+import Time from "../Time.astro";
+import { orgPath, ownerProjectsPath, profilePath } from "../../lib/format";
+import { flash } from "../../lib/page";
+import { deletedProjectPath } from "../../lib/projects/deleted-projects";
+
+interface Props {
+  project: DeletedProjectVal;
+  url: URL;
+  /** Who's looking, by login. */
+  viewer: string | undefined;
+  /** They're a person: only a person deletes one for good. */
+  person: boolean;
+}
+const { project: p, url, viewer, person } = Astro.props;
+const org = p.ownerType === "Organization";
+const list = ownerProjectsPath(org ? "orgs" : "users", p.ownerLogin);
+const here = deletedProjectPath(org ? "orgs" : "users", p.ownerLogin, p.number);
+const asking = person && url.searchParams.get("confirm") === "end";
+const note = flash(url);
+---
+<Layout title={`${p.title} (deleted)`} crumbs={[{ label: p.ownerLogin, href: org ? orgPath(p.ownerLogin) : profilePath(p.ownerLogin) }, { label: "Projects", href: list }, { label: p.title }]}>
+  <div class="pjd stack">
+    <PageHeader title={`${p.title} is deleted`} />
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus={!asking}>{note.text}</Flash>}
+    <p>
+      {p.deletedBy.login === viewer ? "You" : <a href={profilePath(p.deletedBy.login)}>{p.deletedBy.login}</a>} deleted it <Time at={p.deletedAt} />.
+      It can be restored until <Time at={p.restorableUntil} format="long" />, with its items, fields, views and access as they were. After that it's gone for good.
+    </p>
+    <p class="muted">Its issues and pull requests are still in their repositories.</p>
+    {asking ? (
+      <Confirm id="end" title={`Delete ${p.title} for good?`} action={here} value="end" confirm={`Delete ${p.title} for good`} cancel={here} level={2}>
+        Nobody can restore it after this. Its views, fields, values, drafts and status updates are deleted now. Its issues and pull requests stay in their repositories.
+        <div slot="fields" class="field">
+          <label for="pjd-verify">To confirm, type <strong>{p.title}</strong></label>
+          <input id="pjd-verify" name="verify" type="text" required autocomplete="off" spellcheck="false" autocapitalize="off" />
+        </div>
+      </Confirm>
+    ) : (
+      <form method="post" action={here} class="pjd-acts">
+        <Button type="submit" variant="primary" name="action" value="restore">Restore</Button>
+        {person && <Button variant="outline-danger" href={`${here}?confirm=end#end`}>Delete for good…</Button>}
+      </form>
+    )}
+  </div>
+</Layout>
+<style>
+  .pjd { max-width: 48rem; }
+  .pjd-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>

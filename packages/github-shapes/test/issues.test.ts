@@ -79,6 +79,7 @@ const issue: IssueFacts = {
   updatedAt: T0 + 500,
   closedAt: null,
   closedBy: null,
+  mergedAt: null,
   parent: 7,
   subIssues: { total: 3, completed: 1 },
   dependencies: {
@@ -261,7 +262,7 @@ void describe("issues", () => {
 
   void it("gives a pull's issue part its pull_request block", () => {
     const pullIssue = { ...issue, number: 3, isPull: true };
-    const j = issueShape(s, pullIssue, T0 + 3000);
+    const j = issueShape(s, { ...pullIssue, mergedAt: T0 + 3000 });
     assert.equal(j.html_url, `${PAGE}/pull/3`);
     assert.equal(parseNodeId(j.node_id)?.type, "PullRequest");
     assert.deepEqual(j.pull_request, {

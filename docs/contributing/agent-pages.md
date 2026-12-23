@@ -116,6 +116,11 @@ all.
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
+- **What its subagents are on** is listed under its state while they're at work: "4 helpers at work", then "Try the wikis page
+  for 12 minutes" and so on, the five longest at work, each linked to where it was started, and how many more (`agent-header.ts` `tasksOf`, from the
+  session list's `tasks`, so at no extra call). Auth tells who is at work from the conversation as it's appended
+  (`apps/auth/src/transcript/transcript-tasks.ts`), so only its readers see the list, and an agent whose conversation
+  stays on its computer has none.
 - **Its own next timer** has a line in the header: "Wakes at 5:00 PM: “Check the build.”", with "every hour" where it
   repeats and how many more it has (`agent-header.ts` `timerOf`, from the session list's `timer`, so at no extra call). At
   work, or in a Claude Code window on somebody's computer, where githost can't wake it, the line says only that a timer is

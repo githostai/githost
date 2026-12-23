@@ -7,6 +7,10 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
+import * as Acts from "../src/acts/acts.ts";
+import { ZERO_OID } from "../src/refs/refs.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
+import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
@@ -474,6 +478,153 @@ describe("an agent that makes a repository", () => {
       visibility: "private",
     });
     expect(theirs.status).toBe(201);
+  });
+
+  it("leaves a renamed repository's old address leading to it when it's refused, whoever asks; made, it ends it", async () => {
+    const moved = await make(person, "/repos", {
+      owner: { id: PERSON },
+      name: "moved-to",
+      visibility: "private",
+    });
+    expect(moved.status).toBe(201);
+    const leads = async (ownerId: number): Promise<unknown> =>
+      (
+        await env.directory
+          .prepare(
+            "SELECT repo_id AS repoId FROM repo_redirects WHERE owner_id = ? AND name_lc = 'moved-from'",
+          )
+          .bind(ownerId)
+          .first<{ repoId: number }>()
+      )?.repoId;
+    for (const ownerId of [PERSON, ORG])
+      await env.directory
+        .prepare(
+          "INSERT INTO repo_redirects (owner_id, name_lc, repo_id, at) VALUES (?, 'moved-from', ?, 1)",
+        )
+        .bind(ownerId, moved.repoId)
+        .run();
+    const stranger: Principal = { ...person, id: 4410, login: "stranger" };
+    const roleless = agent(2 ** 40 + 4411, PERSON, [PERSON]);
+    await addAgent(roleless.id, PERSON, null);
+    for (const [who, ownerId] of [
+      [stranger, PERSON],
+      [stranger, ORG],
+      [roleless, PERSON],
+    ] as const) {
+      const refused = await make(who, "/repos", {
+        owner: { id: ownerId },
+        name: "Moved-From",
+        visibility: "public",
+      });
+      expect(refused.status).toBe(403);
+      expect(await leads(ownerId)).toBe(moved.repoId);
+    }
+    const taken = await make(person, "/repos", {
+      owner: { id: PERSON },
+      name: "moved-from",
+      visibility: "private",
+    });
+    expect(taken.status).toBe(201);
+    expect(await leads(PERSON)).toBeUndefined();
+  });
+
+  it("refuses whoever may not create there in the same words, whether the name is free, taken or deleted", async () => {
+    const starter = await make(person, "/repos", {
+      owner: { id: PERSON },
+      name: "starter",
+      visibility: "public",
+    });
+    const stub = env.RepoDomain.getByName("r" + String(starter.repoId));
+    await runInDurableObject(stub, (_i: RepoDomain, state) => {
+      state.storage.transactionSync(() => {
+        RefsSql.apply(
+          state.storage.sql,
+          [
+            {
+              name: "refs/heads/main",
+              old: ZERO_OID,
+              new: "a".repeat(40),
+              forced: false,
+            },
+          ],
+          { act: Acts.nobody, reason: "push", session: null },
+          Date.now(),
+          false,
+        );
+      });
+    });
+    const edited = await stub.fetch("https://repo/", {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer " + (await sealOf(person)),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ settings: { isTemplate: true } }),
+    });
+    expect(edited.status).toBe(200);
+    for (const ownerId of [PERSON, ORG])
+      for (const name of ["said-taken", "said-deleted"]) {
+        const held = await make(person, "/repos", {
+          owner: { id: ownerId },
+          name,
+          visibility: "private",
+        });
+        expect(held.status).toBe(201);
+        if (name === "said-deleted")
+          await env.directory
+            .prepare("UPDATE repos SET state = 'deleted' WHERE id = ?")
+            .bind(held.repoId)
+            .run();
+      }
+    const outsider: Principal = { ...person, id: 4412, login: "outsider" };
+    const roleless = agent(2 ** 40 + 4413, PERSON, [PERSON]);
+    await addAgent(roleless.id, PERSON, null);
+    const ways = [
+      (who: Principal, ownerId: number, name: string) =>
+        make(who, "/repos", {
+          owner: { id: ownerId },
+          name,
+          visibility: "private",
+        }),
+      (who: Principal, ownerId: number, name: string) =>
+        make(who, "/repos", {
+          owner: { id: ownerId },
+          name,
+          visibility: "private",
+          template: {
+            id: starter.repoId,
+            name: "maker/starter",
+            everyBranch: false,
+          },
+        }),
+      (who: Principal, ownerId: number, name: string) =>
+        make(who, "/forks", {
+          parent: { id: starter.repoId },
+          owner: { id: ownerId },
+          name,
+        }),
+    ];
+    for (const [who, ownerId] of [
+      [outsider, PERSON],
+      [outsider, ORG],
+      [roleless, PERSON],
+    ] as const)
+      for (const way of ways) {
+        const free = await way(who, ownerId, "said-free");
+        expect(free).toMatchObject({ status: 403, type: "forbidden" });
+        expect(await way(who, ownerId, "said-taken")).toEqual(free);
+        expect(await way(who, ownerId, "said-deleted")).toEqual(free);
+      }
+    // Whoever may create there is told what holds the name.
+    const mayMake = { owner: { id: PERSON }, visibility: "private" };
+    for (const who of [person, scout]) {
+      expect(
+        await make(who, "/repos", { ...mayMake, name: "said-taken" }),
+      ).toMatchObject({ status: 422 });
+      expect(
+        await make(who, "/repos", { ...mayMake, name: "said-deleted" }),
+      ).toMatchObject({ status: 409, type: "restorable" });
+    }
   });
 
   it("holds nothing of what it made once it's revoked, though it's restored; what an agent below it made stays that one's", async () => {
