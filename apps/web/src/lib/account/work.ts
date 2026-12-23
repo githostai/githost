@@ -3,11 +3,17 @@
 // land queue's refs, hashes). From the events its page already read.
 import type { GitEvent } from "../api";
 import { queueRef } from "../feed.ts";
-import { commitsPath, issuePath, pullPath } from "../format.ts";
+import {
+  branchesPath,
+  commitsPath,
+  issuePath,
+  pullPath,
+  ZERO,
+} from "../format.ts";
 import { statusWords } from "../status-html.ts";
 
 export interface WorkRow {
-  /** What it did, in a word: Merged, Opened, Approved, Commented, Pushed… */
+  /** What it did, in a word: Merged, Opened, Approved, Commented, Pushed, Deleted… */
   readonly kind: string;
   /** The tone of the word: done for merged, accent for the rest. */
   readonly tone: "done" | "default";
@@ -31,19 +37,38 @@ export const WORK_SHOWN = 8;
 
 const branchOf = (ref: string): string => ref.replace(/^refs\/heads\//, "");
 
-/** Its newest work first, one row per thing it touched, at most `limit`. */
+/**
+ * Its newest work first, one row per thing it touched, at most `limit`. The branches it deleted in a repository are
+ * one row, and what it pushed to one before that has none: there's nothing there to look at (githost/githost#879).
+ */
 export function workOf(
   events: readonly GitEvent[],
   limit = WORK_SHOWN,
 ): WorkRow[] {
   const rows = new Map<string, WorkRow>();
+  /** The branches it deleted, by repository, and each by repository and ref. */
+  const deleted = new Map<string, Set<string>>();
   // Newest first: the page reads them oldest first.
   for (const e of [...events].sort((a, b) => b.at - a.at)) {
     const row = rowOf(e);
     if (row === null) continue;
+    if (e.type === "ref.updated") {
+      const gone = deleted.get(e.repo) ?? new Set<string>();
+      if (row.kind === "Deleted") deleted.set(e.repo, gone.add(row.title));
+      else if (gone.has(row.title)) continue;
+    }
     const key = `${row.kind}\u0000${row.href}`;
     const had = rows.get(key);
     rows.set(key, had === undefined ? row : { ...had, times: had.times + 1 });
+  }
+  for (const [key, row] of rows) {
+    const n = row.kind === "Deleted" ? (deleted.get(row.repo)?.size ?? 1) : 1;
+    if (row.kind === "Deleted")
+      rows.set(key, {
+        ...row,
+        title: n === 1 ? row.title : `${String(n)} branches`,
+        times: 1,
+      });
   }
   // A merge closes too, and says whoever merged it approved it: one row, Merged.
   const merged = new Set(
@@ -97,10 +122,19 @@ function rowOf(e: GitEvent): WorkRow | null {
   const at = e.at;
   const repo = e.repo;
   if (e.type === "ref.updated") {
-    // Only branches it moved: the land queue's refs, tags and deletions say nothing to a person.
-    if (queueRef(e.ref) || !e.ref.startsWith("refs/heads/") || e.new === null)
-      return null;
+    // Only branches: the land queue's refs and tags say nothing to a person.
+    if (queueRef(e.ref) || !e.ref.startsWith("refs/heads/")) return null;
     const branch = branchOf(e.ref);
+    if (e.new === ZERO)
+      return {
+        kind: "Deleted",
+        tone: "default",
+        title: branch,
+        href: branchesPath(repo),
+        repo,
+        times: 1,
+        at,
+      };
     return {
       kind: "Pushed",
       tone: "default",

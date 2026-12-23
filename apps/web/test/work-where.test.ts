@@ -62,9 +62,20 @@ void test("the newest push it made, with its other repositories counted", () => 
 });
 
 void test("a branch deleted since isn't where its work is, and one pushed again is", () => {
-  const deleted = push(3, "fix/x", { new: null });
+  // As the events have it: every digit a zero.
+  const deleted = push(3, "fix/x", { new: "0".repeat(40) });
   assert.equal(whereOf([], [push(2, "fix/x"), deleted]), null);
   assert.equal(whereOf([], [deleted, push(4, "fix/x")])?.kind, "branch");
+  // Another agent's branch, which it only deleted: its own push before is where its work is.
+  assert.deepEqual(whereOf([], [push(1, "main"), deleted]), {
+    kind: "branch",
+    repo: "harbor/tides",
+    branch: "main",
+    at: 1,
+    elsewhere: 0,
+  });
+  // A commit the reader isn't told of is a push all the same.
+  assert.equal(whereOf([], [push(5, "fix/y", { new: null })])?.kind, "branch");
 });
 
 void test("its merge moves the base, and is said as the pull request", () => {
