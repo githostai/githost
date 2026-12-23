@@ -1,6 +1,10 @@
 // A commit pushed by its own author says "Authored by"; any other says what the commit claims.
 //
 //   node scripts/look.ts --walk scripts/walk-authored-by.ts
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Walk } from "./look.ts";
 
 export default async function walk(w: Walk): Promise<void> {
@@ -21,15 +25,30 @@ export default async function walk(w: Walk): Promise<void> {
   });
   if (!made.ok) throw new Error(`the commit: ${String(made.status)}`);
   const own = ((await made.json()) as { commit: { sha: string } }).commit.sha;
-  // The seed's history came by git, its authors at addresses that aren't githost's.
-  const listed = await fetch(`${contents}/commits?per_page=100`, { headers });
-  const other = (
-    (await listed.json()) as {
-      sha: string;
-      commit: { author: { email: string } };
-    }[]
-  ).find((c) => !c.commit.author.email.includes("@noreply."))?.sha;
-  if (other === undefined) throw new Error("no commit from elsewhere");
+  // Pushed with git under her name, from an address that isn't githost's.
+  const repo = (await (await fetch(contents, { headers })).json()) as {
+    clone_url: string;
+  };
+  const dir = mkdtempSync(join(tmpdir(), "authored-by-"));
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  let other: string;
+  try {
+    const url = repo.clone_url.replace("://", `://mara:${seed.token}@`);
+    git("clone", "-q", "--depth", "1", url, ".");
+    const who = ["-c", "user.name=mara", "-c", "user.email=mara@example.com"];
+    git(...who, "commit", "-q", "--allow-empty", "-m", "Check the tides");
+    git("push", "-q", "origin", "HEAD");
+    other = git("rev-parse", "HEAD");
+  } catch {
+    // Its own words hold the address, and so the token.
+    throw new Error("git couldn't push the second commit");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   const line = async (sha: string): Promise<string> => {
     await page.goto(`${base}/harbor/host/commit/${sha}`);
     const all = page.locator(".ch-who");
