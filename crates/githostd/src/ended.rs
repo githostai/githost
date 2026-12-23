@@ -212,6 +212,10 @@ pub struct Beside {
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
     /// in `/`. The first [`IGNORED_NAMED`].
     pub ignored: Vec<String>,
+    /// git-lfs's own copies, by where they are in the agent's folder, of the files that the commits have only pointers
+    /// to.
+    #[serde(default)]
+    pub large: Vec<String>,
 }
 
 /// Ignored files and folders a [`Beside`] names.
@@ -1038,17 +1042,48 @@ fn keep_inner(
     let runners = runners_in(workdir, repo_dir);
     let head_tree = head.and_then(|h| tree_of(&repo, &h));
     let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
+    let mut noted = Vec::new();
     let mut snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
         ctx.limits,
-        Reads::All(&was),
-        &mut k.notes,
+        Reads::All(&was, &BTreeMap::new()),
+        &mut noted,
     )?;
+    // What git-lfs would have put in Git LFS is, where that can be: in a commit it's there for good, in every clone.
+    if refused.is_none() && untold.is_none() && !snap.large.is_empty() {
+        let large = std::mem::take(&mut snap.large);
+        let (sent, whole) = to_lfs(repo_dir, &large, ctx, &url, http);
+        if !sent.is_empty() {
+            noted.clear();
+            snap = snapshot(
+                &repo,
+                repo_dir,
+                runners.as_deref(),
+                ctx.limits,
+                Reads::All(&was, &sent),
+                &mut noted,
+            )?;
+        }
+        let whole: Vec<String> = whole
+            .iter()
+            .filter(|n| !snap.left_out.contains(n))
+            .map(|n| said_path(n))
+            .collect();
+        if !whole.is_empty() {
+            noted.push(format!(
+                "{} file(s) that belong in Git LFS are whole in this commit, as they couldn't be sent there: {}",
+                whole.len(),
+                named(&whole)
+            ));
+        }
+    }
+    k.notes.append(&mut noted);
     let left_out = std::mem::take(&mut snap.left_out);
     k.left_out = left_out.iter().map(|n| said_path(n)).collect();
-    let left = Beside {
+    let mut left = Beside {
+        large: Vec::new(),
         changed: snap
             .files
             .iter()
@@ -1125,6 +1160,80 @@ fn keep_inner(
         taken.insert(format!("{url} {branch}"));
         branch
     };
+    // The contents of the files the commits have only pointers to, before the commits: once those are on githost,
+    // nothing would say that these aren't, and the disk may go.
+    let files: Vec<(crate::lfs::Pointer, PathBuf, Option<PathBuf>)> = whole
+        .plan
+        .large_files()?
+        .into_iter()
+        .map(|(p, path)| {
+            let copy = repo.common_dir().join(p.copy());
+            let at = [copy, repo_dir.join(&path)]
+                .into_iter()
+                .find(|at| crate::lfs_send::is_at(&p, at));
+            (p, path, at)
+        })
+        .collect();
+    left.large = files
+        .iter()
+        .filter_map(|(_, _, at)| within(workdir, at.as_deref()?))
+        .collect();
+    let mut never = false;
+    if refused.is_none() && !files.is_empty() {
+        let sending: Vec<crate::lfs_send::File> = files
+            .iter()
+            .map(|(p, _, at)| crate::lfs_send::File {
+                is: p.clone(),
+                at: at.clone(),
+            })
+            .collect();
+        let refname = format!("refs/heads/{}", ctx.branch);
+        let not = crate::lfs_send::send(http, &url, ctx, &refname, &sending, ctx.until);
+        use crate::lfs_send::Not;
+        let said = |is: &dyn Fn(&Not) -> bool| -> Vec<String> {
+            files
+                .iter()
+                .filter(|(p, _, _)| not.get(&p.oid).is_some_and(is))
+                .map(|(_, path, _)| path.display().to_string())
+                .collect()
+        };
+        let gone = said(&|n| *n == Not::Anywhere);
+        if !gone.is_empty() {
+            k.notes.push(format!(
+                "{} file(s) kept in Git LFS are neither on githost nor in this clone, so only their pointers are saved: {}",
+                gone.len(),
+                named(&gone)
+            ));
+        }
+        let ever = said(&|n| matches!(n, Not::Ever(_)));
+        if !ever.is_empty() {
+            never = true;
+            let why = not.values().find_map(|n| match n {
+                Not::Ever(why) => Some(why.as_str()),
+                _ => None,
+            });
+            k.notes.push(format!(
+                "{} {LEFT_OUT}, kept in Git LFS, which githost doesn't take ({}): {}",
+                ever.len(),
+                why.unwrap_or_default(),
+                named(&ever)
+            ));
+            k.left_out.extend(ever);
+        }
+        let yet = said(&|n| matches!(n, Not::Yet(_)));
+        if !yet.is_empty() {
+            let why = not.values().find_map(|n| match n {
+                Not::Yet(why) => Some(why.as_str()),
+                _ => None,
+            });
+            refused = Some(format!(
+                "{} file(s) kept in Git LFS couldn't be sent to githost ({}): {}",
+                yet.len(),
+                why.unwrap_or_default(),
+                named(&yet)
+            ));
+        }
+    }
     // A file no push can take, in a commit: the commit goes without it, so that all the rest does.
     let big = if refused.is_none() {
         whole.plan.too_large(ctx.limits.sizes)?
@@ -1196,7 +1305,7 @@ fn keep_inner(
         });
     }
     // Where the disk goes with the work, what no push takes is bundled too, with all it belongs to.
-    if pushed.is_err() || (ctx.bundle && !big.is_empty()) {
+    if pushed.is_err() || (ctx.bundle && (never || !big.is_empty())) {
         if branch.is_empty() {
             branch = next(&advertised);
         }
@@ -1261,6 +1370,52 @@ fn keep_inner(
         return settle(k, branch, target);
     }
     Ok(())
+}
+
+/// `at`, by where it is in the agent's folder, as [`name_of`] writes it.
+fn within(workdir: &Path, at: &Path) -> Option<String> {
+    let at = at.real().ok()?;
+    name_of(at.strip_prefix(workdir.real().ok()?).ok()?)
+}
+
+/// The files `large` of a clone, sent to Git LFS: the pointer each has there now, and those that aren't there. They're
+/// given a third of the time there is, since each can go whole with the rest.
+fn to_lfs(
+    repo_dir: &Path,
+    large: &[String],
+    ctx: &Ctx,
+    url: &str,
+    http: &ureq::Agent,
+) -> (BTreeMap<String, crate::lfs::Pointer>, Vec<String>) {
+    let files: Vec<(&String, crate::lfs_send::File)> = large
+        .iter()
+        .filter_map(|name| {
+            let at = repo_dir.join(path_of(name));
+            let is = crate::lfs::Pointer::of(open_itself(&at).ok()?).ok()?;
+            Some((name, crate::lfs_send::File { is, at: Some(at) }))
+        })
+        .collect();
+    let sending: Vec<crate::lfs_send::File> = files.iter().map(|(_, f)| f.clone()).collect();
+    let left = ctx.until.saturating_duration_since(Instant::now());
+    let not = crate::lfs_send::send(
+        http,
+        url,
+        ctx,
+        &format!("refs/heads/{}", ctx.branch),
+        &sending,
+        Instant::now() + left / 3,
+    );
+    let sent: BTreeMap<String, crate::lfs::Pointer> = files
+        .into_iter()
+        .filter(|(_, f)| !not.contains_key(&f.is.oid))
+        .map(|(name, f)| (name.clone(), f.is))
+        .collect();
+    let whole = large
+        .iter()
+        .filter(|n| !sent.contains_key(*n))
+        .cloned()
+        .collect();
+    (sent, whole)
 }
 
 /// What was saved, where; or that nothing was, as all that's unpushed is in files left out.
@@ -1539,7 +1694,9 @@ const TOO_LARGE_AT_ONCE: &str = "it's too large to save all at once";
 /// What `why` comes to, where somebody can do something about it: githost's own words for each (apps/repo
 /// git-receive.ts STORAGE_LIMIT and PUSH_DECLINED).
 fn because(why: &str) -> Option<&'static str> {
-    if why.contains("storage limit") {
+    // Git LFS's own refusal has the plan's words (apps/repo usage-ops.ts overLimit).
+    let lfs = why.contains("Git LFS couldn't be sent") && why.contains("storage");
+    if lfs || why.contains("storage limit") {
         Some("storage")
     } else if why.contains("push declined due to repository rule violations") {
         Some("secrets")
@@ -1703,7 +1860,7 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
 }
 
 /// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
-fn basic(ctx: &Ctx) -> Result<String, Refused> {
+pub(crate) fn basic(ctx: &Ctx) -> Result<String, Refused> {
     let Some(token) = ctx.token else {
         return Err(Refused {
             status: Some(401),
@@ -1760,16 +1917,22 @@ fn pkt_lines(mut b: &[u8]) -> Res<Vec<Vec<u8>>> {
 /// githost's refs for the repository: (name, id), as receive-pack advertises them.
 /// What githost answered, or why not: a refusal keeps its status and the first line of its reason
 /// ("stopped", "not in the grant"), which a bare status hides.
-type Response = ureq::http::Response<ureq::Body>;
+pub(crate) type Response = ureq::http::Response<ureq::Body>;
 /// A refusal: githost's status when it answered one, and why.
-struct Refused {
-    status: Option<u16>,
-    why: String,
+pub(crate) struct Refused {
+    pub(crate) status: Option<u16>,
+    pub(crate) why: String,
     /// How long githost said to wait before asking again, when it did: it took nothing, and may
     /// shortly (a deploy changing over, too many requests).
     again_in: Option<Duration>,
     /// githost took the push and wouldn't move this ref: it isn't where the push said, or isn't this pusher's.
     not_there: bool,
+}
+
+impl Refused {
+    pub(crate) fn said(why: String) -> Refused {
+        broken(why)
+    }
 }
 
 /// No answer worth asking again for: a broken connection, or one that can't be read.
@@ -1783,7 +1946,7 @@ fn broken(why: impl std::fmt::Display) -> Refused {
 }
 
 /// `ask`, again after each wait githost names, until `until`. The last refusal stands.
-fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Refused>) -> Result<T, Refused> {
+pub(crate) fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Refused>) -> Result<T, Refused> {
     loop {
         match ask() {
             Err(Refused {
@@ -1813,7 +1976,7 @@ fn push_again_in(report: &[String]) -> Option<Duration> {
         .map(Duration::from_secs)
 }
 
-fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
+pub(crate) fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
     let mut r = match r {
         Ok(r) => r,
         Err(ureq::Error::StatusCode(s)) => {
@@ -2022,6 +2185,8 @@ struct Snap {
     ignored: Vec<String>,
     /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
     left_out: Vec<String>,
+    /// New and changed files that its `.gitattributes` keep in Git LFS, and that aren't pointers.
+    large: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -2034,7 +2199,8 @@ pub const RUNNERS_OWN: &str = ".xdg";
 /// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
 #[derive(Clone, Copy)]
 enum Reads<'a> {
-    All(&'a Files),
+    /// With the files that are in Git LFS already, by name: each is taken as its pointer.
+    All(&'a Files, &'a BTreeMap<String, crate::lfs::Pointer>),
     Names(&'a Files),
 }
 
@@ -2096,6 +2262,14 @@ fn kept_in_lfs(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> b
             .is_ok_and(|held| crate::lfs::stands_for(&held.data, path, len))
 }
 
+/// Whether the file at `path`, of `len` bytes, is a pointer and nothing else.
+fn is_pointer(path: &Path, len: u64) -> bool {
+    let mut held = Vec::new();
+    len < crate::lfs::MAX_POINTER as u64
+        && open_itself(path).is_ok_and(|mut f| f.read_to_end(&mut held).is_ok())
+        && crate::lfs::pointer(&held).is_some()
+}
+
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
@@ -2105,15 +2279,34 @@ fn snapshot(
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
-    let (was, reads) = match reads {
-        Reads::All(was) => (was, true),
-        Reads::Names(was) => (was, false),
+    let none = BTreeMap::new();
+    let (was, reads, in_lfs) = match reads {
+        Reads::All(was, in_lfs) => (was, true, in_lfs),
+        Reads::Names(was) => (was, false, &none),
+    };
+    let mut attributes = repo
+        .attributes_only(
+            &index,
+            gix::worktree::stack::state::attributes::Source::WorktreeThenIdMapping,
+        )
+        .map_err(e)?;
+    let mut filter = attributes.selected_attribute_matches(["filter"]);
+    let mut keeps_in_lfs = |rel: &str| {
+        gix::path::into_bstr(path_of(rel)).is_ok_and(|named| {
+            attributes
+                .at_entry(named.as_ref(), None)
+                .is_ok_and(|at| at.matching_attributes(&mut filter))
+                && filter.iter_selected().any(|m| {
+                    m.assignment.state.as_bstr().is_some_and(|v| v == "lfs")
+                })
+        })
     };
     let mut snap = Snap {
         files: BTreeMap::new(),
         data: BTreeMap::new(),
         ignored: Vec::new(),
         left_out: Vec::new(),
+        large: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -2178,6 +2371,16 @@ fn snapshot(
             {
                 snap.files.insert(rel.to_string(), (mode, *id));
                 return Ok(());
+            }
+            if let Some(p) = in_lfs.get(rel) {
+                let data = p.text().into_bytes();
+                let id = hash(Kind::Blob, &data)?;
+                snap.files.insert(rel.to_string(), (mode, id));
+                snap.data.insert(id, data);
+                return Ok(());
+            }
+            if reads && md.len() > 0 && keeps_in_lfs(rel) && !is_pointer(&path, md.len()) {
+                snap.large.push(rel.to_string());
             }
             let big = md.len() > lim.file_bytes;
             if big || *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {

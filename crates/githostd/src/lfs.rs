@@ -43,14 +43,50 @@ const POINTER_THERE: &str =
 const NAMED: usize = 20;
 
 /// A pointer is under this, as git-lfs has it.
-const MAX_POINTER: usize = 1024;
+pub const MAX_POINTER: usize = 1024;
 
 /// What a pointer stands for.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pointer {
     /// The file's SHA-256, in hex.
     pub oid: String,
     pub bytes: u64,
+}
+
+impl Pointer {
+    /// As git-lfs writes one.
+    pub fn text(&self) -> String {
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+            self.oid, self.bytes
+        )
+    }
+
+    /// The one that `file` would have.
+    pub fn of(mut file: impl Read) -> std::io::Result<Pointer> {
+        let (mut sha, mut bytes) = (Sha256::new(), 0);
+        let mut some = vec![0; 1 << 16];
+        loop {
+            match file.read(&mut some)? {
+                0 => break,
+                n => {
+                    sha.update(&some[..n]);
+                    bytes += n as u64;
+                }
+            }
+        }
+        Ok(Pointer {
+            oid: crate::util::hex(&sha.finalize()),
+            bytes,
+        })
+    }
+
+    /// Where git-lfs keeps its own copy, in a clone's git folder.
+    pub fn copy(&self) -> std::path::PathBuf {
+        ["lfs", "objects", &self.oid[..2], &self.oid[2..4], &self.oid]
+            .iter()
+            .collect()
+    }
 }
 
 /// The pointer that's all of `held`, if it's one.

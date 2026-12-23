@@ -33,6 +33,8 @@ const FILES: &str = "left-files.zip";
 const NOTE: &str = "About these files.txt";
 /// Where a repository's changed files are in its download.
 const CHANGED: &str = "files";
+/// Where the contents are of the files that its commits have only pointers to: as git-lfs keeps them.
+const LARGE: &str = "lfs/objects";
 /// Repositories a retire makes a download for.
 const REPOSITORIES: usize = 100;
 
@@ -235,7 +237,14 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
         let path = path_of(path);
         zip.file(&format!("{CHANGED}/{}", slashed(&path)), &clone.join(&path))?;
     }
-    let files = beside.changed.len();
+    for path in &beside.large {
+        let path = path_of(path);
+        // git-lfs's own folders for it: `aa/bb/<its SHA-256>`.
+        let parts: Vec<_> = path.iter().collect();
+        let own: PathBuf = parts[parts.len().saturating_sub(3)..].iter().collect();
+        zip.file(&format!("{LARGE}/{}", slashed(&own)), &workdir.join(&path))?;
+    }
+    let files = beside.changed.len() + beside.large.len();
     Ok(Left {
         name: name.into(),
         bytes: zip.finish()?,
@@ -318,6 +327,12 @@ fn note(login: &str, r: &Refused, beside: &Beside) -> String {
         r.ref_name,
         login.rsplit('/').next().unwrap_or(login)
     );
+    if !beside.large.is_empty() {
+        s += &format!(
+            "\n{LARGE}/\n  The files its commits keep in Git LFS. Copy `lfs` into that clone's `.git` folder, and git-lfs \
+             finds them:\n  `git lfs checkout` puts them in place, and `git push` sends them.\n"
+        );
+    }
     if !beside.ignored.is_empty() {
         s += "\nNot here, because git ignores them there:\n\n";
         for i in &beside.ignored {

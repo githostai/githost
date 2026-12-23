@@ -368,6 +368,37 @@ impl<'a> Plan<'a> {
         Ok(out)
     }
 
+    /// Each file kept in Git LFS that a commit here, or the worktree, has a pointer to and nothing githost has does:
+    /// once, with where it is in the clone. githost may have its contents all the same.
+    pub fn large_files(&self) -> Res<Vec<(crate::lfs::Pointer, PathBuf)>> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (path, mode, id) in self.units.iter().flat_map(|u| &u.files) {
+            if mode & 0o170000 != 0o100000 {
+                continue;
+            }
+            let small = match self.files.get(id) {
+                Some(data) => data.len() < crate::lfs::MAX_POINTER,
+                None => self
+                    .repo
+                    .find_header(*id)
+                    .map_err(|x| format!("object {id}: {x}"))?
+                    .size()
+                    < crate::lfs::MAX_POINTER as u64,
+            };
+            if small
+                && let Some(p) = crate::lfs::pointer(&self.read(id)?.1)
+                && seen.insert(p.oid.clone())
+            {
+                out.push((
+                    p,
+                    gix::path::from_bstr(path.as_bstr()).map_err(e)?.into_owned(),
+                ));
+            }
+        }
+        Ok(out)
+    }
+
     /// The tree a part has: `files` as they go into `base`, its new trees packed on the way.
     fn over(
         &self,
