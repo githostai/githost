@@ -1,0 +1,344 @@
+// Where the money went (githost/githost#388): what each agent spent itself, and on what, as its owner's
+// Tenant adds it up from what the agents tell (account/spend), and GET /agents/spent answers it.
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
+import type { Principal } from "@githost/lib/claims";
+import { beforeEach, describe, expect, it } from "vitest";
+import tables from "../migrations/agent-spent/0001-tables.sql";
+import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
+import * as Spent from "../src/tenant/spent/spent.ts";
+import * as SpentOps from "../src/tenant/spent/spent-ops.ts";
+import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
+import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
+import { reads } from "@githost/directory/d1";
+import { applyDirectory } from "./directory.ts";
+import { ACCOUNTS as A } from "./fixtures/fixture.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { declared, rowsIn, rowsOf } from "./rows-of.ts";
+import { testSeal } from "./seal.ts";
+
+const DAY = 86_400_000;
+const QUARTER = 900_000;
+const tenant = () => env.TenantDomain.getByName("t" + String(A.person));
+const LEAD = 2 ** 40 + 901;
+const HELPER = 2 ** 40 + 902;
+
+async function send(
+  sub: Parameters<typeof testSeal>[0]["sub"],
+  method: string,
+  path: string,
+  body: unknown = null,
+): Promise<Response> {
+  const seal = await testSeal({ iss: "auth", key: TEST_KEYS.authPrivate, sub });
+  return tenant().fetch("https://tenant.local" + path, {
+    method,
+    headers: {
+      Authorization: "Bearer " + seal,
+      ...(body === null ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function serve(purpose: string, path: string, body: unknown = null) {
+  const res = await send(
+    { kind: "service", purpose, anonymous: true },
+    path === "/" && body === null ? "DELETE" : "POST",
+    path,
+    body,
+  );
+  expect(res.status, path + " " + (await res.text())).toBeLessThan(300);
+}
+
+const person = (id: number): Principal => ({
+  kind: "user",
+  id,
+  login: "someone",
+  owner: null,
+  chain: [],
+  token: null,
+  credential: { kind: "signed-in" },
+  session: null,
+  grantVersion: null,
+});
+
+const deliver = (id: number, events: readonly unknown[]) =>
+  serve("replication", "/replication/deliver", {
+    stream: { kind: "account", id },
+    events,
+  });
+
+const made = (id: number, login: string, chain: readonly number[]) =>
+  deliver(id, [
+    {
+      type: "account/created",
+      seq: 1,
+      at: 1,
+      accountId: id,
+      login: "mona/" + login,
+      kind: "Bot",
+      ownerId: A.person,
+      name: "",
+    },
+    { type: "account/chain", seq: 2, at: 2, accountId: id, chain },
+  ]);
+
+/** Its running total is `own` now, and since it last told it spent `on`. */
+const spent = (
+  id: number,
+  seq: number,
+  own: number,
+  on: readonly Spent.On[] | undefined,
+) => {
+  const event: Omit<Ingest.AccountSpendEvent, "on"> = {
+    type: "account/spend",
+    seq,
+    at: seq,
+    accountId: id,
+    spent: own,
+    budget: null,
+    allotted: 0,
+    exhaustedAt: null,
+    own,
+    ownSince: null,
+  };
+  return deliver(id, [on === undefined ? event : { ...event, on }]);
+};
+
+const within = <R>(run: (sql: SqlStorage) => R): Promise<R> =>
+  runInDurableObject(tenant(), (_i: TenantDomain, s: DurableObjectState) =>
+    run(s.storage.sql),
+  );
+
+const step = (at: number): Promise<void> =>
+  runInDurableObject(tenant(), (instance: TenantDomain) => {
+    const context = instance.initContext(reads(env.directory));
+    if (context === undefined) throw new Error("no Tenant");
+    SpendOps.step(context, at);
+  });
+
+/** The instants the days ending with the UTC day of `now` begin, and the last's end. */
+const daysTo = (now: number, days: number): number[] =>
+  Array.from(
+    { length: days + 1 },
+    (_, i) => (Math.floor(now / DAY) - days + 1 + i) * DAY,
+  );
+
+const sums = (goals: readonly Spent.Goal[]) =>
+  goals.map((g) => [g.goal, g.microUsd]);
+
+describe("where the money went", () => {
+  beforeEach(async () => {
+    await applyDirectory(env.directory);
+    await serve("delete", "/");
+    await serve("construct", "/", {
+      tenantId: A.person,
+      kind: "User",
+      firstOwner: null,
+    });
+    await made(LEAD, "lead", [A.person]);
+    await made(HELPER, "helper", [LEAD, A.person]);
+  });
+
+  it("answers each agent's own spend and what for, and the team's, over the days asked", async () => {
+    const now = Date.now();
+    const issue = "mona/site#12";
+    await spent(LEAD, 3, 1_000, [
+      { goal: issue, microUsd: 700 },
+      { goal: "", microUsd: 300 },
+    ]);
+    await spent(HELPER, 3, 5_000, [{ goal: issue, microUsd: 5_000 }]);
+    await step(now - 2 * DAY);
+    // Told twice before the next step, and once by an agent that doesn't say what for.
+    await spent(LEAD, 4, 1_400, [{ goal: '"Tidy up"', microUsd: 400 }]);
+    await spent(LEAD, 5, 1_500, [{ goal: '"Tidy up"', microUsd: 100 }]);
+    await spent(HELPER, 4, 5_050, undefined);
+    await step(now);
+    const read = async (days: number): Promise<Spent.Val> => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        "/agents/spent?at=" + daysTo(now, days).join(","),
+      );
+      expect(res.status).toBe(200);
+      return res.json<Spent.Val>();
+    };
+    const week = await read(7);
+    expect(week.team).toEqual({
+      microUsd: 6_550,
+      days: [0, 0, 0, 0, 6_000, 0, 550],
+    });
+    expect(week.agents.map((a) => [a.login, a.microUsd, sums(a.on)])).toEqual([
+      [
+        "helper",
+        5_050,
+        [
+          [issue, 5_000],
+          [Spent.UNNAMED, 50],
+        ],
+      ],
+      [
+        "lead",
+        1_500,
+        [
+          [issue, 700],
+          ['"Tidy up"', 500],
+          ["", 300],
+        ],
+      ],
+    ]);
+    expect(sums(week.goals)).toEqual([
+      [issue, 5_700],
+      ['"Tidy up"', 500],
+      ["", 300],
+      [Spent.UNNAMED, 50],
+    ]);
+    const today = await read(1);
+    expect(today.team.microUsd).toBe(550);
+    expect(today.agents.map((a) => [a.login, a.microUsd])).toEqual([
+      ["lead", 500],
+      ["helper", 50],
+    ]);
+    // Home's days are the same sums.
+    const home = await send(
+      person(A.person),
+      "GET",
+      "/agents/spend?at=" + daysTo(now, 7).join(","),
+    );
+    expect(await home.json()).toMatchObject({ days: week.team.days });
+    // Nobody else's, and only days it keeps.
+    expect(
+      (
+        await send(
+          person(A.person + 1),
+          "GET",
+          "/agents/spent?at=" + daysTo(now, 7).join(","),
+        )
+      ).status,
+    ).toBe(404);
+    const old = [now - 40 * DAY, now].map((t) => t - (t % QUARTER));
+    expect(
+      (await send(person(A.person), "GET", "/agents/spent?at=" + old.join(",")))
+        .status,
+    ).toBe(422);
+  });
+
+  it("lets go of what's past the days it keeps", async () => {
+    const now = Date.now();
+    await spent(LEAD, 3, 1_000, [{ goal: "", microUsd: 1_000 }]);
+    await step(now - 33 * DAY);
+    await spent(HELPER, 3, 7, [{ goal: "", microUsd: 7 }]);
+    await step(now);
+    const rows = await within((sql) =>
+      sql
+        .exec<{ id: number; kept: number }>(
+          "SELECT account_id AS id, kept FROM agent_spent UNION ALL SELECT account_id, kept FROM agent_spent_on ORDER BY id",
+        )
+        .toArray(),
+    );
+    expect(rows).toEqual([
+      { id: 0, kept: 7 },
+      { id: 0, kept: 7 },
+      { id: HELPER, kept: 7 },
+      { id: HELPER, kept: 7 },
+    ]);
+  });
+
+  it("starts from the nine days kept before it: each agent's own, less those it made", async () => {
+    const now = Date.now();
+    await spent(LEAD, 3, 1_000, []);
+    await spent(HELPER, 3, 5_000, []);
+    await step(now - 2 * DAY);
+    await spent(LEAD, 4, 1_200, []);
+    await step(now);
+    const [kept, filled] = await within((sql) => {
+      const rows = () => ({
+        spent: sql
+          .exec("SELECT * FROM agent_spent ORDER BY account_id")
+          .toArray(),
+        on: sql
+          .exec("SELECT * FROM agent_spent_on ORDER BY account_id")
+          .toArray(),
+      });
+      const before = rows();
+      sql.exec(
+        "DROP TABLE agent_spent; DROP TABLE agent_spent_on; ALTER TABLE agent_listing DROP COLUMN spend_pending_on",
+      );
+      sql.exec(tables);
+      return [before, rows()];
+    });
+    expect(kept.spent).toHaveLength(3);
+    expect(filled).toEqual(kept);
+  });
+
+  it("reads and steps within the rows it says, with more agents and goals than it answers", async () => {
+    const now = Date.now();
+    const goals = 20;
+    await within((sql) => {
+      for (let g = 0; g < goals; g++)
+        for (const at of [now - DAY, now])
+          SpentOps.heard(
+            sql,
+            Array.from({ length: 160 }, (_, i) => ({
+              accountId: LEAD + i,
+              microUsd: 1_000 + i,
+              on: Array.from({ length: 5 }, (_g, k) => ({
+                goal: "mona/site#" + String(g * 5 + k + (at === now ? 0 : 500)),
+                microUsd: 100 + k,
+              })),
+            })),
+            at,
+          );
+    });
+    const used = await rowsOf(tenant(), () =>
+      send(
+        person(A.person),
+        "GET",
+        "/agents/spent?at=" + daysTo(now, 30).join(","),
+      ),
+    );
+    const most = declared(TENANT_ROUTES, "GET", "/agents/spent");
+    expect(most.read).toBe(SpentOps.READ_ROWS);
+    expect(used.read).toBeGreaterThan(400);
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
+    // A step's part of it: every agent on goals of its own.
+    const n = 100;
+    const wrote = await runInDurableObject(
+      tenant(),
+      (_i: TenantDomain, s: DurableObjectState) =>
+        rowsIn(s.storage.sql, async () => {
+          SpentOps.heard(
+            s.storage.sql,
+            Array.from({ length: n }, (_, i) => ({
+              accountId: LEAD + i,
+              microUsd: 10_000,
+              on: Array.from({ length: 5 }, (_g, k) => ({
+                goal: "mona/other#" + String(i * 5 + k),
+                microUsd: 1_000,
+              })),
+            })),
+            now + QUARTER,
+          );
+          SpentOps.prune(s.storage.sql, now + 40 * DAY);
+        }),
+    );
+    console.log("SPENT ROWS", JSON.stringify({ used, wrote }));
+    expect(wrote.read).toBeLessThanOrEqual(SpentOps.stepRows(n).read);
+    expect(wrote.written).toBeLessThanOrEqual(SpentOps.stepRows(n).written);
+  });
+
+  it("adds a telling to what waits, and names no more than there is", () => {
+    const a = { goal: "mona/site#1", microUsd: 5 };
+    const b = { goal: "", microUsd: 3 };
+    expect(Spent.shared([a], [b, a], 13)).toEqual([{ ...a, microUsd: 10 }, b]);
+    // Some of it was counted before: the most first, as far as it goes.
+    expect(Spent.shared([], [a, b], 6)).toEqual([a, { ...b, microUsd: 1 }]);
+    expect(Spent.shared([], [a], 9)).toEqual([
+      a,
+      { goal: Spent.UNNAMED, microUsd: 4 },
+    ]);
+  });
+});

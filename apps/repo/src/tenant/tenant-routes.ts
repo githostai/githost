@@ -29,6 +29,8 @@ import {
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
+/** And how many people's and organizations' keys its first page asks: the agent's owner, and whoever it has answered to. */
+const KEY_ACCOUNTS = 4;
 
 /** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
 const MAX_DELIVER_EVENTS = 100;
@@ -420,9 +422,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/agent-keys/:accountId/uses",
     accepts: [principal],
-    subrequests: KEY_REPOS + 1,
+    subrequests: KEY_REPOS + KEY_ACCOUNTS + 1,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), each key with when the agent last used it; the repositories and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
@@ -1690,6 +1692,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/take",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take several uses away at once: {uses: [{number, user}]}, `user` an agent's id, or everyone, alone: every agent and repository that has the key. One that's gone already is no refusal. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],
@@ -2074,6 +2086,17 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 0 },
     summary:
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "spent",
+    method: "GET",
+    path: "/agents/spent",
+    accepts: [principal],
+    subrequests: 1,
+    // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
+    rows: { read: 745, written: 0 },
+    summary:
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days and the 3 things it spent most on, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2477,4 +2500,10 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };
+export {
+  KEY_ACCOUNTS,
+  KEY_REPOS,
+  MAX_DELIVER_EVENTS,
+  MAX_RECEIVE_ITEMS,
+  TENANT_ROUTES,
+};
