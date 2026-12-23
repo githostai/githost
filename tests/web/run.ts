@@ -14538,32 +14538,38 @@ jobs:
         (await b.get(`${home}?confirm=stop`)).html,
       );
       expect(v.length === 0, `${home}?confirm=stop: ${v.join("\n    ")}`);
-      // And names the open issues it's still on (githost#907), which a stop leaves with it.
+      // And names the open issues it's still on (githost#907), which a stop leaves with it. An agent of its own:
+      // a first repository would give ada-runs's page more to read than it had above.
+      const sweeper = await api<{ login: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { body: { name: "ada-sweeps" } },
+      );
       await api("POST", "/acceptance/repos", {
         body: { name: "still-on", writers: [], readers: [] },
       });
-      const runs = encodeURIComponent("ada/ada-runs");
+      const its = encodeURIComponent(sweeper.login);
       await api(
         "PUT",
-        `/api/v3/repos/acceptance/still-on/collaborators/${runs}`,
+        `/api/v3/repos/acceptance/still-on/collaborators/${its}`,
         {
           body: { permission: "push" },
         },
       );
       for (const title of ["Sweep the runs", "Name the runs"])
         await api("POST", "/api/v3/repos/acceptance/still-on/issues", {
-          body: { title, assignees: ["ada/ada-runs"] },
+          body: { title, assignees: [sweeper.login] },
         });
       const stillOn = must(
         /fetch\("(\/_server-islands\/StillOn\?[^"]+)"/.exec(
-          (await b.get(`${home}?confirm=stop`)).html,
+          (await b.get("/agents/ada/ada-sweeps?confirm=stop")).html,
         )?.[1],
         "the stop question's StillOn island",
       );
       await until(
         () => b.get(stillOn),
         (p) =>
-          plain(p.html).includes("ada-runs is assigned 2 open issues") &&
+          plain(p.html).includes("ada-sweeps is assigned 2 open issues") &&
           p.html.includes('href="/acceptance/still-on/issues/1"') &&
           p.html.includes("Name the runs"),
         "the open issues it's still on",
