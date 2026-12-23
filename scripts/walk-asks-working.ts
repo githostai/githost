@@ -368,22 +368,12 @@ export default async function walk(w: Walk): Promise<void> {
     seed.token,
     { permission: "push" },
   );
-  const its2 = await call(
-    "POST",
-    "/api/v3/users/mara%2Febb-keeper/tokens",
-    seed.session,
-    {
-      name: "walk",
-      permissions: { contents: "write", issues: "write" },
-      repositories: "all",
-    },
-  );
   check(
     "a second agent with a token",
-    second.status === 201 && its2.status < 300,
-    its2.status,
+    second.status === 201 && typeof second.body.token === "string",
+    second.status,
   );
-  const other = await agentSession(base, String(its2.body.token));
+  const other = await agentSession(base, String(second.body.token));
   await ask("@mara Do we list the new moon?");
   const asked2 = await other.host.mcp.call("githost", "comment", {
     repo: "mara/tides",
