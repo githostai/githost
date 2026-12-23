@@ -43,13 +43,19 @@ describe("a Tenant on the version before", () => {
     ]);
   });
 
-  it("hasn't said which keys an agent has through its repositories", async () => {
-    const uses = { accounts: [], moreAccounts: false, repos: [], next: null };
-    const read = (answer: unknown) =>
-      TenantClient.agentKeyUses(tenant(answer), { tenantId: 1 }, 2);
-    expect(await read(uses)).toEqual({ ...uses, through: null });
-    const said = { ...uses, through: { keys: [], more: false } };
-    expect(await read(said)).toEqual(said);
+  it("hasn't said whether an agent has a role where its keys are", async () => {
+    const uses = {
+      accounts: [],
+      moreAccounts: false,
+      through: null,
+      repos: [{ repoId: 1 }, { repoId: 2, hasRole: false }],
+      next: null,
+    };
+    expect(
+      (
+        await TenantClient.agentKeyUses(tenant(uses), { tenantId: 1 }, 2)
+      ).repos.map((r) => r.hasRole),
+    ).toEqual([null, false]);
   });
 
   it("hasn't said which of an agent's repositories are public, or where its role may be changed", async () => {
@@ -161,7 +167,7 @@ describe("a person's Inbox on the version before", () => {
     ).toEqual({ asked: [], messages: [{ ...m, answeredAt: null }] });
   });
 
-  it("doesn't say which comment asked, whether a question is over, or a message's words", async () => {
+  it("doesn't say which comment asked, whether a question is over, a message's words, or an agent's step", async () => {
     expect(
       await InboxClient.asked(
         inbox({ asked: [{ mentions: [said] }] }),
@@ -179,7 +185,9 @@ describe("a person's Inbox on the version before", () => {
         ref,
       ),
     ).toEqual({
-      groups: [{ asks: [{ mentions: [{ ...said, wrote: null }] }] }],
+      groups: [
+        { asks: [{ step: null, mentions: [{ ...said, wrote: null }] }] },
+      ],
       more: false,
     });
   });
@@ -194,7 +202,16 @@ describe("a person's Inbox on the version before", () => {
       asked,
     );
     const ready = {
-      groups: [{ asks: [{ mentions }] }],
+      groups: [
+        {
+          asks: [
+            {
+              step: { wants: "run a command", what: "make", waits: false },
+              mentions,
+            },
+          ],
+        },
+      ],
       more: true,
       mentioned: [3],
     };

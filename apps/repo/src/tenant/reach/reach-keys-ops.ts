@@ -191,6 +191,7 @@ async function agentKeyUses(
         repoId,
         fullName: fullNameOf(named.repos.get(repoId)),
         mayTakeAway: mayManage(context, reader, repoId),
+        hasRole: hasRole(context, [accountId, ...chain], repoId),
         keys: has,
       },
     ];
@@ -383,14 +384,32 @@ function mayManage(
   repoId: number,
 ): boolean | null {
   if (DirectorySql.selectRepo(context.sql, repoId) === undefined) return null;
-  const rank = ReachSql.chainRankOn(
-    context.sql,
-    repoId,
-    [reader.id, ...reader.chain],
-    { public: false, direct: true },
+  return (
+    roleRank(context, [reader.id, ...reader.chain], repoId) >=
+    ReachSql.rankOf("write")
   );
-  return rank >= ReachSql.rankOf("write");
 }
+
+/** Whether an agent and all above it (`accounts`) have a role in a repository, as keyStanding judges it; null for another owner's. */
+function hasRole(
+  context: Tenant.Context,
+  accounts: readonly number[],
+  repoId: number,
+): boolean | null {
+  if (DirectorySql.selectRepo(context.sql, repoId) === undefined) return null;
+  return roleRank(context, accounts, repoId) > 0;
+}
+
+/** As an agent's own requests are judged (ReachSql.lowestRank): its own rows, at most its person's role. */
+const roleRank = (
+  context: Tenant.Context,
+  accounts: readonly number[],
+  repoId: number,
+): number =>
+  ReachSql.chainRankOn(context.sql, repoId, accounts, {
+    public: false,
+    direct: true,
+  });
 
 async function homeKeyGrant(
   context: Tenant.Context,
@@ -509,14 +528,7 @@ async function keyStanding(
     return { may: false, why: "repository" };
   const held = await homeKeyGrant(context, q);
   if (!held.may) return held;
-  // As its own requests are judged (ReachSql.lowestRank): its own rows, at most its person's role.
-  const rank = ReachSql.chainRankOn(
-    context.sql,
-    q.repoId,
-    [q.accountId, ...held.chain],
-    { public: false, direct: true },
-  );
-  return rank > 0
+  return roleRank(context, [q.accountId, ...held.chain], q.repoId) > 0
     ? { may: true, endedAt: held.endedAt, chain: held.chain }
     : { may: false, why: "repository" };
 }
