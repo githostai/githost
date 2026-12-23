@@ -23,6 +23,10 @@ import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../lib/can";
+import { mostSpecific } from "@githost/repo/patterns";
+import { rulePath } from "../../../../lib/protection";
+import { rulesOf } from "../../../../lib/repo/protection";
+import { ruleAlso, ruleInShort } from "../../../../lib/rule-words";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Collaborator, type Permission } from "../../../../lib/access";
@@ -53,7 +57,8 @@ const roleAsked = Astro.url.searchParams.get("role") ?? "";
 const role = Object.hasOwn(GROUP_TITLE, roleAsked) ? (roleAsked as GroupKey) : undefined;
 const find = (Astro.url.searchParams.get("find") ?? "").trim().slice(0, 100);
 const everywhere = Astro.url.searchParams.get("everywhere") === "1";
-const listed: Record<string, string> = { ...(find === "" ? {} : { find }), ...(everywhere ? { everywhere: "1" } : {}) };
+const writesMain = Astro.url.searchParams.get("main") === "1";
+const listed: Record<string, string> = { ...(find === "" ? {} : { find }), ...(everywhere ? { everywhere: "1" } : {}), ...(writesMain ? { main: "1" } : {}) };
 const keep: Record<string, string> = { ...listed, ...(role === undefined ? {} : { role, ...keyQuery(at) }) };
 const withQ = (q: Record<string, string>) => `${here}?${new URLSearchParams({ ...keep, ...q })}`;
 const back = Object.keys(keep).length > 0 ? `${here}?${new URLSearchParams(keep)}` : here;
@@ -122,8 +127,11 @@ const q = Astro.url.searchParams;
 // One login asked for by name (Change…, Remove…, a link from another page, a form refused) is read by that name, so it's
 // found however many are here; on a page of one role it's there already.
 const named = typed.login !== "" ? typed.login : ((q.get("add") === "1" || q.get("confirm") === "remove" ? q.get("login") : q.get("edit")) ?? "").trim();
-const finding = find === "" && role === undefined && !everywhere ? named.slice(0, 100) : find;
-const [view, allows] = await Promise.all([accessView(services, found, { role, after: role === undefined ? null : at.after, find: finding, everywhere }), forkAllows(services, found)]);
+const finding = find === "" && role === undefined && !everywhere && !writesMain ? named.slice(0, 100) : find;
+/** The default branch, and the pattern that protects it, if any: known from the repository itself. Its rule is one read. */
+const main = found.view.empty ? null : found.view.repo.defaultBranch;
+const ruleOnMain = main === null ? undefined : mostSpecific(`refs/heads/${main}`, repo.protected.map((pattern) => ({ pattern })))?.pattern;
+const [view, allows, rules] = await Promise.all([accessView(services, found, { role, after: role === undefined ? null : at.after, find: finding, everywhere, writesMain }), forkAllows(services, found), ruleOnMain === undefined ? null : rulesOf(services, found.repoId)]);
 const { groups } = view;
 const collaborators = groups.flatMap((g) => g.collaborators);
 /** Those given a role here themselves, whose role is changed here. */
@@ -143,7 +151,9 @@ const orgTeamsMore = view.orgTeamsMore;
 const links = role === undefined ? { previous: undefined, next: undefined } : keyLinks(Astro.url, at, groups[0]?.next ?? null);
 /** Everyone listed who has a role here; undefined where they weren't all read. */
 const total = groups.filter((g) => g.key !== "none").reduce<number | undefined>((n, g) => (n === undefined || g.total === undefined ? undefined : n + g.total), 0);
-const some = role !== undefined || finding !== "" || everywhere;
+const some = role !== undefined || finding !== "" || everywhere || writesMain;
+const mainRule = rules?.find((r) => r.pattern === ruleOnMain)?.rule;
+const mayRule = viewerCan(repo, "rules:admin");
 // Someone added meanwhile is changed from here on, not added.
 const taken = changedMeanwhile ? given.find((c) => c.login.toLowerCase() === typed.login.toLowerCase()) : undefined;
 if (changedMeanwhile) {
@@ -253,10 +263,19 @@ const FEW = 10;
 
     <section aria-labelledby="direct-h" class="set-sec">
       <div class="set-head">
-        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
+        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>{view.writers === null ? "Who" : view.writers.ref} can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
         {total !== undefined && total > 0 && !some && <p class="set-count">{total === 1 ? "1 can reach it" : `${String(total)} can reach it`}</p>}
       </div>
       {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
+      {/* The question behind the list, after something was pushed that shouldn't have been: writing here isn't always pushing to main. */}
+      {main !== null && !everywhere && finding === "" && role === undefined && (
+        <p class="ac-every ink-links"><span class="ac-main-icon"><Icon name="git-branch" /></span> <span>
+          {view.writers !== null && !writesMain && <><strong>{view.writers.ref} can push to <code>{main}</code>.</strong>{view.writers.elsewhere > 0 && ` ${view.writers.elsewhere === 1 ? "1 other can write, but only" : `${String(view.writers.elsewhere)} others can write, but only`} to other branches.`} <a href={`${here}?main=1#direct-h`}>See who</a>.{" "}</>}
+          {ruleOnMain === undefined
+            ? <><code>{main}</code> has no rule, so what they push there lands at once.{mayRule && <> <a href={rulePath(name, main)}>Add a rule</a></>}</>
+            : mainRule !== undefined && <>What <code>{main}</code>'s rule asks: {[`${ruleInShort(mainRule)}.`, ...ruleAlso(mainRule)].join(" ")}{mayRule && <> <a href={rulePath(name, ruleOnMain.replace(/^refs\/heads\//, ""))}>See the rule</a></>}</>}
+        </span></p>
+      )}
       {!some && (view.everywhere === null || view.everywhere > 0) && (
         <p class="ac-every"><span class="ac-every-icon"><Icon name="alert" /></span> <span>{view.everywhere === null ? `Some agents may have a role on every repository of ${owner}'s, new ones included.` : view.everywhere === 1 ? `1 agent is here because it has a role on every repository of ${owner}'s, new ones included.` : `${String(view.everywhere)} agents are here because they have a role on every repository of ${owner}'s, new ones included.`} <a href={`${here}?everywhere=1#direct-h`}>{view.everywhere === 1 ? "See it" : "See them"}</a></span></p>
       )}
@@ -460,7 +479,9 @@ const FEW = 10;
 </SettingsLayout>
 <style>
   .ac-every { display: flex; align-items: flex-start; gap: var(--space-inline); margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); }
-  .ac-every-icon { display: inline-flex; flex: none; color: var(--fg-attention); }
+  .ac-every-icon, .ac-main-icon { display: inline-flex; flex: none; }
+  .ac-every-icon { color: var(--fg-attention); }
+  .ac-main-icon { color: var(--fg-muted); }
   .ac-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .ac-find { position: relative; display: flex; flex: 1 1 14rem; align-items: center; gap: var(--space-inline); max-inline-size: 28rem; }
   .ac-find-icon { position: absolute; display: inline-flex; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; }
