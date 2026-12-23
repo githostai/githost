@@ -30,12 +30,16 @@ const quietOf = (
 ): Quiet => ({ agentId, days: Math.floor((now - at) / DAY_MS) });
 
 /**
- * Whether an act is its agent at work, with a credential of its own: not githost's act in its name, not a
+ * Whether an act is `agentId` at work, with a credential of its own: not githost's act in its name, not a
  * workflow's or a mod's it once set off, and not one nobody is known to have done.
  */
-function atWork(act: Pick<Acts.Def, "credential" | "job" | "hook">): boolean {
+function atWork(
+  act: Pick<Acts.Def, "accountId" | "credential" | "job" | "hook">,
+  agentId: Repo.AccountId,
+): boolean {
   const { kind } = act.credential;
   return (
+    act.accountId === agentId &&
     act.job === null &&
     act.hook === null &&
     kind !== "job" &&

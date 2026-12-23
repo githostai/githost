@@ -37,6 +37,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { abilities, heardBy, type IssueEvent, kindOf, ms, names, ownersOf, type PageNaming, sentenceName } from "../../../../lib/collab";
 import { after, failure, issueAction, refusedRelationship, type RefusedRelationship } from "../../../../lib/collab-forms";
 import { assignable } from "../../../../lib/repo/assignable";
+import { awayFrom } from "../../../../lib/repo/away";
 import type { User } from "../../../../lib/collab";
 import { bodies, dependenciesOf, dependencyRepoIds, issueIds, issueOf, labelOf, milestoneOf, onRepo, people as named, readableNames, linkRepoIds, sourcesNow, timelineIds, windowOf } from "../../../../lib/repo/collab";
 import { repoIssueWrites } from "../../../../lib/repo/collab-writes";
@@ -302,7 +303,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={awayFrom(data.page.issue, data.page.quiet, data.who)} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}

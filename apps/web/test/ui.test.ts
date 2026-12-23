@@ -5552,6 +5552,26 @@ void describe("server rendering", () => {
     assert.match(rows.find((r) => />Blocked</.test(r)) ?? "", /Empty input/);
   });
 
+  void test("an open issue says when its agent was last at work here, on its page and in the list (githost#907)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    const said = /last at work here 4 days ago/;
+    const page = await get("/acceptance/atlas/issues/5");
+    const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
+    assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    const list = await get("/acceptance/atlas/issues?state=all");
+    const rows = list.split('class="lr ').slice(1);
+    assert.equal(rows.filter((r) => said.test(r)).length, 1);
+    assert.match(rows.find((r) => said.test(r)) ?? "", /Empty input/);
+    const quiet = await get("/acceptance/atlas/issues?assignee=*quiet");
+    assert.match(quiet, /Assignee: Quiet agent/);
+    assert.match(quiet, /Empty input/);
+  });
+
   void test("editing or uploading on what isn't a branch names the default branch to use", async () => {
     for (const path of ["edit?ref=nope&path=README.md", "upload?ref=nope"]) {
       const page = await (

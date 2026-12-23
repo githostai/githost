@@ -21,6 +21,7 @@ import MenuFilter from "../MenuFilter.astro";
 import IssueLabel from "./IssueLabel.astro";
 import Assigned from "./Assigned.astro";
 import type { AskedOf } from "../../lib/repo/assigned";
+import type { Away } from "../../lib/repo/away";
 import SideDependencies from "./SideDependencies.astro";
 import type { Tally } from "../../lib/paging";
 import type { RefusedRelationship } from "../../lib/collab-forms";
@@ -45,6 +46,8 @@ interface Props {
   assigning?: boolean;
   /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
   asked?: readonly AskedOf[];
+  /** Its assignees that aren't at work now (githost#907): one that's quiet says since when under its name. */
+  away?: readonly Away[];
   can: Can;
   /** The comment box's place already gives this same reason, so the sidebar doesn't repeat it. */
   whySaid?: boolean;
@@ -54,7 +57,7 @@ interface Props {
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], assigning = false } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], away = [], assigning = false } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -85,7 +88,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
-      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}</li>)}</ul>
+      <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}{a.waits === undefined && away.filter((x) => x.user.login === a.login).map((x) => <span class="asg">It was {x.words}.</span>)}</li>)}</ul>
     )}
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q || (assigning && !top) ? true : undefined}>

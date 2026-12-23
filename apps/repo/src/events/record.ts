@@ -108,7 +108,7 @@ function recordEvent(
     actorId !== undefined &&
     isAgentId(actorId) &&
     by.act !== Acts.NOBODY &&
-    Acted.atWork(ActsSql.select(context.sql, by.act))
+    Acted.atWork(ActsSql.select(context.sql, by.act), actorId)
   )
     ActedSql.note(context.sql, actorId, now);
   // The agents a comment mentions, each not heard yet until its Inbox says it was (program#379).

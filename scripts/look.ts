@@ -68,6 +68,11 @@ export interface Walk {
     part: Part & { ready?: ((page: Page) => Promise<void>) | undefined },
   ) => Promise<void>;
   check: (what: string, ok: boolean, saw?: unknown) => void;
+  /**
+   * Stop githost, change what it has stored in the folder given, and start it again where it was: for what only
+   * days of waiting would show, such as an agent that's been quiet since Monday.
+   */
+  whileDown: (change: (state: string) => void) => Promise<void>;
 }
 interface Seeded {
   token: string;
@@ -385,6 +390,11 @@ try {
           base,
           seed,
           check: says,
+          whileDown: async (change) => {
+            await down();
+            change(state);
+            await up();
+          },
           shot: async (file, full = false, of = page) => {
             const png = await capture(of, { full }).catch(() =>
               capture(of, { full }),

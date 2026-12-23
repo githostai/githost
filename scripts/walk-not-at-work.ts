@@ -1,0 +1,145 @@
+// What the issues list and an issue say of an assigned agent that isn't at work (githost#907): one somebody stopped,
+// and some that have done nothing here for days, among issues whose agents are at work. Only made-up agents and words.
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Walk } from "./look.ts";
+
+const REPO = "harbor/host";
+const DAY = 86_400_000;
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check, seed } = w;
+  const send = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok)
+      throw new Error(`${method} ${path}: ${String(r.status)} ${text}`);
+    return (text === "" ? null : JSON.parse(text)) as T;
+  };
+  interface Issue {
+    readonly number: number;
+    readonly assignees: readonly {
+      readonly login: string;
+      readonly id: number;
+    }[];
+    readonly pull_request?: unknown;
+  }
+  const open = async (): Promise<Issue[]> =>
+    (await send<Issue[]>("GET", `/repos/${REPO}/issues?per_page=100`)).filter(
+      (i) => i.pull_request === undefined,
+    );
+  // Some issues have nobody yet: four of the team take one each.
+  const team = Object.keys(seed.agents).slice(0, 4);
+  const free = (await open()).filter((i) => i.assignees.length === 0);
+  for (const [i, login] of team.entries())
+    if (free[i] !== undefined)
+      await send(
+        "POST",
+        `/repos/${REPO}/issues/${String(free[i].number)}/assignees`,
+        {
+          assignees: [login],
+        },
+      );
+  const agents = [
+    ...new Map(
+      (await open()).flatMap((i) =>
+        i.assignees
+          .filter((a) => a.login.includes("/"))
+          .map((a) => [a.login, a.id] as const),
+      ),
+    ),
+  ];
+  const [stopped, week, days] = agents;
+  if (stopped === undefined || week === undefined || days === undefined)
+    throw new Error(`only ${String(agents.length)} agents have an open issue`);
+  await send("PUT", `/users/${encodeURIComponent(stopped[0])}/suspended`, {});
+  await page.waitForTimeout(3000);
+  await w.whileDown((state) => {
+    const files = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory()
+          ? files(join(d, e.name))
+          : e.name.endsWith(".sqlite")
+            ? [join(d, e.name)]
+            : [],
+      );
+    const objects = join(state, "workers", "do");
+    if (!existsSync(objects)) throw new Error(`no ${objects}`);
+    for (const f of files(objects)) {
+      const db = new DatabaseSync(f);
+      if (
+        db
+          .prepare("SELECT 1 FROM sqlite_master WHERE name = 'agent_acted'")
+          .get() !== undefined
+      )
+        for (const [id, ago] of [
+          [week[1], 9],
+          [days[1], 2],
+        ] as const)
+          db.prepare("UPDATE agent_acted SET at = ? WHERE agent_id = ?").run(
+            Date.now() - ago * DAY - 60_000,
+            id,
+          );
+      db.close();
+    }
+  });
+  const text = async (): Promise<string> =>
+    (await page.locator("main").innerText()).replaceAll(/\s+/g, " ");
+  const both = async (name: string, path: string): Promise<string> => {
+    let said = "";
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 1000],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${base}${path}`);
+      await page.waitForTimeout(1500);
+      said = await text();
+      await shot(`${name}-${String(width)}`);
+      check(
+        `${name} fits ${String(width)}`,
+        Number(await page.evaluate("document.documentElement.scrollWidth")) <=
+          width,
+      );
+    }
+    return said;
+  };
+  const list = await both("list", `/${REPO}/issues`);
+  check("the list says who is stopped", list.includes(" stopped"));
+  check(
+    "and who was last at work days ago",
+    list.includes("last at work here 9 days ago") &&
+      list.includes("last at work here 2 days ago"),
+  );
+  await page.locator("summary", { hasText: "Assignee" }).click();
+  await shot("menu-1440");
+  const quiet = await both("quiet", `/${REPO}/issues?assignee=*quiet`);
+  check(
+    "the filter lists only those",
+    quiet.includes("last at work here 9 days ago"),
+  );
+  const of = (id: number): Promise<number | undefined> =>
+    open().then(
+      (all) => all.find((i) => i.assignees.some((a) => a.id === id))?.number,
+    );
+  const one = await both(
+    "issue",
+    `/${REPO}/issues/${String(await of(week[1]))}`,
+  );
+  check(
+    "the issue says it beside its assignee",
+    one.includes("It was last at work here 9 days ago."),
+  );
+}

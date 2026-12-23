@@ -19,6 +19,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { MAX_DEPENDENCIES, NOBODY, TIMELINE_SLICE } from "@githost/repo/issues";
+import type * as Acted from "@githost/repo/acted";
 import type * as Issues from "@githost/repo/issues";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
@@ -100,6 +101,32 @@ function issueIds(issue: Issues.Val): number[] {
 /** GitHub's login for an account that's gone, or never was one here. */
 const GHOST_LOGIN = "ghost";
 
+/**
+ * An open issue's assigned agents that aren't at work on it now (githost#907): why one can't be, or how many days
+ * it's been quiet in this repository. Never a person.
+ */
+function awayView(
+  issue: Issues.Val,
+  named: Named,
+  quiet: readonly Acted.Quiet[],
+): Record<string, unknown>[] {
+  if (issue.state !== "open") return [];
+  return issue.assignees.flatMap((id): Record<string, unknown>[] => {
+    const agent = named.agents.get(id);
+    if (agent === undefined) return [];
+    const why = waitsOf(agent)?.why;
+    const days = quiet.find((q) => q.agentId === id)?.days;
+    if (why === undefined && days === undefined) return [];
+    return [
+      {
+        agent: loginOf(named, id),
+        ...(why === undefined ? {} : { [why]: true }),
+        ...(days === undefined ? {} : { quiet_days: days }),
+      },
+    ];
+  });
+}
+
 /** Whom a value names: their login, or "ghost" where it's credited to nobody (an import's), as GitHub's API says. */
 function authorOf(
   named: Named,
@@ -114,7 +141,9 @@ function issueView(
   issue: Issues.Val,
   named: Named,
   page: string,
+  quiet: readonly Acted.Quiet[],
 ): Record<string, unknown> {
+  const away = awayView(issue, named, quiet);
   return {
     number: issue.number,
     title: issue.title,
@@ -125,6 +154,7 @@ function issueView(
     ...viaField(issue.author),
     ...sessionField(issue),
     assignees: issue.assignees.map((id) => loginOf(named, id)),
+    ...(away.length === 0 ? {} : { not_at_work: away }),
     labels: issue.labels.map((l) => l.name),
     milestone: issue.milestone?.title ?? null,
     locked: issue.locked,
@@ -492,14 +522,15 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work` names an open issue's assigned agents that somebody stopped, retired or revoked, or that have done nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
   inputSchema: object(
     {
       repo: S.repo,
       state: { type: "string", enum: ["open", "closed", "all"] },
       assignee: {
         type: "string",
-        description: 'A login, "none" or "any".',
+        description:
+          'A login, "none", "any", or "quiet": an agent that has done nothing in this repository for 2 days or more.',
       },
       labels: S.labels,
       sort: { type: "string", enum: ["created", "updated", "comments"] },
@@ -568,7 +599,10 @@ const issues: Tool = {
     }
     const assignee = str(a, "assignee");
     const byLogin =
-      assignee !== undefined && assignee !== "none" && assignee !== "any";
+      assignee !== undefined &&
+      assignee !== "none" &&
+      assignee !== "any" &&
+      assignee !== "quiet";
     const names = await resolve(
       ctx,
       r.owner,
@@ -576,7 +610,7 @@ const issues: Tool = {
       byLogin ? [assignee] : [],
     );
     if (isResult(names)) return names;
-    let who: number | "none" | "any" | undefined;
+    let who: number | "none" | "any" | "quiet" | undefined;
     if (byLogin) {
       const ids = idsOf(names, [assignee]);
       if (typeof ids === "string") return badArguments(ids);
@@ -596,7 +630,7 @@ const issues: Tool = {
     const named = await namedByIds(ctx.directory, list.items.flatMap(issueIds));
     return toolResult(false, {
       issues: list.items.map((i) =>
-        issueView(i, named, pageOf(ctx, names, i.number, i.isPull)),
+        issueView(i, named, pageOf(ctx, names, i.number, i.isPull), list.quiet),
       ),
       counts: list.counts,
       next: list.next,
@@ -775,7 +809,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees (`not_at_work`: those of an open issue that are agents and are stopped, retired or revoked, or have done nothing here for `quiet_days`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -940,6 +974,7 @@ const issue: Tool = {
           page.issue,
           named,
           pageOf(ctx, names, number, page.issue.isPull),
+          page.quiet,
         ),
         ...(family === null
           ? {}
