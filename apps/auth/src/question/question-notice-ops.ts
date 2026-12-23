@@ -72,14 +72,14 @@ type Waiting = Pick<Question.Val, "tool" | "input" | "askedAt"> & {
   readonly held: boolean;
 };
 
-const WENT_ON = ", and went on with other work";
+const DONE_WITHOUT = ", and has done what it could without it";
 /** Whether a notice is about one nothing holds, by its title. */
 const goneOn = (title: string): boolean =>
-  title.startsWith("It asks to ") && title.endsWith(WENT_ON);
+  title.startsWith("It asks to ") && title.endsWith(DONE_WITHOUT);
 
 /**
  * What it wants, for a locked screen: "It wants to run a command on studio", or of one nothing holds "It asks to run a
- * command, and went on with other work".
+ * command, and has done what it could without it".
  */
 function titleOf(
   context: Account.Context,
@@ -90,7 +90,7 @@ function titleOf(
   if (asks !== undefined) return asks;
   const { kind, wants } = askedTool(q.tool, null);
   const what = kind === "other" ? "use a tool" : wants;
-  if (!q.held) return "It asks to " + what + WENT_ON;
+  if (!q.held) return "It asks to " + what + DONE_WITHOUT;
   const on =
     live !== undefined && Machine.onMachine(live.runner)
       ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)

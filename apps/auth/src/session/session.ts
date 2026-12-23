@@ -107,7 +107,7 @@ interface SessionRestOn {
   readonly on: string;
   readonly account: number | null;
   readonly repoId: number | null;
-  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
+  /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository; for a question in a message, `message/<id>`. */
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
   readonly asks?: true | undefined;
@@ -721,12 +721,6 @@ type SessionLine =
       readonly at: number;
     };
 
-/** POST /session/undo. */
-interface SessionUndoBody {
-  readonly session: string;
-  readonly why: string;
-}
-
 /** GET /session/list?before=&limit=. */
 /** What one session used, and is doing. */
 interface SessionUsage {
@@ -825,7 +819,7 @@ interface SessionTasks {
   }[];
 }
 
-/** The computer a sleeping agent runs on, while it's offline (githost#926). */
+/** The computer an agent sleeps or works on, while it's offline (githost#926). */
 interface SessionOffline {
   /** The computer, by name. */
   readonly computer: string;
@@ -2303,7 +2297,6 @@ export type {
   SessionRoleBody as RoleBody,
   SessionAbout as About,
   SessionLine as Line,
-  SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
   SessionLost as Lost,

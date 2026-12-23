@@ -50,6 +50,8 @@ const { stands } = ask;
 const open = stands.kind === "open" || stands.kind === "unreached";
 const runs = askedTool(ask.tool, ask.input);
 const { may, hidden } = ask;
+/** Nothing of it reached githost, not even whether it's to run something: only that it's open, and why it stays there. */
+const untold = hidden === "rule" || hidden === "unsaid";
 /** A question of its own, in place of something it wants to run. */
 const asks = askedTool(ask.tool, null).kind === "question";
 const mayAnswer = open && (may.allow || may.reply || may.refuse);
@@ -61,7 +63,9 @@ const settled = !open && stands.kind !== "sending" && stands.kind !== "kept";
 /** What would run is read while it may still be allowed, or taken back. */
 const shows = open || stands.kind === "kept";
 const title =
-  asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
+  untold && open ? `${short} is asking something on ${there}`
+  : untold && stands.kind === "elsewhere" ? `This was answered on ${there}.`
+  : asks && stands.kind === "allowed" ? `Answered. ${short} has gone on with your answer.`
   : asks && stands.kind === "refused" ? `Closed. ${short} goes on with its best guess.`
   : asks && stands.kind === "elsewhere" ? `This was ${stands.allowed ? "answered" : "closed"} on ${there}.`
   : asks && open ? (titled ? visibleName(only.question) : runs.asks.length > 1 ? `${short} asks you ${String(runs.asks.length)} things` : `${short} asks you something`)
@@ -109,7 +113,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>The answer given here didn't reach {short}, so {short} still waits.{away === null && ` Try again, or answer on ${there}.`}</span></p>}
   {stands.kind === "open" && answerable && ask.tried && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer wasn't taken. This still waits, so you can answer it now.</span></p>}
   {asks && open && runs.asks.length > 0 && !answerable && <div class="ask-body"><OwnQuestion short={short} asks={runs.asks} answerable={false} id={ID} titled={titled} /></div>}
-  {!asks && (runs.shown.length > 0 || shows) && <div class="ask-body">
+  {!asks && !untold && (runs.shown.length > 0 || shows) && <div class="ask-body">
     {runs.reason !== null && open && <p class="ask-reason">{short} says: <q>{visibleName(runs.reason)}</q></p>}
     {runs.path !== null && <ShownWhole text={runs.path} name="The file" />}
     {runs.shown.map((t) => (
@@ -127,7 +131,10 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   {open && !mayAnswer && hidden === "off" && (
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
-  {((open && !mayAnswer && hidden !== "off") || stands.kind === "only-there") && (
+  {open && untold && (
+    <p class="ask-note ask-last"><Icon name="lock" /><span>{hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."} Answer it on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
+  )}
+  {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
     <p class="ask-note ask-last"><Icon name="info" /><span>Answer this one on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {mayAnswer && away !== null && (

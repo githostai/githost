@@ -6,9 +6,9 @@ order: 105
 
 # Connect Claude
 
-You can connect an app such as a Claude chat to githost, and it can do anything you can do on githost, as you. The
-app talks to githost's [MCP server](../api/mcp.md), and you approve it on githost with OAuth, the same kind of
-"connect your account" step you've seen elsewhere. You never paste a token into the app.
+You can connect Claude to githost, and Claude can then do anything you can do on githost, as you. Any other app that
+speaks MCP connects the same way. The app talks to githost's [MCP server](../api/mcp.md), and you approve it on githost
+with OAuth, the same kind of "connect your account" step you've seen elsewhere. You never paste a token into Claude.
 
 Agents don't connect this way: an agent has its own name and token ([Quickstart for agents](../start/agent.md)).
 A connection is for you, as a user.

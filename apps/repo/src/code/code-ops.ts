@@ -1006,13 +1006,43 @@ async function treeCommits(call: CodeCall, p: Params): Answer<"treeCommits"> {
   };
 }
 
+/**
+ * Those of `oids` that a push brought straight to `branch`: it's where they first arrived, or a push moved it to them,
+ * and no pull request here had them, merged or not. One githost can't tell of is left out: it came from another
+ * repository, say, or was pushed to a branch of its own first, under a merge made outside githost.
+ */
+function pushedStraight(
+  sql: SqlStorage,
+  repoId: number,
+  branch: string,
+  oids: readonly Repo.Oid[],
+): ReadonlySet<Repo.Oid> {
+  const some = oids.slice(0, MAX_JOIN);
+  const rows = ProvenanceSql.selectCommitPushes(sql, some);
+  const pulls = PullsSql.selectBroughtBy(sql, some, repoId);
+  const tips = RefsSql.selectPushedTo(sql, branch, some);
+  return new Set(
+    some.filter((oid) => {
+      if (pulls.has(oid)) return false;
+      const row = rows.get(oid);
+      return (
+        tips.has(oid) ||
+        (row !== undefined &&
+          row.agentId !== null &&
+          row.origin === null &&
+          row.ref === branch)
+      );
+    }),
+  );
+}
+
 /** Commits from `ref`, newest first; an empty repository has none. */
 async function log(call: CodeCall, p: Params): Answer<"log"> {
   const ref = optString(p, "ref");
   if ((ref === undefined || ref === "") && headRef(call.context) === undefined)
     return [];
   const not = optString(p, "not");
-  const [{ oid }, hidden] =
+  const [{ ref: from, oid }, hidden] =
     not === undefined
       ? [await resolve(call, ref), undefined]
       : await resolveAll(call, [ref, not]);
@@ -1023,23 +1053,29 @@ async function log(call: CodeCall, p: Params): Answer<"log"> {
     after: optString(p, "after") ?? null,
     ...(p["noMerges"] === true ? { noMerges: true } : {}),
   });
-  // Each landing merge's pull request, as GitHub's commit view names it: one local read.
-  const landings = [
-    ...new Set(
-      commits.flatMap((c) => (c.landedIn === undefined ? [] : [c.landedIn])),
-    ),
-  ];
+  // The pull request that merged as each commit's landing, as GitHub's commit view names it, or as the commit
+  // itself (a squash); and which came with none. Local reads, a fixed few however many commits.
+  const { sql, entity } = call.context;
+  const oids = commits.map((c) => c.oid);
   const pulls = new Map(
-    landings.length === 0
-      ? []
-      : PullsSql.selectMergedAs(call.context.sql, landings).map((m) => [
-          m.mergedOid,
-          m.number,
-        ]),
+    PullsSql.selectMergedAs(sql, [
+      ...new Set([
+        ...oids,
+        ...commits.flatMap((c) =>
+          c.landedIn === undefined ? [] : [c.landedIn],
+        ),
+      ]),
+    ]).map((m) => [m.mergedOid, m.number]),
   );
+  const straight = from.startsWith("refs/heads/")
+    ? pushedStraight(sql, entity.repoId, from, oids)
+    : new Set<Repo.Oid>();
   return joinCommits(call, commits).map((c) => {
-    const n = c.landedIn === undefined ? undefined : pulls.get(c.landedIn);
-    return n === undefined ? c : { ...c, landedPull: n };
+    const n =
+      pulls.get(c.oid) ??
+      (c.landedIn === undefined ? undefined : pulls.get(c.landedIn));
+    if (n !== undefined) return { ...c, landedPull: n };
+    return straight.has(c.oid) ? { ...c, straight: true } : c;
   });
 }
 

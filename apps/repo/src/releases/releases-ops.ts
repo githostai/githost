@@ -215,6 +215,7 @@ const keptOf = (r: ReleasesSql.Row) => ({
   draft: r.draft !== 0,
   prerelease: r.prerelease !== 0,
   authorId: r.authorId,
+  ...(r.authorOutside === null ? {} : { authorOutside: r.authorOutside }),
   createdAt: r.createdAt,
   publishedAt: r.publishedAt,
 });
@@ -339,7 +340,7 @@ function settleTag(
   );
 }
 
-/** `GET /releases`: newest first by id; drafts and uploading assets only to a caller who may write. */
+/** `GET /releases`: newest first; drafts and uploading assets only to a caller who may write. */
 async function listReleases(
   access: Repo.ContextAccess,
   q: {
@@ -587,6 +588,18 @@ function removeAssets(
   );
 }
 
+/**
+ * Whether an edit leaves the tag of a release copied from GitHub as it is, here or not: the release stays
+ * published, with its tag and target. Its tag is somebody's to push, and one made at `target` now would be at
+ * another commit than GitHub's, and in the way of theirs.
+ */
+const leavesTag = (r: ReleasesSql.Row, patch: Releases.Patch): boolean =>
+  r.authorOutside !== null &&
+  r.draft === 0 &&
+  patch.draft !== true &&
+  (patch.tag ?? r.tag) === r.tag &&
+  (patch.target ?? r.target) === r.target;
+
 async function updateRelease(
   access: Repo.ContextAccess,
   releaseId: number,
@@ -601,17 +614,22 @@ async function updateRelease(
     invalid("tag_name is not a valid tag name");
   const before =
     ReleasesSql.selectRow(context.sql, releaseId) ?? notFound("Release");
-  const checked = tagToCreate(
-    context.sql,
-    patch.tag ?? before.tag,
-    patch.draft ?? before.draft !== 0,
-  );
+  const leaves = leavesTag(before, patch);
+  const checked = leaves
+    ? undefined
+    : tagToCreate(
+        context.sql,
+        patch.tag ?? before.tag,
+        patch.draft ?? before.draft !== 0,
+      );
   const answer = await writer(access, before.draft !== 0, "Release", checked);
-  const commit = await commitAt(
-    context,
-    patch.tag ?? before.tag,
-    patch.target ?? before.target,
-  );
+  const commit = leaves
+    ? undefined
+    : await commitAt(
+        context,
+        patch.tag ?? before.tag,
+        patch.target ?? before.target,
+      );
   return context.storage.transactionSync(() => {
     const current =
       ReleasesSql.selectRow(context.sql, releaseId) ?? notFound("Release");
@@ -624,7 +642,10 @@ async function updateRelease(
       if (holder !== undefined && holder.releaseId !== releaseId)
         invalid(ALREADY_EXISTS);
     }
-    if (tag !== current.tag || target !== current.target || !draft)
+    if (
+      !leavesTag(current, patch) &&
+      (tag !== current.tag || target !== current.target || !draft)
+    )
       settleTag(access, answer, tag, target, commit, draft, checked, now);
     removeAssets(context, releaseId, patch.removeAssets ?? [], now);
     const wasDraft = current.draft !== 0;

@@ -320,8 +320,8 @@ void test("its box says when it reads what's written: working, resting, and noth
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
-  // Resting on a computer that's offline: nothing brings it back until that's back or it moves (githost#926).
-  for (const state of ["done", "starting"])
+  // On a computer that's offline: nothing is read there until that's back or it moves (githost#926).
+  for (const state of ["done", "starting", "running"])
     assert.equal(
       waitsFor({
         ...head,
@@ -682,7 +682,10 @@ void test("asked in a turn it's still working on, it's said to work, with what i
           clauses: [question],
           since: 5_000,
           asking,
-          asked: asking === null ? null : { ...question, since: asked },
+          asked:
+            asking === null
+              ? null
+              : { ...question, since: asked, message: null },
           wroteBack: null,
         },
         sessions: {
@@ -703,7 +706,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
   assert.deepEqual(now.asksNow, {
     login: "ada",
     since: 5_000,
-    asked: question,
+    asked: { ...question, message: null },
   });
   // One that only reported asks nothing, and between turns its state says whom it waits for.
   assert.equal(head(null).asksNow, null);
@@ -787,6 +790,8 @@ void test("its computer offline, it waits: never waking or failed, and an open p
     waitsFor(head),
     "scout reads this when studio is back, or when it starts somewhere else.",
   );
+  // One computer, and nothing on githost: it only waits for that (githost#944).
+  assert.equal(waitsFor(head, false), "scout reads this when studio is back.");
 });
 
 void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {

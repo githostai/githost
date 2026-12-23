@@ -90,7 +90,8 @@ interface AnsweredMessage {
 const answeredPolicy: Queue.TypePolicy = {
   kind: "may-be-dropped",
   why:
-    "Lost, a message they answered stays unread until they open it or write again. Queued so that " +
+    "Lost, a message they answered stays unread until they open it or write again, and a question they answered stays " +
+    "on their Home until the agent reads the answer. Queued so that " +
     "sending never waits on, or fails for, the sender's own Inbox.",
   cost: 1,
   rows: { read: 10, written: 5 },
@@ -249,7 +250,8 @@ function answeredOf(
 /**
  * `POST /answered`: the owner wrote to `from`, so what it had sent them is read. Only what a session
  * of theirs was handed, or the page they wrote on showed them, or the one they wrote under: answering
- * one question mustn't hide another they never saw.
+ * one question mustn't hide another they never saw. Read as of when they wrote, which is before this is told; and when
+ * that was is kept, so that a question they'd read before then is known to be answered (answeredAt).
  */
 function answered(
   context: Ctx.Context,
@@ -269,8 +271,50 @@ function answered(
   readKeys(
     context,
     under === undefined || keys.includes(under) ? keys : [...keys, under],
-    now,
+    Math.min(now, body.at),
   );
+  if (body.answers === undefined)
+    ThreadsSql.putWroteTo(
+      context.sql,
+      body.from,
+      body.at,
+      // The page's word: it can't have been drawn after they wrote on it.
+      body.shownAt === undefined ? null : Math.min(body.shownAt, body.at),
+    );
+  else
+    SlotsSql.answer(
+      context.sql,
+      SlotsOps.messageKey(body.answers),
+      body.from,
+      body.at,
+    );
+}
+
+/**
+ * When the owner answered `message`, which an agent sent them; null where they haven't (githost#953). What they wrote
+ * under one message answers that one, whatever else they'd read. On a page that showed what the agent had sent, it
+ * answers all of that. Where nobody knows what they were shown, it answers what they had read by then: one that they
+ * open only later isn't answered.
+ */
+function answeredAt(
+  sql: Ctx.Context["sql"],
+  message: SlotsSql.SlotRow,
+): number | null {
+  if (message.answeredAt !== null) return message.answeredAt;
+  const sender: unknown =
+    message.actor === null ? null : parseText(message.actor);
+  const by = isObject(sender) ? sender.accountId : undefined;
+  const wrote = isInt(by) ? ThreadsSql.selectWroteTo(sql, by) : undefined;
+  if (wrote === undefined) return null;
+  if (wrote.shownAt !== null && wrote.shownAt >= message.at)
+    return wrote.shownWroteAt;
+  if (wrote.at === null || wrote.at < message.at) return null;
+  const read = ThreadsSql.selectRead(sql, message.key);
+  return read?.unread === 0 &&
+    read.lastReadAt !== null &&
+    read.lastReadAt <= wrote.at
+    ? wrote.at
+    : null;
 }
 
 /** `POST /subjects/judged`'s body. */
@@ -607,6 +651,21 @@ async function sentAs(
 }
 
 /**
+ * Which of the agent's questions a message answers, by what its writer was shown (githost#955): the one they wrote
+ * under alone, or all from before their page was drawn, which can't be after they wrote on it. Where nobody knows
+ * what they were shown, neither is said.
+ */
+const answersOf = (
+  m: Pick<Inbox.MessageBody, "answers" | "shownAt">,
+  at: number,
+): Pick<Inbox.Subject, "answers" | "covers"> =>
+  m.answers !== undefined
+    ? { answers: m.answers }
+    : m.shownAt !== undefined
+      ? { covers: Math.min(m.shownAt, at) }
+      : {};
+
+/**
  * A message from `sender` to this Inbox's owner: one slot of its own (subject Message, keyed by its
  * id), settled like a comment, its whole text in the line. Mutes apply.
  */
@@ -651,6 +710,7 @@ function message(
     };
   // The message and its timeline copies are one write: what's delivered is also kept.
   const at = context.ports.now();
+  const about = answersOf(m, at);
   const actor: Inbox.Delivery["actor"] = {
     accountId: sender.id,
     kind: sender.kind === "agent" ? "Bot" : "User",
@@ -677,6 +737,7 @@ function message(
             sender.kind === "agent"
               ? agentPage(sender.login)
               : "/" + sender.login,
+          ...about,
         },
         reason: "message",
         involved: null,
@@ -708,6 +769,7 @@ function message(
       session: sender.session,
       steering: steers(context, sender),
       asks: m.asks,
+      ...about,
     });
     if (answersTo(context, sender))
       QueueSql.enqueue(
@@ -844,6 +906,7 @@ export {
   answeredOf,
   judged,
   judgedOf,
+  answeredAt,
   answeredPolicy,
   tellAsker,
   closeAsked,

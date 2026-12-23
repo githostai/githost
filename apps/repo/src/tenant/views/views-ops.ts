@@ -573,6 +573,7 @@ function repoGone<T>(
     return g.accountId;
   });
   ReachSql.deleteMadeRepo(context.sql, repoId);
+  ReachSql.deleteRepoKeys(context.sql, repoId);
   const removed = remove();
   for (const id of grantees) standingChanged(context, id, now);
   return removed;
