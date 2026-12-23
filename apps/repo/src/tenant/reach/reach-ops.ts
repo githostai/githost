@@ -23,6 +23,7 @@ import {
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import type * as Repo from "../../repo/repo.ts";
 import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
@@ -1708,6 +1709,79 @@ function broughtEnded(context: Tenant.Context, now: number): void {
       { type: "reach/brought-ended" } satisfies BroughtEndedMessage,
       { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
     );
+}
+
+// ---- a block's end of roles on deleted repositories (githost#363) ----
+
+/** The queued step that removes the rest of what a block ends: one page of the account's rows a message. */
+interface BlockedRolesMessage {
+  readonly type: "reach/blocked-roles";
+  readonly accountId: number;
+  /** The block's act. */
+  readonly cause: Audit.Cause | null;
+}
+
+/** Roles on deleted repositories one act or step removes. */
+const BLOCKED_ROLES_PAGE = 20;
+
+/**
+ * In the block's act: the account's roles on deleted repositories go, each as an administrator's removal would
+ * take it, so restoring one brings none back. A page here, and the rest from the queue.
+ */
+function endDeletedRoles(
+  context: Tenant.Context,
+  accountId: number,
+  by: Repo.Actor | null,
+  cause: Audit.Cause | null,
+  now: number,
+): void {
+  const { sql } = context;
+  const page = ReachSql.selectDeletedAccess(sql, accountId, BLOCKED_ROLES_PAGE);
+  for (const { repoId, role } of page) {
+    const path =
+      AccessSetSql.selectAccessPath(sql, repoId, accountId)?.creatorPath ??
+      null;
+    ReachSql.removeAccess(sql, repoId, accountId);
+    ReachToldOps.queueBy(
+      context,
+      repoId,
+      { accountId, from: role, to: null },
+      by,
+      now,
+    );
+    if (isAgentId(accountId))
+      AccessSetOps.cascadeFrom(context, repoId, path, null, now);
+    ViewsOps.grantChanged(context, repoId, accountId, null, now);
+  }
+  if (page.length > 0) ViewsOps.standingChanged(context, accountId, now);
+  if (page.length === BLOCKED_ROLES_PAGE)
+    QueueSql.enqueue(
+      sql,
+      {
+        type: "reach/blocked-roles",
+        accountId,
+        cause,
+      } satisfies BlockedRolesMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+}
+
+/** `reach/blocked-roles`: the next page, audited as following from the block; none once they're unblocked. */
+function blockedRoles(
+  context: Tenant.Context,
+  message: BlockedRolesMessage,
+  now: number,
+): void {
+  if (BlocksSql.selectOne(context.sql, message.accountId) === undefined) return;
+  AuditActs.following(
+    context,
+    now,
+    "blocked",
+    () => {
+      endDeletedRoles(context, message.accountId, null, message.cause, now);
+    },
+    message.cause,
+  );
 }
 
 /**
@@ -4501,6 +4575,8 @@ async function accept(
 export { agentAll, putAgentAll, removeAgentAll };
 export type { MembersPage };
 export {
+  blockedRoles,
+  endDeletedRoles,
   broughtEnded,
   broughtVisibility,
   putWritersBring,
@@ -4566,4 +4642,4 @@ export {
   teamGone,
   which,
 };
-export type { BroughtEndedMessage, TeamGoneMessage };
+export type { BlockedRolesMessage, BroughtEndedMessage, TeamGoneMessage };

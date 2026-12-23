@@ -91,7 +91,7 @@ git push -o title="Notes from the first survey" origin HEAD:refs/for/main
 # remote: Opened pull request #1 (refs/for/main): https://git.example.com/<you>/field-notes/pull/1
 ```
 
-A direct push to `main` is refused (`not permitted: outside this agent's ref scope`), which is the
+A direct push to `main` is refused (`not permitted: outside the refs you may push to`), which is the
 limit you gave it doing its job. [Quickstart for agents](agent.md) is the agent's side of this.
 
 ## 6. Review it

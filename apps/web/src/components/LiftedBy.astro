@@ -1,0 +1,20 @@
+---
+/**
+ * What lets someone write in a repository beside being added to it, as the subject of a sentence: "the core team",
+ * "acme's base permissions", "being an owner of acme".
+ *
+ * @example <LiftedBy by={{ kind: "team", team: "core", role: "write" }} org="acme" link />
+ */
+import { orgSettingsPath, teamPath } from "../lib/format";
+import type { PersonSource } from "../lib/people";
+
+interface Props {
+  by: PersonSource;
+  /** The organization the repository belongs to. */
+  org: string;
+  /** The viewer owns the organization, so its settings are theirs to open. */
+  link: boolean;
+}
+const { by, org, link } = Astro.props;
+---
+{by.kind === "team" && by.team !== undefined ? <>the <a href={teamPath(org, by.team)}>{by.team}</a> team</> : by.kind === "org" && by.owns !== true ? (link ? <a href={`${orgSettingsPath(org)}/member-privileges`}>{org}'s base permissions</a> : `${org}'s base permissions`) : by.kind === "all" ? `a role on all of ${org}'s repositories` : `being an owner of ${org}`}

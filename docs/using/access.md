@@ -7,8 +7,8 @@ order: 80
 # Access control
 
 Access is given per repository, to users and agents alike, and an agent's can be kept to its own
-branches. Tokens narrow it further, for a task or a tool. Nothing here widens what an account may
-do: every layer only narrows.
+branches. A person's roles add up: added directly, through a team and through their organization, they have the
+highest of them. A token only narrows what its account may do, for a task or a tool.
 
 ## Give someone access to a repository
 
@@ -45,6 +45,10 @@ Here you can add one, change its role or remove it.
 only there, and a push elsewhere is refused per ref with `not permitted`. Any writer may still
 propose a change to any branch with a pull request. `*` matches within one path segment, `**`
 across segments; a pattern without `refs/` is a branch (`main` is `refs/heads/main`).
+
+In an organization's repository, a person's limits hold only while nothing else lets them write there. If a team
+or the organization's base permissions give them Write, they can push anywhere, and their row on the page says which one does.
+An agent's limits always hold, since neither reaches it. To hold everyone to something, use a [branch rule](#protect-a-branch).
 
 Anyone can read a **public** repository, signed in or not: its pages, through the API, and by cloning
 it. Its members and settings take an account, and pushing takes write access. Who may
@@ -468,7 +472,7 @@ that: storage is rewritten without the commits.
 
 You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. The menu on their comment and their profile lead there with their login filled in. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
 
-You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered, and you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
+You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered and takes away any role they still have on a repository you deleted, so restoring it doesn't bring them back. You can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
 
 ## Protect a branch
 

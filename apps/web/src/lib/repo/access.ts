@@ -12,7 +12,12 @@
 import * as Tenant from "@githost/repo/tenant";
 import { agentsByLogins, isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import type { Collaborator, Permission, RepoTeam } from "../access";
+import {
+  liftedBy,
+  type Collaborator,
+  type Permission,
+  type RepoTeam,
+} from "../access";
 import { accountIdOf } from "../account/org-settings";
 import type { Services } from "../services/request";
 import type { FoundRepo } from "./page";
@@ -210,6 +215,7 @@ export async function accessView(
               permission: PERMISSION[source?.role ?? p.role ?? "read"],
               refPatterns: p.refs === null ? null : [...p.refs],
               paths: p.paths === null ? null : [...p.paths],
+              lifted: liftedBy(p.sources),
               // An agent's owner ranking below its grant caps it (null: the owner has no role).
               limitedBy:
                 p.limitedBy === null
