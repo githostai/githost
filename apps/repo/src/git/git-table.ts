@@ -54,7 +54,7 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "The refs a client sees, HEAD and repo's capabilities: read for upload-pack, write for receive-pack. In a public repository, saved work (ended/) is left out for a caller who can't write there: asked when there is any (1).",
-    // A push reads a row for each earlier tip it's told of (selectEarlierTips): 23 past a thousand
+    // A push reads a row for each earlier tip it's told of (selectEarlierTips): 38 past a thousand
     // moves of the default branch, some 45 at the most.
     rows: { read: 60, written: 4 },
   },
