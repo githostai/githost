@@ -7706,6 +7706,8 @@ describe("a writer bringing their own agent (githost#648)", () => {
       refused: [{ repoId: REPOS.orgRepo, why }],
     });
     await put("member", BROUGHT, "write").then(said);
+    // Twice, as a retry or a second tab would: it's still theirs to bring back.
+    await ok(org(), "DELETE", at(BROUGHT), as("member"));
     await ok(org(), "DELETE", at(BROUGHT), as("member"));
     expect(await row(BROUGHT)).toEqual([]);
     expect(await ask("read")).toEqual({ refused: [] });
@@ -7745,6 +7747,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
       paths: null,
     });
     expect(await ask("write", BROUGHT + 1)).toEqual(refused("admin-set"));
+    await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
     await ok(org(), "DELETE", at(BROUGHT + 1), as("member"));
     expect(await said(await put("member", BROUGHT + 1, "write"))).toEqual([
       403,

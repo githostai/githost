@@ -2949,17 +2949,17 @@ async function removeAccess(
       ReachSql.selectAccess(context.sql, repoId, accountId)?.role ?? null;
     const taken = ReachSql.removeAccess(context.sql, repoId, accountId);
     const held = taken !== undefined;
-    // Its own side taking off what its person brought: they may bring it back (githost#898). A role an
-    // administrator set isn't theirs to lift by taking it off and bringing the agent at another.
-    const byOwn =
-      taken !== undefined &&
-      taken.broughtBy !== null &&
-      path !== null &&
-      idsOf(path).includes(TenantAuth.principalOf(access).id);
-    ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     const all =
       isAgentId(accountId) &&
       AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined;
+    // Its own side taking off what its person brought, or an agent with no role here, as when they take it off
+    // twice: they may bring it back (githost#898). A role an administrator set isn't theirs to lift by taking
+    // it off and bringing the agent at another.
+    const byOwn =
+      (taken === undefined ? !all : taken.broughtBy !== null) &&
+      path !== null &&
+      idsOf(path).includes(TenantAuth.principalOf(access).id);
+    ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
     // An agent is kept out (shut_out) until someone gives it a role here: "all of", its roles sent
     // again and a copy of its maker's rows still to run give it nothing back. So one that holds nothing
     // yet is too, since that copy may be on its way, where whoever takes it out has a role here: with none, its

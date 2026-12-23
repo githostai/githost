@@ -35,6 +35,7 @@ import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql
 import migration0039 from "../../../migrations/reach/0039-left-members.sql";
 import migration0040 from "../../../migrations/reach/0040-agents-own-repositories.sql";
 import migration0041 from "../../../migrations/reach/0041-taken-off-by.sql";
+import accessSet0005 from "../../../migrations/access-set/0005-audit-taken-off.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
 
@@ -156,6 +157,12 @@ const reachMigrations: readonly Migration[] = [
     version: 41,
     name: "taken-off-by",
     sql: migration0041,
+  },
+  {
+    aspect: "access-set",
+    version: 5,
+    name: "audit-taken-off",
+    sql: accessSet0005,
   },
 ];
 
