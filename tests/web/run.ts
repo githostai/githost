@@ -1427,7 +1427,7 @@ jobs:
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     [
-      "/acceptance/atlas.wiki/compare/main...draft",
+      "/acceptance/atlas.wiki/compare?base=main&head=draft",
       ["a wiki takes no pull requests", "How to publish a branch"],
     ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
