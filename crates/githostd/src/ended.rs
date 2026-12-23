@@ -151,6 +151,12 @@ pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
 pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
 
 impl Kept {
+    /// Whether it's to be named once its folder is asked about again: it's on a branch, or some of it isn't saved.
+    pub fn stays_named(&self) -> bool {
+        self.result == "kept"
+            || (self.result == "nothing" && self.notes.iter().any(|n| says_left_out(n)))
+    }
+
     /// The folder itself, and not one clone in it: what may be there wasn't kept, and `why`.
     pub fn folder_failed(why: String) -> Kept {
         Kept {
@@ -979,16 +985,13 @@ fn keep_inner(
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
-    let runners = workdir
-        .join(RUNNERS_OWN)
-        .strip_prefix(repo_dir)
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned());
+    let runners = runners_in(workdir, repo_dir);
     let mut snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
         ctx.limits,
+        true,
         &mut k.notes,
     )?;
     let mut snap_objs = Vec::new();
@@ -999,6 +1002,7 @@ fn keep_inner(
             .iter()
             .filter(|(_, (mode, id))| mode & 0o170000 == 0o100000 && !known.contains(id))
             .map(|(path, _)| path.clone())
+            .chain(std::mem::take(&mut snap.left_out))
             .collect(),
         ignored: std::mem::take(&mut snap.ignored),
     };
@@ -1202,6 +1206,29 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
 
 fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {
     gix::objs::compute_hash(gix::hash::Kind::Sha1, kind, data).map_err(e)
+}
+
+/// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
+fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
+    let own = workdir.join(RUNNERS_OWN);
+    own.strip_prefix(repo_dir).ok().and_then(name_of)
+}
+
+/// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
+/// each is in it: so they're only on this disk.
+pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
+    contained(workdir, repo_dir)?;
+    let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
+    let runners = runners_in(workdir, repo_dir);
+    let snap = snapshot(
+        &repo,
+        repo_dir,
+        runners.as_deref(),
+        limits,
+        false,
+        &mut Vec::new(),
+    )?;
+    Ok(snap.left_out.iter().map(|p| path_of(p)).collect())
 }
 
 /// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
@@ -1557,6 +1584,8 @@ struct Snap {
     data: BTreeMap<ObjectId, Vec<u8>>,
     /// As in [`Beside`].
     ignored: Vec<String>,
+    /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
+    left_out: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -1564,11 +1593,14 @@ struct Snap {
 /// The runner's folder inside each agent's folder: see session_env.
 pub const RUNNERS_OWN: &str = ".xdg";
 
+///
+/// Without `reads`, only which files there are and which the limits leave out: their contents and ids aren't known.
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
     runners: Option<&str>,
     lim: Limits,
+    reads: bool,
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
@@ -1576,6 +1608,7 @@ fn snapshot(
         files: BTreeMap::new(),
         data: BTreeMap::new(),
         ignored: Vec::new(),
+        left_out: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
@@ -1624,10 +1657,12 @@ fn snapshot(
         } else if md.is_file() {
             if md.len() > lim.file_bytes {
                 skipped_big += 1;
+                snap.left_out.push(rel.to_string());
                 return Ok(());
             }
             if *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
                 skipped_cap += 1;
+                snap.left_out.push(rel.to_string());
                 return Ok(());
             }
             // Windows keeps no executable bit: every file there is a plain one.
@@ -1642,6 +1677,12 @@ fn snapshot(
             };
             #[cfg(windows)]
             let mode = 0o100644;
+            if !reads {
+                *total += md.len();
+                let unknown = ObjectId::null(gix::hash::Kind::Sha1);
+                snap.files.insert(rel.to_string(), (mode, unknown));
+                return Ok(());
+            }
             let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;

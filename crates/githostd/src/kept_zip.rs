@@ -68,6 +68,15 @@ pub struct Refused<'a> {
     pub ref_name: &'a str,
 }
 
+/// A clone whose work is on githost but for some files, which an end can't save with it.
+pub struct Beyond {
+    /// The clone's folder, relative to the agent's.
+    pub repo: String,
+    pub url: Option<String>,
+    /// By where each is in the clone.
+    pub files: Vec<PathBuf>,
+}
+
 /// Where a download goes, by name: whole, or in pieces that become one object. Each call is asked again by whoever
 /// implements it, so an error here is one that stayed.
 pub trait Out {
@@ -174,6 +183,7 @@ pub fn send(
     login: &str,
     workdir: &Path,
     refused: &[Refused],
+    beyond: &[Beyond],
     out: &dyn Out,
 ) -> (Vec<Left>, Vec<Unsent>) {
     let (mut sent, mut failed) = (Vec::new(), Vec::new());
@@ -186,10 +196,22 @@ pub fn send(
             }),
         }
     }
-    if refused.len() > REPOSITORIES {
+    let room = REPOSITORIES.saturating_sub(refused.len());
+    for (i, b) in beyond.iter().take(room).enumerate() {
+        let name = format!("left-{}.zip", refused.len() + i + 1);
+        match too_large(login, workdir, b, &name, out) {
+            Ok(left) => sent.push(left),
+            Err(why) => failed.push(Unsent {
+                repo: Some(b.repo.clone()),
+                why,
+            }),
+        }
+    }
+    let all = refused.len() + beyond.len();
+    if all > REPOSITORIES {
         failed.push(Unsent {
             repo: None,
-            why: format!("{} more repositories", refused.len() - REPOSITORIES),
+            why: format!("{} more repositories", all - REPOSITORIES),
         });
     }
     match loose(login, workdir, out) {
@@ -219,6 +241,28 @@ fn repository(login: &str, workdir: &Path, r: &Refused, name: &str, out: &dyn Ou
         bytes: zip.finish()?,
         files,
         repo: Some(r.repo.into()),
+    })
+}
+
+fn too_large(login: &str, workdir: &Path, b: &Beyond, name: &str, out: &dyn Out) -> Res<Left> {
+    let clone = workdir.join(&b.repo);
+    let mut zip = Zip::new(Upload::new(out, name, PIECE));
+    zip.text(
+        NOTE,
+        &format!(
+            "These files in {login}'s clone of {} were too large to save to githost with the rest of its work, as \
+             they were when {login} was retired. The rest is on githost.\n",
+            b.url.as_deref().unwrap_or(&b.repo)
+        ),
+    )?;
+    for path in &b.files {
+        zip.file(&format!("{CHANGED}/{}", slashed(path)), &clone.join(path))?;
+    }
+    Ok(Left {
+        name: name.into(),
+        bytes: zip.finish()?,
+        files: b.files.len(),
+        repo: Some(b.repo.clone()),
     })
 }
 
@@ -469,7 +513,7 @@ mod tests {
             bundle: ".githost-kept/t-harbor.bundle",
             ref_name: "refs/heads/ended/ada/scout/t",
         }];
-        let (left, failed) = send("ada/scout", &wd, &refused, &out);
+        let (left, failed) = send("ada/scout", &wd, &refused, &[], &out);
         let _ = std::fs::remove_dir_all(&wd);
 
         let objects = out.objects.borrow();
@@ -514,7 +558,7 @@ mod tests {
         let wd = folder("nothing");
         put(&wd.join("harbor/.git/HEAD"), "ref: refs/heads/main");
         let out = Kept::default();
-        assert_eq!(send("ada/scout", &wd, &[], &out), (vec![], vec![]));
+        assert_eq!(send("ada/scout", &wd, &[], &[], &out), (vec![], vec![]));
         assert!(out.objects.borrow().is_empty());
         let _ = std::fs::remove_dir_all(&wd);
     }
