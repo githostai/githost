@@ -2201,6 +2201,8 @@ export interface ImportRequest extends Granted, Sizing {
   head: { ref: string; oid: string } | null;
   /** A path-limited writer's scopes (pathgrant.rs Spec: `{s: paths[][]}`), for one only. */
   pathGrant: { s: string[][]; n?: string[] } | null;
+  /** Push protection for githost's own tokens, as ReceiveHead's `tokens`. Other services' keys never refuse an import. */
+  tokens?: Omit<TokensRule, "outside"> | undefined;
 }
 /** A bundle's own refs, which are the updates when none are asked. */
 export interface ImportedRef {
