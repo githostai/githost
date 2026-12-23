@@ -3819,7 +3819,7 @@ void describe("server rendering", () => {
     assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
     assert.match(photo, />Download</);
     assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
-    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    assert.ok(!photo.includes("oid sha256:"), "the pointer's text isn't shown");
     const data = await (await get("blob?path=assets%2Fset.csv")).text();
     assert.match(data, />Download it</);
     const picture = await get("raw?path=assets%2Fphoto.png");
@@ -3828,6 +3828,40 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
+    // An administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    assert.ok(ask !== undefined, "a way to remove it");
+    const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const says = await removing.text();
+    assert.match(says, />\s*Remove its contents/);
+    // What still uses it is said first, and is no refusal.
+    assert.match(says, /main uses this file/);
+    assert.match(
+      says,
+      /assets\/photo\.png<\/code> and 1 more\. A new clone won.{1,6}t have it/,
+    );
+    const press = (body: string) =>
+      fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    const unsaid = await press("");
+    assert.equal(unsaid.status, 422);
+    assert.match(await unsaid.text(), /has changed\. Read it again first/);
+    assert.equal((await press("in_use=true")).status, 303);
+    const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
+    // Whoever may write is told who.
+    assert.match(removed, /removed them/);
+    assert.doesNotMatch(removed, /An administrator removed/);
+    assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });

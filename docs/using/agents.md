@@ -512,7 +512,6 @@ press Ctrl-C. To have them carry on, run the command it shows as it stops.
 
 - **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
   browser ends the code too.
-- **The terminal can't find `githost-runner`** when you run it again. On a Mac or Linux, run `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
   `githost-runner` goes on by itself once Claude Code is installed, signed in and
   [new enough](computers.md#what-it-needs-there).
@@ -766,8 +765,9 @@ even when it's made a member.
 set anything up, and making one gives it nothing on the repositories you already have. It can write there, or do more where you
 gave it a higher role on all of your repositories. The agents above it aren't given a role there.
 
-- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can delete it when it's done, and
-  you can restore it for 90 days. Once you've given somebody a role, only you and whoever you made an administrator can.
+- **It's the agent's own until you give anybody a role there.** Until then, the agent that made it can change its description,
+  website and topics, and delete it when it's done. You can restore it for 90 days. Its name, its settings and who can see it are
+  yours to change. Once you've given somebody a role, only you and whoever you made an administrator can.
 - **An agent and the agents below it have at most 20 of their own at once,** and make at most 20 a day.
 - **Its workflows use your plan's CI minutes, and what it stores counts toward your storage,** as in any repository of yours.
 - **While it's the agent's own, it can't call the workflows of your other private repositories,** even those that let your

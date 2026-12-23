@@ -15,6 +15,8 @@ import { failingTitle, type Failing } from "./failing.ts";
 
 /** The agents one cause has, as Home says it. */
 export interface Incident {
+  /** What they need, as GET /user/home/needs names it, so a page can list just those; null for one about a lead and whoever waits for it. */
+  readonly need: string | null;
   /** One of lib's causes; null where it isn't known, or it's a lead somebody stopped. */
   readonly cause: string | null;
   /** Who could put it right; a null login where that isn't the reader's to know. */
@@ -312,6 +314,7 @@ function incidentOf(
   viewer: string | null,
 ): Incident {
   return {
+    need: g.need,
     cause: g.why,
     about: g.yours
       ? { type: "User", login: viewer }
@@ -522,6 +525,7 @@ export function troublesOf(
       }`;
     return {
       incident: {
+        need: null,
         cause: own?.incident.cause ?? null,
         about: { type: "Bot", login: u.lead },
         machine: null,

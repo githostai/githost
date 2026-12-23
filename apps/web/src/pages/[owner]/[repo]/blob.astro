@@ -1,11 +1,13 @@
 ---
 import Document from "../../../components/Document.astro";
+import Time from "../../../components/Time.astro";
 import FileHead from "../../../components/FileHead.astro";
 import LatestCommit from "../../../components/LatestCommit.astro";
 import Outline from "../../../components/Outline.astro";
 import Layout from "../../../layouts/Layout.astro";
 import RunningPage from "../../../components/RunningPage.astro";
 import RefBar from "../../../components/RefBar.astro";
+import Who from "../../../components/Who.astro";
 import Button from "../../../components/Button.astro";
 import Flash from "../../../components/Flash.astro";
 import ToPull from "../../../components/repo/ToPull.astro";
@@ -20,10 +22,11 @@ import { lfsPointer } from "@githost/lib/lfs";
 import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { repoPage } from "../../../lib/repo/page";
+import { lfsStand, removeFilePath } from "../../../lib/repo/removal";
 import { readRefs } from "../../../lib/repo/read";
 import WatchButton from "../../../components/WatchButton.astro";
 import * as WatchesClient from "@githost/repo/watches-client";
-import { onRepo } from "../../../lib/repo/collab";
+import { onRepo, people } from "../../../lib/repo/collab";
 import { CHANGES_READ, isWebPage } from "../../../lib/repo/file-names";
 import { fileGlob, findWatch, watchable } from "../../../lib/watch";
 
@@ -82,7 +85,17 @@ const on = ref !== "" ? ref.replace(/^refs\/heads\//, "") : undefined;
 // pointer's text, or says that its contents aren't here.
 const lfs = blob !== null && !blob.binary && blob.encoding === "utf-8" ? lfsPointer(blob.content ?? "") : undefined;
 // One call, in place of the highlighter's. Failing, the page says it couldn't tell.
-const lfsHere = lfs !== undefined ? await code.lfsHere(name, lfs).catch(() => null) : null;
+const stands = lfs !== undefined ? await code.lfsStands(name, lfs).catch(() => null) : null;
+const lfsHere = stands?.here ?? null;
+const removed = stands?.here === false ? stands.removed : undefined;
+// Whoever may write here is told who removed them: two calls, in place of the picture's. Failing, the page says when.
+const removedBy = lfs !== undefined && removed !== undefined && viewerCan(repo, "contents:write")
+  ? await lfsStand(Astro.locals.services, found.repoId, lfs.oid).then(async (s) => {
+      if (s.here || s.removed === undefined) return null;
+      const by = s.removed.by.accountId;
+      return (await people(Astro.locals.services, [by]))(by);
+    }).catch(() => null)
+  : null;
 const preview = lfs === undefined && rendered?.markup === "markdown" ? rendered : null;
 // A document that opens with its own h1 has that as the page's title (Document.astro); the file
 // head then names the file without a second h1.
@@ -135,7 +148,7 @@ const note = flash(Astro.url);
     <div class="with-outline"><div class="outline-grid">
     <section class="file" aria-label={`Contents of ${path}`}>
       {latest && <LatestCommit repo={name} commit={latest} history={commitsPath(name, { ref: at, path })} fold />}
-      <FileHead repo={name} ref={at} path={path} view={preview !== null || runs ? "preview" : "code"} previews={lfs === undefined && (markdown || web)} blame={lines !== null} history={latest === null} raw={lfs === undefined ? undefined : lfsHere === true ? { name: "Download", href: raw } : { name: "Raw pointer", href: `${raw}&pointer=1` }} meta={lfs === undefined ? [lines ? `${lines.length} lines` : null, language, bytes(blob.size)].filter(Boolean).join(" · ") : `${bytes(lfs.size)} · Git LFS`} outline={outlineId}>{canWatch && <WatchButton repo={name} glob={fileGlob(path)} ref={on} base={base} watching={findWatch(watches, fileGlob(path), on, base) !== undefined} what={path} />}{canEdit && <Button variant="invisible" size="sm" icon="pencil" href={editPath(name, refName(current), path)} title="Edit this file" aria-label="Edit this file" />}</FileHead>
+      <FileHead repo={name} ref={at} path={path} view={preview !== null || runs ? "preview" : "code"} previews={lfs === undefined && (markdown || web)} blame={lines !== null} history={latest === null} raw={lfs === undefined ? undefined : lfsHere === true ? { name: "Download", href: raw } : { name: "Raw pointer", href: `${raw}&pointer=1` }} meta={lfs === undefined ? [lines ? `${lines.length} lines` : null, language, bytes(blob.size)].filter(Boolean).join(" · ") : `${bytes(lfs.size)} · Git LFS`} outline={outlineId}>{canWatch && <WatchButton repo={name} glob={fileGlob(path)} ref={on} base={base} watching={findWatch(watches, fileGlob(path), on, base) !== undefined} what={path} />}{lfs !== undefined && lfsHere === true && viewerCan(repo, "members:admin") && <Button variant="invisible" size="sm" icon="trash" href={removeFilePath(name, at, path, lfs.oid)} title="Remove its contents" aria-label="Remove this file's contents" />}{canEdit && <Button variant="invisible" size="sm" icon="pencil" href={editPath(name, refName(current), path)} title="Edit this file" aria-label="Edit this file" />}</FileHead>
       {runs ? (
         <RunningPage repo={name} repoId={found.repoId} ref={at} version={current} path={path} changes={hist?.commits ?? []} allChanges={hist?.next === null} />
       ) : preview ? (
@@ -155,7 +168,9 @@ const note = flash(Astro.url);
         </Blankslate>
       ) : lfs !== undefined ? (
         <Blankslate icon="file" level={2} title="This file's contents aren't on githost" bare>
-          They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came with the repository. They're still wherever they were stored before.
+          {removed !== undefined
+            ? <>{removedBy === null ? "An administrator" : <Who name={removedBy.login} kind={removedBy.type} size={16} />} removed them <Time at={removed} />. What's left is the pointer Git LFS keeps in the repository ({bytes(lfs.size)}).</>
+            : <>They're kept in Git LFS ({bytes(lfs.size)}), and only a pointer to them came. From a clone that has them, <code>git lfs push --all &lt;remote&gt;</code> sends them here, once the repository's owner has room for them.</>}
         </Blankslate>
       ) : (
         <>

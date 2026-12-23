@@ -16,7 +16,7 @@
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failingTitle, type Failing } from "../../lib/home/failing";
-import { agentPath, codespaceSecretsPath, commitPath, issuePath, pullPath, repoActionsPath, runPath, runnersPath, sessionsPath } from "../../lib/format";
+import { agentPath, codespaceSecretsPath, commitPath, issuePath, needsPath, pullPath, repoActionsPath, runPath, runnersPath, sessionsPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -39,6 +39,8 @@ const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
+/** Just the agents it's about. */
+const thoseIn = (t: Trouble) => t.incident.need === null ? "/agents" : needsPath(t.incident.need, t.incident.cause);
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
 const actOf = (t: Trouble) =>
   t.act === null ? null
@@ -54,7 +56,7 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
   : t.act.kind === "computer" ? { text: "See the computer", verb: "See", href: runnersPath(t.act.org, t.act.id) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
-  : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
+  : { text: t.incident.agents_count === 1 ? "See which it is" : "See which they are", verb: "See", href: thoseIn(t) };
 /**
  * One trouble is the page's opening line word for word, and its entry keeps its own title, so it reads
  * on its own and a screen reader moving by entry hears what it is. Its act is the page's one loud button. Where several are wrong none is loud, since
@@ -115,7 +117,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     return g === 0 ? entries : <details class="tr-more"><summary>{moreWords(list)}</summary>{entries}</details>;
   })}
   {calm.length > 0 && (
-    <p class="hint ink-links tr-calm">May need nothing from you: {calmShown.map((t, k) => <>{k > 0 && (k === calmShown.length - 1 && calm.length === calmShown.length ? " and " : ", ")}<a href={t.agent === null ? "/agents" : agentPath(t.agent)}>{t.title}</a></>)}{calm.length > calmShown.length && <> and <a href="/agents">{calm.length - calmShown.length} more</a></>}.</p>
+    <p class="hint ink-links tr-calm">May need nothing from you: {calmShown.map((t, k) => <>{k > 0 && (k === calmShown.length - 1 && calm.length === calmShown.length ? " and " : ", ")}<a href={t.agent === null ? thoseIn(t) : agentPath(t.agent)}>{t.title}</a></>)}{calm.length > calmShown.length && <> and <a href="/agents">{calm.length - calmShown.length} more</a></>}.</p>
   )}
 </section>
 <style>
