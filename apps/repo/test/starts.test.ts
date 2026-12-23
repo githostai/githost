@@ -4,6 +4,7 @@ import { actOf } from "./fixtures/acts.ts";
 import type { CodeAction, CodeConfig, Granted } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { pathGate } from "../src/repo/path-gate.ts";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
@@ -14,6 +15,7 @@ import * as StartsDevcontainer from "../src/starts/starts-devcontainer.ts";
 import * as StartsGuide from "../src/starts/starts-guide.ts";
 import { routeStarts } from "../src/starts/starts-http.ts";
 import { STARTS_ROUTES } from "../src/starts/starts-routes.ts";
+import { applyDirectory } from "./directory.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { declared, rowsIn } from "./rows-of.ts";
 import { OWNER, T0, withCollab } from "./fixtures/collab-world.ts";
@@ -620,8 +622,29 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     role: "read" | "write" | null,
     parentId: number | null = null,
     chain: readonly number[] = [],
+    /** The organizations its owner is in; and whose each repository above a fork is, none once it's gone. */
+    world: {
+      readonly orgs?: readonly number[];
+      readonly tenants?: Readonly<Record<number, number>>;
+      readonly root?: number;
+      readonly down?: true;
+    } = {},
   ) =>
     await withCollab(async (plain) => {
+      await applyDirectory(env.directory);
+      await env.directory
+        .prepare("DELETE FROM repo_tenants WHERE id IN (7, 8)")
+        .run();
+      for (const [id, tenant] of Object.entries(world.tenants ?? {}))
+        await env.directory
+          .prepare("INSERT INTO repo_tenants (id, tenant) VALUES (?, ?)")
+          .bind(Number(id), tenant)
+          .run();
+      if (world.root !== undefined)
+        plain.context.sql.exec(
+          "INSERT INTO fork_network (one, network_id) VALUES (1, ?)",
+          world.root,
+        );
       const calls: string[] = [];
       const chains: (readonly number[])[] = [];
       push(plain, ZERO, A, T0);
@@ -637,6 +660,12 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
             ...held.context.ports,
             tenant: {
               ...held.context.ports.tenant,
+              hasMember: (orgId, id) =>
+                world.down === true
+                  ? Promise.reject(new Error("tenant unreachable"))
+                  : Promise.resolve(
+                      id === ownerId && (world.orgs ?? []).includes(orgId),
+                    ),
               role: (_tenantId, q) => {
                 chains.push(q.chain);
                 return Promise.resolve({
@@ -695,15 +724,59 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     });
   });
 
+  // Somebody whose organization, or whose own account, isn't the repository's.
+  const PERSON = OWNER + 1;
+  const FRIEND = OWNER + 2;
+
   it.each([
-    // A stranger gives a role on their own repository with nothing for its holder to accept.
-    ["anyone else's agent, even one given write here", OWNER + 1, null],
-    // A fork's files are its parent's, whoever made the fork.
-    ["its owner's own agent in a fork", OWNER, 7],
-  ])(
-    "is withheld from %s: no command, environment, size or image",
-    async (_who, ownerId, parentId) => {
-      const { got } = await readFor(ownerId, "write", parentId);
+    ["in an organization's its owner is in", null, { orgs: [OWNER] }],
+    [
+      "in its owner's fork of their own",
+      7,
+      { orgs: [OWNER], tenants: { 7: PERSON }, root: 7 },
+    ],
+    [
+      "in a fork whose parent and first original are its owner's organizations'",
+      7,
+      { orgs: [OWNER, 50, 51], tenants: { 7: 50, 8: 51 }, root: 8 },
+    ],
+  ] as const)("is applied %s", async (_where, parentId, world) => {
+    expect(
+      (await readFor(PERSON, "read", parentId, [], world)).got,
+    ).toMatchObject({
+      devcontainer: { recovery: false, postCreateCommand: "make" },
+      size: "standard-4",
+    });
+  });
+
+  it.each([
+    ["somebody else's, even with write there", null, {}],
+    ["one whose organization only invited its owner", null, { orgs: [] }],
+    [
+      "a fork of somebody else's",
+      7,
+      { orgs: [OWNER], tenants: { 7: FRIEND }, root: 7 },
+    ],
+    [
+      "a fork whose first original is somebody else's",
+      7,
+      { orgs: [OWNER], tenants: { 7: PERSON, 8: FRIEND }, root: 8 },
+    ],
+    // Gone for good, so nobody says whose its files were: it isn't left out, which would say they're the owner's.
+    [
+      "a fork whose parent is gone",
+      7,
+      { orgs: [OWNER], tenants: { 8: PERSON }, root: 8 },
+    ],
+    [
+      "a fork whose first original is gone",
+      7,
+      { orgs: [OWNER], tenants: { 7: PERSON }, root: 8 },
+    ],
+  ] as const)(
+    "is withheld in %s: no command, environment, size or image",
+    async (_who, parentId, world) => {
+      const { got } = await readFor(PERSON, "write", parentId, [], world);
       expect(got).toEqual({
         devcontainer: {
           path: ".devcontainer.json",
@@ -717,14 +790,36 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
           notes: [
             expect.stringContaining(
               parentId === null
-                ? "someone other than the agent's owner"
-                : "is a fork",
+                ? "this repository is somebody else's"
+                : "is a fork of somebody else's",
             ) as string,
           ],
         },
       });
     },
   );
+
+  it("fails, and says neither, while an organization doesn't answer", async () => {
+    const { got } = await readFor(PERSON, "write", null, [], { down: true });
+    expect(got).toBe("Error: tenant unreachable");
+  });
+
+  it("is read at the default branch's tip, whatever other branches and pull requests hold", async () => {
+    await withCollab(async (plain) => {
+      push(plain, ZERO, A, T0);
+      const theirs = "c".repeat(40);
+      for (const name of ["refs/heads/feature", "refs/pull/3/head"])
+        plain.context.sql.exec(
+          "INSERT INTO refs (name, oid) VALUES (?, ?)",
+          name,
+          theirs,
+        );
+      const access = holding(plain, { ".devcontainer.json": "{}" }, []);
+      expect(
+        await StartsDevcontainer.devcontainer(access, 1, null),
+      ).toMatchObject({ devcontainer: { commit: A } });
+    });
+  });
 
   it("asks the Tenant for the agent with its chain, so an organization's own agent is judged as its seal would be", async () => {
     const { got, chains } = await readFor(OWNER, "read", null, [7, 8]);

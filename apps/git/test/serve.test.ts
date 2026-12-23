@@ -216,6 +216,32 @@ describe("routes and credentials", () => {
   });
 });
 
+describe("git-lfs", () => {
+  it("is told in words it prints that its files aren't kept, whoever asks and whatever the repository", async () => {
+    const { deps, asked } = world({});
+    for (const [method, path] of [
+      ["POST", "/acme/widgets.git/info/lfs/objects/batch"],
+      ["POST", "/nobody/nothing/info/lfs/locks/verify"],
+      ["GET", "/acme/widgets.git/info/lfs/locks"],
+    ] as const) {
+      const res = await serveGit(
+        new Request("https://githost.ai" + path, { method }),
+        deps,
+        "rid",
+      );
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("content-type")).toBe(
+        "application/vnd.git-lfs+json",
+      );
+      expect((await res.json<{ message: string }>()).message).toContain(
+        "git push --no-verify",
+      );
+    }
+    expect(asked.claims).toEqual([]);
+    expect(asked.verify).toEqual([]);
+  });
+});
+
 describe("who's asked for credentials", () => {
   it("takes no cookie: a clone with only the page cookie (docs/api/runners.md) is a stranger's", async () => {
     const { deps, asked } = world({

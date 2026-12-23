@@ -13,6 +13,7 @@ import type { CodeActions, CodeDiffFile } from "@githost/engine/contract";
 import { codeClient } from "@githost/repo/code-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { HttpError } from "@githost/lib/http-error";
+import { lfsPointer } from "@githost/lib/lfs";
 import * as WikiClient from "@githost/repo/wiki-client";
 import type * as Wiki from "@githost/repo/wiki";
 import { nameOfFile } from "@githost/repo/wiki-links";
@@ -309,6 +310,19 @@ function numbered(text: string, first: number): string {
   );
 }
 
+/** What read_file says of a Git LFS pointer: the file it stands for isn't here. */
+function lfsNote(text: string) {
+  const file = lfsPointer(text);
+  return file === undefined
+    ? {}
+    : {
+        git_lfs: {
+          size: file.size,
+          note: "This file's contents aren't on githost. They're kept in Git LFS, and only this pointer to them came with the repository. They're still wherever they were stored before.",
+        },
+      };
+}
+
 const readFile: Tool = {
   name: "read_file",
   title: "Read a file",
@@ -456,6 +470,7 @@ const readFile: Tool = {
       ...(from > 0 ? { offset: from } : {}),
       truncated,
       ...(truncated ? { next_offset: end } : {}),
+      ...lfsNote(whole),
       page: ranged ? file + "#L" + String(first) + "-L" + String(last) : page,
     });
   },

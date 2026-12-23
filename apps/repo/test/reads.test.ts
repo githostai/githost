@@ -3242,3 +3242,198 @@ describe("what a merge got done, for Home (githost#218)", () => {
     }
   });
 });
+
+describe("what there is to try, for Home (githost#716)", () => {
+  beforeEach(buildWorld);
+
+  const now = Date.now();
+  const quarter = Math.floor(now / 900_000) * 900_000;
+  const LEDGER = { kind: "repo", id: REPOS.orgRepo } as const;
+  /** An agent that can write in the ledger (`writes`), and one that can only read there. */
+  const WRITER = A.orgAgent;
+  const READER = A.agent;
+
+  const as = (role: "write" | "read", accountId: number) =>
+    runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.org)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () =>
+          state.storage.sql.exec(
+            "INSERT INTO agent_all (account_id, role, creator_path, given_at) VALUES (?1, ?2, NULL, 0) " +
+              "ON CONFLICT (account_id) DO UPDATE SET role = ?2",
+            accountId,
+            role,
+          ),
+        );
+      },
+    );
+  beforeEach(async () => {
+    await as("write", WRITER);
+    await as("read", READER);
+  });
+
+  const by = (authorId: number, words = "You can try it") => ({
+    authorId,
+    words,
+    href: "/tides",
+    image: null,
+  });
+  const offers = (
+    seq: number,
+    n: number,
+    list: readonly ReturnType<typeof by>[],
+    openedBy: number = A.member,
+    repoId: number = REPOS.orgRepo,
+  ): Ingest.StreamEvent => ({
+    type: "issue/offers",
+    seq: seq + 10,
+    at: now,
+    repoId,
+    issue: n,
+    title: "Issue " + String(n),
+    openedBy,
+    closedAt: now - 60_000 + n,
+    offers: list,
+  });
+  const event = (
+    seq: number,
+    n: number,
+    kind: "issues.closed" | "issues.reopened",
+    payload: Readonly<Record<string, unknown>>,
+  ): Ingest.StreamEvent => ({
+    type: "feed/event",
+    seq: seq + 10,
+    at: now,
+    repoId: REPOS.orgRepo,
+    actorId: A.person,
+    actorHome: null,
+    kind,
+    payload,
+    involved: [],
+    subject: { kind: "issue", id: String(n) },
+    title: "Issue " + String(n),
+  });
+  const home = async (since = 0) =>
+    (
+      (await tenant(
+        A.org,
+        "GET",
+        "/agents/home?at=" +
+          [quarter - 900_000, quarter].join(",") +
+          "&since=" +
+          String(since),
+        await principalSeal("person"),
+      )) as Listing.Home
+    ).toTry;
+  const shown = async (since = 0) =>
+    (await home(since)).offers.map((o) => [o.issue, o.words, o.authorId]);
+
+  it("offers the newest words of an agent that can write there, never of one that can only read", async () => {
+    await deliver(A.org, LEDGER, [
+      offers(1, 1, [by(READER, "You can sign in here"), by(WRITER)]),
+      offers(2, 2, [by(READER, "You can claim a refund")]),
+      // An agent nobody here knows.
+      offers(3, 3, [by(2 ** 40 + 99)]),
+    ]);
+    expect(await shown()).toEqual([[1, "You can try it", WRITER]]);
+    expect((await home()).offers[0]).toMatchObject({
+      repoId: REPOS.orgRepo,
+      title: "Issue 1",
+      href: "/tides",
+      image: null,
+    });
+  });
+
+  it("follows the comment: rewritten, taken back, and never pointed elsewhere by an agent that can't write there any more", async () => {
+    await deliver(A.org, LEDGER, [offers(1, 1, [by(WRITER)])]);
+    await as("read", WRITER);
+    await deliver(A.org, LEDGER, [
+      offers(2, 1, [
+        by(READER, "You can sign in here"),
+        by(WRITER, "You can see it"),
+      ]),
+    ]);
+    expect(await shown()).toEqual([[1, "You can see it", WRITER]]);
+    // The same words to another address: the button goes, rather than lead there.
+    const elsewhere = { ...by(WRITER), href: "https://elsewhere.example/" };
+    await deliver(A.org, LEDGER, [offers(3, 1, [elsewhere])]);
+    expect(await shown()).toEqual([]);
+    // Nor may it put one up again.
+    await deliver(A.org, LEDGER, [offers(4, 1, [by(WRITER)])]);
+    expect(await shown()).toEqual([]);
+    // One that can write there may do all of it.
+    await as("write", WRITER);
+    await deliver(A.org, LEDGER, [
+      offers(5, 1, [by(WRITER)]),
+      offers(6, 1, [elsewhere]),
+    ]);
+    expect((await home()).offers.map((o) => o.href)).toEqual([elsewhere.href]);
+    await deliver(A.org, LEDGER, [offers(7, 1, [])]);
+    expect(await shown()).toEqual([]);
+  });
+
+  it("lets go of one whose issue is opened again, closed as not planned, or deleted", async () => {
+    await deliver(A.org, LEDGER, [
+      ...[1, 2, 3].map((n) => offers(n, n, [by(WRITER)])),
+      event(4, 1, "issues.reopened", { event: "reopened" }),
+      event(5, 2, "issues.closed", {
+        event: "closed",
+        stateReason: "not_planned",
+        pull: null,
+      }),
+    ]);
+    expect((await shown()).map(([n]) => n)).toEqual([3]);
+    await deliver(A.org, LEDGER, [
+      {
+        type: "review/removed",
+        seq: 20,
+        at: now,
+        repoId: REPOS.orgRepo,
+        number: 3,
+        purged: false,
+      },
+    ]);
+    expect(await shown()).toEqual([]);
+  });
+
+  it("shows three since the time asked, the reader's own first, and says there's more", async () => {
+    await deliver(A.org, LEDGER, [
+      offers(1, 1, [by(WRITER)], A.person),
+      ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => offers(n, n, [by(WRITER)])),
+    ]);
+    const all = await home();
+    expect(all.offers.map((o) => o.issue)).toEqual([1, 9, 8]);
+    expect(all.more).toBe(true);
+    const since = await home(now - 60_000 + 7);
+    expect(since.offers.map((o) => o.issue)).toEqual([9, 8]);
+    expect(since.more).toBe(false);
+  });
+
+  it("reads a few rows however many there are", async () => {
+    const cost = () =>
+      rowsOf(env.TenantDomain.getByName("t" + String(A.org)), () => home());
+    const before = await cost();
+    for (const b of [0, 100])
+      await deliver(
+        A.org,
+        LEDGER,
+        Array.from({ length: 100 }, (_, i) =>
+          offers(b + i + 1, b + i + 1, [by(WRITER)]),
+        ),
+      );
+    // The newest six anybody opened and the newest six of the reader's, each in a private repository of its own.
+    for (let r = 0; r < 12; r++) {
+      const repoId = 2_000_100 + r;
+      await addRepo(A.org, repoId, "ledger-" + String(r), "private");
+      await deliver(A.org, { kind: "repo", id: repoId }, [
+        offers(300, 300 + r, [by(WRITER)], r < 6 ? A.person : A.member, repoId),
+      ]);
+    }
+    const after = await cost();
+    expect((await home()).offers.map((o) => o.issue)).toEqual([305, 304, 303]);
+    expect(after.read - before.read).toBeLessThanOrEqual(OutcomesOps.TRY_ROWS);
+    // Near it, or the declared figure says too much.
+    expect(after.read - before.read).toBeGreaterThan(OutcomesOps.TRY_ROWS / 2);
+    expect(after.written).toBe(0);
+  });
+});
