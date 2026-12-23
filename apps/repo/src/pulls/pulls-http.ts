@@ -459,7 +459,7 @@ async function routePulls(
         patch.maintainerCanModify === true
           ? await mayTakeMaintainers(access, acting, number())
           : patch.maintainerCanModify;
-      const tip =
+      const moved =
         patch.state === "open"
           ? await ForksOps.reopening(access.context, number())
           : undefined;
@@ -491,7 +491,7 @@ async function routePulls(
         );
         if (patch.state === "open")
           ForksCopy.askCopy(access.context, e.number, now);
-        ForksOps.reopened(access.context, e.number, tip);
+        ForksOps.reopened(access.context, e.number, moved);
         return e;
       });
       return json(edited);

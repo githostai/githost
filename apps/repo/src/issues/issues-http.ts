@@ -570,7 +570,7 @@ async function routeIssues(
         ),
         acting.actor.accountId,
       );
-      const tip =
+      const moved =
         patch.state === "open"
           ? await ForksOps.reopening(access.context, number())
           : undefined;
@@ -595,7 +595,7 @@ async function routeIssues(
             base,
             now,
           );
-        ForksOps.reopened(access.context, e.number, tip);
+        ForksOps.reopened(access.context, e.number, moved);
         return e;
       });
       return json(edited);

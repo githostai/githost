@@ -321,12 +321,25 @@ async function lend(
   countItems(packs.length);
   const keys = packs.map((p) => p.key);
   if (ref === null) return { keys };
+  // Saved work this reader isn't shown is a branch that isn't here.
+  const tip = hidden
+    ? null
+    : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null);
+  const move =
+    track === null || tip === null
+      ? undefined
+      : RefsSql.selectLastMove(context.sql, HEADS + ref, tip);
   return {
     keys,
-    // Saved work this reader isn't shown is a branch that isn't here.
-    tip: hidden
-      ? null
-      : (RefsSql.select(context.sql, HEADS + ref)?.oid ?? null),
+    tip,
+    ...(move === undefined
+      ? {}
+      : {
+          tipBy: ActsSql.tell(
+            context.sql,
+            ActsSql.select(context.sql, move.act),
+          ),
+        }),
     packs,
     ...(track === null
       ? {}
@@ -928,16 +941,22 @@ async function followStep(
   });
 }
 
+/** Where a fork's branch is, and who last moved it there: a required review asks who pushed last, so it's never left out. */
+interface Moved {
+  readonly tip: Repo.Oid;
+  readonly by: Acts.Told;
+}
+
 /**
  * Pull `number` is about to be reopened: its fork's branch now, asked as the pull's author (≤ 1 call), which
  * the fork also records again, to tell this repository of its pushes. Undefined where there's nothing to
- * ask: a branch here, an open or merged pull, a fork that's deleted, or one its author can't read now. 422 when
+ * follow, or nobody said to have moved it: a branch here, an open or merged pull, a fork that's deleted, or one its author can't read now. 422 when
  * the branch is gone.
  */
 async function reopening(
   context: Repo.Context,
   number: number,
-): Promise<Repo.Oid | undefined> {
+): Promise<Moved | undefined> {
   const { sql } = context;
   const pull = PullsSql.selectRow(sql, number);
   if (
@@ -949,15 +968,15 @@ async function reopening(
     IssuesSql.selectRow(sql, number)?.state !== "closed"
   )
     return undefined;
-  let tip: Repo.Oid | null | undefined;
+  let lent: Forks.Lent;
   try {
-    ({ tip } = await headKeys(
+    lent = await headKeys(
       context,
       pull.headRepoId,
       pull.headRef,
       ActsSql.select(sql, PullsSql.selectAct(sql, number)),
       null,
-    ));
+    );
   } catch (error) {
     if (
       error instanceof HttpError &&
@@ -966,6 +985,7 @@ async function reopening(
       return undefined;
     throw error;
   }
+  const { tip, tipBy } = lent;
   if (tip === null)
     throw new HttpError({
       status: 422,
@@ -974,17 +994,20 @@ async function reopening(
         pull.headRef +
         " was deleted from the fork: push it again before reopening this pull request",
     });
-  return tip;
+  return tip === undefined || tipBy === undefined
+    ? undefined
+    : { tip, by: tipBy };
 }
 
-/** Pull `number` was reopened, its fork's branch at `tip` (reopening): it follows it there, as from a push nobody told of. */
+/** Pull `number` was reopened, its fork's branch moved so (reopening): it follows it there, as from that push. */
 function reopened(
   context: Repo.Context,
   number: number,
-  tip: Repo.Oid | undefined,
+  moved: Moved | undefined,
 ): void {
   const pull = PullsSql.selectRow(context.sql, number);
-  if (tip === undefined || pull === undefined || pull.headOid === tip) return;
+  if (moved === undefined || pull === undefined || pull.headOid === moved.tip)
+    return;
   QueueSql.enqueue<ForksFollowMessage>(
     context.sql,
     {
@@ -992,9 +1015,9 @@ function reopened(
       head: pull.headRepoId,
       ref: pull.headRef,
       before: pull.headOid,
-      after: tip,
+      after: moved.tip,
       forced: true,
-      act: Acts.NOBODY,
+      act: ActsSql.put(context.sql, ActsSql.hear(context.sql, moved.by)),
     },
     { priority: Queue.PRIORITY_BACKGROUND },
   );

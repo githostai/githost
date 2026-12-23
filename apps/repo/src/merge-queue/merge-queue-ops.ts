@@ -23,7 +23,6 @@ import * as MergeSql from "../merge/merge-sql.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Protection from "../protection/protection.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
-import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -1478,7 +1477,9 @@ function followBranch(
   const tip = RefsSql.select(sql, ref)?.oid;
   if (tip === undefined || tip === pull.headOid) return;
   const move = RefsSql.selectLastMove(sql, ref, tip);
-  const act = move === undefined ? Acts.nobody : ActsSql.select(sql, move.act);
+  // Who pushed last decides who may approve (reviews.lastPush), so a move by nobody known isn't followed.
+  if (move === undefined) return;
+  const act = ActsSql.select(sql, move.act);
   pushedHead(
     access,
     path,

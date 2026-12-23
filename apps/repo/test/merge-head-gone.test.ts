@@ -184,7 +184,9 @@ function withFork(
           lend: (head, _base, _network, track) => {
             expect([head, track]).toEqual([FORK, "fix"]);
             return Promise.resolve(
-              tip === "gone" ? "unreadable" : { keys: [], tip },
+              tip === "gone"
+                ? "unreadable"
+                : { keys: [], tip, tipBy: [owner.act] },
             );
           },
         },
@@ -329,10 +331,10 @@ describe("a deleted branch's pull requests", () => {
         await ForksOps.reopening(withFork(access, "gone").context, n),
       ).toBeUndefined();
       const now = commit();
-      const tip = await ForksOps.reopening(withFork(access, now).context, n);
-      expect(tip).toBe(now);
+      const moved = await ForksOps.reopening(withFork(access, now).context, n);
+      expect(moved).toEqual({ tip: now, by: [owner.act] });
       reopen(access, n, T0 + 3);
-      ForksOps.reopened(access.context, n, tip);
+      ForksOps.reopened(access.context, n, moved);
       expect(
         sql
           .exec<{ after: string }>(
