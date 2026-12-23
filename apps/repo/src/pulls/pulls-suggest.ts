@@ -16,7 +16,7 @@ import * as CommitsOps from "../commits/commits-ops.ts";
 import type * as Commits from "../commits/commits.ts";
 import * as GitPropose from "../git/git-propose.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
-import { accountOf } from "../issues/outside.ts";
+import { identityOutside } from "../issues/outside.ts";
 import { actingOf } from "../repo/acting.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -153,7 +153,7 @@ async function applySuggestions(
       path: c.path,
       lines,
       applied: c.applied,
-      author: accountOf(c.author).accountId,
+      author: c.author,
       // Where it is at the head, or null: to ask.
       place:
         c.line === null || c.commitOid !== head || c.applied === head
@@ -230,8 +230,21 @@ async function applySuggestions(
   // The suggesters, other than the applier, as co-authors: one directory read.
   const me = answer.subject.accountId;
   const others = [
-    ...new Set(comments.map((c) => c.author).filter((a) => a !== me)),
+    ...new Set(
+      comments.flatMap((c) =>
+        c.author.outside === undefined && c.author.accountId !== me
+          ? [c.author.accountId]
+          : [],
+      ),
+    ),
   ];
+  const outside = new Set(
+    comments.flatMap((c) => {
+      if (c.author.outside === undefined) return [];
+      const who = identityOutside(c.author);
+      return [`Co-authored-by: ${who.name} <${who.email}>`];
+    }),
+  );
   const logins =
     others.length === 0
       ? new Map<Repo.AccountId, string>()
@@ -243,7 +256,7 @@ async function applySuggestions(
   } catch {
     // An origin that isn't a URL: the noreply host stays localhost.
   }
-  const trailers = others.flatMap((a) => {
+  const named = others.flatMap((a) => {
     const login = logins.get(a);
     return login === undefined
       ? []
@@ -259,6 +272,7 @@ async function applySuggestions(
             ">",
         ];
   });
+  const trailers = [...named, ...outside];
   const subject =
     written !== ""
       ? written

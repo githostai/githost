@@ -433,6 +433,23 @@ describe("MergePath", () => {
     expect(out.runs).toEqual([["no-merges", "refuse", C]]);
   });
 
+  it("has a squash of one copied from GitHub authored by whoever opened it there", async () => {
+    const author = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const n = openPull(w.access);
+      w.access.context.sql.exec(
+        "UPDATE issues SET author_id = 0, author_owner_id = NULL, author_outside = 'github:583231:octocat' WHERE number = ?",
+        n,
+      );
+      await MergePath.merge(w.access, asOwner, n, { method: "squash" });
+      return w.calls.find((c) => c.action === "merge")?.params["author"];
+    });
+    expect(author).toEqual({
+      name: "octocat",
+      email: "583231+octocat@users.noreply.github.com",
+    });
+  });
+
   it("computes a stale gate, merges through the engine, and moves the base with its pack in one transaction", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => merged());
