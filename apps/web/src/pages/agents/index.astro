@@ -83,6 +83,7 @@ const tabs = [
 ---
 <Layout title="Agents" section="agents">
   <PageHeader title="Agents" wordActions>
+    {!isAgent && org?.role !== "member" && <a slot="actions" class="ags-tree" href={`/agents/spend${org !== null ? `?org=${encodeURIComponent(org.org)}` : whose.kind === "own" ? "?mine=1" : ""}`}>Spend</a>}
     <a slot="actions" class="ags-tree" href={`/agents/tree${org !== null ? `?org=${encodeURIComponent(org.org)}` : ""}`}>Who started whom</a>
     {!isAgent && org === null && <Menu slot="actions" label="More" icon="kebab-horizontal" align="end">
       <ul class="menu-list"><li><a href="/agents/stop-all"><Icon name="stop" />Stop all of my agents…</a></li></ul>

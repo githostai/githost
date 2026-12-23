@@ -60,6 +60,8 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
 import { bodies, commentOf, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { bodyBy } from "@githost/rest/bodies";
+import { authorIds } from "@githost/github-shapes/people";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
 import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
@@ -180,7 +182,7 @@ const data = await load(Astro, async () => {
       nameAll(s, [
         ...pullIds(page.pull),
         ...timelineIds(page.timeline),
-        ...page.pinned.map((p) => p.comment.author.accountId),
+        ...page.pinned.flatMap((p) => authorIds(p.comment.author)),
         ...reviewerIds(page.reviews, page.threads.items, page.pending),
         ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
         ...(checksRead?.people ?? []),
@@ -190,7 +192,7 @@ const data = await load(Astro, async () => {
         ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
-      bodies(s, place, [page.pull.issue.body, ...comments.map((c) => c.body), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
+      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => r.body), ...lineComments.map((c) => c.body)]),
       readableNames(s, linkRepoIds(page.timeline, found.repoId)),
       sourcesNow(s, page.timeline, found.repoId),
       headOwners(s, page.pull),

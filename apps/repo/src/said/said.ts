@@ -86,16 +86,32 @@ interface SaidNow {
 /** The most issues one `GET /statuses/issues` names. */
 const MAX_ISSUES = 100;
 
+/** Of those a `GET /statuses/issues?since=` names, how many say what landed for them: the first. */
+const MAX_LANDED = 30;
+/** Pull requests, and commits, one of them looks at. */
+const LANDED_LOOK = 50;
+
+/** What landed for an issue since an instant: work on the default branch that names it. */
+interface SaidLanded {
+  readonly pulls: number;
+  readonly commits: number;
+  /** Where there's more than LANDED_LOOK of either to look at, so each count is at least that many. */
+  readonly more: boolean;
+}
+
 /** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
   readonly title: string;
   readonly isPull: boolean;
   readonly state: "open" | "closed" | "merged";
+  /** Only where it was asked for, of an issue. */
+  readonly landed?: SaidLanded | undefined;
 }
 
 export type {
   SaidIssueNow as IssueNow,
+  SaidLanded as Landed,
   SaidIssue as Issue,
   SaidRef as Ref,
   SaidDef as Def,
@@ -106,4 +122,4 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export { MAX_ISSUES, MAX_PAGE, NOW_AGENTS };
+export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_PAGE, NOW_AGENTS };

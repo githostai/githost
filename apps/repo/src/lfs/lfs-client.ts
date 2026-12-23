@@ -1,16 +1,25 @@
-// The lfs aspect's typed client (backend-client), for the git Worker over RepoService: each function
-// one subrequest, on git's own claim. A refusal is an answer, as git's are (packs.ts Refused); anything
+// The lfs aspect's typed client (backend-client), over RepoService: each function one subrequest, on
+// git's own claim, or for what only reads, a surface's code claim. A refusal is an answer, as git's are (packs.ts Refused); anything
 // not 2xx throws its HttpError.
+import type {
+  ReadableStream,
+  Response as WorkersResponse,
+} from "@cloudflare/workers-types";
 import { fetchDomainStream } from "@githost/lib/domain-fetch-stream";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { GitAccess, Refused, RepoName } from "../packs/packs.ts";
+import type {
+  GitAccess,
+  Refused,
+  RepoName,
+  SurfaceAccess,
+} from "../packs/packs.ts";
 import type * as Lfs from "./lfs.ts";
 
 const ORIGIN = "https://repo.local";
 
 async function post<T>(
-  access: GitAccess,
+  access: SurfaceAccess,
   path: string,
   body: unknown,
 ): Promise<T> {
@@ -28,7 +37,7 @@ async function post<T>(
 
 /** `POST /lfs/batch`: each file's state, and its address. */
 const batch = (
-  access: GitAccess,
+  access: SurfaceAccess,
   repo: RepoName,
   asked: Lfs.Batch,
 ): Promise<Lfs.BatchTold> => post(access, "/lfs/batch", { repo, ...asked });
@@ -50,12 +59,12 @@ function fileUrl(repo: RepoName, file: Lfs.Through): string {
   return url.toString();
 }
 
-const isRefusal = (response: { headers: Headers }): boolean =>
+const isRefusal = (response: Pick<WorkersResponse, "headers">): boolean =>
   response.headers.get("Content-Type")?.startsWith("application/json") === true;
 
 /** `GET /lfs/file`: a file's bytes with their length, or a refusal. */
 async function read(
-  access: GitAccess,
+  access: SurfaceAccess,
   repo: RepoName,
   file: Lfs.Through,
 ): Promise<

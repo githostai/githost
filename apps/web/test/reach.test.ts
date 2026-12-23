@@ -12,6 +12,7 @@ import {
   nextPieces,
   nowWords,
   statePieces,
+  unreadPieces,
   type ReachHere,
   type ReachRead,
 } from "../src/lib/reach.ts";
@@ -29,6 +30,8 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   halted: false,
   held: null,
   limited_until: null,
+  unheard_since: null,
+  asks: false,
   ...over,
 });
 const words = (login: string, r: ReachRead, here: ReachHere | null) =>
@@ -131,6 +134,21 @@ void test("a mention asks it to look now, and the line says what that does", () 
     words("ines/scout", read({ state: "asleep" }), null),
     "ines/scout is asleep. It starts on its runner and reads this first.",
   );
+  // Running with nothing taking its messages: no step of it ends in reading this.
+  const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
+  assert.equal(
+    words("ines/scout", read(unheard), null),
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it's taking messages again.",
+  );
+  assert.equal(
+    words("ines/scout", read({ ...unheard, manage: true }), null),
+    "ines/scout is running, but it isn't taking what's sent to it. It reads this once it's taking messages again. Restart it…",
+  );
+  // With a question of its own open, that's what it waits for.
+  assert.equal(
+    words("ines/scout", read({ asks: true, manage: true }), null),
+    "ines/scout is waiting for an answer. It reads this once it has one. See its question…",
+  );
   // On a person's own machine githost can't wake it, so the line doesn't say it does.
   assert.equal(
     words("ines/scout", read({ state: "away" }), null),
@@ -140,6 +158,45 @@ void test("a mention asks it to look now, and the line says what that does", () 
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
     "ines/planner is stopped. It reads this when you start it again.",
+  );
+});
+
+void test("a comment not read yet says why, and nothing where it's only on its way", () => {
+  const why = (over: Partial<ReachRead>) =>
+    unreadPieces("ines/scout", read(over), "ines")
+      ?.map((p) => p.text)
+      .join("") ?? null;
+  assert.equal(why({}), null);
+  assert.equal(why({ state: "asleep" }), null);
+  const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
+  assert.equal(why(unheard), ". scout isn't taking what's sent to it.");
+  assert.equal(
+    why({ ...unheard, manage: true }),
+    ". scout isn't taking what's sent to it. Restart it…",
+  );
+  assert.equal(
+    why({ asks: true }),
+    ". scout is waiting for an answer to a question first.",
+  );
+  assert.equal(
+    why({ state: "exhausted", manage: true }),
+    ". scout is out of budget. Fund it…",
+  );
+  assert.equal(
+    why({ state: "away" }),
+    ". scout reads it when Claude Code is next opened on its machine.",
+  );
+  assert.match(
+    why({ state: "asleep", limited_until: "2026-12-23T21:00:00Z" }) ?? "",
+    /^\. scout is waiting for its Claude usage limit, which resets \.$/,
+  );
+  assert.equal(
+    unreadPieces(
+      "ines/scout",
+      { login: "ines/scout", state: "uncertain", owner: "ines" },
+      "maya",
+    ),
+    null,
   );
 });
 

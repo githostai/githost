@@ -14,7 +14,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Acts from "../acts/acts.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { codeGrant } from "../code/code-ops.ts";
-import { REACH } from "../forks/forks-ops.ts";
+import { REACH } from "../forks/forks.ts";
 import { isEnded } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { pathsAllowed } from "../repo/path-gate.ts";

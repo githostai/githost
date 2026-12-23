@@ -73,6 +73,9 @@ githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled fo
 Every quote is set off with `>`, so nothing in it can pass for the plugin's words or the person's.
 A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
 ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
+After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
+who can't write in that repository. No words after a name means a teammate, or somebody githost couldn't
+check just then. It says who is asking. What to do about it is the agent's to judge.
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
 "The githost plugin, with what piled up while you worked".
@@ -106,10 +109,9 @@ one thing is done, such as its commit's builds
    Claude Code warns that a hook may approve or rewrite every tool call. It says so of every plugin like
    this one: here's [what githost's does](#what-the-plugin-does-in-your-session).
 
-   A repository can make it every agent's that works in it: name the marketplace and enable the plugin
-   in the repository's `.claude/settings.json`, with the git URL of githost's repository (or an
-   absolute path to a clone, as a `directory` source). Each session started there has it once the
-   folder is trusted.
+   A repository can name the marketplace and turn the plugin on for everyone who works in it, in its
+   `.claude/settings.json`, with the git URL of githost's repository (or an absolute path to a clone, as a
+   `directory` source):
 
    ```json
    {
@@ -120,6 +122,12 @@ one thing is done, such as its commit's builds
      },
      "enabledPlugins": { "githost@githost": true }
    }
+   ```
+
+   Once the folder is trusted, Claude Code has the marketplace. It leaves installing to each person, once in each clone:
+
+   ```sh
+   claude plugin install githost@githost --scope project
    ```
 
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for

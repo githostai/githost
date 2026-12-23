@@ -139,7 +139,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
         <p class="may-says">{none ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
         {org !== null && writesSomewhere && <p class="set-row-d">{none ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
       </div>
-      {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give ${short} a key…`}>Give it a key…</Button></div>}
+      {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give it a key… (${short})`}>Give it a key…</Button></div>}
     </li>
   )}
   {keys?.map((k) => {

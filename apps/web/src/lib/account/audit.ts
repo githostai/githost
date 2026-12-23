@@ -108,6 +108,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
   import: "issue imported from a file",
+  "github-import": "issues copied from GitHub",
   webhook: "webhook",
   visibility: "visibility",
   owner: "owner",
@@ -636,6 +637,8 @@ function changesOf(
             k !== "entry" &&
             (k !== "from" || after[k] !== null)),
       )
+      // Where issues were copied from is in its sentence.
+      .filter((k) => what !== "github-import" || k !== "from")
       // A rule's branches are in its sentence.
       .filter(
         (k) =>
@@ -907,6 +910,10 @@ function sentenceOf(
         : !gone
           ? `${by} shut ${who} out of ${r.on}, whose own side had taken it off already`
           : `${by} let ${who} back into ${r.on}`;
+    case "github-import": {
+      const from = after?.["from"];
+      return `${by} copied issues to ${r.on} from ${typeof from === "string" ? from + " on GitHub" : "GitHub"}`;
+    }
     case "webhook":
       return made
         ? `${by} added a webhook to ${r.on}`

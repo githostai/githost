@@ -1,6 +1,7 @@
 // The page's half of lib/box-draft.ts: every box marked `data-keep` is filled with what its reader
 // left in it, and kept as they type.
 import * as Box from "./box-draft";
+import { cameBack, justDone } from "./came-back";
 import { WRITTEN } from "./live-page";
 import { newSendId, SEND_ID } from "./sent";
 
@@ -8,19 +9,6 @@ type Field = HTMLTextAreaElement | HTMLInputElement;
 
 /** A browser writes line breaks as LF in a box, whatever the page sent. */
 const lf = (s: string): string => s.replace(/\r\n?/g, "\n");
-
-/**
- * Whether this page is the answer to a post that was done. Its address goes on saying so: opened
- * again by a reload or by Back, it says nothing of what was sent since.
- */
-function justDone(): boolean {
-  const [nav] = performance.getEntriesByType("navigation");
-  return (
-    new URLSearchParams(location.search).has("done") &&
-    nav instanceof PerformanceNavigationTiming &&
-    nav.type === "navigate"
-  );
-}
 
 /**
  * What was begun about one commit is now about another, since the page was opened again: said beside its button
@@ -35,6 +23,17 @@ function sayMoved(form: HTMLFormElement | null, on: string): void {
       "a[data-keep-since]",
     ))
       a.href = `${a.dataset["keepSince"] ?? ""}${encodeURIComponent(on)}`;
+    line.hidden = false;
+  }
+}
+
+/** An answer of `APPROVE` was to what merged into another branch, `base`: said, and left to be given again. */
+function sayRebased(form: HTMLFormElement | null, base: string): void {
+  for (const line of form?.querySelectorAll<HTMLElement>(
+    "[data-keep-rebased]",
+  ) ?? []) {
+    for (const was of line.querySelectorAll("[data-keep-base-was]"))
+      was.textContent = base;
     line.hidden = false;
   }
 }
@@ -66,8 +65,13 @@ export function keepBoxes(store: Storage, login: string): void {
     const now = box.form?.querySelector<HTMLInputElement>(
       "input[data-keep-on]",
     )?.value;
+    const base = box.form?.querySelector<HTMLInputElement>(
+      "input[data-keep-base]",
+    )?.value;
     let on = now;
     let from = lf(box.defaultValue);
+    /** Storage refused what they typed last: that it isn't kept says nothing of whether it was sent. */
+    let unkept = false;
     const save = (sent = false): void => {
       const choice = answers(box).find((a) => a.checked)?.value ?? "";
       try {
@@ -81,17 +85,29 @@ export function keepBoxes(store: Storage, login: string): void {
             from,
             choice,
             on,
+            base,
             id: id?.value,
             sent,
           });
+        unkept = false;
       } catch {
         // Storage refused or full: the box still holds the text.
+        unkept = true;
       }
     };
     const left = Box.kept(store, at, login);
     if (left?.on !== undefined && now !== undefined && left.on !== now) {
       on = left.on;
       sayMoved(box.form, left.on);
+    }
+    const answered = left?.choice === "APPROVE" ? left.base : undefined;
+    const rebased =
+      answered !== undefined && base !== undefined && answered !== base;
+    if (rebased) {
+      sayRebased(box.form, answered);
+      // A browser that filled the form itself chose it already.
+      for (const a of answers(box))
+        if (a.value === "APPROVE") a.checked = false;
     }
     // Nothing typed here yet: a browser that filled the box itself (Back) has it already.
     if (left !== undefined && lf(box.value) === from) {
@@ -104,7 +120,7 @@ export function keepBoxes(store: Storage, login: string): void {
       if (id !== undefined && id !== null && left.id !== undefined)
         id.value = left.id;
       const answer = answers(box).find((a) => a.value === left.choice);
-      if (answer !== undefined) answer.checked = true;
+      if (answer !== undefined && !rebased) answer.checked = true;
       const folded = box.closest("details");
       if (folded !== null) folded.open = true;
       // What reads the box as it's typed in (the reach line) hears of it.
@@ -113,15 +129,24 @@ export function keepBoxes(store: Storage, login: string): void {
     box.addEventListener("input", () => {
       save();
     });
-    // Back to this page as it was left, once what it sent is done: what's written next is another.
+    // Back to this page once what it sent is done: the browser puts those words in the box again, where they'd be
+    // posted twice. They go, and what's written next is another. Words that weren't sent are kept, and stay.
     window.addEventListener("pageshow", (e) => {
       if (
-        e.persisted &&
-        id !== undefined &&
-        id !== null &&
-        Box.kept(store, at, login) === undefined
+        !(e.persisted || cameBack()) ||
+        id === undefined ||
+        id === null ||
+        unkept ||
+        Box.kept(store, at, login) !== undefined
       )
-        id.value = newSendId();
+        return;
+      id.value = newSendId();
+      if (lf(box.value) === lf(box.defaultValue)) return;
+      box.value = box.defaultValue;
+      for (const a of answers(box)) a.checked = a.defaultChecked;
+      // What reads the box as it's typed in hears of it, and nothing's kept of an empty one.
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      Box.drop(store, at);
     });
     for (const a of answers(box))
       a.addEventListener("change", () => {

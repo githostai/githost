@@ -127,10 +127,14 @@ const TENANT_ROUTES: readonly Route[] = [
     // agent's retirement, once it has ended, also drops its made_agents row, 7 R 3 W with that row's
     // triggers, and up to RETIRED_AT_ONCE (4) of its rows here: 97 and 52 in all, with the rest queued.
     // One that leaves also has the budget it spent from kept (AgentTimeOps.leaving): 1 R 1 W, and 3 R for
-    // each agent from the owner's down to it, so 10 and 1 for one three down.
+    // each agent from the owner's down to it, so 10 and 1 for one three down. And what it had spent that
+    // waited for the next step is added up then (SpendOps.addUp): to it and up to 7 agents above it, the
+    // team, and up to 6 goals of its and of the team's, 74 and 116 at most. One telling what it spent after it
+    // retired is the same: 59 and 76 measured, and 102 and 83 for its retirement (spent.test.ts). It
+    // tells only while its session ends, so one is in the floor and none in each event's.
     rows: {
-      read: 97,
-      written: 45,
+      read: 171,
+      written: 161,
       each: { read: 10, written: 8, most: MAX_DELIVER_EVENTS },
     },
   },
@@ -160,7 +164,7 @@ const TENANT_ROUTES: readonly Route[] = [
       "{stream: {kind, id}, seq}: a refused event applied again, as delivered now (an authority event that throws denies its agent, as on delivery). {applied: true} forgets it; {applied: false, why} keeps it. 404 not-refused. A site administrator's, through api.",
     // One event applied as /replication/deliver applies it (its floor and one event's), with the
     // refusal read and forgotten: 22 read and 6 written for a rename.
-    rows: { read: 100, written: 60 },
+    rows: { read: 174, written: 176 },
   },
   // directory
   {
@@ -2098,6 +2102,17 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 0 },
     summary:
       "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+  },
+  {
+    aspect: "spent",
+    method: "GET",
+    path: "/agents/spent",
+    accepts: [principal],
+    subrequests: 1,
+    // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
+    rows: { read: 745, written: 0 },
+    summary:
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on and what those below it spent, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. The Tenant's owners.",
   },
   {
     aspect: "listing",

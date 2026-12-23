@@ -92,8 +92,12 @@ const stopped = shown.label === "Stopped" || (shown.state === "failed" && !shown
 const unfunded = shown.next === "fund";
 const waits = shown.next === "wait";
 const closed = closedThere(live);
-// Only between turns is githost bringing it back: working, it's acting already.
-const reaching = pending !== undefined && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
+// Only between turns is githost bringing it back: working, it's acting already, and with a question open it takes
+// nothing until that's answered.
+const asksFirst = shown.question !== undefined && !shown.question.asleep;
+const reaching = pending !== undefined && !asksFirst && !stopped && !unfunded && !waits && !closed && shown.lost === undefined && shown.held === undefined && (atRest(shown) || shown.state === "asking" || shown.state === "failed" || (shown.state === "starting" && shown.waiting !== true));
+// What the viewer wrote just now: where the page lands after Send (#sent), so it's seen to have gone.
+const sent = lines.find((n) => n.from === viewer && now - n.at < 60_000);
 const late = reaching && now - pending.at >= REACH.worstMs;
 const awake = live?.state === "running";
 const renew = `${sessionsPath(login, { confirm: "renew" })}#renew`;
@@ -142,7 +146,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {lines.length > 0 && (
     <ul class="on-notes" aria-label={`Said to ${short} lately`}>
       {lines.map((n) => (
-        <li class="on-note">
+        <li class="on-note" id={n === sent ? "sent" : undefined}>
           <IdentityMark name={n.from} kind={n.from.includes("/") ? "Bot" : "User"} size={20} />
           <p><strong>{n.from === viewer ? "You" : n.from}</strong>{n.via !== null && <> <Via name={n.via} of={n.from === viewer ? undefined : n.from} /></>}, <Time at={n.at} />{n.on !== null && <>, on <a href={n.on.href}>{n.on.name}</a></>}{n.words !== "" && <>: {n.words}</>} {n === pending ? (
             stopped ? <span class="on-heard">It reads this when it's started again.</span>
@@ -159,7 +163,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   )}
   {/* Past the worst case, githost's own failure, in its words, with the one act that brings it back. */}
   {reaching && <div class="on-failed" data-failed hidden={!late}>
-    {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it does.</p>
+    {awake ? <p class="on-why"><strong>{short} is running, but it isn't taking what's sent to it.</strong> What you wrote is kept, and it reads it once it's taking messages again.</p>
     : <p class="on-why"><strong>githost couldn't bring {short} back.</strong> What you wrote is kept, and it reads it once it's back.</p>}
     {canAct && awake && !onMachine(live.runner) && <form method="post" action={agentPath(login)} data-live-key="restart"><Button size="sm" type="submit" name="action" value="restart">Restart</Button></form>}
     {canAct && !awake && live !== undefined && (
@@ -213,6 +217,8 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   /* What was said to it since, each line a fact in ink; whether it heard, after it. */
   .on-notes { list-style: none; margin: var(--space-pair) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-inline); }
   .on-note { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-inline); align-items: start; font-size: var(--text-sm); }
+  /* Clear of the top bar, with the status it follows in view. */
+  #sent { scroll-margin-top: 40vh; }
   .on-note p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
   .on-note strong { font-weight: var(--fw-semibold); }
   .on-answer { grid-column: 2; min-width: 0; }

@@ -32,4 +32,4 @@ const LFS_NOT_KEPT =
   "To clone with pointers in their place, set GIT_LFS_SKIP_SMUDGE=1.";
 
 export type { LfsPointer };
-export { LFS_NOT_KEPT, lfsPointer };
+export { LFS_NOT_KEPT, MAX_POINTER, lfsPointer };
