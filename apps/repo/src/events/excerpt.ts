@@ -2,6 +2,8 @@
 // comment's or review's opening words): never the whole body, which would make the payload pass
 // MAX_FEED_PAYLOAD and arrive as {truncated: true} whole.
 
+import { questionIn } from "@githost/lib/question";
+
 /** Characters an excerpt keeps at most. */
 const EXCERPT_CHARS = 280;
 
@@ -28,15 +30,39 @@ const PASSAGES = 3;
  * a mention inside a code block counts too, as GitHub doesn't notify for it but a reader sees it.
  */
 function passagesOf(body: string): string[] {
-  return body
-    .split(/\n\s*\n/)
-    .filter((p) => /(^|[^\w`])@[A-Za-z0-9]/.test(p))
-    .slice(0, PASSAGES)
-    .map((p) => {
-      const cut = excerptOf(p);
-      return cut.truncated ? cut.text + "…" : cut.text;
-    });
+  return namingIn(body).map(cutOf);
 }
+
+/**
+ * The same of a comment whose author says it asks: where the paragraph naming somebody has no question in it, they're
+ * quoted the one that has, after their name and "…" (githost#976). With no question mark anywhere, as passagesOf.
+ */
+function askedPassagesOf(body: string): string[] {
+  const question = questionIn(paragraphsOf(body));
+  return namingIn(body).map((p) =>
+    question === undefined || questionIn([p]) !== undefined
+      ? cutOf(p)
+      : cutOf(`${namesIn(p).join(" ")} … ${question.trim()}`),
+  );
+}
+
+const paragraphsOf = (body: string): string[] => body.split(/\n\s*\n/);
+
+const namingIn = (body: string): string[] =>
+  paragraphsOf(body)
+    .filter((p) => namesIn(p).length > 0)
+    .slice(0, PASSAGES);
+
+/** Everyone a paragraph @mentions, as written: `@mara`, `@mara/scout`. */
+const namesIn = (paragraph: string): string[] =>
+  [...paragraph.matchAll(/(?:^|[^\w`])(@[A-Za-z0-9][\w/-]*)/g)].flatMap(
+    (m) => m[1] ?? [],
+  );
+
+const cutOf = (paragraph: string): string => {
+  const cut = excerptOf(paragraph);
+  return cut.truncated ? cut.text + "…" : cut.text;
+};
 
 /** An excerpt off the wire, cut to what one keeps; null when it isn't one. */
 function excerptIn(v: unknown): Excerpt | null {
@@ -62,5 +88,6 @@ export {
   POSTED_SQL,
   excerptIn,
   excerptOf,
+  askedPassagesOf,
   passagesOf,
 };

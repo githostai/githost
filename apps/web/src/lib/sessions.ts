@@ -3,6 +3,7 @@
 import type * as Session from "@githost/auth/session";
 import type { CannotStart } from "@githost/lib/cannot-start";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
+import { leftOutCountOf } from "@githost/lib/inbound";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import type * as Started from "@githost/auth/started";
@@ -171,6 +172,8 @@ export interface Kept {
   /** Not kept: nothing to keep, skipped or failed; null when kept. */
   result: "nothing" | "skipped" | "failed" | null;
   notes: string[];
+  /** How many of its files weren't saved with the rest, and are only in the agent's folder. */
+  leftOut: number;
 }
 
 /** A kept entry from the API (`kept` on a session), or null when it isn't one. */
@@ -191,6 +194,7 @@ export function keptOf(v: unknown): Kept | null {
     notes: Array.isArray(o.notes)
       ? o.notes.filter((n): n is string => typeof n === "string")
       : [],
+    leftOut: leftOutCountOf(o.leftOut) ?? 0,
   };
 }
 
@@ -205,7 +209,10 @@ export function keptListOf(v: unknown): Kept[] | null {
 
 /** What happened to one repository's work, in a few words, beside its branch when it has one. */
 export function keptWords(k: Kept): string {
-  if (k.result === "nothing") return "nothing to keep: all of it was pushed";
+  if (k.result === "nothing")
+    return k.leftOut === 0
+      ? "nothing to keep: all of it was pushed"
+      : "nothing kept";
   if (k.result === "skipped") return "not kept";
   // With a branch, the push to it is what failed; the work may be kept elsewhere, which its notes say.
   if (k.result === "failed")

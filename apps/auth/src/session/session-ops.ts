@@ -1128,6 +1128,7 @@ function recordRun(
       since: compact.since,
       session: compact.session,
       resting: compact.state === "running" ? resting : null,
+      ...restsOf(compact, resting, live, rest),
       cause: compact.cause,
       last: compact.last,
       ...(held !== null
@@ -1164,6 +1165,42 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/** Told by what else its rest says: what it started, and when it wakes. */
+const TOLD_APART: ReadonlySet<string> = new Set(["background", "wake"]);
+
+/** While it's told as between turns: what it waits on. Nothing where its plugin hasn't said. */
+function restsOf(
+  compact: Session.Run,
+  resting: number | null,
+  live: Session.Val | undefined,
+  rest: Session.Rest | null,
+): { readonly rests?: NonNullable<Ingest.AccountRunEvent["rests"]> } {
+  const doing = live?.doing ?? null;
+  if (
+    compact.state !== "running" ||
+    resting === null ||
+    doing?.activity !== "idle"
+  )
+    return {};
+  const { started, wakeAt } = doing;
+  return {
+    rests: {
+      on:
+        rest?.as === "waiting" ? rest.on.filter((k) => !TOLD_APART.has(k)) : [],
+      until: wakeAt,
+      // A plugin that said only that something still runs didn't count it: one at least.
+      started:
+        started !== null || (doing.waits === "started" && wakeAt === null)
+          ? {
+              count: started?.count ?? 1,
+              kind: started?.kind ?? null,
+              since: started?.since ?? null,
+            }
+          : null,
+    },
+  };
 }
 
 /** What the session that just ended said at its last turn's end, with none live. */
@@ -1451,6 +1488,15 @@ function activityMoved(
   if (row.restingSince !== null)
     SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
+}
+
+/**
+ * A session between turns said again what it still has going: its home, told already that it's between turns,
+ * hears that too.
+ */
+function restsMoved(context: Account.Context, ref: Session.Ref): void {
+  const row = SessionSql.selectState(context.sql, ref.accountId);
+  if (row !== undefined && row.restingSince !== null) recordNow(context);
 }
 
 /**
@@ -11180,6 +11226,8 @@ export {
   recordNow,
   requireMachineOpener,
   requireMachineOpenerFor,
+  refusedIt,
+  standingId,
   tunnelOf,
   startCodespace,
   stopCodespace,
@@ -11277,6 +11325,7 @@ export {
   tellListing,
   wakeCheck,
   activityMoved,
+  restsMoved,
   tellResting,
   covered,
   wakeSession,

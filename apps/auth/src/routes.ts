@@ -744,11 +744,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 4,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Where its owner restores it, the owner's Account says it has a place for it first (1), and refuses it otherwise. Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -805,6 +805,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A move to another creator writes the most: the row and its creator and path index entries, both
     // creators' counts, and the agents/repath message for those below. Measured in the API suite: 12.
     rows: { read: 10, written: 14 },
+  },
+  {
+    aspect: "tree",
+    method: "GET",
+    path: "/tree/room",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    summary:
+      "At the owner, before a revoked agent comes back (POST /restore): 204 where it has a place for one more that can work; 422 `too_many_agents` at this githost's limit, 403 `agents_limit` at its plan's. Nothing is held for it.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "tree",
@@ -1922,7 +1932,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "questions")],
     // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
     subrequests: 3,
-    rows: { read: 80, written: 0 },
+    // The most open and ended of both kinds, and for each open one that nothing holds, whether somebody said no before.
+    rows: { read: 180, written: 0 },
     summary:
       "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
   },
@@ -1936,7 +1947,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The question written, its session's mark, and its home told once.
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?, held?, rule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, unless githost ended it (its session looked gone, or nobody answered): then it's asked anew. 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open. With `held` false Claude Code doesn't wait (githost#918): only on githost's own machine, for a step that can be allowed here whole; it stands until somebody answers, the same step in the same folder is the same question while it's open, and `allowed` says its yes waits already.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/use",
+    accepts: [principal, service(FRONTS, "questions")],
+    // Whether whoever gave the yes is still in its organization, and whether what they gave it on still stands.
+    subrequests: 2,
+    rows: { read: 110, written: 40 },
+    summary:
+      "{step, tool, input, folder?}: the agent itself, at work on githost's own machine, as Claude Code would ask about this step. {yes: {id}} where a person's yes to the very same step in the same folder waits, given in the last day by somebody who could still give it, on a sign-in or token that still stands: that step has it, once, and gets the same again. {yes: null} otherwise. How it went goes to POST /questions/:id/over (`allowed` or `not_run`).",
   },
   {
     aspect: "question",
@@ -1946,7 +1968,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 130, written: 60 },
     summary:
-      "{digest, answer: yes|no, words?}: who may: as GET /questions. 409 once it's over or answered, where the digest isn't the one asked, and for a yes to one that holds a part back. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+      "{digest, answer: yes|no|reply, words?, replies?}: who may: as GET /questions. `words` go with a no; `replies` with a reply to a question of the agent's own, one for each question it asks: `{picked, words}`, the choices by place, the person's own words, or both. To one nothing holds, yes or no, and `back` to take back a yes nobody has used; the agent hears each as a message from whoever pressed it (question/said). 409 once it's over or answered, where the digest isn't the one asked, and for an answer it doesn't take (`can`), as a yes to one that holds a part back. 422 for a reply that doesn't fit what's asked. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
   },
   {
     aspect: "question",
@@ -1966,7 +1988,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 90, written: 40 },
     summary:
-      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
+      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. A reply that was taken, and that Claude Code went on with (`allowed`), is kept at the agent's home as a message from whoever gave it (question/keep). 204.",
   },
   {
     aspect: "timer",
@@ -3616,6 +3638,15 @@ const PUBLIC_ROUTES: readonly AuthPublic[] = [
  * asks the caller's Account whether it is one (1 subrequest), unless auth is the caller.
  */
 const SERVICE_ROUTES: readonly Route[] = [
+  {
+    aspect: "github",
+    method: "POST",
+    path: "/service/github/page",
+    accepts: [service(["repo"], "github-page")],
+    subrequests: 4,
+    summary:
+      "{url}: a page of a public repository on GitHub, asked for as githost's own app, for a copy that was given no token. The account the claim is for and then the app are charged for it (2), then GitHub (1) and, where it says to stop, the app closed (1). 200 with GitHub's own status in `x-github-status`, and the body where that's 200; its 429 where githost has stopped asking. 404 no-app where nobody signs in here with an app at github.com, 422 for an address no copy reads, 502 github-down.",
+  },
   {
     aspect: "join",
     method: "POST",
