@@ -13,6 +13,7 @@ interface NeedsTellMessage {
 const needsPolicies: Queue.Policies<NeedsTellMessage> = {
   "needs/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Nothing else says that what this person was last told has changed: lost, their Home would go on saying none of their agents is stuck, or that one is. It makes no call: what it tells goes through the outbox (views/deliver).",
     cost: 0,
     // Three lists of MAX_COUNTED, each row through its index, and the agent whose move each would be.

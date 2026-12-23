@@ -412,6 +412,7 @@ async function tellStep(
 const depsAwayPolicies: Queue.Policies<DepsAwayMessage> = {
   "issues/dep-tell": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "The other end of a dependency told that ours dropped, or that our issue closed or reopened, idempotently. Lost, its issue would go on reading Blocked, or not, wrongly, until the link changes again.",
     cost: 1,
     // One call out; nothing here is read or written.
@@ -419,6 +420,7 @@ const depsAwayPolicies: Queue.Policies<DepsAwayMessage> = {
   },
   "issues/dep-state": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "An issue closed or reopened, fanned out to its ends elsewhere, one issues/dep-tell each (at most MAX_DEPENDENCIES each way). Lost, those issues' Blocked wouldn't follow it, nor is:blocked those here.",
     cost: 0,
     // One message enqueued for each end elsewhere, both ways: measured 152 and 100 for 50.
@@ -428,6 +430,7 @@ const depsAwayPolicies: Queue.Policies<DepsAwayMessage> = {
   },
   "issues/deps-private": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "A repository turned private dropping its dependencies with other owners' issues, a page a step (access-set: they'd broadcast its issues' state). Its close and reopen send nothing to them meanwhile.",
     cost: 0,
     // PRIVATE_PAGE ends dropped, each counted, recorded and told: measured 764 and 363.

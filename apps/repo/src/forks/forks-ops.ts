@@ -1203,10 +1203,15 @@ async function tellForksStep(
   const { sql } = context;
   const { repoId, ownerId, name } = context.entity;
   const { stands, seq, until, only, attempt = 0 } = message;
-  const again = (m: ForksTellForksMessage, delayMs: number): void => {
+  const again = (
+    m: ForksTellForksMessage,
+    delayMs: number,
+    failing?: true,
+  ): void => {
     QueueSql.enqueue(sql, m, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + delayMs,
+      failing,
     });
   };
   const beside = pendingBeside(sql, message);
@@ -1257,7 +1262,7 @@ async function tellForksStep(
       answers.every((a) => a === "again") &&
       attempt < TELL_STEP_TRIES
     ) {
-      again({ ...message, attempt: attempt + 1 }, wait);
+      again({ ...message, attempt: attempt + 1 }, wait, true);
       return;
     }
     forks.forEach((f, i) => {
@@ -1270,6 +1275,7 @@ async function tellForksStep(
             attempt: only === undefined ? 0 : attempt + 1,
           },
           only === undefined ? TELL_AGAIN_MS : wait,
+          true,
         );
       else
         ForksSql.setForkGoes(sql, f.repoId, answer !== "gone" && answer.goes);

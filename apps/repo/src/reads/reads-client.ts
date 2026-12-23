@@ -101,6 +101,7 @@ async function readEvents(
           wait: q.wait === 0 ? null : q.wait,
           repoId: q.repoId,
           actorId: q.actorId,
+          kinds: q.kinds?.join(",") ?? null,
         }),
     )
   ).json<Reads.EventsAnswer>();

@@ -13,6 +13,17 @@
     display: none;
   }
 }
+/* A line said above it takes its room from it, so nothing at the bottom is pushed off the screen. */
+.page-bare:has(> .live-off) {
+  display: flex;
+  flex-direction: column;
+}
+.page-bare > .live-off {
+  margin: var(--space-inline);
+}
+.page-bare:has(> .live-off) .mc {
+  flex: 1;
+}
 .page-bare .mc {
   height: 100%;
   min-height: 0;
@@ -266,7 +277,7 @@
   margin: 0 var(--space-pair);
   font-size: var(--text-sm);
 }
-.ws-changes .ws-commit .ws-good {
+.ws-changes .ws-good {
   color: var(--fg-success);
 }
 .ws-changes .ws-commit .ws-bad {
@@ -599,6 +610,16 @@
   padding: var(--gap-columns);
   font-size: var(--text-sm);
   color: var(--fg-muted);
+}
+/* What a part says when its script didn't come (islands/late.tsx). */
+.late-missing {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-inline);
+}
+.late-missing > p {
+  margin: 0;
+  max-width: var(--measure);
 }
 .ws-viewed-in {
   flex: 1;

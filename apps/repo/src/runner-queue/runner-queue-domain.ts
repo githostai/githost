@@ -22,6 +22,7 @@
 // - Every write runs in one transactionSync.
 //
 // Unasked calls: none. Its sockets hibernate, and what a close leads to is queued.
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { deletedWhyOf } from "@githost/lib/codespace-deleted";
 import { DurableObject } from "cloudflare:workers";
 import type {
@@ -285,11 +286,22 @@ class RunnerQueueDomain extends DurableObject<Env> {
         retrying: alarmInfo?.isRetry,
         entity: "runner-queue:" + RunnerQueue.objectName(context.entity),
         ...QueueOps.drainBudget<Ctx.Context, RunnerQueueMessage>(
-          ALARM_BUDGETS.RunnerQueueDomain,
+          ALARM_BUDGETS.RunnerQueueDomain - TELL_STUCK_COST,
           POLICIES,
           receive,
         ),
         policies: POLICIES,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "computers",
+              number: context.entity.ownerId,
+            },
+            stuck,
+            Date.now(),
+          ),
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });

@@ -373,6 +373,7 @@ async function mergedPage<T, R>(
     readonly reviewKind: Reviews.Query["kind"];
     readonly repoId: number | null;
     readonly actorId: number | null;
+    readonly kinds?: readonly string[] | undefined;
     /** Reviews only: a search's qualifiers. */
     readonly narrow: Reviews.Narrow | null;
     /** Search only: its qualifiers. */
@@ -439,6 +440,7 @@ async function mergedPage<T, R>(
       reviewKind: q.reviewKind,
       repoId: q.repoId,
       actorId: q.actorId,
+      ...(q.kinds === undefined ? {} : { kinds: q.kinds }),
       narrow:
         q.narrow !== null
           ? ReviewsNarrow.narrowText(q.narrow)
@@ -538,6 +540,7 @@ async function repoPage<T, R>(
     readonly reviewKind: Reviews.Query["kind"];
     readonly repoId: number;
     readonly actorId: number | null;
+    readonly kinds?: readonly string[] | undefined;
     readonly narrow: Reviews.Narrow | null;
   },
   kind: Kind<T, R>,
@@ -573,6 +576,7 @@ async function repoPage<T, R>(
       reviewKind: q.reviewKind,
       repoId: q.repoId,
       actorId: q.actorId,
+      kinds: q.kinds,
       narrow: q.narrow,
     },
   );
@@ -637,6 +641,7 @@ async function repoEventsPage(
     readonly limit: number;
     readonly repoId: number;
     readonly actorId: number | null;
+    readonly kinds?: readonly string[] | undefined;
   },
 ): Promise<Reads.EventsAnswer> {
   const page = await repoPage(
@@ -904,6 +909,7 @@ async function eventsAnswer(
       reviewKind: null,
       repoId: null,
       actorId: q.actorId,
+      kinds: q.kinds,
       narrow: null,
     },
     EVENTS_KIND,
@@ -1354,6 +1360,7 @@ async function childPages(
                 reviewKind: body.reviewKind,
                 repoId: body.repoId,
                 actorId: body.actorId,
+                kinds: body.kinds,
                 narrow:
                   body.narrow === null ||
                   body.kind === "repos" ||
@@ -1489,6 +1496,9 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
   const actorId = optionalBodyId(v, "actorId");
   if (kind !== "events" && actorId !== null)
     return contract("actorId filters events only");
+  const kinds = bodyKindsOf(Reflect.get(v, "kinds"));
+  if (kinds !== undefined && (kind !== "events" || mode !== "page"))
+    return contract("kinds narrows a page of events only");
   if (kind !== "events" && kind !== "reviews" && repoId !== null)
     return contract("repoId filters events and reviews only");
   // Absent from a caller that never narrows.
@@ -1518,9 +1528,26 @@ function sourcesBodyOf(v: unknown): Reads.SourcesBody {
     reviewKind,
     repoId,
     actorId,
+    ...(kinds === undefined ? {} : { kinds }),
     narrow,
     sources: refs,
   };
+}
+
+/** A sources body's event kinds, or undefined when absent. */
+function bodyKindsOf(v: unknown): readonly string[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  return Array.isArray(v) && v.every((k) => typeof k === "string")
+    ? (Feed.kindsOf(v.join(",")) ?? contract(Feed.KINDS_SAID))
+    : contract(Feed.KINDS_SAID);
+}
+
+/** `?kinds=`, or undefined when absent. */
+function optionalKinds(url: URL): readonly string[] | undefined {
+  const raw = url.searchParams.get("kinds");
+  return raw === null || raw === ""
+    ? undefined
+    : (Feed.kindsOf(raw) ?? contract(Feed.KINDS_SAID));
 }
 
 /** A sources body's repository order, or undefined when absent. */
@@ -2121,6 +2148,8 @@ async function routeReadsService(
         wait: after === null ? 0 : waitOf(url),
         repoId: inRepo,
         actorId,
+        // The tail's reader sorts out what it shows: its few events are new, and it goes on from each.
+        kinds: after === null ? optionalKinds(url) : undefined,
       });
       return json(
         await Position.given(env.DATA_KEYS, reader?.id ?? null, answer),

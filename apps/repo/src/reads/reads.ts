@@ -109,6 +109,8 @@ interface EventsQuery {
   /** One repository's events, one actor's, or both; null: all. Keep them across a cursor's pages. */
   readonly repoId: number | null;
   readonly actorId: number | null;
+  /** A page's only: the kinds wanted, so it's filled with them and not cut down to them; absent, every kind. */
+  readonly kinds?: readonly string[] | undefined;
 }
 
 /**
@@ -373,6 +375,8 @@ interface SourcesBody {
   /** Events and reviews (null otherwise, and then all): one repository's. Events only: one actor's. */
   readonly repoId: number | null;
   readonly actorId: number | null;
+  /** A page of events only: the kinds wanted; absent, every kind. */
+  readonly kinds?: readonly string[] | undefined;
   /**
    * Repositories, reviews, search and wikis (null otherwise): what narrows them, as query parameters
    * (reviews-narrow.ts, directory-narrow.ts for repositories and search, or wiki-text-query.ts for wikis).

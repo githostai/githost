@@ -46,6 +46,31 @@ const KEPT_TRIES_MS: readonly number[] = [5 * 60_000, 25 * 60_000];
  */
 const STUCK_HOLD_MS = 6 * 60 * 60_000;
 
+/**
+ * How long a step may have been failing before whoever runs the instance is told: half an hour, which a
+ * deploy or an object that's briefly out of reach is over in.
+ */
+const STUCK_AFTER_MS = 30 * 60_000;
+
+/** While the same steps are stuck, the directory is told again this often. */
+const STUCK_TELL_MS = 30 * 60_000;
+
+/**
+ * What's told counts until this long after the object would next tell it: an object that's gone, or a
+ * telling that was lost, leaves nothing said for good.
+ */
+const STUCK_COUNTS_MS = 60 * 60_000;
+
+/** One kind of step that's stuck in an object, as the directory keeps it. */
+interface QueueStuck {
+  readonly type: string;
+  readonly means: Queue.IfStuck;
+  /** When it first failed. */
+  readonly since: number;
+  /** Until when this counts, unless the object says so again. */
+  readonly until: number;
+}
+
 /** Put a message of a type this code doesn't know off, off its lane's hold, and say so loudly. */
 function keepUnknown(
   context: Queue.Context,
@@ -99,6 +124,13 @@ interface QueueDrainParams<C extends Queue.Context, M extends Queue.Message> {
    * that isn't retried writes nothing to claim.
    */
   readonly retrying?: boolean | undefined;
+  /**
+   * Tells the directory everything this object has stuck, in place of what it said before: none, once
+   * nothing is. One call, and none while nothing is stuck. Undefined: only the log says it.
+   */
+  readonly tellStuck?:
+    | ((stuck: readonly QueueStuck[]) => Promise<void>)
+    | undefined;
 }
 
 /**
@@ -152,7 +184,7 @@ interface QueueHold {
  * A message that has failed its `failure.attempts`th attempt: held, with its lane, with backoff, until
  * its type's last. Then a may-be-dropped message is dropped and logged loudly; a must-not-be-lost one
  * is kept, never dropped: off its lane's hold, tried again after each of KEPT_TRIES_MS, and then every
- * STUCK_HOLD_MS and logged STUCK at each failure, until a deploy that fixes its receiver runs it. Whether it was dropped (a message
+ * STUCK_HOLD_MS, until a deploy that fixes its receiver runs it, and said to be stuck meanwhile (sayStuck). Whether it was dropped (a message
  * asked for again since it first failed runs once more for those asks instead: queue-sql.ts drop).
  */
 function failQueueMessage(
@@ -166,23 +198,14 @@ function failQueueMessage(
     failure.attempts >= retry.attempts &&
     failure.kind === "must-not-be-lost"
   ) {
-    const soon = KEPT_TRIES_MS[failure.attempts - retry.attempts];
-    QueueSql.postpone(
-      sql,
-      claimed,
-      now + (soon ?? STUCK_HOLD_MS),
-      failure.attempts,
-    );
-    if (soon !== undefined) {
-      console.warn(
-        `kept ${describeQueueFailure(failure)} (must not be lost: tried again in ${String(soon / 60_000)} minutes)`,
-      );
-      return false;
-    }
+    const wait =
+      KEPT_TRIES_MS[failure.attempts - retry.attempts] ?? STUCK_HOLD_MS;
+    QueueSql.postpone(sql, claimed, now + wait, {
+      attempts: failure.attempts,
+      at: now,
+    });
     console.error(
-      "STUCK " +
-        describeQueueFailure(failure) +
-        ` (must not be lost: kept, and tried again in ${String(STUCK_HOLD_MS / 3_600_000)} hours)`,
+      `kept ${describeQueueFailure(failure)} (must not be lost: tried again in ${String(wait / 60_000)} minutes)`,
       failure.error,
     );
     return false;
@@ -200,9 +223,82 @@ function failQueueMessage(
   QueueSql.hold(sql, claimed, {
     until: now + hold.retryAfter(failure.attempts, retry),
     attempts: failure.attempts,
+    failed: failure.kind === "must-not-be-lost" ? now : undefined,
   });
   console.warn("held " + describeQueueFailure(failure));
   return false;
+}
+
+/**
+ * A drain, and then what it leaves stuck told to the directory (tellStuck), so whoever runs the
+ * instance hears of it from githost.
+ */
+async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
+  context: C,
+  params: QueueDrainParams<C, M>,
+): Promise<QueueDrained> {
+  const ran: QueueRan = { stuck: false };
+  const drained = await runQueue(context, params, ran);
+  if (ran.stuck) await sayStuck(context, params);
+  return drained;
+}
+
+/** What a drain ran, for what it says after. */
+interface QueueRan {
+  /** Whether a message it ran had been stuck: the directory may still say so. */
+  stuck: boolean;
+}
+
+/**
+ * After a drain that ran a message that had been stuck, tell the directory what this object has stuck
+ * now: when that changed, before what was told stops counting, and at least every STUCK_TELL_MS that one
+ * is tried. None of it left is told too. So while nothing is stuck this reads and calls nothing. Never
+ * throws: a telling that failed is made by the next try, or stops counting.
+ */
+async function sayStuck<C extends Queue.Context, M extends Queue.Message>(
+  context: C,
+  params: QueueDrainParams<C, M>,
+): Promise<void> {
+  const memory = QueueSql.memory(context.sql);
+  const now = (params.now ?? Date.now)();
+  const stuck: QueueStuck[] = [];
+  let last = 0;
+  for (const { type, since, next } of QueueSql.failing(
+    context.sql,
+    now - STUCK_AFTER_MS,
+  )) {
+    const means = Object.hasOwn(params.policies, type)
+      ? params.policies[type as M["type"]].ifStuck
+      : undefined;
+    if (means === undefined) continue;
+    last = Math.max(last, next);
+    const until = Math.max(next, now + STUCK_TELL_MS) + STUCK_COUNTS_MS;
+    stuck.push({ type, means, since, until });
+  }
+  const what = stuck
+    .map((s) => s.type)
+    .sort()
+    .join(" ");
+  const { told } = memory;
+  if (
+    told?.what === what &&
+    (what === "" || (now - told.at < STUCK_TELL_MS && last <= told.until))
+  )
+    return;
+  for (const s of stuck)
+    console.error(
+      `STUCK ${params.entity}: ${s.type} has failed for ${String(Math.round((now - s.since) / 60_000))} minutes (must not be lost: kept, and tried again)`,
+    );
+  try {
+    await params.tellStuck?.(stuck);
+    memory.told = {
+      what,
+      at: now,
+      until: Math.min(...stuck.map((s) => s.until)),
+    };
+  } catch (error) {
+    console.error(`${params.entity}: what's stuck wasn't told`, error);
+  }
 }
 
 /**
@@ -213,9 +309,10 @@ function failQueueMessage(
  * the other lanes. A subrequest budget overrun is a design error, not the message's failure: the
  * message goes back unrun and the overrun propagates.
  */
-async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
+async function runQueue<C extends Queue.Context, M extends Queue.Message>(
   context: C,
   params: QueueDrainParams<C, M>,
+  ran: QueueRan,
 ): Promise<QueueDrained> {
   const now = params.now ?? Date.now;
   const memory = QueueSql.memory(context.sql);
@@ -239,6 +336,8 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
         QueueSql.leaveGroups(context.sql);
         return { done, dropped, more: false };
       }
+      if (message.failing !== null && message.failing <= now() - STUCK_AFTER_MS)
+        ran.stuck = true;
       // A stored type this code doesn't know (rolled back, or written by a newer version) has no
       // policy: it's kept for code that does, never dropped, and holds nothing else up.
       const policy = policyOf(message.type);
@@ -252,6 +351,7 @@ async function drainQueue<C extends Queue.Context, M extends Queue.Message>(
         QueueSql.hold(context.sql, message, {
           until: now() + OVER_BUDGET_HOLD_MS,
           attempts: message.attempts,
+          failed: policy.kind === "must-not-be-lost" ? now() : undefined,
         });
         console.error(
           `NEVER RUNS ${params.entity} ${message.type} #${String(message.messageId)}: its type costs ${String(cost)} subrequests, more than an invocation's whole budget of ${String(params.budget)}. Held until code whose cost fits is deployed.`,
@@ -526,6 +626,7 @@ export type {
   QueueDrainParams as DrainParams,
   QueueDrained as Drained,
   QueueFailure as Failure,
+  QueueStuck as Stuck,
 };
 /**
  * Forget what this object's queue holds in memory: after its storage is deleted whole, alarm and
@@ -540,6 +641,9 @@ export {
   UNKNOWN_HOLD_MS,
   KEPT_TRIES_MS,
   STUCK_HOLD_MS,
+  STUCK_AFTER_MS,
+  STUCK_TELL_MS,
+  STUCK_COUNTS_MS,
   forgetQueue as forget,
   armFor,
   drainQueue as drain,

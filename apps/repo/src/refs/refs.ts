@@ -264,6 +264,8 @@ interface KeptRestore {
   readonly ref?: string | undefined;
   /** The kept tip's name as it was listed (keptName); a restore naming another is 404, as main's. */
   readonly name?: string | undefined;
+  /** Only where the ref is still gone: 409 when somebody has made it again, and theirs stays. */
+  readonly absent?: boolean | undefined;
 }
 
 /** POST /refs/kept/expire's answer (202): the cutoff it took, and how many kept tips there are now. */

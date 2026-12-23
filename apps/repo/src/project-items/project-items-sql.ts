@@ -411,29 +411,31 @@ function markSubOffered(
     .map((r) => r.project_id);
 }
 
-/** An offer runs: no longer waiting. False when the Project stopped listening, or has it already. */
+/**
+ * An offer runs: no longer waiting, so a change made during its call is offered again. Whether to make
+ * the call: the Project adds from here, or holds the issue's parent, and hasn't the issue. It isn't
+ * asked whether the offer was waiting, since a try after one whose call failed finds it taken.
+ */
 function takeOffer(
   sql: SqlStorage,
   number: number,
   projectId: number,
 ): boolean {
-  const waited =
-    sql
-      .exec(
-        "DELETE FROM auto_add_waiting WHERE number = ? AND project_id = ? RETURNING number",
-        number,
-        projectId,
-      )
-      .toArray().length > 0;
+  sql.exec(
+    "DELETE FROM auto_add_waiting WHERE number = ? AND project_id = ?",
+    number,
+    projectId,
+  );
   return (
-    waited &&
     sql
       .exec(
-        "SELECT 1 FROM project_items WHERE number = ? AND project_id = ?",
+        "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM project_items WHERE number = ?1 AND project_id = ?2) " +
+          "AND (EXISTS (SELECT 1 FROM auto_add_projects WHERE project_id = ?2) " +
+          "OR EXISTS (SELECT 1 FROM issues i JOIN project_items m ON m.number = i.parent AND m.project_id = ?2 WHERE i.number = ?1))",
         number,
         projectId,
       )
-      .toArray().length === 0
+      .toArray().length > 0
   );
 }
 

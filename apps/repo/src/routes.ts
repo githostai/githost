@@ -6,6 +6,7 @@
 
 import type { Consumer, ObjectRows, Route } from "@githost/lib/route-table";
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import { CI_ROUTES, CI_SERVICE_ROUTES } from "./ci/ci-routes.ts";
 import { CODE_OBJECT_ROUTES, CODE_SERVICE_ROUTES } from "./code/code-table.ts";
 import {
@@ -152,6 +153,7 @@ const SERVICE_ROUTES: readonly Route[] = [
 // any call is also charged that Reads' one found() retry (FOUND_RETRIES, drainBudget's perMessage).
 // Each budget is what its messages cost times (1 + FOUND_RETRIES), so an alarm runs as many messages
 // as it did before the retry was charged, a message of cost 1 being the commonest.
+// Each queue's alarm keeps one more, to tell the directory what's stuck once its drain is over.
 const ALARM_BUDGETS = {
   /**
    * Its costliest message is the merge queue's landing, merge-queue/land (35): MergePath's prepare
@@ -159,18 +161,18 @@ const ALARM_BUDGETS = {
    * LAND_SUBREQUESTS), none of it growing with the queue. Then merge/auto; the rest wait for the
    * next alarm.
    */
-  RepoDomain: 35 * (1 + FOUND_RETRIES),
+  RepoDomain: 35 * (1 + FOUND_RETRIES) + TELL_STUCK_COST,
   /**
    * reach/forget's page (4) or its views' deliveries (1 each), and a collaborator's change told (1).
    */
-  TenantDomain: 5 * (1 + FOUND_RETRIES),
+  TenantDomain: 5 * (1 + FOUND_RETRIES) + TELL_STUCK_COST,
   /**
    * One ask for its container (5, boot-actor.ts; it never holds two), and three of its other
    * messages (1 each or none), so what an ask leads to is sent by the same alarm.
    */
-  RunnerQueueDomain: 8,
+  RunnerQueueDomain: 8 + TELL_STUCK_COST,
   /** Settle 1, judge 1, and the push drain's 8 (src/inbox/inbox-domain.ts). */
-  InboxDomain: 10 * (1 + FOUND_RETRIES),
+  InboxDomain: 10 * (1 + FOUND_RETRIES) + TELL_STUCK_COST,
   /**
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, the people
    * auto-archive's filter names 1, the directory told what it may not have (projects-ops.ts relist) 1,

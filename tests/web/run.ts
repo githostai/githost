@@ -6259,7 +6259,7 @@ jobs:
       );
       const after = await b.get(branches);
       expect(
-        after.html.includes("No branches deleted in the last 90 days"),
+        after.html.includes("No deleted branches to restore"),
         "nothing left deleted",
       );
 
@@ -17228,6 +17228,11 @@ jobs:
         `${home}/settings/access: ${ha.status}`,
       );
       inBudget(`${home}/settings/access`, ha);
+      expect(
+        ha.html.includes("Owns it, and can do everything here") &&
+          !ha.html.includes('aria-label="Remove ada"'),
+        `${home}/settings/access: its owner can't be given less`,
+      );
       const hf = await b.post(`${home}/settings/fields/new`, {
         name: "Sprint",
         type: "ITERATION",

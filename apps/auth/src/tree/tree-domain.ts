@@ -61,6 +61,16 @@ async function postRechain(
   return Response.json(answer);
 }
 
+/** POST /tree/below: one below this agent stopped, as somebody took this one over. */
+async function postBelow(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = TreeOps.parseBelow(await AccountOps.readJson(request));
+  TreeOps.addBelow(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** PUT /creator: adopt the agent (TreeOps.adopt). */
 async function putCreator(
   access: Account.ContextAccess,
@@ -142,6 +152,7 @@ export {
   deleteChild,
   deleteMaking,
   postChild,
+  postBelow,
   postMaking,
   postReassign,
   postRechain,

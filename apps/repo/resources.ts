@@ -21,6 +21,9 @@ const RETRIES: Readonly<Record<string, number>> = {
   "githost-hook-deliveries": 6,
   // Its own backoff retries 9 times (pushhooks-queue.ts BACKOFF), then says so on the run; one more for a throw.
   "githost-mod-runs": 10,
+  // It has nowhere further to send, so what it can't put back is lost past these: about three days
+  // (dead-queue.ts backDelay), inside the four after which Cloudflare deletes a message.
+  "githost-dead": 80,
 };
 
 /** What repo sends: its own queues, and what it tells Account (consumed in auth). */
