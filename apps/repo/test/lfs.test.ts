@@ -153,12 +153,13 @@ const person = (id: number): Principal => ({
 /** The git Worker's way to RepoService for `who` (null: signed out). `r2`: with keys to sign for R2. */
 async function as(
   who: number | null,
-  purpose: "fetch" | "push",
+  purpose: "fetch" | "push" | "code",
   r2 = false,
 ): Promise<GitAccess> {
   const claim = await testSeal({
-    iss: "git",
-    key: TEST_KEYS.gitPrivate,
+    ...(purpose === "code"
+      ? { iss: "web", key: TEST_KEYS.webPrivate }
+      : { iss: "git", key: TEST_KEYS.gitPrivate }),
     sub:
       who === null
         ? { kind: "service", purpose, anonymous: true }
@@ -350,6 +351,18 @@ async function text(w: World, file: Lfs.Asked): Promise<string> {
 }
 
 describe("files kept in Git LFS", () => {
+  it("copies a template's large files a few at a time by size, and one of any size", () => {
+    const named = (...sizes: number[]) =>
+      sizes.map((bytes, i) => ({ oid: String(i), bytes }));
+    const sizes = (...of: number[]) =>
+      LfsCopy.stepOf(named(...of)).map((f) => f.bytes);
+    const large = LfsCopy.COPIED_BYTES;
+    expect(sizes()).toEqual([]);
+    expect(sizes(1, 2, 3, 4)).toEqual([1, 2, 3, 4]);
+    expect(sizes(5 * large, 1)).toEqual([5 * large]);
+    expect(sizes(1, large - 1, 1)).toEqual([1, large - 1]);
+  });
+
   it("takes a file, and gives it back to whoever may read the repository", async () => {
     const w = await repo();
     const file = await push(w, "a large picture");
@@ -364,6 +377,38 @@ describe("files kept in Git LFS", () => {
       expect(got.length).toBe(String(file.bytes));
       expect(await new Response(got.body).text()).toBe("a large picture");
     }
+  });
+
+  it("gives a surface what git would for the same person, and takes nothing from one", async () => {
+    const open = await repo();
+    const closed = await repo("private");
+    const file = await push(open, "shown on its page");
+    const secret = await push(closed, "shown to its readers");
+    const asked = { operation: "download", files: [secret] } as const;
+    for (const [who, answer] of [
+      [READER, ["here"]],
+      [STRANGER, "not-found"],
+      [null, "auth"],
+    ] as const) {
+      const web = await as(who, "code");
+      expect(said(await LfsClient.batch(web, closed.name, asked))).toEqual(
+        answer,
+      );
+      const got = await LfsClient.read(web, open.name, file);
+      if ("refused" in got) throw new Error(got.message);
+      expect(await new Response(got.body).text()).toBe("shown on its page");
+      const hidden = await LfsClient.read(web, closed.name, secret);
+      expect("refused" in hidden ? hidden.refused : "here").toBe(
+        who === READER ? "here" : answer,
+      );
+    }
+    const web = await as(WRITER, "code");
+    await expect(
+      LfsClient.batch(web, open.name, { operation: "upload", files: [file] }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(LfsClient.verify(web, open.name, file)).rejects.toMatchObject({
+      status: 403,
+    });
   });
 
   it("refuses whoever git would, in git's words", async () => {

@@ -401,7 +401,7 @@ function setPurged(sql: SqlStorage, key: string, done: boolean): void {
   );
 }
 
-export type { From, Named };
+export type { From, Named, Sought };
 export {
   lfsMigrations as migrations,
   countMissing,

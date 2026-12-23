@@ -17,8 +17,23 @@ import * as LfsSql from "./lfs-sql.ts";
 import type * as Lfs from "./lfs.ts";
 import { MAX_BYTES } from "./lfs.ts";
 
-/** Files one step copies, together: each is read and written once in R2. */
+/** The most files one step copies, together: each is read and written once in R2. */
 const COPIED = 4;
+/**
+ * The bytes one step stops at, once it has a file: they stream through this object, and the
+ * repository's other queued work waits until the step ends.
+ */
+const COPIED_BYTES = 1_000_000_000;
+
+/** As many of `sought` as one step copies: at least one, whatever its size. */
+function stepOf(sought: readonly LfsSql.Sought[]): readonly LfsSql.Sought[] {
+  let bytes = 0;
+  const past = sought.findIndex((file, i) => {
+    bytes += file.bytes;
+    return i > 0 && bytes > COPIED_BYTES;
+  });
+  return past === -1 ? sought : sought.slice(0, past);
+}
 
 interface LfsCopyMessage {
   readonly type: "lfs/copy";
@@ -67,13 +82,15 @@ async function lentBy(
   }
 }
 
-/** lfs/copy: the next COPIED files. The template 1, the payer's reserve 1, each file's get and put 2. */
+/** lfs/copy: the next files (stepOf). The template 1, the payer's reserve 1, each file's get and put 2. */
 async function copyStep(
   context: Repo.Context,
   message: LfsCopyMessage,
 ): Promise<void> {
   const { sql, entity, env } = context;
-  const sought = LfsSql.selectSought(sql, message.from, message.after, COPIED);
+  const sought = stepOf(
+    LfsSql.selectSought(sql, message.from, message.after, COPIED),
+  );
   const last = sought.at(-1);
   if (last === undefined) return;
   countItems(sought.length);
@@ -116,4 +133,4 @@ async function copyStep(
 }
 
 export type { LfsCopyMessage as Message };
-export { COPIED, copyStep, start };
+export { COPIED, COPIED_BYTES, copyStep, start, stepOf };
