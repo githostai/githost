@@ -550,7 +550,7 @@ and the next change re-checks it. **Deliberate difference from GitHub:** GitHub 
 auto-merge on a pull request that could merge now ("clean status"); here the request is accepted
 and the pull request merges at once through the same path, so an agent can always say "merge
 this when it may" without first checking whether it already may. DELETE (the enabler, the pull
-request's author, or whoever may merge) → 204. Auto-merge also turns off when the pull request
+request's author, or whoever may merge) → 204, and takes it out of the merge queue it entered. Auto-merge also turns off when the pull request
 is closed, when the enabler loses the right to merge, when the enabler is an agent that's
 [suspended](../using/agents.md#revoke-restore-retire), revoked or retired, and when someone without write access
 pushes a new head, as on GitHub; here also when whoever pushed is held to branches that leave the
@@ -590,8 +590,9 @@ Either way, the pull request must satisfy the rest of the rule first, including 
 checks at its head.
 
 **Leaving.** `DELETE /pulls/:number/queue` takes it out and answers 204, whether or not it was in the
-queue, as do GraphQL's `dequeuePullRequest` and the pull request's page. The enqueuer, the author, or
-anyone who may merge can do this.
+queue. If auto-merge is on and hasn't entered it yet, auto-merge is turned off. GraphQL's
+`dequeuePullRequest` and the pull request's page do the same. The enqueuer, the author, or anyone who
+may merge can do this.
 
 **Reading the queue.**
 

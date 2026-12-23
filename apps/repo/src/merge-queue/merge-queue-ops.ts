@@ -496,6 +496,53 @@ function remove(
   });
 }
 
+/**
+ * Pull `number` is to merge by itself no more, as `acting` asks: auto-merge off, and out of the queue it entered,
+ * which would merge it all the same. A no-op when auto-merge is off.
+ */
+function autoMergeOff(
+  access: Repo.ContextAccess,
+  path: Path.Path,
+  acting: Issues.Acting,
+  number: number,
+  now: number,
+  mayMerge: boolean,
+): void {
+  const { context } = access;
+  context.storage.transactionSync(() => {
+    if (MergeSql.selectAutoMerge(context.sql, number) === null) return;
+    MergeOps.disableAutoMerge(access, acting, number, null, now, mayMerge);
+    remove(
+      access,
+      path,
+      number,
+      { code: "MANUAL", detail: null, by: acting },
+      now,
+    );
+  });
+}
+
+/**
+ * Whether turning pull `number`'s auto-merge off is this person's without being able to merge: it's theirs
+ * (MergeOps.autoMergeIsTheirs), and so is its place in the queue, if it has one.
+ */
+function autoMergeIsTheirs(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+): boolean {
+  const { sql } = access.context;
+  if (MergeSql.selectAutoMerge(sql, number) === null) return true;
+  const me = acting.actor.accountId;
+  const entry = MergeQueueSql.selectEntry(sql, number);
+  return (
+    MergeOps.autoMergeIsTheirs(access, acting, number) &&
+    (entry === undefined ||
+      entry.enqueuer.accountId === me ||
+      IssuesSql.selectRow(sql, number)?.authorId === me)
+  );
+}
+
 /** Every group of `base` from `seq` back (all when null) is dropped and its entry queued again. */
 function invalidateFrom(
   access: Repo.ContextAccess,
@@ -1531,6 +1578,8 @@ export {
   pullEntry,
   readQueue,
   enqueue,
+  autoMergeIsTheirs,
+  autoMergeOff,
   remove,
   schedule,
   nextDeadline,

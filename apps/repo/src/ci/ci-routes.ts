@@ -1018,7 +1018,8 @@ const CI_ROUTES: readonly Route[] = [
     summary:
       "Keep a secret, sealed under DATA_KEYS (secrets:write): {value} in clear, or {encrypted_value, key_id} sealed to the public key as gh sends it. 201 when new, 204 when replaced; 422 for a name GitHub refuses, a value past 48 KB, or past 100 secrets; 503 without DATA_KEYS.",
     // Counted against MAX_SECRETS (100).
-    rows: { read: 10 + 100, written: 4 },
+    // The secret, and its audit entry, which triggers write (tests/system/org-removed.test.ts: 17 and 15).
+    rows: { read: 10 + 100, written: 16 },
   },
   {
     aspect: "ci",
