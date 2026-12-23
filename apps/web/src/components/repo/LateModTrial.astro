@@ -12,7 +12,7 @@
 import CouldntRead from "../CouldntRead.astro";
 import { failure } from "../../lib/collab-forms";
 import { bodies } from "../../lib/repo/collab";
-import { PAST_DAYS, type Tried, type Would } from "../../lib/repo/mods-offered";
+import { PAST_DAYS, refusedOf, type Tried, type Would } from "../../lib/repo/mods-offered";
 import { OFFERED, tryOffered } from "../../lib/repo/offered";
 import Time from "../Time.astro";
 
@@ -44,7 +44,7 @@ const did: readonly Would[] = got !== null && "did" in got ? got.did : [];
 const html = await bodies(services, { repoId, full: name }, did.map((d) => (d.markdown ? d.text : null))).catch((): undefined[] => []);
 const failed = got === null ? null : "refused" in got ? got.refused : got.failed;
 const shown: { title: string | null; items: readonly Would[] } | null =
-  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: mod.starts ? "An example of what it starts" : "An example of what it writes", items: [mod.example] } : null;
+  did.length > 0 ? { title: past !== null && past.times > 1 ? "The latest" : null, items: did } : mod !== undefined ? { title: mod.starts ? "An example of what it starts" : mod.refuses ? "An example of what whoever pushes is told" : "An example of what it writes", items: [mod.example] } : null;
 ---
 {got === null ? <CouldntRead what="what it would do" href={page} /> : (
   <div class="trials">
@@ -54,7 +54,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
         <details><summary>What went wrong</summary><p class="trial-text">{failed}</p></details>
       </div>
     ) : past !== null ? (
-      <p>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.</p>
+      <p>{mod?.refuses === true ? refusedOf(past) : <>It would have done {past.times === 0 ? "nothing" : `this about ${past.times === 1 ? "once" : `${past.times} times`}`}</>} {past.since === null ? `in the past ${PAST_DAYS} days` : <>since <Time at={past.since} format="date" /></>}.</p>
     ) : did.length === 0 && <p>Nothing today: there's nothing here for it to act on, so it would write nothing.</p>}
     {shown !== null && (
       <div class="trial-items">

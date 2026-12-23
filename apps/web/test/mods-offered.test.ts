@@ -9,6 +9,7 @@ import {
   readOffered,
   unpicked,
   wouldHave,
+  refusedOf,
   wouldHavePast,
 } from "../src/lib/repo/mods-offered.ts";
 import { opensWith } from "../src/lib/repo/mods-words.ts";
@@ -205,7 +206,7 @@ void test("a trial of the past says how often it would have acted, and shows the
     [page([12, 11, 10], 9, asks), page([8, 6], null, asks)],
     "mona",
   );
-  assert.deepEqual(got.past, { times: 4, since: null });
+  assert.deepEqual(got.past, { of: 5, times: 4, since: null });
   assert.deepEqual(
     got.did.map((d) => [d.what, d.text, d.about]),
     [
@@ -234,4 +235,20 @@ void test("a trial of the past says how often it would have acted, and shows the
     wouldHavePast([page([3], null, () => ({ start }))], "mona").did[0]?.what,
     "Starts your agent",
   );
+});
+
+void test("a mod that refuses pushes says how many of those tried it would have refused", () => {
+  assert.equal(
+    refusedOf({ of: 15, times: 2 }),
+    "It would have refused 2 of the 15 pushes here",
+  );
+  assert.equal(
+    refusedOf({ of: 15, times: 0 }),
+    "It would have refused none of the 15 pushes here",
+  );
+  assert.equal(
+    refusedOf({ of: 1, times: 0 }),
+    "It would have let in the one push here",
+  );
+  assert.equal(refusedOf({ of: 0, times: 0 }), "Nobody has pushed here");
 });

@@ -23,6 +23,8 @@ export interface Offered {
   readonly scheduled: boolean;
   /** It starts an agent, whom whoever adds it picks. */
   readonly starts: boolean;
+  /** It answers a push before it lands, and may refuse it, so a trial counts pushes. */
+  readonly refuses: boolean;
   /** The whole file, with whoever adds it still to be written in. */
   readonly code: string;
 }
@@ -59,6 +61,7 @@ export function readOffered(id: string, raw: string): Offered {
     order: Number(field("order")),
     scheduled: code.includes('on("schedule"'),
     starts: code.includes(AN_AGENT),
+    refuses: code.includes('on("pre-receive"'),
     code,
   };
 }
@@ -91,9 +94,10 @@ export interface Tried {
   readonly more: boolean;
   /** Why it failed, for whoever would mend it; null: it didn't. */
   readonly failed: string | null;
-  /** In a trial of the past: how many events it would have done something about, and how far back the trial
-      looked, where that wasn't the whole of PAST_DAYS. Null: a trial of now. */
+  /** In a trial of the past: how many events it would have done something about, of how many tried, and how far
+      back the trial looked, where that wasn't the whole of PAST_DAYS. Null: a trial of now. */
   readonly past: {
+    readonly of: number;
     readonly times: number;
     readonly since: number | null;
   } | null;
@@ -207,6 +211,17 @@ export const PAST_ASKS = 5;
 /** Of what it would have done, how many are shown. */
 const PAST_SHOWN = 3;
 
+/** How many pushes a trial of the past would have refused, before how far back it looked is said. */
+export const refusedOf = (past: {
+  readonly of: number;
+  readonly times: number;
+}): string =>
+  past.of === 0
+    ? "Nobody has pushed here"
+    : past.of === 1
+      ? `It would have ${past.times === 0 ? "let in" : "refused"} the one push here`
+      : `It would have refused ${past.times === 0 ? "none" : String(past.times)} of the ${String(past.of)} pushes here`;
+
 /** `pages`, a trial of the past from its newest events on, in words for `viewer`: the latest of what it would have done, each text once. */
 export function wouldHavePast(
   pages: readonly PastTrial[],
@@ -227,6 +242,7 @@ export function wouldHavePast(
       i > 0 && shown[i - 1]?.text === d.text ? { ...d, text: null } : d,
     ),
     past: {
+      of: all.length,
       times: acted.length,
       since: last === undefined || last.next === null ? null : last.through,
     },
