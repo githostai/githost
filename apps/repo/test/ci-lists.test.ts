@@ -406,6 +406,76 @@ describe("ci workflows, runs and jobs", () => {
     expect(deep.body.next).toBeNull();
   });
 
+  it("says a head's checks in a word as the roll-up does, in a few rows however many reported", async () => {
+    const stub = await fresh("ci-head-state");
+    const heads = ["1", "2", "3", "4", "5"].map((c) => c.repeat(40));
+    const [, passed = "", running = "", failed = "", byStatus = ""] = heads;
+    await seed(stub, (sql) => {
+      const check = (
+        headOid: string,
+        name: string,
+        conclusion: "success" | "failure" | null,
+      ) =>
+        CiSql.insertCheck(
+          sql,
+          1,
+          {
+            kind: "check",
+            headOid,
+            headBranch: "main",
+            name,
+            creator: person,
+            status: conclusion === null ? "in_progress" : "completed",
+            conclusion,
+            detailsUrl: null,
+            externalId: null,
+            startedAt: null,
+            completedAt: null,
+            output: null,
+          },
+          AT,
+        );
+      for (let i = 0; i < 60; i++)
+        for (const head of [passed, running, failed])
+          check(head, "check " + String(i), "success");
+      check(running, "last", null);
+      check(failed, "slow", null);
+      check(failed, "last", "failure");
+      CiSql.insertStatus(
+        sql,
+        1,
+        {
+          oid: byStatus,
+          context: "ci",
+          state: "pending",
+          description: null,
+          targetUrl: null,
+          creator: person,
+        },
+        AT,
+      );
+    });
+    const read = await seed(stub, (sql) =>
+      heads.map((oid) => ({
+        state: CiSql.headState(sql, oid),
+        rolled: CiSql.commitStates(sql, [oid])[0]?.state,
+      })),
+    );
+    // The five heads together, the one with 61 checks among them.
+    const rows = await rowsOf(stub, () =>
+      seed(stub, (sql) => heads.map((oid) => CiSql.headState(sql, oid))),
+    );
+    expect(read.map((r) => r.state)).toEqual([
+      null,
+      "success",
+      "pending",
+      "failure",
+      "pending",
+    ]);
+    expect(read.map((r) => r.rolled)).toEqual(read.map((r) => r.state));
+    expect(rows.read).toBeLessThanOrEqual(5 * 6);
+  });
+
   it("reads a run of 256 jobs once, and the page's own jobs, whichever page is asked", async () => {
     const stub = await fresh("ci-runs-jobs-rows");
     await seed(stub, (sql) => {

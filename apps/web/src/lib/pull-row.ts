@@ -2,12 +2,13 @@
 // a repository's pull requests and on /pulls, from whichever shape the page has.
 import type { AgentWaits } from "@githost/lib/causes";
 import type { IconName } from "../components/icons";
+import { approvedBut, type ChecksState } from "./approved-words.ts";
 import { ableTo, isGone, type Takers } from "./cant-act.ts";
-import { authorMove, draftMove, names, type WaitingOn } from "./collab";
+import { authorMove, draftMove, names, type WaitingOn } from "./collab.ts";
+import { ordinal } from "./format.ts";
 
 /** An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud". */
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
-import { ordinal } from "./collab-forms";
 
 export type WaitTone = "author" | "reviewers" | "merger" | "bad";
 
@@ -38,6 +39,8 @@ export interface WaitInput {
   /** Its place in its base's merge queue, when it's in one. */
   queued: number | null;
   failing: readonly { name: string; required: boolean; url?: string | null }[];
+  /** Its head's checks rolled up, required or not. */
+  checks?: ChecksState | null | undefined;
   /** The viewer's name, signed in. */
   me: string | undefined;
   /** The viewer may review in its repository. */
@@ -155,6 +158,16 @@ export function waitOf(p: WaitInput): Wait | null {
       tone: "reviewers",
       icon: "eye",
       mine: true,
+      check: null,
+    };
+  // Approved over a check that failed, or hasn't finished, isn't ready, though no rule here may require it.
+  const but = w.kind === "merger" ? approvedBut(p.checks) : null;
+  if (but !== null)
+    return {
+      text: but,
+      tone: p.checks === "failing" ? "bad" : "author",
+      icon: p.checks === "failing" ? "x-circle" : "clock",
+      mine: false,
       check: null,
     };
   if (w.kind === "merger" && me !== undefined && w.logins.includes(me))

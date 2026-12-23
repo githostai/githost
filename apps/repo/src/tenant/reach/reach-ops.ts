@@ -3489,7 +3489,8 @@ const groupAfter = (a: ReachSql.GroupKey, b: ReachSql.GroupKey): boolean =>
  * and a role is each one's as it acts here (withLimits). People come first, so a repository's owners
  * are on the first page however many agents it has. A group's `total` is counted in the window from
  * the start, on its later pages too, so it's null past ROLE_WINDOW people rather than a read that
- * grows with them. Who may ask, and what they see: peopleReader.
+ * grows with them. With `find`, it's all of that for the logins it's in, and with `everywhere` for agents with a role on
+ * every repository: how somebody finds one agent among hundreds to change (githost#902). Who may ask, and what they see: peopleReader.
  * Calls: at most one, as people().
  */
 async function peopleByRole(
@@ -3498,6 +3499,8 @@ async function peopleByRole(
 ): Promise<PeopleByRoleAnswer> {
   const context = access.context;
   const r = peopleReader(access, q.repoId, "all");
+  const find = q.find?.toLowerCase();
+  const everywhere = q.everywhere === true;
   const after = groupKeyOf(q.after);
   const read = (from: ReachSql.GroupKey | null) =>
     ReachSql.peopleInOrder(
@@ -3506,6 +3509,7 @@ async function peopleByRole(
       r.scope,
       r.members,
       from,
+      { find, everywhere },
       ROLE_WINDOW + 1,
     );
   // From the start, so a group's later pages can count it too; from the cursor where one window
@@ -3530,6 +3534,8 @@ async function peopleByRole(
     };
     if (
       !keys.has(o.accountId) &&
+      !everywhere &&
+      (find === undefined || o.login.includes(find)) &&
       (from === null || groupAfter(k, from)) &&
       (!cut || end === undefined || !groupAfter(k, end))
     )
@@ -3539,7 +3545,12 @@ async function peopleByRole(
     groupAfter(a, b) ? 1 : groupAfter(b, a) ? -1 : 0,
   );
   const { people: rows, shutOut } = peopleHere(context, r, ordered);
-  const acting = await actingAsHere(context, r, rows);
+  const isEverywhere = (p: Person): boolean =>
+    p.sources.some((x) => x.kind === "all");
+  // One given a role here too is here by that one, which decides alone (ReachSql.agentRank).
+  const acting = (await actingAsHere(context, r, rows)).filter(
+    (p) => !everywhere || isEverywhere(p),
+  );
   const keyOf = new Map(ordered.map((k) => [k.accountId, k]));
   const windowEnd = cut && end !== undefined ? groupCursorOf(end) : null;
   const whole = from === null && !cut;
@@ -3552,8 +3563,12 @@ async function peopleByRole(
   const groups = roles.flatMap((role) => {
     const all = acting.filter((p) => p.role === role);
     const rest = all.filter(past);
-    const page = rest.slice(0, shown);
-    const last = page.at(-1);
+    // The very login asked for is on the first page, however many others have it in theirs.
+    const page = rest.filter(
+      (p, i) =>
+        i < shown || (after === null && keyOf.get(p.accountId)?.login === find),
+    );
+    const last = rest.slice(0, shown).at(-1);
     const lastKey = last === undefined ? undefined : keyOf.get(last.accountId);
     const next =
       rest.length > shown && lastKey !== undefined
@@ -3566,6 +3581,7 @@ async function peopleByRole(
   const you = ownSources(access, r);
   return {
     groups,
+    everywhere: whole ? acting.filter(isEverywhere).length : null,
     shutOut,
     trimmed: r.trimmed,
     ...(you === undefined ? {} : { you }),

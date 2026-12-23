@@ -76,6 +76,15 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     call: (a) =>
       InboxClient.markRead(a, person, F.theOwnerMarksOneRepositoryRead.body),
   },
+  aPersonAnswersTheAgentsQuestion: {
+    f: F.aPersonAnswersTheAgentsQuestion,
+    call: (a) =>
+      InboxClient.questionAnswered(
+        a,
+        agent,
+        F.aPersonAnswersTheAgentsQuestion.body,
+      ),
+  },
   aBudgetCoversTheAgent: {
     f: F.aBudgetCoversTheAgent,
     call: (a) => InboxClient.letIn(a, agent),

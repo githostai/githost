@@ -1916,6 +1916,59 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 3, written: 0 },
   },
   {
+    aspect: "question",
+    method: "GET",
+    path: "/questions",
+    accepts: [principal, service(FRONTS, "questions")],
+    // Its chain's organization, whose computer it's on, and the Inbox, whether the plugin that asked is there.
+    subrequests: 3,
+    rows: { read: 80, written: 0 },
+    summary:
+      "What the agent's Claude Code asks a person and nobody has answered (githost#841), whole, with the newest that ended, who answered each and how, and whether the plugin that asked is there to take an answer: for a person who may type where the agent runs, in full, and nobody else. Anyone else in its chain is 403, and the rest 404.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions",
+    accepts: [principal, service(FRONTS, "questions")],
+    // In a window, whether its person still shares what's said there: their membership, and their own object.
+    subrequests: 2,
+    // The question written, its session's mark, and its home told once.
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?, step, tool, input, digest, hidden?, reason?, folder?, helper?, noRule?}: the agent itself, from the session it's live in, as Claude Code asks whether it may go on. {moved: true} from anywhere else. The same step again is the same question, and 409 with another digest. 422 where the digest isn't input's SHA-256. 409 where the conversation may not leave its computer, or with too many open.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/answer",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 3,
+    rows: { read: 130, written: 60 },
+    summary:
+      "{digest, answer: yes|no, words?}: who may: as GET /questions. 409 once it's over or answered, where the digest isn't the one asked, and for a yes to one that holds a part back. The plugin that asked is told, and where it has gone the answer is withdrawn at once (`there` false). Otherwise it's withdrawn if it isn't taken in 30 seconds.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/take",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?}: the session that asked takes the answer, with the digest it was given to; null when there's none, or it's older than 30 seconds. Taken again, it's the same. 404 for any other session.",
+  },
+  {
+    aspect: "question",
+    method: "POST",
+    path: "/questions/:id/over",
+    accepts: [principal, service(FRONTS, "questions")],
+    subrequests: 0,
+    rows: { read: 90, written: 40 },
+    summary:
+      "{live?, how: allowed|refused|allowed_there|refused_there|not_run|only_there}: the session that asked says how it ended. What was asked and said goes; who answered stays. 204.",
+  },
+  {
     aspect: "timer",
     method: "PUT",
     path: "/timers",
@@ -2008,7 +2061,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{wrote: [{by, at, on: {repoId, number} | null}]}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). Written only where one of them was asked. 204.",
+      "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
     rows: { read: 30, written: 12 },
   },
   {

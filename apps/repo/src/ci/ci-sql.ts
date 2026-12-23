@@ -923,6 +923,26 @@ function commitStates(
   });
 }
 
+/**
+ * A commit's checks in a word, as commitStates rolls them up, without counting them: a probe or two a rank, so
+ * the same few rows however many reported. Null: none did.
+ */
+function headState(
+  sql: SqlStorage,
+  oid: Repo.Oid,
+): Exclude<Ci.StatusState, "error"> | null {
+  const any = (rank: number): boolean =>
+    sql
+      .exec(
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM ci_check_latest WHERE head_oid = ?1 AND rank = ?2) " +
+          "OR EXISTS (SELECT 1 FROM ci_status_latest WHERE oid = ?1 AND rank = ?2)",
+        oid,
+        rank,
+      )
+      .toArray().length > 0;
+  return any(0) ? "failure" : any(1) ? "pending" : any(2) ? "success" : null;
+}
+
 type StatusRow = {
   readonly statusId: number;
   readonly oid: string;
@@ -1916,6 +1936,7 @@ export {
   countChecksAt,
   MAX_COUNTED_CHECKS,
   commitStates,
+  headState,
   MAX_COMBINED,
   insertStatus,
   selectStatus,

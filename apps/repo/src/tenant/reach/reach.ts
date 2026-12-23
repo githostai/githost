@@ -879,6 +879,10 @@ interface PeopleByRoleQuery {
   readonly after: string | null;
   /** 1–100: a group's page, when `role` is given. */
   readonly limit: number;
+  /** Only logins with this in them, in any case; absent: everyone. */
+  readonly find?: string | undefined;
+  /** Only agents with a role on every repository of the owner's (a source of kind `all`). */
+  readonly everywhere?: boolean | undefined;
 }
 
 /** One of Members' groups: a role, its people as they act here, and the cursor for more of them. */
@@ -894,6 +898,8 @@ interface PeopleGroup {
 interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
+  /** How many of them are here by a role on every repository of the owner's; null where they weren't all read. */
+  readonly everywhere: number | null;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
