@@ -4673,7 +4673,7 @@ function fakePulls(s: Sent): Answer | undefined {
   const entry: MergeQueue.EntryVal = {
     number: 5,
     title: pull.issue.title,
-    author: pull.issue.author,
+    author: person,
     base: "refs/heads/main",
     position: 1,
     state: "QUEUED",
@@ -4818,7 +4818,10 @@ function fakeIssues(s: Sent): Answer | undefined {
           status: 200,
           body: {
             ...comment,
-            pin: { at: comment.createdAt, by: comment.author.accountId },
+            pin: {
+              at: comment.createdAt,
+              by: COLLAB_FIXTURES.anAgentComments.answer.author.accountId,
+            },
           },
         }
       : { status: 204, body: null };

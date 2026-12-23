@@ -1420,6 +1420,16 @@ describe("RepoService /code", () => {
         refs: { issues: { "1": false }, accounts: {}, full: "acme/md" },
       },
     ]);
+    // Which docs were copied from GitHub goes with them: the names in those are GitHub's.
+    await codeClient.read(access(owner, serviceEngine([])), {
+      repo: { owner: "acme", name: "md" },
+      action: "markdown",
+      params: { docs: ["hi", "@mona"], github: [1] },
+    });
+    expect(calls[1]?.params).toMatchObject({
+      docs: ["hi", "@mona"],
+      github: [1],
+    });
   });
 
   it("answers contents at a ref, at most CONTENTS_DIR_MAX entries, and git/trees by a tree's id or a ref's commit", async () => {

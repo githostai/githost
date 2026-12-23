@@ -9,6 +9,7 @@ import {
   BOUNDS,
   SUGGESTION_MARK,
   bodiesHtml,
+  bodyBy,
   candidates,
   suggestionSegments,
   type BodyPorts,
@@ -208,5 +209,21 @@ void describe("a page of bodies", () => {
     const refused = new Error("grant-pending");
     w.p.markdown = () => Promise.reject(refused);
     await assert.rejects(bodiesHtml(w.p, HERE, ["x"]), refused);
+  });
+});
+
+void describe("a body copied from GitHub", () => {
+  void test("looks no name up here, and tells the render which docs it is", async () => {
+    const { p, calls, counts } = ports({ 3: false });
+    const mona = { outside: { host: "github.com", id: 3, login: "mona" } };
+    await bodiesHtml(p, HERE, [
+      "ours",
+      bodyBy(mona, "@mona see #3\n```suggestion\nx\n```\nand"),
+      bodyBy({}, "#3 too"),
+    ]);
+    assert.equal(counts.d1, 0);
+    // The second body is two docs, cut at its suggestion.
+    assert.deepEqual(calls.markdown[0]?.github, [1, 2]);
+    assert.deepEqual(calls.linkFacts, [[3]]);
   });
 });
