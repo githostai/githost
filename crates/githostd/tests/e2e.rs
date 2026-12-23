@@ -3739,10 +3739,15 @@ fn a_session_begins_in_the_clone_of_its_one_repository() {
     std::fs::remove_dir_all(&work).unwrap();
     let native = resume("b5", "s-wren-3", "s-wren-2", &native);
     assert_eq!(at(&native), json!(folder.canonicalize().unwrap()));
+    // The clone is made again behind it.
+    let until = Instant::now() + Duration::from_secs(60);
+    while !work.join(".git").exists() {
+        assert!(Instant::now() < until, "its clone never came back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     stop("b6", "s-wren-3");
 
-    // The clone is back, made behind it. Its files are a stranger's by now: not in there, whatever it did before.
-    assert!(work.join(".git").exists());
+    // Its files are a stranger's by now: not in there, whatever it did before.
     let again = |id: &str, session: &str, begins: serde_json::Value| {
         fake.push_job(
             json!({ "id": id, "kind": "start", "agent": agent, "session": session,
