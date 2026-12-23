@@ -744,11 +744,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 4,
+    subrequests: 5,
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only: its person owner or an owner of its organization (1), with a new token shown once, or a site administrator (1), with none; as themselves, never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Where its owner restores it, the owner's Account says it has a place for it first (1), and refuses it otherwise. Its version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -805,6 +805,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A move to another creator writes the most: the row and its creator and path index entries, both
     // creators' counts, and the agents/repath message for those below. Measured in the API suite: 12.
     rows: { read: 10, written: 14 },
+  },
+  {
+    aspect: "tree",
+    method: "GET",
+    path: "/tree/room",
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    summary:
+      "At the owner, before a revoked agent comes back (POST /restore): 204 where it has a place for one more that can work; 422 `too_many_agents` at this githost's limit, 403 `agents_limit` at its plan's. Nothing is held for it.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "tree",
