@@ -103,6 +103,11 @@ export interface AgentSession {
   /** Asleep with something against it: why, and what starts it again; null for a plain sleep. */
   asleepWhy: AsleepWhy | null;
   /**
+   * Asleep again after a wake that took none of what waits for it, though nothing refused it: when githost wakes it
+   * next. Null for any other sleep.
+   */
+  wokeUnread: number | null;
+  /**
    * Starting, or asked awake, while as many of its owner's agents run as may at once: it starts when one of them
    * finishes or is stopped (auth's `queued`, cause `no-place`).
    */

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./held-words": "./src/held-words.ts",
+    "./lfs": "./src/lfs.ts",
     "./reason": "./src/reason.ts",
     "./cannot-start": "./src/cannot-start.ts",
     "./plan-config": "./src/plan-config.ts",
