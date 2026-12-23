@@ -2439,6 +2439,41 @@ async function fakeTenant(
         ],
       },
     };
+  // Where the money went: $4 over the days asked, $1 of it by agents past those named.
+  if (s.method === "GET" && s.path.startsWith("/agents/spent?at=")) {
+    const days = s.path.split(",").length - 1;
+    /** All of it on the last day. */
+    const today = (usd: number) => ({
+      microUsd: usd * 1_000_000,
+      days: Array.from({ length: days }, (_, i) =>
+        i === days - 1 ? usd * 1_000_000 : 0,
+      ),
+    });
+    return {
+      status: 200,
+      body: {
+        team: today(4),
+        since: Date.UTC(2026, 11, 10),
+        agents: [
+          {
+            accountId: 2 ** 40 + 77,
+            login: "scout",
+            ...today(2.5),
+            on: [
+              { goal: "mona/site#12", ...today(2) },
+              { goal: '"Tidy the docs"', ...today(0.5) },
+            ],
+          },
+          { accountId: 2 ** 40 + 78, login: null, ...today(0.5), on: [] },
+        ],
+        goals: [
+          { goal: "mona/site#12", ...today(2) },
+          { goal: "", ...today(1) },
+          { goal: "?", ...today(0.25) },
+        ],
+      },
+    };
+  }
   // What stopped the owner's agents (Home, read 1): 40 on one spent budget, a machine of one.
   if (s.method === "GET" && s.path === "/agents/incidents")
     return {
@@ -5674,6 +5709,7 @@ async function fakeAccountReach(s: Sent, reach: FakeReach): Promise<Answer> {
       halted: false,
       held: null,
       limitedUntil: null,
+      unheardAt: null,
       exhausted: reach.exhausted,
       manage: viewer === 101,
       sees: viewer === 101 || reach.sees?.includes(viewer ?? 0) === true,

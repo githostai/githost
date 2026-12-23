@@ -12,7 +12,7 @@ import Window from "./Window.astro";
       <p class="tm-day">Today</p>
       <ol class="said-list">
         {team().map((a) => (
-          <AgentStatus agent={a} viewer="ines" links={links} steer={{ viewer: "ines", writerAgent: false, action: "", href: "#", open: null, anyone: null, sent: false }} />
+          <AgentStatus agent={a} viewer="ines" links={links} steer={{ viewer: "ines", writerAgent: false, action: "", href: "#", open: null, anyone: null, sent: null }} />
         ))}
       </ol>
     </div>

@@ -6540,6 +6540,52 @@ function agentsHome(url: URL, org: boolean): Response {
   });
 }
 
+/**
+ * `GET /agents/spent?at=`: where ada's agents' money went (pages/agents/spend.astro): ledger-bot most of it, over the
+ * whole period, on an issue and on nothing it was set; an agent since removed; and some by others.
+ */
+function agentsSpent(url: URL): Response {
+  const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
+  /** `usd` over the period's last `on` days. */
+  const spent = (usd: number, on = n) => {
+    const over = Math.min(on, n);
+    return {
+      microUsd: usd * 1_000_000,
+      days: Array.from({ length: n }, (_, i) =>
+        i >= n - over ? (usd * 1_000_000) / over : 0,
+      ),
+    };
+  };
+  const issue = "acceptance/atlas#3";
+  return json({
+    team: spent(20),
+    since: Date.now() - 60 * 86_400_000,
+    agents: [
+      {
+        accountId: 201,
+        login: "ledger-bot",
+        ...spent(12),
+        on: [
+          { goal: issue, ...spent(9) },
+          { goal: "", ...spent(3) },
+        ],
+      },
+      {
+        accountId: 202,
+        login: null,
+        ...spent(5, 1),
+        on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
+      },
+    ],
+    goals: [
+      { goal: issue, ...spent(9) },
+      { goal: '"Tidy the <docs>"', ...spent(5, 1) },
+      { goal: "", ...spent(3) },
+      { goal: "?", ...spent(2) },
+    ],
+  });
+}
+
 export class TenantDomain {
   readonly name: string;
   constructor(state: { id: { name?: string } }) {
@@ -6607,6 +6653,13 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/agents/spent" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return agentsSpent(url);
     if (
       request.method === "GET" &&
       url.pathname === "/audit" &&
