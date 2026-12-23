@@ -31,6 +31,10 @@ export interface Picked {
   /** As its account spells it; null when there's no such person or agent. */
   readonly login: string | null;
   readonly agent: boolean;
+  /** The login asked about, where it's an old one of theirs. */
+  readonly was?: string | undefined;
+  /** Its credentials are revoked: a role given now does nothing until it's restored. */
+  readonly revoked?: boolean | undefined;
   /**
    * Whether they're a member of the organization the page is for, asked about them alone. Undefined
    * where the page has none, or it won't say to this viewer.
@@ -43,8 +47,17 @@ export function standingWords(
   p: Picked,
   org: string | undefined,
 ): string | undefined {
-  if (org === undefined || p.member === undefined) return undefined;
-  if (p.member) return `In ${org}.`;
-  // An agent works for its owner, and is seldom a member itself: "not in" would sound a warning over nothing.
-  return p.agent ? undefined : `Not in ${org} yet.`;
+  const said = [
+    p.was === undefined ? "" : `Was ${p.was}.`,
+    p.revoked === true ? "Revoked, so it can't use a role." : "",
+    org === undefined || p.member === undefined
+      ? ""
+      : p.member
+        ? `In ${org}.`
+        : // An agent works for its owner, and is seldom a member itself: "not in" would warn about nothing.
+          p.agent
+          ? ""
+          : `Not in ${org} yet.`,
+  ].filter((x) => x !== "");
+  return said.length === 0 ? undefined : said.join(" ");
 }

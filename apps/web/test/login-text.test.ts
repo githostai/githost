@@ -45,3 +45,20 @@ void test("the line says who isn't in the organization only when it answered so"
     undefined,
   );
 });
+
+void test("an old login and a revoked account are said before the rest", () => {
+  assert.equal(
+    standingWords(
+      { login: "ines", agent: false, was: "inez", member: false },
+      "harbor",
+    ),
+    "Was inez. Not in harbor yet.",
+  );
+  assert.equal(
+    standingWords(
+      { login: "ines/scout", agent: true, revoked: true, member: false },
+      "harbor",
+    ),
+    "Revoked, so it can't use a role.",
+  );
+});

@@ -6,6 +6,7 @@
 //
 // Bounds, in subrequests: 2 each, the organization's Tenant (none without one) and the directory (one batch).
 import { HttpError } from "@githost/lib/http-error";
+import type { Reads } from "@githost/directory/d1";
 import {
   accountByLogin,
   agentsByLogins,
@@ -13,12 +14,19 @@ import {
   suggested,
 } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
-import type { Services } from "../services/request";
 import type { Picked, Suggestion } from "./login-text";
+
+/** What these reads take of a request's services. */
+export interface PeopleReads {
+  readonly budget: { spend(what: string): void };
+  env(): Promise<Pick<Tenant.DomainAccess, "TenantDomain">>;
+  withSeal<T>(call: (seal: string | null) => Promise<T>): Promise<T>;
+  directory(): Promise<Reads>;
+}
 
 /** `ask` of the organization's Tenant; undefined where it won't answer this viewer. */
 async function ofOrg<T>(
-  s: Services,
+  s: PeopleReads,
   what: string,
   ask: (on: Tenant.DomainAccess) => Promise<T>,
 ): Promise<T | undefined> {
@@ -36,7 +44,7 @@ async function ofOrg<T>(
 
 /** Whom to suggest for `typed` (login-text.ts typedLogin), members of `orgId` first. */
 export async function suggestPeople(
-  s: Services,
+  s: PeopleReads,
   typed: string,
   orgId: number | undefined,
 ): Promise<Suggestion[]> {
@@ -75,7 +83,7 @@ export async function suggestPeople(
 
 /** Who `login` is, and whether they're a member of `orgId`: asked about that one account. */
 export async function whoIs(
-  s: Services,
+  s: PeopleReads,
   login: string,
   orgId: number | undefined,
 ): Promise<Picked> {
@@ -93,14 +101,16 @@ export async function whoIs(
       : await ofOrg(s, "tenant members which", (on) =>
           Tenant.membersWhich(on, { tenantId: orgId }, { ids: [found.id] }),
         );
+  const member =
+    which === undefined
+      ? undefined
+      : which.members.includes(found.id) || which.owners.includes(found.id);
   return {
     login: found.login,
     agent,
-    ...(which === undefined
-      ? {}
-      : {
-          member:
-            which.members.includes(found.id) || which.owners.includes(found.id),
-        }),
+    revoked: found.revoked,
+    // An old login leads to whoever has the account now: said, so a new name isn't a surprise.
+    ...(found.login.toLowerCase() === login ? {} : { was: login }),
+    ...(member === undefined ? {} : { member }),
   };
 }
