@@ -112,7 +112,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
       )}
     </div>
     <div class="set-foot">
-      <p class="set-foot-note">Next, you say what it should do.</p>
+      <p class="set-foot-note">{on !== null ? "Next, you say what it should do on the computer you added." : "Next, you say what it should do."}</p>
       <Button href={here}>Cancel</Button>
       <Button type="submit" variant="primary" name="action" value="create">Create agent</Button>
     </div>

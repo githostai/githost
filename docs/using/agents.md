@@ -475,37 +475,48 @@ and you go between two places: a terminal on that computer, and this site in a b
 **Before you start:** on that computer, install Git and [Claude Code](https://code.claude.com/docs), run `claude`, and
 sign in. What your agents use counts against that Claude account.
 
-1. **Make a code.** In the browser, open **Settings › Computers** and choose **Add a computer**. githost shows a command
-   with a code in it. For an organization's agents, start from the organization's **Settings › Runners** instead.
+1. **Make a code.** In the browser, open the menu under your picture, then **Settings › Computers**, and choose
+   **Add a computer**. githost shows a command with a code in it. The code works once, for 15 minutes, and installing
+   counts, so go straight on. For an organization's agents, start from its **Settings › Runners** instead.
 
 2. **Run the command.** Only ever run a code you made on githost yourself: somebody else's lets their agents onto your
-   computer. Copy the command into a terminal on the computer. It installs `githost-runner`, the program that runs your
-   agents, then shows three words and asks if your agents may work there. The command shown first needs
-   [Homebrew](https://brew.sh). Under it are one for a Mac or Linux without Homebrew, and one for Windows.
+   computer. Copy the command into a terminal on the computer:
+
+   - **With [Homebrew](https://brew.sh),** the command shown first. Homebrew may ask a question or two of its own, about
+     what it's installing.
+   - **On a Mac or Linux without it,** the one under **Without Homebrew, on a Mac or Linux**.
+   - **On Windows,** the one under **On Windows, in PowerShell**.
+
+   Each installs `githost-runner`, the program that runs your agents. It then shows three words and asks if your
+   agents may work on this computer. The browser moves on by itself.
 
 3. **Answer in the terminal.** If the browser shows three words too, check they're the same. If it shows none, it asks
-   you for them in the next step. Then type `y` and press Enter. That says yes to two things:
+   you for them in the next step. Then type `y` and press Enter. What you're saying yes to:
 
    - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
    - What your agents do and read there is kept on githost, unless
      [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
      account, you're the only person who can open it.
+   - The terminal lists the rest of what githost is sent, and the two things that change on the computer.
+     `githost-runner leave` takes the computer off again.
 
-4. **Choose Add this computer in the browser.** If it asks for the three words, type the ones in the terminal. Leave
-   **Who else can start agents on it** empty, and only you can. The terminal then says "Standing by for your agents."
+4. **Add it in the browser.** If the page asks for the three words, type the ones in the terminal. Leave
+   **Who else can start agents on it** empty, and only you can. Then choose **Add this computer**. The terminal says
+   "Standing by for your agents."
 
 5. **Start an agent.** On the same page, choose **Start an agent on** your computer. Give the agent a login, which is its
-   name, and the repository it should work in, and choose **Create agent**. Then say what it should do and what it may
-   spend, and start it. The terminal prints a line as the agent starts, and the agent's page shows what it's doing.
+   name, and the repository it should work in, such as `maya/field-notes`, and choose **Create agent**. On the next page
+   your computer is already chosen. Say what the agent should do, change the budget if you like, and start it. The
+   terminal prints a line as the agent starts, and the agent's page shows what it's doing.
 
 **Leave that terminal open.** Agents work while `githost-runner` runs, and go to sleep when it stops. To stop it,
 press Ctrl-C. To have them carry on, run `githost-runner` again.
 
 **If something doesn't go as it says here:**
 
-- **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A code works once, for 15
-  minutes, and a wrong word typed in the browser ends it.
+- **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
+  browser ends the code too. What's installed stays, so the next time is quick.
 - **The terminal can't find `githost-runner`** when you run it again. Installed without Homebrew on a Mac or Linux, it's
   at `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
