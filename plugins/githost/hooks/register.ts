@@ -9347,6 +9347,14 @@ export function cdGitRefusal(command: unknown, deny: string): string {
   return `${deny}\n${CD_GIT_HINT}`;
 }
 
+/**
+ * Said when Claude Code refuses its own question tool in a session a runner started, as it does on githost's machines
+ * (`dontAsk`): it offers the tool there all the same (tried on 2.1.354), and an agent refused it has put its question
+ * where nobody hears of it (githost#923).
+ */
+export const ASK_ON_GITHOST_HINT =
+  "githost: nobody is at this machine to answer, so ask on githost instead. `comment` on the issue you're working on and @name your person, or `send` them a message if there's no issue. Give the choices and the one you'd take, and add `asks: true` if you can't go on without the answer. That puts it on their list, which a status doesn't. Meanwhile do what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here.";
+
 /** What a cd and git came back as has been logged, once a session. */
 let shapeLogged = false;
 
@@ -10302,5 +10310,18 @@ export function register(on: On): void {
       to: "debug",
     });
     return { deny };
+  });
+
+  // Claude Code's own question, refused where nobody can be asked, says where to ask instead. A person who dismissed
+  // it at their terminal is no refusal of Claude Code's (refusalOf), and hears nothing of this.
+  on("tool.call", { tool: "AskUserQuestion" }, async ($, e, next) => {
+    const done = await next(e);
+    if (runs !== true) return done;
+    const refused = refusalOf(done);
+    if (refused === undefined) return done;
+    $.ui.log(`a refused question, answered with how to ask on githost`, {
+      to: "debug",
+    });
+    return { deny: `${refused}\n${ASK_ON_GITHOST_HINT}` };
   });
 }

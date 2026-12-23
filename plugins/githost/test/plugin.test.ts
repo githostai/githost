@@ -3743,6 +3743,7 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
+      "tool.call",
       "tool.check",
       "tool.offer",
       "tool.run",
@@ -4351,6 +4352,14 @@ void describe("a refused cd and git", () => {
     assert.equal(refusalOf({ deny: "no" }), "no");
     assert.equal(refusalOf({ isError: true, result: text, text }), text);
     assert.equal(refusalOf({ isError: true, result: text }), text);
+    // A question its person dismissed at the terminal isn't one (githost#923).
+    assert.equal(
+      refusalOf({
+        isError: true,
+        text: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+      }),
+      undefined,
+    );
     // A command that ran and failed isn't a refusal.
     assert.equal(
       refusalOf({ isError: true, text: "fatal: not a git repository" }),

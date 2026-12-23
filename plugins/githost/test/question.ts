@@ -51,11 +51,18 @@ interface Case {
   headless?: boolean;
   /** In a window somebody opened, whose person shares its conversations; else as a runner starts one. */
   window?: boolean;
+  /** What it does instead of running a command. */
+  call?: string;
+  /** The permission mode it's started in. */
+  mode?: string;
   /** Its folder's own `.claude/settings.json`. */
   project?: Record<string, unknown>;
   seconds: number;
   holds: (e: Ended) => void;
 }
+
+const COLOR =
+  'CALL AskUserQuestion {"questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Green","description":"calm"},{"label":"Blue","description":"cool"}]}]}';
 
 const CASES: Case[] = [
   {
@@ -196,6 +203,43 @@ const CASES: Case[] = [
     },
   },
   {
+    // As on githost's machines, whose agents are offered the tool all the same (githost#923).
+    name: "Claude Code's own question where nobody can be asked: refused, and told to ask on githost",
+    call: COLOR,
+    mode: "dontAsk",
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /Permission to use AskUserQuestion has been denied/);
+      assert.match(read, /ask on githost instead/);
+    },
+  },
+  {
+    name: "Claude Code's own question, dismissed by the person at the terminal",
+    call: COLOR,
+    keys: [
+      [20, "\x1b"],
+      [24, "go on"],
+      [26, "\r"],
+    ],
+    seconds: 34,
+    holds: ({ read, screen }) => {
+      assert.match(screen, /Which color\?/);
+      assert.match(read, /doesn't want to proceed/);
+      assert.doesNotMatch(read, /ask on githost instead/);
+    },
+  },
+  {
+    name: "Claude Code's own question, refused in a window somebody opened",
+    call: COLOR,
+    mode: "dontAsk",
+    window: true,
+    seconds: 30,
+    holds: ({ read }) => {
+      assert.match(read, /Permission to use AskUserQuestion has been denied/);
+      assert.doesNotMatch(read, /ask on githost instead/);
+    },
+  },
+  {
     name: "claude -p, where nobody can be asked",
     headless: true,
     seconds: 30,
@@ -248,8 +292,10 @@ async function run(c: Case): Promise<string | undefined> {
   const driver = join(base, "drive.py");
   writeFileSync(driver, DRIVER);
   const prompt =
+    c.call ??
     'CALL Bash {"command":"touch ran && echo did-it","description":"Try it"}';
   const args = [
+    ...(c.mode === undefined ? [] : ["--permission-mode", c.mode]),
     "--model",
     "claude-made-up",
     "--strict-mcp-config",
