@@ -19,7 +19,7 @@ import { askShown } from "../../lib/account/ask-words.ts";
 import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentWords } from "../../lib/account/left-work";
-import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, UNHEARD, questionWords, restartWords, type AgentState, goesAlong } from "../../lib/account/agent-state";
+import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, UNHEARD, questionWords, restartWords, type AgentState } from "../../lib/account/agent-state";
 import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-header";
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
@@ -70,6 +70,8 @@ interface Props {
   live?: AgentSession | undefined;
   /** The computer or codespace that session is on, by the name its person gave it, where the page knows it. */
   liveOn?: string | undefined;
+  /** Waiting for its computer, there's somewhere else it may go now, so a press can move it (githost#944). */
+  canMove?: boolean | undefined;
   /** Labels after its name: Retired, Revoked, administrator. */
   labels?: readonly { text: string; variant?: "default" | "danger" | "attention" | "accent" }[] | undefined;
   /** The viewer may steer it: start, stop, renew, set its goal (the server still decides). */
@@ -129,7 +131,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false } = Astro.props;
+const { login, short, name = null, state, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -274,8 +276,6 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why isn't theirs to know, so whom to ask is what they get (githost#835). */}
       {org !== null && state.label === UNAVAILABLE && <p class="ah-need ink-links">An <a href={`/orgs/${org}/people`}>owner of {org}</a> can see why.</p>}
       {steer && !halted && state.label === NOT_STARTED && <p class="ah-need">Its goal is set. {short} works on it once you start it.</p>}
-      {/* Beside the press that moves it, on every page under its tabs; the card under them leaves it out. */}
-      {heldHere === null && state.lost !== undefined && <p class="ah-need"><LostComputer {...state.lost} /></p>}
       {mayRestart && state.unheard !== undefined && <p class="ah-need">{restartWords(short, afresh === true)}</p>}
       {/* What it said it needs, or only wrote, before anything else is read. One that only wrote goes once it's been
           read, by SinceLooked's script: read, it's news they have. */}
@@ -290,6 +290,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{words === null ? "." : <>: <q>{askShown(words)}</q></>}</>;
         })()}</p>
       )}
+      {/* After what it asked, which its person can act on. Beside the press that moves it, on every page under its tabs. */}
+      {heldHere === null && state.lost !== undefined && <LostComputer short={short} {...state.lost} movesAt={canMove ? state.lost.movesAt : null} />}
       {closedNow && <p class="ah-need">Closed without an answer.</p>}
       {/* After what it asks: news that explains an agent that seems to have forgotten things, and asks nothing. */}
       {steer && !halted && fresh !== null && <p class="ah-need">{fresh}</p>}
@@ -339,15 +341,13 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           {closes !== undefined && !closedNow && <CloseQuestion login={login} shown={short} on={closes.on} size="md" />}
           {/* On a phone the box can start below the first screen: one press is there. */}
           {answerAt !== null && (!answers || askedOn !== null) && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
-          {steer && !halted && (asleep || retries) && !answers && live !== undefined && (
-        <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
+          {steer && !halted && (asleep || retries) && !answers && live !== undefined && (state.lost === undefined || canMove) && (
+        /* Its computer offline, there's nothing there to wake: it's started somewhere else, once what stays behind is read. */
+        state.lost !== undefined || state.stoppedOn !== undefined
+          ? <span class="ah-wake" data-live-key="wake"><Button href={`${agentPath(login)}?confirm=move#move`} icon="play">{state.lost !== undefined ? "Move it now…" : "Start it elsewhere…"}</Button></span>
+          : <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
-          {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
-          {state.lost !== undefined
-            ? <Button type="submit" name="action" value="move" icon="play">Move it now</Button>
-            : state.stoppedOn !== undefined
-            ? <Button type="submit" name="action" value="move" icon="play">Start it elsewhere</Button>
-            : <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>}
+          <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
           {steer && !halted && state.refused === "model" && <Button data-live-key="model" href={sessionsPath(login, { start: "1" })} icon="play">Choose another model…</Button>}
@@ -399,10 +399,6 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       )}
     </div>
   </div>
-  {/* What the press that moves it takes along, before it's pressed: long, so across the page and under the press. */}
-  {heldHere === null && steer && !halted && (state.lost !== undefined && state.lost.movesAt === null
-    ? <p class="ah-takes">{goesAlong(state.lost.computer, "If you move it,")}</p>
-    : state.stoppedOn !== undefined && <p class="ah-takes">{goesAlong(state.stoppedOn, "If you start it elsewhere,")}</p>)}
 </header>
 <style>
   .ah { display: flex; flex-direction: column; gap: var(--gap-rows); }
@@ -419,7 +415,6 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   .ah-put-back { margin: 0; }
   .ah-need p { margin: 0; }
   .ah-need { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
-  .ah-takes { margin: 0; font-size: var(--text-sm); color: var(--fg-default); }
   .ah-unheard { color: var(--fg-attention); }
   /* Who started it, for whom, where: a middle dot between the facts that never starts a line. Each
      fact is pulled left over its dot, and the line clips what's pulled past its edge, so the first

@@ -2111,7 +2111,7 @@ export type ReleasePayload = {
     prerelease: boolean;
     created_at: string | null;
     published_at: string | null;
-    author: Person;
+    author: Mannequin | Person;
     assets: {
       url: string;
       browser_download_url: string;

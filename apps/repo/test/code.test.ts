@@ -933,6 +933,84 @@ describe("RepoService /code", () => {
     ]);
   });
 
+  it("says which commits were pushed straight to a branch, and names a squash's pull request", async () => {
+    const SQUASH = "e".repeat(40);
+    const HEAD = "f".repeat(40);
+    const ELSEWHERE = "9".repeat(40);
+    const UNDER = "8".repeat(40);
+    await repository(3181, "straight", "public", REFS, () => ({
+      ok: true,
+      value: [MAIN, UNDER, SQUASH, HEAD, ELSEWHERE].map((oid) =>
+        engineCommit(oid, []),
+      ),
+    }));
+    await runInDurableObject(stub(3181), (_o, state) => {
+      const sql = state.storage.sql;
+      const push = (oids: string[], ref: string, reason: "push" | "merge") => {
+        const seq = sql
+          .exec<{ seq: number }>(
+            "INSERT INTO ref_log (ref, old, new, act, at, reason) VALUES (?, ?, ?, 0, 1, ?) RETURNING seq",
+            ref,
+            "0".repeat(40),
+            oids[0],
+            reason,
+          )
+          .one().seq;
+        ProvenanceSql.recordCommits(
+          sql,
+          oids,
+          {
+            act: actOf(11, null, { login: "acme" }),
+            reason,
+            session: null,
+          },
+          seq,
+          1,
+          "push",
+          ref,
+        );
+      };
+      push([MAIN, UNDER], "refs/heads/main", "push");
+      push([SQUASH], "refs/heads/main", "merge");
+      // One a pull request had, though a push brought it to main; and one first pushed to a branch of its own.
+      push([HEAD], "refs/heads/main", "push");
+      push([ELSEWHERE], "refs/heads/fix", "push");
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (7, 'pull', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (7, 1, 't', 11, 'none', 'closed', 1, 1)",
+      );
+      sql.exec(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, act) VALUES (7, 'fix', ?, 99, 'main', ?, ?, 1, 0)",
+        HEAD,
+        MAIN,
+        SQUASH,
+      );
+      sql.exec("INSERT INTO pull_commits (number, oid) VALUES (7, ?)", HEAD);
+    });
+    const read = async (ref?: string) => {
+      const out = await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "straight" },
+        action: "log",
+        params: ref === undefined ? {} : { ref },
+      });
+      if (!("ok" in out) || !out.ok) throw new Error("log failed");
+      return out.value.map((c) => [c.oid, c.landedPull, c.straight]);
+    };
+    expect(await read()).toEqual([
+      [MAIN, undefined, true],
+      [UNDER, undefined, true],
+      [SQUASH, 7, undefined],
+      [HEAD, undefined, undefined],
+      [ELSEWHERE, undefined, undefined],
+    ]);
+    // A tag or a commit is nowhere anybody pushes commits to.
+    expect((await read(MAIN)).map(([, , straight]) => straight)).not.toContain(
+      true,
+    );
+  });
+
   it("shows a squash's trailers as carried by the squash, and nobody else's", async () => {
     await repository(3177, "squashed", "public", REFS, () => ({
       ok: true,

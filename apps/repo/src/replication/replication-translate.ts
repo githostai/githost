@@ -432,8 +432,12 @@ function translate(
     ),
     involved: event.mentions ?? [],
     subject: { kind: event.subject.kind, id: event.subject.id },
-    // The title as it stands at the event, so every row names what it's about.
-    title: titled?.title ?? null,
+    // The title as it stands at the event, so every row names what it's about. A push's is what its commit says it
+    // did, from the ref log's row: on the feed's row alone, never in the event, which nothing goes back to clear.
+    title:
+      event.type === "refs.pushed"
+        ? RefsSql.selectTitle(sql, event.subject.id, event.payload["new"])
+        : (titled?.title ?? null),
   };
   // What this event adds to the entry's people: its mentions, and a new comment's author.
   const added: Reviews.PeopleAdded = {

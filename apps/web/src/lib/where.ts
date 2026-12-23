@@ -415,6 +415,41 @@ export function placeWords(
 }
 
 /**
+ * Whether an agent waiting for its computer `lost` has anywhere else to go now, by where it runs (`held`; null: nobody
+ * has chosen, so anywhere of its owner's). `claude` null: not known here, so it may.
+ */
+export function mayGoElsewhere(
+  held: Place.Choice | null,
+  lost: string,
+  of: {
+    readonly runners: readonly WhereRunner[];
+    readonly codespaces: readonly WhereCodespace[];
+    readonly claude: ClaudeHere | null;
+  },
+): boolean {
+  const named = held?.runner ?? null;
+  const standing = of.codespaces.some(
+    (c) => c.id !== lost && (named === null ? c.standingBy : c.id === named),
+  );
+  if (held?.place === "codespaces") return standing;
+  const computer = of.runners.some(
+    (r) =>
+      r.kind !== "container" &&
+      r.id !== lost &&
+      (named === null || r.id === named) &&
+      r.online &&
+      r.cannotStart === null,
+  );
+  const state = of.claude?.credential?.state;
+  const githost =
+    of.claude === null ||
+    (of.claude.containers && state !== "none" && state !== "not-chosen");
+  if (held?.place === "githost") return githost;
+  if (held?.place === "computer") return computer || standing;
+  return computer || standing || githost;
+}
+
+/**
  * What a session's page says when it isn't where its agent now runs: a choice holds from the next start, so a session
  * asleep on a laptop still wakes there. Null where it's within the choice, and for a runner the viewer isn't shown.
  */

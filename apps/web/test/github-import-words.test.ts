@@ -53,11 +53,11 @@ void test("says what a stopped copy hadn't read yet", () => {
   const stopped = "asked";
   assert.equal(
     unreadYet({ list: "comments", came: { comments: 94 }, stopped }).what,
-    "The rest of the comments, comments on lines of code, and reviews",
+    "The rest of the comments, comments on lines of code, releases, and reviews",
   );
   assert.equal(
     unreadYet({ list: "issues", came: { labels: 2 }, stopped }).what,
-    "Issues, comments, comments on lines of code, and reviews",
+    "Issues, comments, comments on lines of code, releases, and reviews",
   );
   assert.match(
     unreadYet({ list: "issues", came: {}, stopped: "too-large" }).why,
