@@ -2833,10 +2833,12 @@ function changedFrom(
   return { role: part("role"), refs: part("refs"), paths: part("paths") };
 }
 
-/** Where an agent is giving a role, the first agent of its tree (the one a person made); else null. */
+/**
+ * Where an agent is giving a role, the first agent of its tree (the one a person made); else null. A front
+ * acting on the agent's own seal is that agent: mcp's set_access gives no other way.
+ */
 function giverRoot(access: Tenant.ContextAccess): number | null {
-  const claims = access.opened?.claims;
-  if (claims === undefined || claims.kind === "service") return null;
+  if (!TenantAuth.actsAsPrincipal(access)) return null;
   const p = TenantAuth.principalOf(access);
   return rootOf([p.id, ...p.chain]);
 }

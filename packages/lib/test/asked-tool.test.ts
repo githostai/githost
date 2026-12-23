@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askedTool, mayAllow } from "../src/asked-tool.ts";
+import { askedTool, mayAllow, sameStep } from "../src/asked-tool.ts";
 
 const asked = (tool: string, input: object) =>
   askedTool(tool, JSON.stringify(input));
@@ -72,4 +72,92 @@ void test("a yes is for a known tool given what it needs, and for nothing else",
 void test("too long to carry, it still says what kind of thing it is", () => {
   const r = askedTool("Write", null);
   assert.deepEqual([r.kind, r.shown], ["write", []]);
+});
+
+const COLOR = {
+  question: "Which color?",
+  header: "Color",
+  multiSelect: false,
+  options: [
+    { label: "Green (Recommended)", description: "Calm" },
+    { label: "Blue", description: "", preview: "~~~\n ~ " },
+  ],
+};
+
+void test("an agent's own question is read as fields, with the choice it would take, and has nothing to allow", () => {
+  const r = asked("AskUserQuestion", {
+    questions: [
+      COLOR,
+      { ...COLOR, question: "Which sizes?", multiSelect: true },
+    ],
+  });
+  assert.equal(r.kind, "question");
+  assert.deepEqual(r.asks[0], {
+    question: "Which color?",
+    topic: "Color",
+    several: false,
+    choices: [
+      { label: "Green", explains: "Calm", preview: null, suggested: true },
+      { label: "Blue", explains: null, preview: "~~~\n ~ ", suggested: false },
+    ],
+  });
+  assert.equal(r.asks[1]?.several, true);
+  const input = JSON.stringify({ questions: [COLOR] });
+  assert.equal(mayAllow("AskUserQuestion", input), false);
+  assert.equal(askedTool("AskUserQuestion", null).kind, "question");
+});
+
+void test("a question any part of which can't be read isn't shown as one", () => {
+  for (const questions of [
+    undefined,
+    [],
+    "Which color?",
+    [{ ...COLOR, question: " " }],
+    [{ ...COLOR, options: "Green" }],
+    // A choice is answered by its place, so none may be left out.
+    [{ ...COLOR, options: [...COLOR.options, { description: "no label" }] }],
+    [{ ...COLOR, options: [{ label: "(Recommended)" }] }],
+    [
+      {
+        ...COLOR,
+        options: [{ label: "Blue" }, { label: "Blue (recommended)" }],
+      },
+    ],
+    // Claude Code keeps answers by the question's words.
+    [COLOR, COLOR],
+    // More than a reply may answer.
+    Array.from({ length: 21 }, (_, i) => ({
+      ...COLOR,
+      question: "Which color for " + String(i) + "?",
+    })),
+  ])
+    assert.equal(asked("AskUserQuestion", { questions }).kind, "other");
+});
+
+void test("two steps are the same by what they do, not by how the agent describes them", () => {
+  const same = (a: object, b: object, tool = "Bash") =>
+    sameStep("Bash", JSON.stringify(a)) === sameStep(tool, JSON.stringify(b));
+  const run = { command: "make deploy", description: "Deploy", timeout: 5 };
+  assert.ok(same(run, { ...run, description: "Ship it" }));
+  assert.ok(same(run, { timeout: 5, command: "make deploy" }));
+  for (const other of [
+    { ...run, command: "make deploy " },
+    { ...run, timeout: 6 },
+    { ...run, run_in_background: true },
+    { ...run, dangerouslyDisableSandbox: true },
+    { ...run, unheard_of: 1 },
+  ])
+    assert.ok(!same(run, other), JSON.stringify(other));
+  // The same fields given to another tool, and one that has a description of its own.
+  assert.ok(!same(run, run, "Monitor"));
+  assert.notEqual(
+    sameStep("Task", '{"description":"a"}'),
+    sameStep("Task", '{"description":"b"}'),
+  );
+  // Nested fields in another order, and what isn't an input at all.
+  assert.equal(
+    sameStep("X", '{"a":{"b":1,"c":[2,{"d":3,"e":4}]}}'),
+    sameStep("X", '{"a":{"c":[2,{"e":4,"d":3}],"b":1}}'),
+  );
+  assert.equal(sameStep("Bash", "make deploy"), undefined);
 });

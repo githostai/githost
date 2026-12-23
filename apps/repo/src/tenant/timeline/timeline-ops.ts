@@ -171,6 +171,77 @@ function record(
   return { recorded };
 }
 
+/** `POST /timeline/answers`'s body. */
+function parseAnswered(body: Json): Timeline.Answered {
+  if (
+    !isObject(body) ||
+    !isStr(body.id) ||
+    body.id === "" ||
+    !isInt(body.by) ||
+    !isStr(body.text) ||
+    new TextEncoder().encode(body.text).length > Timeline.MAX_TEXT ||
+    (body.via !== null && (!isStr(body.via) || body.via === "")) ||
+    !isInt(body.at) ||
+    !isInt(body.heardAt) ||
+    !isStr(body.session) ||
+    body.session === ""
+  )
+    return contract("an answer is {id, by, text, via, at, heardAt, session}");
+  return {
+    id: body.id,
+    by: body.by,
+    text: body.text,
+    via: body.via,
+    at: body.at,
+    heardAt: body.heardAt,
+    session: body.session,
+  };
+}
+
+/**
+ * `POST /timeline/answers` (auth, for the agent `agentId`): what a person answered to a question of its own, among its
+ * messages. The agent has heard it, so nothing waits on it; and it's the word an idle goal waits for no more than it
+ * answers what else the agent asked, so its row in the lists isn't touched (record's wroteTo).
+ */
+function keepAnswer(
+  context: Tenant.Context,
+  agentId: number,
+  a: Timeline.Answered,
+): void {
+  const { sql, entity, storage } = context;
+  const agent = DirectorySql.selectAccount(sql, agentId);
+  if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId)
+    throw new HttpError({
+      status: 404,
+      type: "not_found",
+      message: "No such agent here",
+    });
+  storage.transactionSync(() => {
+    TimelineSql.insertMessage(sql, {
+      id: a.id,
+      at: a.at,
+      accountId: agentId,
+      direction: "received",
+      fromId: a.by,
+      fromKind: "user",
+      toId: agentId,
+      toKind: "agent",
+      text: a.text,
+      session: null,
+      via: a.via,
+      steering: true,
+      // Only what its Claude Code asked: a question the agent sent them in a message stands (githost#955).
+      covers: 0,
+    });
+    TimelineSql.hear(sql, {
+      id: a.id,
+      accountId: agentId,
+      at: a.heardAt,
+      session: a.session,
+    });
+  });
+}
+
 /** A kind's place among events at the same millisecond: higher first. */
 const RANK: Readonly<Record<Timeline.Kind, number>> = {
   message: 3,
@@ -563,4 +634,4 @@ function list(
   };
 }
 
-export { foldVisits, list, parseRecord, record };
+export { foldVisits, keepAnswer, list, parseAnswered, parseRecord, record };
