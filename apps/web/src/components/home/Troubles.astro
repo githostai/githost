@@ -81,7 +81,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
               ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "githost found no open issue or pull request about it."}</p>
+              : "No open issue or pull request names the commit that failed, or its run."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={checkHref(f)}>See why</a>}</p>
