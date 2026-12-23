@@ -964,7 +964,9 @@ it("each use that reads up to a cap, at it", async () => {
   }
   // Who has access, among 2,200 readers; then with ROLE_WINDOW agents ahead of them, each with a row of its own.
   const page = get(`/reach/people?repoId=${String(REPO)}&limit=100`);
-  const byRole = get(`/reach/people/by-role?repoId=${String(REPO)}`);
+  const byRole = get(
+    `/reach/people/by-role?repoId=${String(REPO)}&ref=refs/heads/main`,
+  );
   // Nobody has it in theirs, so every login is looked at.
   const found = get(`/reach/people/by-role?repoId=${String(REPO)}&find=zzzz`);
   const list = async (what: string): Promise<void> => {
@@ -1003,6 +1005,25 @@ it("each use that reads up to a cap, at it", async () => {
     )}`,
   );
   await list(", agents");
+  // Each kept to branches of its own, below an agent that's kept to some too, and somebody blocked: who can push looks at
+  // every one's limit, and whether they're blocked.
+  await put(
+    `UPDATE access SET refs = '["refs/heads/docs/**"]' WHERE account_id IN (${agents.join(",")})`,
+    `UPDATE accounts SET chain = '${JSON.stringify([agents[0], PERSON])}' WHERE account_id IN (${agents.slice(1).join(",")})`,
+    `INSERT INTO blocks (blocked_id, by_id, blocked_at) VALUES (${String(NEWCOMER)}, ${String(PERSON)}, 1)`,
+  );
+  // People come first, so the agents are read from a cursor past them.
+  const kept = use(
+    "GET",
+    "/reach/people/by-role",
+    get(
+      `/reach/people/by-role?repoId=${String(REPO)}&ref=refs/heads/main&writesRef=1&after=1.0.`,
+    ),
+  );
+  capped.set(kept.method + " " + kept.path + ", limited agents", {
+    use: kept,
+    rows: await ownRowsOf(stub(), kept.act),
+  });
 });
 const capped = new Map<string, { readonly use: Use; readonly rows: Rows }>();
 

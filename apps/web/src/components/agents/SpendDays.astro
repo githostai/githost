@@ -1,18 +1,23 @@
 ---
 /**
  * Spend by day, one bar a day, the last one today: what each came to shows over its bar where there's room for
- * every one (a week), and for a month over the day that cost most, and any day pointed at or tabbed to.
+ * every one (a week), and for a month over the day that cost most, and any day pointed at or tabbed to. A day
+ * something was spent in is a link to that day alone; the one the page is of keeps its color and the rest pale.
  *
- * @example <SpendDays days={spent.days} />
+ * @example <SpendDays days={spent.days} day={null} href={(day) => `?day=${day}`} />
  */
 import { usdRow } from "../../lib/money";
 import { dateWords, shows } from "../../lib/account/spent-words.ts";
 interface Props {
   days: readonly { date: string; usd: number }[];
+  /** The day the page is of; null for all of them. */
+  day: string | null;
+  href: (date: string) => string;
 }
-const { days } = Astro.props;
+const { days, day, href } = Astro.props;
 const top = Math.max(...days.map((d) => d.usd));
-const most = days.findIndex((d) => d.usd === top);
+/** The amount that shows in a month: the chosen day's, or the most. */
+const most = days.findIndex((d) => (day === null ? d.usd === top : d.date === day));
 const few = days.length <= 7;
 const last = days.length - 1;
 /** Over a bar, from $100 the dollars alone: a phone has no room for more. */
@@ -21,25 +26,33 @@ const over = (n: number) => (n >= 100 ? "$" + Math.round(n).toLocaleString("en-U
 const dated = (i: number) => few || (last - i) % 7 === 0;
 const name = (i: number) => (i === last ? "Today" : dateWords(days[i]?.date ?? ""));
 ---
-<ol class:list={["sd", few && "few"]} aria-label="Spend by day">
-  {days.map((d, i) => (
-    <li class:list={["sd-day", i === last && "today", (few ? shows(d.usd) : i === most) && "said"]} tabindex={few ? undefined : 0}>
+<ol class:list={["sd", few && "few", day !== null && "one"]} aria-label="Spend by day">
+  {days.map((d, i) => {
+    const Day = shows(d.usd) ? "a" : "span";
+    return (
+    <li class:list={["sd-day", i === last && "today", d.date === day && "chosen", (few ? shows(d.usd) : i === most) && "said"]}>
+      <Day class="sd-in" {...(shows(d.usd) ? { href: href(d.date), "aria-current": d.date === day ? "true" : undefined } : {})}>
       <span class="sr-only">{name(i)}: {usdRow(d.usd)}</span>
       <span class="sd-plot" aria-hidden="true">
         <span class="sd-usd"><span class="sd-at">{few ? "" : `${name(i)} `}</span>{over(d.usd)}</span>
         <i style={`height:${(shows(d.usd) ? Math.max(3, (d.usd / top) * 100) : 0).toFixed(1)}%`} />
       </span>
       <b aria-hidden="true">{dated(i) ? name(i) : ""}</b>
+      </Day>
     </li>
-  ))}
+    );
+  })}
 </ol>
 <style>
   .sd { list-style: none; margin: 0; padding: 0; display: flex; gap: 2px; height: 11rem; } /* spacing: the gap between two bars */
   .sd.few { gap: var(--space-inline); }
-  .sd-day { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border-radius: var(--radius-control); }
+  .sd-day { position: relative; flex: 1 1 0; min-width: 0; display: flex; }
+  .sd-in { flex: 1; min-width: 0; display: flex; flex-direction: column; color: inherit; text-decoration: none; border-radius: var(--radius-control); }
   .sd-plot { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-top: 1.5rem; border-bottom: 1px solid var(--border-default); } /* spacing: room for an amount over the tallest bar */
   .sd-plot i { position: relative; flex: none; display: block; width: 100%; max-width: 3rem; background: var(--fg-accent); opacity: 0.75; border-radius: 4px 4px 0 0; } /* spacing: a drawn mark's corner */
-  .today .sd-plot i, .sd-day:hover .sd-plot i, .sd-day:focus-visible .sd-plot i { opacity: 1; }
+  .one .sd-plot i { opacity: 0.35; }
+  .sd:not(.one) .today .sd-plot i, .chosen .sd-plot i, .sd-day:hover .sd-plot i, .sd-in:focus-visible .sd-plot i { opacity: 1; }
+  .chosen b { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* An amount over a bar takes no height from it, or the tallest bars all come out the same. */
   .sd-usd { display: none; flex: none; margin-top: -1.25rem; font-size: var(--text-meta); line-height: 1.25rem; color: var(--fg-default); white-space: nowrap; font-variant-numeric: tabular-nums; } /* spacing: its own line height, so it takes no room */
   .said .sd-usd { display: block; }
@@ -48,7 +61,7 @@ const name = (i: number) => (i === last ? "Today" : dateWords(days[i]?.date ?? "
   .sd:not(.few) .sd-day:nth-child(-n + 4) .sd-usd { left: 0; translate: 0 0; }
   .sd:not(.few) .sd-day:nth-last-child(-n + 4) .sd-usd { left: auto; right: 0; translate: 0 0; }
   .sd:not(.few):is(:hover, :focus-within) .said .sd-usd { display: none; }
-  .sd:not(.few) .sd-day:is(:hover, :focus-visible) .sd-usd { display: block; }
+  .sd:not(.few) .sd-day:is(:hover, :focus-within) .sd-usd { display: block; }
   .sd-day b { height: 1.5rem; padding-top: var(--space-pair); font-weight: var(--fw-normal); font-size: var(--text-meta); line-height: 1.25rem; color: var(--fg-muted); text-align: center; white-space: nowrap; }
   /* A date wider than its bar runs over the empty ones beside it. */
   .sd:not(.few) .sd-day b { display: flex; justify-content: center; overflow: visible; }

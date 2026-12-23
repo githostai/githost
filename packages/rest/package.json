@@ -14,6 +14,7 @@
     "./secrets": "./src/secrets.ts",
     "./page": "./src/page.ts",
     "./listing": "./src/listing.ts",
+    "./owners": "./src/owners.ts",
     "./users": "./src/users.ts",
     "./orgs": "./src/orgs.ts",
     "./repos": "./src/repos.ts",

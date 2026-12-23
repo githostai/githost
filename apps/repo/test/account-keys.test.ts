@@ -382,7 +382,15 @@ describe("a person's key", () => {
     expect(await use(ORG, other, lead)).toMatchObject(yes);
     expect(
       await ok(at<AccountKeys.View>(ORG, "GET", "/" + String(key.number))),
-    ).toMatchObject({ users: [], repositories: [] });
+    ).toMatchObject({
+      users: [],
+      repositories: [],
+      // Everyone who lost it, for somebody who asks who had it: the one it was passed on to as well.
+      taken: {
+        by: OWNER,
+        all: { agents: [lead.id, helper.id], repositories: [repoId] },
+      },
+    });
     // Once more is no refusal.
     await ok(at(ORG, "POST", "/take", everyone));
     await ok(at(ORG, "PUT", usersPath(key, writer), { ownerId: ORG }));
@@ -1573,7 +1581,10 @@ describe("rows at two sizes", () => {
       const tenant = await ownRowsOf(tenantOf(org), async () => {
         inner = await ownRowsOf(keysAt(org), () => ok(act()));
       });
-      out.set(route, { tenant, keys: inner });
+      // Asked twice, the time that read more is the one held to the ceiling.
+      const was = out.get(route);
+      if (was === undefined || was.keys.read < inner.read)
+        out.set(route, { tenant, keys: inner });
     };
     const [key] = keys;
     if (key === undefined) throw new Error("no key");
@@ -1667,6 +1678,10 @@ describe("rows at two sizes", () => {
       at(org, "POST", "/take", {
         uses: [{ number: keys[1]?.number, user: "everyone" }],
       }),
+    );
+    // Everyone who lost it is on its page, so this is the view that reads most.
+    await count("GET " + A + "/:key", () =>
+      at(org, "GET", "/" + String(keys[1]?.number)),
     );
     await count("DELETE " + A + "/:key", () => at(org, "DELETE", n));
     await count("POST " + A, () =>

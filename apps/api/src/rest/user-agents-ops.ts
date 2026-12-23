@@ -99,6 +99,7 @@ async function getSpend(call: RestCall): Promise<Response> {
     await Spent.spent(await depsOf(call, READ_METER), {
       timeZone: searchParams.get("time_zone"),
       days: Spent.daysAsked(searchParams.get("days")),
+      day: Spent.dayAsked(searchParams.get("day")),
     }),
   );
 }

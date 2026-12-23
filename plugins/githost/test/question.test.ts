@@ -165,7 +165,9 @@ void test("a no carries the person's words, and is said to be a refusal only onc
 
 void test("an answer in the terminal ends the wait, and githost hears which it was", async () => {
   const g = githost();
+  // One after the other: githost names them in the order they reach it.
   const yes = g.step("t1", { command: "a" });
+  await settled();
   const no = g.step("t2", { command: "b" });
   await settled();
   g.questions.ran("t1");
@@ -198,6 +200,7 @@ void test("a no taken as the terminal said yes is told as what happened: it ran"
 void test("two helpers' questions each get their own answer", async () => {
   const g = githost();
   const a = g.step("t1", { command: "a" }, { helper: "h1" });
+  await settled();
   const b = g.step("t2", { command: "b" }, { helper: "h2" });
   await settled();
   assert.deepEqual(
