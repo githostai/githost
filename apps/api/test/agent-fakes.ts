@@ -3,6 +3,7 @@
 import type * as Agents from "@githost/auth/agents";
 import type * as Budget from "@githost/auth/budget";
 import type * as Goal from "@githost/auth/goal";
+import type * as Question from "@githost/auth/question";
 import type * as Session from "@githost/auth/session";
 import type * as StopWalk from "@githost/auth/stop-walk";
 import type * as Inbox from "@githost/repo/inbox";
@@ -34,11 +35,47 @@ const GOAL: Goal.View = {
   mayCall: true,
 };
 
+/** What an agent asks before it goes on. */
+const ASKED: Question.View = {
+  id: "0123456789abcdef0123",
+  state: "open",
+  can: ["yes", "no"],
+  tool: "Bash",
+  input: '{"command":"ls"}',
+  digest: "ab".repeat(32),
+  hidden: null,
+  reason: null,
+  folder: "/srv/harbor",
+  helper: null,
+  askedAt: Date.UTC(2026, 11, 14),
+  answer: null,
+  answeredBy: null,
+  through: null,
+  answeredAt: null,
+  takenAt: null,
+  missedAt: null,
+  ended: null,
+  endedAt: null,
+};
+
 /** auth's budget and creator routes at an agent's Account. */
 function agentAccount(s: Sent): Answer | undefined {
   const path = s.path.split("?")[0];
   if (path === "/goal" || path === "/goal/claim" || path === "/goal/calls")
     return { status: path === "/goal/calls" ? 201 : 200, body: GOAL };
+  if (path === "/questions")
+    return {
+      status: 200,
+      body: { open: [ASKED], ended: [], there: true } satisfies Question.List,
+    };
+  if (path === "/questions/" + ASKED.id + "/answer")
+    return {
+      status: 200,
+      body: {
+        question: { ...ASKED, state: "sending", can: [], answeredBy: 7 },
+        there: true,
+      } satisfies Question.Answered,
+    };
   if (path === "/goal/history")
     return {
       status: 200,
@@ -239,4 +276,4 @@ function messageInbox(s: Sent): Answer | undefined {
   return undefined;
 }
 
-export { agentAccount, messageInbox };
+export { ASKED, agentAccount, messageInbox };

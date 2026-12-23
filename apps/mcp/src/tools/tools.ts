@@ -96,6 +96,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
+import { answerQuestion, questions } from "./answer-tools.ts";
 import { personSend, personStart, personStop } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
@@ -330,8 +331,16 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
     .map((t) => PERSON_VERSION.get(t) ?? t)
     .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
+  questions,
   proposeProgram,
 ];
+
+/**
+ * Answering what an agent asks to do, for a person's connection anywhere but in Claude Code: one of their agents
+ * may be what runs there, with the person's connectors, and what it reads this with is no person's word
+ * (githost#841). The client says its own name, so this keeps the tool from an agent's sight, not from a liar.
+ */
+const ANSWER_TOOLS: readonly Tool[] = [answerQuestion];
 
 /** The views' tool: listed only to a person's connection whose client draws views. */
 const VIEW_TOOLS: readonly Tool[] = [showOpen];
@@ -360,6 +369,7 @@ const ALL_TOOLS: readonly Tool[] = [
     ...AGENT_TOOLS,
     ...SUPERVISOR_TOOLS,
     ...CONNECTOR_TOOLS,
+    ...ANSWER_TOOLS,
     ...VIEW_TOOLS,
     ...PLUGIN_TOOLS,
   ]),
@@ -387,15 +397,16 @@ function toolsFor(client: ClientKind | undefined): readonly Tool[] {
   return [
     ...CONNECTOR_TOOLS,
     ...(client.views ? VIEW_TOOLS : []),
-    ...(client.plugin ? PLUGIN_TOOLS : []),
+    ...(client.plugin ? PLUGIN_TOOLS : ANSWER_TOOLS),
   ];
 }
 
 /** The tools a caller may call: what it sees, and any person's connection the plugin's. */
 function callableBy(client: ClientKind | undefined): readonly Tool[] {
-  return toolsFor(
-    client === undefined ? undefined : { ...client, plugin: true },
-  );
+  const seen = toolsFor(client);
+  return client === undefined || client.plugin
+    ? seen
+    : [...seen, ...PLUGIN_TOOLS];
 }
 
 /** A tool as tools/list describes it. */
@@ -432,6 +443,7 @@ function describe(t: Tool, views: boolean): ToolDescription {
 
 export type { ClientKind, ToolDescription };
 export {
+  ANSWER_TOOLS,
   AGENT_TOOLS,
   ALL_TOOLS,
   CLIENT_KINDS,

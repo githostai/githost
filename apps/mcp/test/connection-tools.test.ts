@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_TOOLS,
+  ANSWER_TOOLS,
   CONNECTOR_TOOLS,
   PLUGIN_TOOLS,
   SUPERVISOR_TOOLS,
@@ -19,7 +20,9 @@ const properties = (t: (typeof ALL_TOOLS)[number]): readonly string[] => {
 describe("what a person's connection can call", () => {
   it("is what its person does: a supervisor's tools included, and only an agent's own session's left out", async () => {
     const its = new Set(
-      [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS].map((t) => t.name),
+      [...CONNECTOR_TOOLS, ...ANSWER_TOOLS, ...VIEW_TOOLS, ...PLUGIN_TOOLS].map(
+        (t) => t.name,
+      ),
     );
     for (const name of [
       "set_access",
@@ -75,8 +78,9 @@ describe("what a person's connection can call", () => {
   });
 
   it("keeps its tool list a size a chat reads whole", () => {
+    const seen = [...CONNECTOR_TOOLS, ...ANSWER_TOOLS];
     const listed = JSON.stringify(
-      CONNECTOR_TOOLS.map((t) => ({
+      seen.map((t) => ({
         name: t.name,
         description: t.description,
         inputSchema: t.inputSchema,
@@ -84,7 +88,7 @@ describe("what a person's connection can call", () => {
     );
     console.log(
       "connector tools:",
-      CONNECTOR_TOOLS.length,
+      seen.length,
       "listed in",
       listed.length,
       "bytes",
@@ -92,7 +96,9 @@ describe("what a person's connection can call", () => {
     // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
     // 500 more for what create_repository starts a repository with (githost#767): four choices
     // people make in GitHub's form, each in a few words.
-    expect(listed.length).toBeLessThan(53_500);
+    // 2,000 more for reading and answering what an agent asks to do (githost#841): what a chat has to be told
+    // before it carries somebody's yes to a command.
+    expect(listed.length).toBeLessThan(55_500);
   });
 });
 
