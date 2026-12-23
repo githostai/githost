@@ -2881,6 +2881,13 @@ function requireMayRemove(
   if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
 }
 
+/** Whether the caller holds a role on this repository, its being public left out. */
+const hasRole = (access: Tenant.ContextAccess, repoId: number): boolean =>
+  TenantAuth.rankWithin(access, TenantAuth.principalOf(access), repoId, {
+    public: false,
+    direct: true,
+  }) > 0;
+
 /**
  * `DELETE /reach/access/:repoId/:accountId`: a direct grant withdrawn, and an invitation they have
  * waiting here, as on GitHub, so they can't accept their way back in. From an agent, the repository
@@ -2922,10 +2929,13 @@ async function removeAccess(
       AccessSetSql.selectAgentAll(context.sql, accountId) !== undefined;
     // An agent is kept out (shut_out) until someone gives it a role here: "all of", its roles sent
     // again and a copy of its maker's rows still to run give it nothing back. So one that holds nothing
-    // yet is too, since that copy may be on its way. Below one with "all of", those holding "all of" are
-    // kept out too.
+    // yet is too, since that copy may be on its way, where whoever takes it out has a role here: with none, its
+    // maker has none to copy, and the row would be a stranger's to add. Below one with "all of", those holding
+    // "all of" are kept out too.
     const keptOut =
-      isAgentId(accountId) && ReachSql.shutOut(context.sql, repoId, accountId);
+      isAgentId(accountId) &&
+      (held || all || hasRole(access, repoId)) &&
+      ReachSql.shutOut(context.sql, repoId, accountId);
     if (!held && !keptOut) return told;
     const excepts = all;
     if (isAgentId(accountId))

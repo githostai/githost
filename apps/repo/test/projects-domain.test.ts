@@ -1398,7 +1398,7 @@ describe("a Project", () => {
       );
       expect([refused.status, refused.body.message]).toEqual([
         422,
-        expect.stringContaining("is blocked here"),
+        "p4805 can't be given a role here: an owner can say why",
       ]);
       await org("DELETE", "/blocks/" + String(LEAVER));
       expect(await reads()).toEqual([200, 200]);
@@ -1414,6 +1414,70 @@ describe("a Project", () => {
       expect(await read(LEAVER)).toBe(200);
       await remove();
       expect([await read(LEAVER), await read(ORG)]).toEqual([404, 200]);
+    });
+
+    it("counts none for an organization's own agent once one above it is taken out", async () => {
+      const TOP = AGENT + 1;
+      const BELOW = AGENT + 2;
+      await fromAuth(ORG, "/replication/deliver", "replication", {
+        stream: { kind: "account", id: TOP },
+        events: [
+          {
+            type: "account/created",
+            seq: 1,
+            at: 0,
+            accountId: TOP,
+            login: "top",
+            kind: "Bot",
+            ownerId: ORG,
+            name: "",
+          },
+        ],
+      });
+      await org("PUT", "/reach/members/" + String(TOP), { role: "member" });
+      const p = await makeProject(ORG, "projorg", OWNER, "Below");
+      const P = projectOf(p.id);
+      const administers = async () =>
+        (
+          await call(
+            P,
+            await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: {
+                ...person(BELOW),
+                kind: "agent",
+                login: "projorg/below",
+                owner: ORG,
+                chain: [TOP, OWNER],
+                token: {
+                  id: "t1",
+                  scopes: { organization_projects: "write" },
+                  repos: "all",
+                  refs: null,
+                  paths: null,
+                  expiresAt: null,
+                  agentsOrg: null,
+                },
+                grantVersion: 0,
+              },
+            }),
+            "PUT",
+            "/base-role",
+            { role: "none" },
+          )
+        ).status;
+      // Admin only by name, so what a member may do doesn't stand in for it.
+      await ok(
+        call(P, await sealOf(OWNER), "PUT", "/collaborators", {
+          collaborators: [
+            { id: BELOW, login: "projorg/below", type: "Bot", role: "admin" },
+          ],
+        }),
+      );
+      expect(await administers()).toBe(200);
+      await org("DELETE", "/reach/members/" + String(TOP));
+      expect(await administers()).toBeGreaterThanOrEqual(400);
     });
   });
 

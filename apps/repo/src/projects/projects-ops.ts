@@ -4284,8 +4284,9 @@ async function updateCollaborators(
       gone.get(x.person.id) !== "left"
     )
       invalid(
+        // An admin of the Project needn't be an owner, and only owners see who is blocked.
         gone.get(x.person.id) === "blocked"
-          ? `${x.person.login}, or whoever it answers to, is blocked here: unblock them first`
+          ? `${x.person.login} can't be given a role here: an owner can say why`
           : `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
       );
   sweepRetired(ctx, project, had, gone);
