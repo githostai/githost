@@ -428,6 +428,20 @@ const refusalLine = (
 /** The most of a refusal's first line its `ng` reason carries. */
 const REASON_MAX = 100;
 
+/** The most hooks a refusal names; the record of runs has them all. */
+const NAMED = 3;
+
+/** The hooks of one mod a push ran, for a refusal about all of them at once: they're run in one call, so any of them may be why. */
+function named(names: readonly string[]): string {
+  if (names.length === 1) return `the hook ${names[0] ?? ""}`;
+  const more = names.length - NAMED;
+  const shown =
+    more > 0
+      ? `${names.slice(0, NAMED).join(", ")} and ${String(more)} more`
+      : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+  return `the hooks ${shown}`;
+}
+
 /**
  * The refusal's first line, bounded: git prints the `ng` reason on the `! [remote rejected]` line,
  * which survives a pusher's `| tail` when the `remote:` lines above it don't (program#396).
@@ -673,7 +687,7 @@ async function judge(x: JudgeInput): Promise<Verdict> {
             ),
           );
         refuse(r.ref, {
-          refuse: `its hooks ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
+          refuse: `${named(hooks.map(({ h }) => nameIn(h.name)))} ${why}. An admin can push a fix to .githost/ on its own, or push with -o ${SKIP_OPTION}=skip.`,
           by: mod.file,
         });
         continue;

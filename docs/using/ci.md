@@ -224,8 +224,8 @@ says what the repository does.
 ## Workflow files: the supported subset
 
 A file that doesn't parse, or uses a key githost doesn't know, still produces a run: one job
-named **Invalid workflow file**, failed, whose log lists every error as
-`<path>:<line>: <message>`. Nothing else in that file runs.
+named **Not started**, failed. The top of its page, and its check's summary, say **Invalid workflow file** and list every
+error as `<path>:<line>: <message>`. It has no log, and nothing else in that file runs.
 
 ### Top level
 
