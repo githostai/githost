@@ -43,7 +43,14 @@ async function world(): Promise<void> {
 const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
 /** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
-async function startCloning(repos: string[]): Promise<{
+async function startCloning(
+  repos: string[] | undefined,
+  /** What the agent's home says of the one repository it works in, and whether it may read mona/site. */
+  home: { readonly only: number | null; readonly hidden?: boolean } = {
+    only: null,
+  },
+  goal: { readonly text: string } | null = { text: "Say who you are" },
+): Promise<{
   sent: unknown;
   made: Awaited<ReturnType<typeof devcontainerStart>>;
 }> {
@@ -63,7 +70,16 @@ async function startCloning(repos: string[]): Promise<{
   );
   await runInDurableObject(
     env.RepoDomain.getByName("r" + String(SITE)),
-    async (_instance, state) => state.storage.put("devcontainer", made),
+    async (_instance, state) =>
+      state.storage.put({
+        devcontainer: made,
+        hidden: home.hidden === true,
+      }),
+  );
+  await runInDurableObject(
+    env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+    async (_instance, state) =>
+      state.storage.put("writes", { only: home.only }),
   );
   await keeps(ACCOUNTS.person);
   const started = await call(
@@ -72,12 +88,12 @@ async function startCloning(repos: string[]): Promise<{
     "POST",
     "/session",
     {
-      goal: { text: "Say who you are" },
-      message: null,
+      goal,
+      message: goal === null ? "What does this code do?" : null,
       runner: null,
       fresh: false,
       resume: false,
-      repos,
+      ...(repos === undefined ? {} : { repos }),
     },
   );
   expect(started.status).toBe(202);
@@ -430,6 +446,14 @@ describe("a start's pick", () => {
         },
       },
     ]);
+    // What the codespaces API and the lists say its machine is (#945).
+    expect(
+      await runInDurableObject(stubOf("agent"), (_instance, state) =>
+        state.storage.sql
+          .exec("SELECT machineSize FROM SessionState")
+          .toArray(),
+      ),
+    ).toEqual([{ machineSize: "standard-3" }]);
     // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
@@ -446,6 +470,39 @@ describe("a start's pick", () => {
     expect(sent).toMatchObject({
       body: { spec: { devcontainer: made.devcontainer } },
     });
+  });
+
+  it.each([
+    ["only a message", null],
+    ["a goal in words", { text: "Say who you are" }],
+  ])(
+    "clones the one repository its agent works in, with its setup, for a start on %s (githost#938)",
+    async (_, goal) => {
+      const { sent, made } = await startCloning(undefined, { only: 902 }, goal);
+      expect(sent).toMatchObject({
+        body: {
+          spec: {
+            repos: [
+              { url: expect.stringMatching(/\/mona\/site\.git$/) as string },
+            ],
+            devcontainer: made.devcontainer,
+          },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["its home names no one repository", undefined, { only: null }],
+    ["it may not read it now", undefined, { only: 902, hidden: true }],
+    ["the repository is gone", undefined, { only: 999_902 }],
+    ["the start asked for none", [], { only: 902 }],
+  ])("clones nothing where %s", async (_, repos, home) => {
+    const { sent } = await startCloning(repos, home, null);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    const { spec } = (sent as { body: { spec: { repos?: unknown[] } } }).body;
+    expect(spec.repos ?? []).toEqual([]);
+    expect(spec).not.toHaveProperty("devcontainer");
   });
 
   /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */
@@ -1137,5 +1194,167 @@ describe("the engine's claim for a container", () => {
       (await call("person", await container(), "POST", "/runner/container"))
         .status,
     ).toBe(401);
+  });
+});
+
+describe("an organization's credential that's for one repository", () => {
+  const HERE = 911;
+  const ELSEWHERE = 912;
+
+  /** An agent of the organization's, whose key is for HERE alone, and how its owner starts it. */
+  async function theirs() {
+    await world();
+    for (const [id, name] of [
+      [HERE, "here"],
+      [ELSEWHERE, "elsewhere"],
+    ] as const)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+            "VALUES (?1, ?2, ?3, ?3, 0, 'ready', 0)",
+        )
+        .bind(id, ACCOUNTS.org, name)
+        .run();
+    const row = await env.directory
+      .prepare("SELECT login FROM accounts WHERE id = ?")
+      .bind(ACCOUNTS.org)
+      .first<{ login: string }>();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.org)),
+      async (_instance, state) => state.storage.put("keptIn", HERE),
+    );
+    const may = { status: 200, body: { may: true, private: false } };
+    for (const id of [HERE, ELSEWHERE])
+      await runInDurableObject(
+        env.RepoDomain.getByName("r" + String(id)),
+        async (_instance, state) =>
+          state.storage.put(
+            "answers:POST /codespaces/may-write",
+            Array.from({ length: 9 }, () => may),
+          ),
+      );
+    const made = await call("org", await seal("person"), "POST", "/agents", {
+      name: "tide",
+      displayName: null,
+      budget: null,
+      given: { role: "write", repos: [HERE] },
+    });
+    expect(made.status, made.text).toBe(201);
+    const id = Number(field(field(made.body, "agent"), "accountId"));
+    const start = async (
+      repo: string | null | undefined,
+      writes: { first: number[]; several: boolean },
+      runner: string | null = "githost",
+    ) => {
+      await runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.org)),
+        async (_instance, state) => state.storage.put("writes", writes),
+      );
+      const response = await env.AccountDomain.getByName(
+        "a" + String(id),
+      ).fetch("https://auth/session", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + (await seal("person")) },
+        body: JSON.stringify({
+          goal:
+            repo === undefined
+              ? null
+              : repo === null
+                ? { text: "Say who you are" }
+                : { repo: `${String(row?.login)}/${repo}`, number: 1 },
+          message: null,
+          runner,
+          fresh: false,
+          resume: false,
+        }),
+      });
+      const text = await response.text();
+      return { body: JSON.parse(text) as unknown, text };
+    };
+    return { start, id, login: String(row?.login) };
+  }
+  const none = { first: [], several: false };
+
+  it("starts an agent whose goal is there, and says which repository to choose for one whose goal isn't", async () => {
+    const { start, login } = await theirs();
+    const refused = await start("elsewhere", none);
+    expect(field(refused.body, "id"), refused.text).toBe(null);
+    expect(refused.text).toContain(
+      `ANTHROPIC_API_KEY isn't for ${login}/elsewhere`,
+    );
+    const begun = await start("here", none);
+    expect(field(begun.body, "id"), begun.text).toEqual(expect.any(String));
+  });
+
+  it("goes on being for an agent whose goal there was called done, in that turn and for a question after it", async () => {
+    const { start, id } = await theirs();
+    const both = { first: [HERE, ELSEWHERE], several: true };
+    const goals = async (path: string, method: string, body: object) => {
+      const response = await env.AccountDomain.getByName(
+        "a" + String(id),
+      ).fetch("https://auth" + path, {
+        method,
+        headers: { Authorization: "Bearer " + (await seal("person")) },
+        body: JSON.stringify(body),
+      });
+      const text = await response.text();
+      expect([200, 201], text).toContain(response.status);
+    };
+    const done = () =>
+      goals("/goal/calls", "POST", { verdict: "done", reason: "It's all in." });
+    /** What auth says of it as each of its calls to Claude is decided. */
+    const says = async () =>
+      (await call("org", await container(id), "POST", "/runner/start-secrets"))
+        .body;
+
+    const begun = await start("here", both);
+    expect(field(begun.body, "id"), begun.text).toEqual(expect.any(String));
+    const at = field(await says(), "worksFor");
+    expect(at).toMatch(/\/here$/);
+    await done();
+    expect(await says()).toMatchObject({ repo: null, worksFor: at });
+
+    // Its session over, a start with no goal still finds it at work there.
+    await runInDurableObject(
+      env.AccountDomain.getByName("a" + String(id)),
+      (_instance, state) =>
+        state.storage.sql.exec(
+          "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since",
+        ),
+    );
+    const asked = await start(undefined, both);
+    expect(field(asked.body, "id"), asked.text).toEqual(expect.any(String));
+    // Given another goal, it works by that one.
+    await goals("/goal", "PUT", {
+      goal: { sentence: "Say who you are", body: "", issue: null },
+    });
+    expect(await says()).toMatchObject({ worksFor: null });
+  });
+
+  it("starts one with no goal in a repository where that's the only one it may write in", async () => {
+    const { start } = await theirs();
+    const several = await start(null, {
+      first: [HERE, ELSEWHERE],
+      several: true,
+    });
+    expect(field(several.body, "id"), several.text).toBe(null);
+    expect(several.text).toContain("this agent has no goal in a repository");
+    const only = await start(null, { first: [HERE], several: false });
+    expect(field(only.body, "id"), only.text).toEqual(expect.any(String));
+  });
+
+  it("is said to be for some repositories, before a start finds out which", async () => {
+    await theirs();
+    const here = await call(
+      "org",
+      await seal("person"),
+      "GET",
+      "/claude?agent=new",
+    );
+    expect(field(here.body, "credential")).toEqual({
+      state: "kept",
+      secret: "ANTHROPIC_API_KEY",
+      byRepo: true,
+    });
   });
 });

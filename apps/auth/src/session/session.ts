@@ -8,6 +8,10 @@ import {
   sessionAskingOfRow,
 } from "@githost/lib/session-asking";
 import {
+  type SessionFailedTurn,
+  sessionFailedTurnOfRow,
+} from "@githost/lib/session-failed-turn";
+import {
   type SessionSetup,
   sessionSetupOfRow,
 } from "@githost/lib/session-setup";
@@ -301,6 +305,11 @@ interface SessionView {
   readonly asking: SessionAskingSeen | null;
   /** How the setup its repository asks for went on its machine (devcontainer.json); null for nothing to say. */
   readonly setup: SessionSetup | null;
+  /**
+   * Running, and Claude refused its last turn (githost#915): it does nothing until another begins. Null for no such
+   * thing, or where its runner doesn't say; left out by an Account that doesn't know of it, which is the same to a reader.
+   */
+  readonly failedTurn?: SessionFailedTurn | null | undefined;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -895,6 +904,8 @@ interface SessionStartOf {
   readonly chain: readonly number[];
   /** The repository its open session's goal names, `owner/name`; null for words alone. */
   readonly repo: string | null;
+  /** The repository its goal has it work in, for an organization's Claude credential (repo's works-in.ts); null: none. */
+  readonly worksFor: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
 }
@@ -1501,6 +1512,7 @@ type SessionRow = {
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
   readonly setup: string | null;
+  readonly failedTurn: string | null;
   readonly questionSince: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
@@ -1531,6 +1543,8 @@ type SessionRow = {
 
 /** A session as kept: its view, and the last move seq applied to it. */
 interface SessionVal extends SessionView {
+  /** Always known here: null for no such thing. */
+  readonly failedTurn: SessionFailedTurn | null;
   readonly accountId: number;
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
@@ -1655,6 +1669,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     return undefined;
   const lines = notes.filter((n): n is string => typeof n === "string");
   if (lines.length !== notes.length) return undefined;
+  const leftOut = Inbound.leftOutCountOf(value["leftOut"]);
   return {
     repo,
     repository: repository ?? null,
@@ -1662,6 +1677,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     sha,
     result,
     notes: lines,
+    ...(leftOut === undefined ? {} : { leftOut }),
   };
 }
 
@@ -1759,6 +1775,8 @@ function fromSessionRow(row: SessionRow): SessionVal {
     link: row.remoteControlUrl,
     asking: row.state === "ended" ? null : askingOfRow(row),
     setup: row.state === "ended" ? null : sessionSetupOfRow(row.setup),
+    failedTurn:
+      row.state === "running" ? sessionFailedTurnOfRow(row.failedTurn) : null,
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1869,6 +1887,7 @@ function viewOfSession(session: SessionVal): SessionView {
         ? null
         : { for: null, since: session.asking.since },
     setup: session.setup,
+    failedTurn: session.failedTurn,
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,

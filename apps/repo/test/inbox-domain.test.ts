@@ -10648,6 +10648,60 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(kinds(await ready(name))).toEqual([]);
     expect(await asked(at(1))).toEqual(there);
+    // Asked there, then written to again by the same one: the question comes first (githost#886).
+    const more = (v: number, passage: string, answer: Record<string, string>) =>
+      deliver(name, {
+        ...on(
+          REPOS.personRepo,
+          1,
+          v,
+          "mention",
+          {
+            mention: String(v),
+            ["wrote:comment:" + String(v)]: words(v, passage),
+            ...answer,
+          },
+          { mention: "0", ["wrote:comment:" + String(v)]: "" },
+        ),
+        actor: { accountId: A.member, kind: "User", ownerId: null },
+      });
+    await more(20, "@mona feet or meters?", { answer: "wrote:comment:20" });
+    await more(21, "@mona both fit.", {});
+    const first = async () => {
+      const a = (await ok(
+        name,
+        "GET",
+        at(1),
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return {
+        words: a.asked[0]?.mentions[0]?.passages[0],
+        over: a.asked[0]?.over ?? null,
+      };
+    };
+    expect(await first()).toEqual({
+      words: "@mona feet or meters?",
+      over: null,
+    });
+    // Closed without an answer, never opened: nobody waits on them from then on.
+    const closedAt = Date.now() + fake.skew;
+    await ok(
+      name,
+      "POST",
+      "/subjects/judged",
+      { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+      {
+        repoId: REPOS.personRepo,
+        number: 1,
+        from: A.member,
+        at: closedAt,
+        done: false,
+        gone: true,
+        closed: true,
+      },
+    );
+    expect((await first()).over?.at).toBeGreaterThanOrEqual(closedAt);
+    expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
     expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);

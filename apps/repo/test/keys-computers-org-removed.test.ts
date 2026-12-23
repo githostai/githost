@@ -224,6 +224,7 @@ describe("its computers and its agents' containers", () => {
         ran: null,
         asking: null,
         setup: null,
+        failedTurn: null,
         incident: null,
         work: null,
         deleted: null,

@@ -2124,6 +2124,34 @@ describe("starting", () => {
       since,
       movesAt: since + 15 * 60_000,
     });
+    // The wake waits in the gone computer's queue: `lost` says it all, so nobody is asked to turn that computer on.
+    expect(
+      (
+        await call(
+          AGENT,
+          await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+          "PUT",
+          "/session/machine-ask",
+          {
+            ask: {
+              account: ACCOUNTS.person,
+              on: "computer",
+              reason: "offline",
+              runner: { name: "laptop", displayName: "laptop" },
+              at: Date.now(),
+            },
+          },
+        )
+      ).status,
+    ).toBe(204);
+    const waiting = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(waiting.body, "held")).toBeNull();
     // Its own queue asks again once, then, and not before.
     const { sent, ask } = moveAsker(lost);
     await ask();
@@ -2352,6 +2380,164 @@ describe("starting", () => {
       stopCause: "moved",
       endedWhy: "moved: its computer was offline",
     });
+  });
+
+  it("the computer an agent was moved off is back: the agent at work elsewhere, and its person, hear where its work there is", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    const about = async (
+      to: number,
+      kind: string,
+    ): Promise<{ readonly subject: unknown; readonly settled: unknown }[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .filter((s) => String(field(s.body, "event")).startsWith(kind + ":"))
+        .map((s) => ({
+          subject: field(s.body, "subject"),
+          settled: field(s.body, "settled"),
+        }));
+    const [went] = await about(ACCOUNTS.person, "lost-moved");
+    const branch = "ended/mona/scout/20261223T170400Z in mona/site";
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: "ended/mona/scout/20261223T170400Z",
+            sha: "0".repeat(40),
+            result: null,
+            notes: [],
+          },
+        ],
+      }),
+    );
+    expect(await about(AGENT, "left-work")).toMatchObject([
+      {
+        subject: {
+          title:
+            "What you hadn't pushed on laptop, where you worked before, is saved, and not merged anywhere: " +
+            branch,
+        },
+      },
+    ]);
+    // In place of the line that said it would be.
+    expect(await about(ACCOUNTS.person, "moved-saved")).toMatchObject([
+      {
+        subject: {
+          id: field(went, "subject", "id"),
+          title:
+            "laptop is back, and what mona/scout hadn't pushed there is saved, and not merged anywhere: " +
+            branch,
+          url: "/agents/mona/scout/sessions/" + lost,
+        },
+        settled: false,
+      },
+    ]);
+    expect(await newest()).toMatchObject({ runner: "r3" });
+  });
+
+  it("moved, an agent has the repositories it was started with, and its old computer is told it moved", async () => {
+    await world();
+    const lost = await started({
+      runner: "r1",
+      // Its goal is in mona/site, which another of that name would keep out of its folder.
+      repos: ["mona/tools", "hubot/site"],
+    });
+    await move(moveOf(lost, 1, "running"));
+    await move(
+      moveOf(lost, 2, "asleep", {
+        why: "machine-lost: laptop went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    await offlineFor(lost, 15 * 60_000);
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    // Its start goes to desk, from its own queue (session/prepare), and its stop to laptop.
+    await runDurableObjectAlarm(
+      env.AccountDomain.getByName("a" + String(AGENT)),
+    );
+    const began = (await sentTo(env.RunnerQueueDomain, "rr3"))
+      .filter((s) => s.method === "POST" && s.path === "/jobs")
+      .map((s) => field(s.body, "spec"));
+    expect(began.at(-1)).toMatchObject({
+      kind: "start",
+      repos: [
+        { url: matching(/\/mona\/site\.git$/) },
+        { url: matching(/\/mona\/tools\.git$/) },
+      ],
+    });
+    expect(field(began.at(-1), "repos")).toHaveLength(2);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "stop", session: lost, moved: true },
+    });
+  });
+
+  it("the computer an agent was moved off is back, and its save left files out: both hear that those are only there", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    await wakeCheck({});
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: "ended/mona/scout/1",
+            sha: "0".repeat(40),
+            result: null,
+            notes: ["2 file(s) left out"],
+            leftOut: 2,
+          },
+          {
+            repo: "docs",
+            ref: null,
+            sha: null,
+            result: "nothing",
+            notes: [],
+            leftOut: 1,
+          },
+        ],
+      }),
+    );
+    const told = async (to: number, kind: string): Promise<unknown> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .map((s) => s.body)
+        .filter((b) => String(field(b, "event")).startsWith(kind + ":"))
+        .at(-1);
+    expect(field(await told(AGENT, "left-work"), "subject", "title")).toContain(
+      "in mona/site. 3 files couldn't be saved, and are only in your folder there",
+    );
+    const said = await told(ACCOUNTS.person, "moved-saved");
+    expect(said).toMatchObject({ settled: false });
+    expect(field(said, "subject", "title")).toContain(
+      "in mona/site. 3 files couldn't be saved, and are only in its folder there",
+    );
+  });
+
+  it("the computer an agent was moved off is back with nothing to save: its person's line about the move is done", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    await wakeCheck({});
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [],
+      }),
+    );
+    const said = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((s) => s.body)
+      .filter((b) => String(field(b, "event")).startsWith("moved-saved:"));
+    expect(said).toMatchObject([{ settled: true }]);
   });
 
   it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
@@ -5990,6 +6176,20 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
 
   it("whose model isn't there, starts afresh on the one the start names", async () => {
     const id = await stoppedOn("no-model");
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ renews: id });
+  });
+
+  it("whose model isn't there, does so while its session is still up too (githost#915)", async () => {
+    await world();
+    const id = await started();
+    const failedTurn = {
+      cause: "no-model" as const,
+      why: "its last turn failed: The model it runs on wasn't found.",
+      at: Date.now() - 1_000,
+    };
+    await move(moveOf(id, 1, "running", { failedTurn }));
     const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body).toMatchObject({ renews: id });
@@ -11263,6 +11463,107 @@ describe("the owner's list", () => {
     await move(moveOf(id, 4, "asleep"));
     await lastRun();
     expect((await waitsTold()).at(-1)).toBeNull();
+  });
+
+  it("is told that Claude refused its last turn while its session is still up, until another begins (githost#915)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const t0 = Date.now() - 60_000;
+    let turns = 0;
+    const turn = async (state: "working" | "idle", at: number) => {
+      turns += 1;
+      const said = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "f" + String(turns), state, at, usage: [] }],
+        },
+      );
+      expect(said.status, JSON.stringify(said.body)).toBe(200);
+    };
+    const kept = async (): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal("person"), "GET", "/session", null)).body,
+        "failedTurn",
+      );
+    const failed = {
+      cause: "turn-refused" as const,
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at: t0 + 1_000,
+    };
+    await turn("working", t0);
+    await turn("idle", t0 + 1_000);
+    await move(moveOf(id, 2, "running", { failedTurn: failed }));
+    expect(await kept()).toEqual(failed);
+    // Its person's Home hears why, and since when, though it's still running.
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      stopped: { cause: "turn-refused", since: failed.at },
+    });
+    // What's sent to it begins its next turn, so nothing says a message waits.
+    expect((await waitsTold()).at(-1) ?? null).toBeNull();
+    // The next turn begins, and it's past it; the same failure, said late, doesn't bring it back.
+    await turn("working", t0 + 5_000);
+    expect(await kept()).toBeNull();
+    expect(await lastRun()).toMatchObject({ stopped: null });
+    await move(moveOf(id, 3, "running", { failedTurn: failed }));
+    expect(await kept()).toBeNull();
+    // That one is refused too. Told as asleep, it's the sleep that says why.
+    const again = { ...failed, at: t0 + 6_000 };
+    await move(moveOf(id, 4, "running", { failedTurn: again }));
+    expect(await kept()).toEqual(again);
+    await move(moveOf(id, 5, "asleep"));
+    expect(await kept()).toBeNull();
+  });
+
+  it("begins its next turn where it is as Wake is pressed, once for each failure (githost#915)", async () => {
+    await world();
+    const id = await started();
+    const at = Date.now() - 60_000;
+    const failed = {
+      cause: "turn-refused" as const,
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at,
+    };
+    await move(moveOf(id, 1, "running", { failedTurn: failed }));
+    const waiting = (type: string): Promise<unknown[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = ? ORDER BY messageId",
+            type,
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      );
+    const wake = async () =>
+      (await call(AGENT, await seal("person"), "POST", "/session/wake", null))
+        .status;
+    const wakes = (await waiting("session/wake")).length;
+    expect(await wake()).toBe(204);
+    const [told, ...others] = await waiting("goal/message");
+    expect(others).toEqual([]);
+    expect(told).toMatchObject({
+      to: ACCOUNTS.agent,
+      from: ACCOUNTS.agent,
+      text: expect.stringContaining("Claude refused it") as string,
+    });
+    // Its computer is asked for nothing, so whoever is at it keeps their window.
+    expect(await waiting("session/wake")).toHaveLength(wakes);
+    expect(await wake()).toBe(204);
+    const ids = (await waiting("goal/message")).map((m) => field(m, "id"));
+    expect(new Set(ids).size).toBe(1);
+    // Its next turn failed as well: a press is heard again.
+    await move(
+      moveOf(id, 2, "running", { failedTurn: { ...failed, at: at + 1_000 } }),
+    );
+    expect(await wake()).toBe(204);
+    const now = (await waiting("goal/message")).map((m) => field(m, "id"));
+    expect(new Set(now).size).toBe(2);
   });
 
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {

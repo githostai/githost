@@ -2059,6 +2059,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/lfs/files/:oid",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove the contents of a file kept in Git LFS, named by its SHA-256, for good, by the repository's administrator, recorded with who: rest removeLfsFile (≤2). 204; 404 for one that isn't here; 409 naming where the default branch uses it, unless ?in_use=true.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/archived-refs/removals/:id/confirm",
     accepts: [raw],
@@ -4883,7 +4892,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues and pull requests): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -6992,9 +7001,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/claude",
     accepts: [raw],
-    subrequests: 2,
+    subrequests: 14,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. An organization's that's for some of its repositories only takes where the agent works: auth's POST /runner/start-secrets (1), the goal's repository from the directory (1) and at its Repo (1), else its home (1), at most 5 Repos and the directory (1), then the keys object again (1). Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",

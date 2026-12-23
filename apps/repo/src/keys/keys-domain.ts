@@ -552,6 +552,8 @@ class KeysDomain extends DurableObject<Env> {
             Date.now(),
           ),
         );
+      case "GET /given-repos":
+        return json(KeysOps.givenRepos(access, Date.now()));
       case "GET /agents/:agentId(\\d+)":
         return json(KeysOps.givenTo(access, agentId, Date.now()));
       case "POST /asks":

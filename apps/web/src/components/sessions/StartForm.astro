@@ -18,8 +18,8 @@ import RoleField from "./RoleField.astro";
 import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WaysToRun from "./WaysToRun.astro";
-import { claudeKeyPath, secretPath, waysFor } from "../../lib/ways";
-import { repoSettingsPath } from "../../lib/format";
+import { claudeKeyPath, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
+import { orgPeoplePath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { InCodespaces } from "@githost/lib/held-words";
@@ -99,6 +99,8 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, first: unbegun && place?.holds === null });
+/** Its organization's credential, where that's only for agents that work in the repositories chosen for it. */
+const byRepo = containers && claude?.credential?.state === "kept" && claude.credential.byRepo === true ? (claude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
 const waiting = ways !== null && waits;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.
@@ -108,7 +110,7 @@ const asks = canStart && (choices.length > 1 || chosen === null);
 /** Where it can run now, and on whose Claude: said when a way is found while the page is open. */
 const can = ways !== null || choices.length === 0 ? undefined
   : choices.length > 1 ? `${short} can run now. Choose where, below.`
-  : `${short} can run ${choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())} now${choices[0]!.value !== ON_GITHOST ? ", with the Claude Code signed in there" : claude?.credential?.state === "kept" && claude.credential.secret === "ANTHROPIC_API_KEY" ? `, with ${whose} API key` : ""}.`;
+  : `${short} can run ${choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())} now${choices[0]!.value !== ON_GITHOST ? ", with the Claude Code signed in there" : claude?.credential?.state === "kept" && claude.credential.secret === "ANTHROPIC_API_KEY" ? `, with ${whose} API key${claude.credential.byRepo === true ? ", if it works in a repository the key is for" : ""}` : ""}.`;
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
@@ -146,6 +148,12 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div role="status" data-sf-now></div>
+    {byRepo !== null && waits && ways === null && (
+      <div class="sf-out" role="status">
+        <p>{short} starts as soon as it can use Claude: it has been asked already, but works in none of the repositories <code>{byRepo}</code> is for.</p>
+        <p>Give it an issue in one of them below, or {maySet ? <a href={orgSecretPath(owner.login, byRepo)} target="_blank" rel="noopener">choose more repositories</a> : <>ask an <a href={orgPeoplePath(owner.login)} target="_blank" rel="noopener">owner of {owner.login}</a> to choose more</>}.</p>
+      </div>
+    )}
     {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
     {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
       <div class="sf-asked">
@@ -162,7 +170,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>}
     {!waiting && (
-    <details class="form-more" open={roles !== null || (values !== null && values.goal !== "")}>
+    <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
@@ -223,7 +231,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   </div>
   <div class="set-foot sf-foot">
     {!asks && ways === null && (githost || !containers) && canStart && (
-      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</>}</span>
+      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential{byRepo !== null && ", if it works in a repository that's for"}. </> : null}{githost && <><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</>}</span>
     )}
     {(unset || notFor !== null) && !canStart && ways === null && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={waiting ? page : cancel}>{waiting ? `${short}'s page` : first?.made === true ? "Not now" : "Cancel"}</Button>

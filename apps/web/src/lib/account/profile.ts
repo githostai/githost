@@ -82,6 +82,7 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
+import { spentFrom } from "./team";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
@@ -339,7 +340,15 @@ export async function personRepoRows(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   const reads = await readableOf(
     s,
@@ -424,6 +433,9 @@ export interface AgentRepoRow {
   readonly role: Tenant.Reach.Role;
   /** Its role there; false: as granted there, its people page says more. */
   readonly effective: boolean;
+  readonly isPublic: boolean;
+  /** Whether the viewer changes its role on the repository's Collaborators page. */
+  readonly mayChange: boolean;
 }
 
 /** A token of the agent's as its Credentials card lists it. */
@@ -1092,6 +1104,7 @@ async function profileOf(
         sessions: SESSIONS_LISTED,
         ledger: tab === "sessions" ? LEDGER_LISTED : 1,
         tokens: tab === "overview",
+        spentSince: spentFrom(),
       }),
     ),
     listPlaces(s, { id: agent.ownerId, login: agent.owner }).catch(
@@ -1343,7 +1356,15 @@ async function profileOf(
     const name = repo(r.repoId);
     return name === undefined
       ? []
-      : [{ name, role: r.role, effective: r.effective }];
+      : [
+          {
+            name,
+            role: r.role,
+            effective: r.effective,
+            isPublic: r.isPublic,
+            mayChange: r.mayChange,
+          },
+        ];
   });
   // The session the stop ended, and where its runner kept what it hadn't pushed.
   const ended =

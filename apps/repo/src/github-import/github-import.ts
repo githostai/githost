@@ -91,6 +91,9 @@ interface GithubImportView {
   readonly elsewhere?: readonly GithubImportElsewhere[] | undefined;
 }
 
+/** As the repository's own answer has it, which reading its metadata opens: no pull request's title. */
+type GithubImportStanding = Omit<GithubImportView, "elsewhere">;
+
 interface GithubImportElsewhere {
   readonly number: number;
   readonly title: string;
@@ -106,6 +109,7 @@ export type {
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
+  GithubImportStanding as Standing,
   GithubImportStart as Start,
   GithubImportStopped as Stopped,
   GithubImportView as View,

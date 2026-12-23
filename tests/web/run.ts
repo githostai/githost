@@ -5254,6 +5254,7 @@ jobs:
         "/agents/find",
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
+        "/agents/needs?need=unheard",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -6592,6 +6593,21 @@ jobs:
       const removal = await b.get(asked.location!);
       expect(removal.status === 200, `the removal: ${removal.status}`);
       await audit(asked.location!, removal.html);
+
+      // Remove a file kept in Git LFS: one that isn't here any more is said to be gone, on the same page.
+      const file = `${removals}/file?file=${"ab".repeat(32)}&path=film.mov&ref=main`;
+      const remove = await b.get(file);
+      expect(
+        remove.status === 200 &&
+          remove.html.includes("change the secret first"),
+        `the page to remove a file: ${remove.status}`,
+      );
+      await audit(file, remove.html);
+      const refused = await b.post(file, {});
+      expect(
+        refused.status === 422 && refused.html.includes("on githost anymore."),
+        `removing a file that isn't here: ${refused.status}`,
+      );
     },
   );
 
@@ -10924,8 +10940,7 @@ jobs:
       const wrong = await b.post(here, { action: "delete", verify: "scratch" });
       expect(
         wrong.status === 303 &&
-          wrong.location!.includes("confirm=delete") &&
-          wrong.location!.includes("failed="),
+          wrong.location!.includes("confirm=delete&typed=scratch#"),
         `wrong name: ${wrong.status} ${wrong.location}`,
       );
       expect(
@@ -11796,7 +11811,7 @@ jobs:
       });
       expect(
         wrong.status === 303 &&
-          wrong.location?.includes("Nothing+was+moved") === true,
+          wrong.location?.includes("to=guild&typed=moving#") === true,
         `a wrong name: ${wrong.status} ${wrong.location}`,
       );
       const moved = await b.post(S, {

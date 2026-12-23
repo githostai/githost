@@ -2560,6 +2560,30 @@ void describe("metering", () => {
     assert.equal(m.waiting.length, 0);
   });
 
+  void test("a first turn Claude refused, over before its session is known, is told once it is (githost#915)", async () => {
+    const sent: (readonly [string, Turn[]])[] = [];
+    let session: string | undefined;
+    const m = new Meter(
+      async (to, turns) => {
+        sent.push([to, turns]);
+        return undefined;
+      },
+      () => session,
+    );
+    await m.started();
+    await m.completed();
+    assert.equal(sent.length, 0);
+    session = "s1";
+    await m.known();
+    assert.deepEqual(
+      sent.map(([to, turns]) => [to, turns.map((t) => [t.state, t.usage])]),
+      [["s1", [["idle", []]]]],
+    );
+    // Nothing waits any more, so nothing is said again.
+    await m.known();
+    assert.equal(sent.length, 1);
+  });
+
   void test("what it started is counted by kind, never named (githost#470)", () => {
     const shell = {
       id: "b1",
@@ -3743,6 +3767,7 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
+      "tool.call",
       "tool.check",
       "tool.offer",
       "tool.run",
@@ -4351,6 +4376,14 @@ void describe("a refused cd and git", () => {
     assert.equal(refusalOf({ deny: "no" }), "no");
     assert.equal(refusalOf({ isError: true, result: text, text }), text);
     assert.equal(refusalOf({ isError: true, result: text }), text);
+    // A question its person dismissed at the terminal isn't one (githost#923).
+    assert.equal(
+      refusalOf({
+        isError: true,
+        text: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+      }),
+      undefined,
+    );
     // A command that ran and failed isn't a refusal.
     assert.equal(
       refusalOf({ isError: true, text: "fatal: not a git repository" }),

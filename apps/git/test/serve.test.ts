@@ -29,6 +29,8 @@ import {
   serveGit,
   type Verified,
 } from "../src/serve.ts";
+import type * as Lfs from "@githost/repo/lfs";
+import { type LfsCalls, serveLfs } from "../src/lfs.ts";
 import { maxSubrequests, SUBREQUEST_CEILING } from "../src/routes.ts";
 import { pkt } from "../src/wire/wire.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -216,26 +218,258 @@ describe("routes and credentials", () => {
   });
 });
 
+/** git-lfs's own request at `path` beside acme/widgets. */
+function lfsRequest(
+  path: string,
+  init: { body?: unknown; auth?: string; method?: string } = {},
+): Request {
+  return new Request("https://githost.ai/acme/widgets.git/info/lfs/" + path, {
+    method: init.method ?? "POST",
+    headers: init.auth === undefined ? {} : { authorization: init.auth },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+}
+
+/** What git-lfs is told: every answer is JSON of its type. */
+async function toldLfs(res: Response): Promise<unknown> {
+  expect(res.headers.get("content-type")).toBe("application/vnd.git-lfs+json");
+  return await res.json();
+}
+
 describe("git-lfs", () => {
-  it("is told in words it prints that its files aren't kept, whoever asks and whatever the repository", async () => {
+  const OID = "a".repeat(64);
+  const OTHER = "b".repeat(64);
+  const alice = basic("alice", "good");
+  const unasked = (): Promise<never> =>
+    Promise.reject(new Error("not asked in this test"));
+  const NONE: LfsCalls = {
+    batch: unasked,
+    verify: unasked,
+    read: unasked,
+    write: unasked,
+  };
+  const upload = (...oids: string[]) => ({
+    operation: "upload",
+    transfers: ["basic"],
+    ref: { name: "refs/heads/topic" },
+    objects: oids.map((oid) => ({ oid, size: 7 })),
+    hash_algo: "sha256",
+  });
+
+  it("answers a batch with where each file goes, and why one can't", async () => {
     const { deps, asked } = world({});
-    for (const [method, path] of [
-      ["POST", "/acme/widgets.git/info/lfs/objects/batch"],
-      ["POST", "/nobody/nothing/info/lfs/locks/verify"],
-      ["GET", "/acme/widgets.git/info/lfs/locks"],
-    ] as const) {
-      const res = await serveGit(
-        new Request("https://githost.ai" + path, { method }),
-        deps,
+    const got: Lfs.Batch[] = [];
+    const lfs: LfsCalls = {
+      ...NONE,
+      batch: async (_a, repo, batch) => {
+        expect(repo).toEqual({ owner: "acme", name: "widgets" });
+        got.push(batch);
+        return {
+          most: 5_000_000_000,
+          files: [
+            {
+              oid: OID,
+              bytes: 7,
+              is: "wanted",
+              to: {
+                url: "https://r2.example/k",
+                headers: { "x-amz-checksum-sha256": "sum" },
+                seconds: 3600,
+              },
+            },
+            { oid: OTHER, bytes: 7, is: "too-large" },
+          ],
+        };
+      },
+    };
+    const res = await serveLfs(
+      lfsRequest("objects/batch", { body: upload(OID, OTHER), auth: alice }),
+      deps,
+      lfs,
+      "rid",
+    );
+    expect(res.status).toBe(200);
+    expect(await toldLfs(res)).toEqual({
+      transfer: "basic",
+      hash_algo: "sha256",
+      objects: [
+        {
+          oid: OID,
+          size: 7,
+          actions: {
+            upload: {
+              href: "https://r2.example/k",
+              header: { "x-amz-checksum-sha256": "sum" },
+              expires_in: 3600,
+            },
+            // The branch goes along: a pull request may be what lets them push to it.
+            verify: {
+              href: "https://githost.ai/acme/widgets.git/info/lfs/objects/verify?ref=refs%2Fheads%2Ftopic",
+            },
+          },
+        },
+        {
+          oid: OTHER,
+          size: 7,
+          error: {
+            code: 422,
+            message:
+              "This file is over 5 GB, the most one file may be on githost",
+          },
+        },
+      ],
+    });
+    expect(got).toEqual([
+      {
+        operation: "upload",
+        ref: "refs/heads/topic",
+        files: [
+          { oid: OID, bytes: 7 },
+          { oid: OTHER, bytes: 7 },
+        ],
+      },
+    ]);
+    expect(asked.claims).toEqual(["push:seal-1"]);
+  });
+
+  it("serves a signed-out clone, and asks who's pushing before anything is asked of repo", async () => {
+    const { deps, asked } = world({});
+    const lfs: LfsCalls = {
+      ...NONE,
+      batch: async () => ({
+        most: 1,
+        files: [
+          { oid: OID, bytes: 7, is: "here", from: "through" },
+          { oid: OTHER, bytes: 7, is: "missing" },
+        ],
+      }),
+    };
+    const res = await serveLfs(
+      lfsRequest("objects/batch", {
+        body: { ...upload(OID, OTHER), operation: "download" },
+      }),
+      deps,
+      lfs,
+      "rid",
+    );
+    expect(await toldLfs(res)).toMatchObject({
+      objects: [
+        {
+          actions: {
+            download: {
+              href: `https://githost.ai/acme/widgets.git/info/lfs/objects/${OID}`,
+            },
+          },
+        },
+        { error: { code: 404 } },
+      ],
+    });
+    expect(asked.claims).toEqual(["fetch:anonymous"]);
+
+    for (const request of [
+      lfsRequest("objects/batch", { body: upload(OID) }),
+      lfsRequest("objects/verify", { body: { oid: OID, size: 7 } }),
+      lfsRequest(`objects/${OID}`, { method: "PUT", body: "x" }),
+    ]) {
+      const asks = await serveLfs(request, deps, NONE, "rid");
+      expect(asks.status).toBe(401);
+      expect(asks.headers.get("www-authenticate")).toMatch(/^Basic /);
+      await toldLfs(asks);
+    }
+    expect(asked.claims).toHaveLength(1);
+  });
+
+  it("counts no file's arrival in the account's hour, only in the credential's own bucket", async () => {
+    const { deps, asked } = world({ admitCredentials: 2 });
+    const lfs: LfsCalls = {
+      ...NONE,
+      batch: async () => ({ most: 5e9, files: [] }),
+      verify: async () => ({ here: true }),
+    };
+    const send = async (what: string, body: unknown): Promise<number> =>
+      (
+        await serveLfs(
+          lfsRequest("objects/" + what, { body, auth: alice }),
+          deps,
+          lfs,
+          "rid",
+        )
+      ).status;
+    const verify = { oid: OID, size: 7 };
+    expect(await send("batch", upload(OID))).toBe(200);
+    expect(await send("verify", verify)).toBe(200);
+    expect(await send("verify", verify)).toBe(200);
+    expect(asked.charged).toEqual([]);
+    expect(await send("batch", upload(OID))).toBe(200);
+    expect(asked.charged).toHaveLength(1);
+    // Past the bucket it's held for the bucket's period, then refused: git-lfs wouldn't wait by itself.
+    expect(asked.waits).toEqual([]);
+    expect(await send("verify", verify)).toBe(429);
+    expect(asked.waits).toEqual([5000, 5000]);
+    expect(asked.credential).toHaveLength(5);
+  });
+
+  it("says every refusal in JSON, which is all that git-lfs prints", async () => {
+    const batch = lfsRequest("objects/batch", {
+      body: upload(OID),
+      auth: alice,
+    });
+    const answers: readonly [Lfs.BatchTold, number, string][] = [
+      [{ overLimit: "acme's storage is full" }, 403, "acme's storage is full"],
+      [{ refused: "forbidden", message: "no writing" }, 403, "no writing"],
+      [{ refused: "not-found", message: "" }, 404, "repository not found"],
+    ];
+    for (const [said, status, message] of answers) {
+      const res = await serveLfs(
+        batch.clone(),
+        world({}).deps,
+        { ...NONE, batch: async () => said },
         "rid",
       );
-      expect(res.status, path).toBe(404);
-      expect(res.headers.get("content-type")).toBe(
-        "application/vnd.git-lfs+json",
+      expect(res.status).toBe(status);
+      expect(await toldLfs(res)).toEqual({ message });
+    }
+    const limited = await serveLfs(
+      batch.clone(),
+      world({ admitVerify: false }).deps,
+      NONE,
+      "rid",
+    );
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).not.toBeNull();
+    await toldLfs(limited);
+    // Too many for repo: git-lfs asks for fewer on a 413.
+    const many = await serveLfs(
+      batch.clone(),
+      world({}).deps,
+      {
+        ...NONE,
+        batch: () =>
+          Promise.reject(
+            new HttpError({ status: 413, type: "too-large", message: "fewer" }),
+          ),
+      },
+      "rid",
+    );
+    expect(many.status).toBe(413);
+  });
+
+  it("says no to locks and to what isn't its API, asking nothing", async () => {
+    const { deps, asked } = world({});
+    for (const [method, path, status] of [
+      ["POST", "locks/verify", 404],
+      ["GET", "locks", 404],
+      ["GET", "objects/batch", 405],
+      ["GET", "objects/short", 404],
+    ] as const) {
+      const res = await serveLfs(
+        lfsRequest(path, { method }),
+        deps,
+        NONE,
+        "rid",
       );
-      expect((await res.json<{ message: string }>()).message).toContain(
-        "git push --no-verify",
-      );
+      expect(res.status, path).toBe(status);
+      await toldLfs(res);
     }
     expect(asked.claims).toEqual([]);
     expect(asked.verify).toEqual([]);

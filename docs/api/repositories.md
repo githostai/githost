@@ -96,7 +96,7 @@ What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issu
   faster. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
   `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that GitHub's limit is used
   up (`github-limit`) or it can't be reached (`github-down`).
-- `GET …/github-import` (whoever may read the issues) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere}`,
+- `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, releases, reviewed, elsewhere}`,
   or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
   things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull
   requests came, and `releases` for one made before releases did, which posting again has go on for them; `reviewed` counts the pull requests whose reviews
@@ -130,7 +130,9 @@ updates go through the same rules, compare-and-swap and ref log as a push, credi
   refs are the updates, and `old` defaults to the ref's current value. Imports update refs directly:
   for review, push to `refs/for/*` instead. `messages` is what git prints after a push of the same, a
   sentence each: how many files are kept in Git LFS, say. A pack the engine rejects (missing objects, say) is
-  `422 import rejected: …`, and nothing is kept.
+  `422 import rejected: …`, and nothing is kept. An import that holds a githost token is refused
+  as a push is, and a live token is revoked: `messages` says where each one is, and where you can
+  allow it. Then `complete` the same import again.
 
 Each request makes a fixed number of subrequests, whatever the size; completing makes about 7.
 An upload never completed is aborted a day after its start, and its size stops counting then. An

@@ -12,6 +12,7 @@ import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Flash from "../Flash.astro";
 import PageHeader from "../PageHeader.astro";
+import TypeName from "../TypeName.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 import { orgPath, ownerProjectsPath, profilePath } from "../../lib/format";
@@ -31,6 +32,7 @@ const org = p.ownerType === "Organization";
 const list = ownerProjectsPath(org ? "orgs" : "users", p.ownerLogin);
 const here = deletedProjectPath(org ? "orgs" : "users", p.ownerLogin, p.number);
 const asking = person && url.searchParams.get("confirm") === "end";
+const typed = url.searchParams.get("typed");
 const note = flash(url);
 ---
 <Layout title={`${p.title} (deleted)`} crumbs={[{ label: p.ownerLogin, href: org ? orgPath(p.ownerLogin) : profilePath(p.ownerLogin) }, { label: "Projects", href: list }, { label: p.title }]}>
@@ -44,12 +46,9 @@ const note = flash(url);
     <p class="muted">Its issues and pull requests are still in their repositories.</p>
     {p.creator.type === "Bot" && <p class="muted">Made by <Who name={p.creator.login} kind="agent" size={16} /></p>}
     {asking ? (
-      <Confirm id="end" title={`Delete ${p.title} for good?`} action={here} value="end" confirm={`Delete ${p.title} for good`} cancel={here} level={2}>
+      <Confirm id="end" title={`Delete ${p.title} for good?`} action={here} value="end" confirm={`Delete ${p.title} for good`} cancel={here} level={2} focus={typed === null}>
         Nobody can restore it after this. Its views, fields, values, drafts and status updates are deleted now. Its issues and pull requests stay in their repositories.
-        <div slot="fields" class="field">
-          <label for="pjd-verify">To confirm, type <strong>{p.title}</strong></label>
-          <input id="pjd-verify" name="verify" type="text" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-        </div>
+        <TypeName slot="fields" id="pjd-verify" name={p.title} typed={typed} nothing="Nothing was deleted." />
       </Confirm>
     ) : (
       <form method="post" action={here} class="pjd-acts">

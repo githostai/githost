@@ -22,6 +22,14 @@ git push https://git.example.com/<owner>/<name>.git \
   "refs/heads/*:refs/heads/*" "refs/tags/*:refs/tags/*"
 ```
 
+If it keeps large files in [Git LFS](../using/repositories.md#files-kept-in-git-lfs), git brings only pointers to them.
+Bring the files too, from the same clone:
+
+```sh
+git lfs fetch --all
+git lfs push --all https://git.example.com/<owner>/<name>.git
+```
+
 git asks for your githost name, and a token as the password ([Tokens](../using/access.md#personal-access-tokens-pats)).
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
 `Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an

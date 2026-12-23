@@ -1141,6 +1141,42 @@ describe("jobs", () => {
     expect(await take()).toBeNull();
   });
 
+  it("tells a computer that's back that its agent moved, and a new session where the last one's work was saved (githost#237)", async () => {
+    await buildWorld();
+    const queue = (spec: Record<string, unknown>): Promise<unknown> =>
+      ok(RN1, "POST", "/jobs", session("session"), {
+        spec: { agent, ...spec },
+        agentId: A.agent,
+        ownerId: A.person,
+      });
+    // The job whole, as its runner reads it.
+    const handed = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(RN1, "POST", "/jobs/take", runnerSeal)),
+        "job",
+      );
+    await queue({ kind: "stop", session: "s-1", moved: true });
+    const stop = await handed();
+    expect(stop).toMatchObject({ kind: "stop", moved: true });
+    await ok(
+      RN1,
+      "POST",
+      "/jobs/" + String(Reflect.get(Object(stop), "id")) + "/ack",
+      runnerSeal,
+      { ok: true },
+    );
+    const saved = [{ repo: "ann/site", ref: "ended/ann/scout/1" }];
+    await queue({
+      kind: "start",
+      session: "s-2",
+      stopped_on: { session: "s-1", saved, unsaved: true },
+    });
+    expect(await handed()).toMatchObject({
+      kind: "start",
+      stopped_on: { session: "s-1", saved, unsaved: true },
+    });
+  });
+
   it("says a stop its runner failed isn't confirmed", async () => {
     const f = await buildWorld();
     await ok(RN1, "POST", "/jobs", session("session"), {
@@ -1674,6 +1710,7 @@ describe("the outbox", () => {
             remoteControlLink: null,
             asking: null,
             setup: null,
+            failedTurn: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1866,6 +1903,54 @@ describe("how the setup its repository asks for went", () => {
       ["running", failed],
       ["asleep", failed],
       ["running", undefined],
+    ]);
+  });
+});
+
+describe("Claude refusing the last turn of a session that's still up (githost#915)", () => {
+  it("is told once for each failure a report says, and that it's over", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, failed_turn?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, failed_turn }],
+        folders: [],
+      });
+    const failed = {
+      cause: "turn-refused",
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at: 5_000,
+    };
+    await report("running");
+    await report("running", failed);
+    await report("running", failed);
+    // The next turn failed the same way: a later time makes it another.
+    await report("running", { ...failed, at: 6_000 });
+    await report("running");
+    // What isn't one is no news, and doesn't lose the report.
+    await report("running", { cause: "made-up", why: "", at: 7_000 });
+    await report("running", failed);
+    await report("asleep");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.failedTurn ?? null])).toEqual([
+      ["running", null],
+      ["running", failed],
+      ["running", { ...failed, at: 6_000 }],
+      ["running", null],
+      ["running", failed],
+      ["asleep", null],
     ]);
   });
 });
@@ -8887,6 +8972,7 @@ describe("a container runner", () => {
           repository: "ann/site",
           ref: "ended/ann/1",
           sha: "a".repeat(40),
+          left_out: 2,
         },
         { repo: "odd", repository: "../etc", result: "failed" },
       ],
@@ -8911,6 +8997,7 @@ describe("a container runner", () => {
           ref: "ended/ann/1",
           result: null,
           notes: [],
+          leftOut: 2,
         },
         // A name that isn't a repository's shape is dropped, not passed on as a link.
         { repo: "odd", repository: null, result: "failed" },

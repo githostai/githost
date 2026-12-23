@@ -98,6 +98,8 @@ interface PageQuery {
   /** How many lines of its ledger; GET /budget's own limits hold. */
   readonly ledger: number;
   readonly tokens: boolean;
+  /** Ask GET /budget what the agents below it spent since then; null: not asked. */
+  readonly spentSince: number | null;
 }
 
 export type {

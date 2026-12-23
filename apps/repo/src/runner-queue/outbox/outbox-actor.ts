@@ -117,6 +117,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
     ran: m.ran,
     asking: m.asking,
     ...(m.setup === null ? {} : { setup: m.setup }),
+    ...(m.failedTurn === null ? {} : { failedTurn: m.failedTurn }),
     ...(m.incident === null ? {} : { incident: m.incident }),
     ...(m.cut === null || m.cut === undefined ? {} : { cut: m.cut }),
     ...(m.by === null || m.by === undefined ? {} : { by: m.by }),
@@ -132,6 +133,7 @@ async function receiveSend(context: Ctx.Context): Promise<void> {
         result: k.result ?? null,
         notes: k.notes ?? [],
         ...(k.download === undefined ? {} : { download: k.download }),
+        ...(k.left_out === undefined ? {} : { leftOut: k.left_out }),
       })) ?? null,
   }));
   // As many as fit a batch, at least one: the rest are the next send's.

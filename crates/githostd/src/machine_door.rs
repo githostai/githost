@@ -374,6 +374,9 @@ pub struct Door {
     /// Why the machine is about to stop, once it is, for each connection to say as it ends (`leave`).
     #[cfg(unix)]
     leaving: tokio::sync::watch::Sender<Option<&'static str>>,
+    /// What was last said of the machine's memory, and when (`memory`).
+    #[cfg(unix)]
+    memory: Mutex<Option<(Instant, Option<serde_json::Value>)>>,
     searches: find::Searches,
     names: find::Names,
 }
@@ -435,6 +438,8 @@ impl Door {
             tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
             apps: AtomicUsize::new(0),
+            #[cfg(unix)]
+            memory: Mutex::new(None),
             #[cfg(unix)]
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
@@ -564,6 +569,23 @@ impl Door {
             .map(|f| crate::ports::of_session(&c.nonce, &f))
             .unwrap_or_default();
         (theirs, Some(c.name))
+    }
+
+    /// The machine's memory while little is left (ports.rs). Reading it looks at every process, just when the machine is
+    /// short, so pages that ask at about the same time share one reading.
+    #[cfg(unix)]
+    fn memory(&self) -> Option<serde_json::Value> {
+        const SHARED: Duration = Duration::from_secs(2);
+        let mut last = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, said)) = &*last
+            && at.elapsed() < SHARED
+        {
+            return said.clone();
+        }
+        let said =
+            crate::ports::memory(crate::ports::LITTLE_LEFT_MB, &self.machine.sessions_here());
+        *last = Some((Instant::now(), said.clone()));
+        said
     }
 
     #[cfg(unix)]
@@ -896,6 +918,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         );
         if let Some(name) = computer {
             said["computer"] = serde_json::json!(name);
+        } else if let Some(memory) = door.memory() {
+            said["memory"] = memory;
         }
         return w.write_all(&json_answer(&said));
     }
