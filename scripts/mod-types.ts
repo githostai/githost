@@ -1,4 +1,4 @@
-// Makes apps/web/public/mods.d.ts: what a repository's `.githost/register.ts` is written against, in one file
+// Makes apps/web/public/mods.d.ts: what a repository's mods, in `.githost/mods/`, are written against, in one file
 // anyone can save beside it (docs/using/mods.md, "Types").
 //
 //   node scripts/mod-types.ts           writes it
@@ -220,7 +220,7 @@ function make(): string {
 
   // Reached from what the entry declares.
   const reached = new Set<string>();
-  const walk = (name: string, by = "register.ts"): void => {
+  const walk = (name: string, by = "a mod"): void => {
     const d = all.get(name);
     if (d === undefined || reached.has(name)) return;
     if (d.body === "AMBIGUOUS")
@@ -299,8 +299,8 @@ function make(): string {
   );
   // An issue of githost's own program means nothing to whoever reads this.
   const said = lines.join("\n").replace(/ \([a-z]+#\d+\)/g, "");
-  return `// What githost gives a repository's .githost/register.ts: every event, and what a hook can do.
-// Save it in your repository, as .githost/githost.d.ts, and write:
+  return `// What githost gives a repository's mods, in .githost/mods/: every event, and what a hook can do.
+// Save it beside them, as .githost/mods/githost.d.ts, and write in each:
 //
 //   import type { Register } from "./githost.d.ts";
 //   export const register: Register = (on) => { … };

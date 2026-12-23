@@ -33,7 +33,7 @@ const { label, rows, within = false } = Astro.props;
         <div class="stay-main">
           {r.mayTake ? <label for={id} class="mono">{r.name}</label> : <span class="mono">{r.name}</span>}
           <p class="stay-d">
-            {r.user !== undefined && <>Used by {r.user} · </>}{r.href === null || !r.mayTake ? where : <a href={r.href}>{where}<span class="sr-only">, {r.name}'s page</span></a>}{!r.mayTake && (r.account === undefined ? ". Someone who manages its secrets can take it away." : ". Only whoever keeps it can take it away.")}
+            {r.user !== undefined && <>Used by {r.user} · </>}{r.href === null || !r.mayTake ? where : <a href={r.href}>{where}<span class="sr-only">, {r.name}'s page</span></a>}{!r.mayTake && (r.account === undefined ? ". Someone who manages its secrets can take it away." : ". Only whoever keeps it can take it away.")}{r.noRole === true && <> · It has no role there now</>}
           </p>
         </div>
       </li>

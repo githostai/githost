@@ -7,9 +7,9 @@
 import type { Listing } from "@githost/repo/pushhooks";
 import type * as Spend from "@githost/repo/spend";
 
-/** A hook register.ts registered that starts agents, as the Agents tab names it. */
+/** A mod's hook that starts agents, as the Agents tab names it. */
 export interface RuleHook {
-  /** The rule's kind and identity, as a session's cause keys its spend: a mod's hook name. */
+  /** The rule's kind and identity, as a session's cause keys its spend: a mod's hook, `triage/fix`. */
   readonly kind: string;
   readonly rule: string;
   /** What the page names it by. */
@@ -28,11 +28,11 @@ export interface RuleHook {
     | { readonly reviewer: readonly string[] };
 }
 
-/** The registration's hooks that start agents, in register.ts's order. */
+/** The mods' hooks that start agents, in the mods' order. */
 export function startingHooks(
-  listing: Pick<Listing, "registration" | "schedules"> | null,
+  listing: Pick<Listing, "mods" | "schedules"> | null,
 ): RuleHook[] {
-  const hooks = listing?.registration?.hooks ?? [];
+  const hooks = (listing?.mods ?? []).flatMap((m) => m.hooks);
   const next = new Map((listing?.schedules ?? []).map((x) => [x.hook, x.next]));
   return hooks.flatMap((h): RuleHook[] => {
     const start = h.start;
@@ -79,7 +79,7 @@ export interface RuleLine {
   readonly rule: string;
   /** What the page names it by. */
   readonly label: string;
-  /** The registered hook; null when it's no longer in register.ts, or for a kind that has none. */
+  /** The registered hook; null when no mod here has it now, or for a kind that has none. */
   readonly registered: RuleHook | null;
   readonly spent: RuleSpent;
 }
@@ -95,7 +95,7 @@ const NONE: RuleSpent = {
 const keyOf = (kind: string, rule: string): string => kind + "\u0000" + rule;
 
 /**
- * The lines: each registered rule that starts agents, in register.ts's order, then rules that spent
+ * The lines: each registered rule that starts agents, in the mods' order, then rules that spent
  * but aren't registered now (a hook since removed, assignment), the costliest first. A row counts
  * only when its own owner was asked and named its agent; `more` (rows left unread) marks every line
  * withheld, since any of them may have had some.

@@ -4,7 +4,8 @@
  * as GitHub offers it on a repository's code and pull request pages. An invitation, not a
  * warning: a plain sheet, one row per branch, a default button each (the page keeps its one
  * primary). Renders nothing when there's nothing to offer. In a fork whose parent the viewer reads
- * (`parent`), they're compared there, as on GitHub: a fork's branch is mostly for the original.
+ * (`parent`), they're compared there, as on GitHub: a fork's branch is mostly for the original. Nor in a wiki's own
+ * repository, which takes no pull requests.
  *
  * @example <RecentPushes repo={name} base={repo.defaultBranch} pushes={recentPushes(me?.name, log, refs, heads, repo.defaultBranch)} viewer={me?.name} />
  */
@@ -16,6 +17,7 @@ import Who from "../Who.astro";
 import type { RecentPush } from "../../lib/propose";
 import { branchesPath, comparePath, plural } from "../../lib/format";
 import { headSpec } from "../../lib/repo/compare-forks";
+import { isWikiRepo } from "../../lib/wiki";
 
 interface Props {
   repo: string;
@@ -30,7 +32,7 @@ const base = Astro.props.base?.replace(/^refs\/heads\//, "");
 const propose = (branch: string) =>
   parent ? comparePath(parent, null, headSpec({ ref: branch, elsewhere: repo }, parent)) : comparePath(repo, base, branch);
 ---
-{pushes.shown.length > 0 && (
+{pushes.shown.length > 0 && !isWikiRepo(repo) && (
   <section class="box recent-pushes" aria-labelledby="recent-pushes-h">
     <h2 id="recent-pushes-h" class="sr-only">Your recently pushed branches</h2>
     <ul class="box-rows">

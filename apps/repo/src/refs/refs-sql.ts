@@ -840,6 +840,8 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
 
 /** How many of the default branch's latest earlier tips a push is told of, before they thin out. */
 const EARLIER_LATEST = 16;
+/** And of its first: a large history arrives in several pushes of up to 100 MB each, when the repository is new. */
+const EARLIER_FIRST = 16;
 
 /**
  * Earlier tips of `ref` that its tip still holds, newest first, for a push to be told of (`.have`).
@@ -847,7 +849,9 @@ const EARLIER_LATEST = 16;
  * clone a few pushes behind holds none of today's, so without these a small new branch went up with
  * the repository's whole history (githost#920). The latest are all named. Past them each is twice as
  * far back as the one before, so a clone however far behind finds one at most about as far again
- * behind its own, and a long log answers some thirty. None from before the ref's last replacement
+ * behind its own. The first are all named too: between two tips a repository's later pushes seldom add up to much, but
+ * those that brought its history in do, and a clone from among them would send them again. A long log answers some
+ * forty. None from before the ref's last replacement
  * (selectHeldTips' rule): those commits may be gone, and git would leave out what isn't here.
  */
 function selectEarlierTips(sql: SqlStorage, ref: string): string[] {
@@ -883,12 +887,13 @@ function selectEarlierTips(sql: SqlStorage, ref: string): string[] {
     }
     const first = sql
       .exec<{ oid: string }>(
-        "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq LIMIT 1",
+        "SELECT new AS oid FROM ref_log WHERE ref = ? AND seq >= ? ORDER BY seq LIMIT ?",
         ref,
         from,
+        EARLIER_FIRST,
       )
-      .toArray()[0];
-    if (first !== undefined) oids.add(first.oid);
+      .toArray();
+    for (const { oid } of first.toReversed()) oids.add(oid);
   }
   oids.delete(top.oid);
   oids.delete(ZERO_OID);

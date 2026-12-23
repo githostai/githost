@@ -23,7 +23,7 @@ interface After {
   readonly cause: RunCause;
   /** It came in commits, whose author lines name anyone. */
   readonly brought: boolean;
-  /** The act that landed the register.ts that ran. */
+  /** The act that landed the mod that ran. */
   readonly landing: Acts.Id;
   /** The act that set it off; null: a schedule did. */
   readonly by: Acts.Id | null;

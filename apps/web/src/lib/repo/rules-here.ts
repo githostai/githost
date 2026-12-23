@@ -1,5 +1,5 @@
 // The reads behind "What starts agents here" (githost#114, program #393 journey 7): the rules a
-// repository's register.ts registered that start agents, and what the agents each started have spent,
+// repository's mods register that start agents, and what the agents each started have spent,
 // counting only agents whose budget the viewer may read. The working out is ./rules-shown.ts.
 //
 // Subrequests, at most 4: the registration (GET /push-hooks, 1), the Repo's rule spend
@@ -32,22 +32,22 @@ export const unlessRefused = <T>(p: Promise<T>): Promise<T | null> =>
     throw e;
   });
 
-/** A repository's registration with its newest `runs` runs, and its mods that start agents with their spend. */
+/** A repository's mods with their newest runs, and their hooks that start agents with what those spent. */
 export interface RulesHere {
   /** Null: this reader is refused it. */
   readonly listing: Listing | null;
   readonly lines: readonly RuleLine[];
 }
 
-/** What repository `repoId` registered, and the lines its starting mods take, as the viewer may see them. */
+/** The mods in repository `repoId`, read as `page` asks, and the lines their starting hooks take, as the viewer may see them. */
 export async function rulesHere(
   s: Services,
   repoId: number,
-  runs: number,
+  page: { readonly perPage: number; readonly code?: true },
 ): Promise<RulesHere> {
   const listing = await unlessRefused(
     onRepo(s, "repo push-hooks", (a) =>
-      PushHooksClient.listPushHooks(a, repoId, { perPage: runs }),
+      PushHooksClient.listPushHooks(a, repoId, page),
     ),
   );
   return { listing, lines: await spentBy(s, repoId, startingHooks(listing)) };

@@ -58,6 +58,7 @@ import { repoPage } from "../../../lib/repo/page";
 import { queueRef } from "../../../lib/queueref";
 import { pullSince } from "../../../lib/pull-since";
 import { readRefs } from "../../../lib/repo/read";
+import { isWikiRepo, PUBLISH_GUIDE } from "../../../lib/wiki";
 
 const name = repoParam(Astro.params);
 const s = Astro.locals.services;
@@ -151,6 +152,8 @@ const between = !!base && !!head && isBranch(base) && (from.elsewhere !== null |
 // Where the head's commits and files open, and whether the viewer may propose it: someone who may
 // write here proposes a branch of this repository; anyone signed in who reads it, their fork's.
 const headName = from.elsewhere ?? name;
+// A wiki's own repository takes no pull requests (repo refuses them).
+const wiki = isWikiRepo(name);
 const mayPropose = from.elsewhere === null ? viewerCan(repo, "contents:write") : s.viewerId !== null && viewerCan(repo, "pulls:write");
 let cmp: Compare | null = null;
 let existing: { number: number; title: string } | null = null;
@@ -158,7 +161,7 @@ let error: string | null = null;
 // Over the engine's walk caps (refs too far apart): its own words and each side's history.
 let tooFar = false;
 if (base && head) {
-  const canOpen = between && mayPropose;
+  const canOpen = between && mayPropose && !wiki;
   const headId = from.elsewhere === null ? found.repoId : (there?.id ?? null);
   const code = await s.code();
   const [c, open] = await Promise.allSettled([
@@ -189,8 +192,9 @@ const say = cmp && {
 }[cmp.status];
 // What the proposal section shows: the form, or one line saying why not.
 const proposes = !!cmp && cmp.status !== "identical" && cmp.status !== "behind";
-const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | null =
+const propose: "form" | "existing" | "nothing" | "not-branches" | "no-access" | "wiki" | null =
   !base || !head || error || pull !== undefined ? null
+  : wiki ? "wiki"
   : !between ? "not-branches"
   : cmp && !proposes ? "nothing"
   : !mayPropose ? "no-access"
@@ -231,7 +235,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
 ---
 <Layout title={`Compare · ${name}`} repo={{ name, tab: "code", code: "compare", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Compare changes" named><Fragment slot="description">{pull === undefined ? "What a branch, tag or commit adds to another. Between two branches, propose it as a pull request." : "What changed in a pull request between two of its commits."}</Fragment></PageHeader>
+    <PageHeader title="Compare changes" named><Fragment slot="description">{pull === undefined ? wiki ? "What a branch, tag or commit of this wiki adds to another." : "What a branch, tag or commit adds to another. Between two branches, propose it as a pull request." : "What changed in a pull request between two of its commits."}</Fragment></PageHeader>
     {/* One quiet row: base ← compare, read as a sentence; stacked at full width on a phone. */}
     {pull === undefined && <form method="get" class="pick" action={comparePath(name)}>
       <Icon name="git-compare" class="pick-icon" />
@@ -283,6 +287,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
         {propose === "nothing" && cmp.status !== "identical" && <p class="where-more">Nothing to propose: a pull request needs commits on <Ref name={head} /> that <Ref name={base} /> doesn't have.</p>}
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
+        {propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
         {since !== null && <p class="where-more">{since.text}</p>}
         {cmp.status !== "identical" && since === null && <dl class="summary sum">
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>

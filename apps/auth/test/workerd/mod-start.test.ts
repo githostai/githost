@@ -1,5 +1,5 @@
 // A repository's mod starting an agent (`$.start`): auth's half. The consumer asks the agent's Account
-// (POST /session/mod), which starts it as whoever landed register.ts, or says why not, once per key;
+// (POST /session/mod), which starts it as whoever landed the mod, or says why not, once per key;
 // the answer goes back to the repository's hook run (POST /push-hooks/start-answer).
 import { reads } from "@githost/directory/d1";
 import type * as Inbound from "@githost/lib/inbound";
@@ -126,7 +126,7 @@ async function newest(): Promise<unknown> {
 }
 
 describe("a mod's start", () => {
-  it("starts the agent as whoever landed register.ts, hearing the hook's words and keeping what caused it; once per key", async () => {
+  it("starts the agent as whoever landed the mod, hearing the hook's words and keeping what caused it; once per key", async () => {
     await world();
     await budget(false);
     await ModStartQueue.modStartOne(env, message());
@@ -144,7 +144,7 @@ describe("a mod's start", () => {
         by: "mona",
         goal: { repo: "mona/site", number: 7 },
         message:
-          "register.ts's hook triage in mona/site started you, on issues.labeled (issue 7) by mona.\n\nLook at #7 and say what it needs.",
+          "The mod triage in mona/site started you, on issues.labeled (issue 7) by mona.\n\nLook at #7 and say what it needs.",
       },
       agentId: AGENT,
     });
@@ -397,7 +397,7 @@ describe("a mod's start", () => {
       expect((await jobs())[0]).toMatchObject({
         spec: {
           message:
-            "register.ts's hook triage in mona/site started you, on pull_request.review_requested (a fork's pull request 3) by mona, and mona chose you there.\n\nLook at #7 and say what it needs.",
+            "The mod triage in mona/site started you, on pull_request.review_requested (a fork's pull request 3) by mona, and mona chose you there.\n\nLook at #7 and say what it needs.",
         },
       });
       expect(await newest()).toMatchObject({

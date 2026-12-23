@@ -9,7 +9,7 @@ import type { Use } from "../repo/token-rate.ts";
 interface CallsDef {
   readonly run: number;
   readonly hook: string;
-  /** The act that landed the register.ts that runs. */
+  /** The act that landed the mod that runs. */
   readonly landing: Acts.Id;
   /** The act that set it off; null: a schedule did. */
   readonly cause: Acts.Id | null;

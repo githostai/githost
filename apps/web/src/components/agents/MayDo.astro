@@ -18,7 +18,7 @@
  * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
 import type * as Tenant from "@githost/repo/tenant";
-import { keysAfter, type AgentKeys } from "../../lib/account/agent-keys";
+import { keysAfter, keysBack, type AgentKeys } from "../../lib/account/agent-keys";
 import { ADD_ROLES, MAY_REPOS, losesWords, nowHas, takingWords, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { ROLE_NAME } from "../../lib/people";
@@ -74,6 +74,8 @@ const { short, login, may, rows, labelledby, repositories, hasBelow, page, manag
 const { keys } = uses;
 // Nothing to list, and nowhere left to look.
 const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
+/** Every one it was given is of a repository it has no role in now, as when they've all just been taken away. */
+const idle = keys !== null && keys.length > 0 && keys.every((k) => k.noRole) && uses.next === null && !uses.moreAccounts;
 const writesSomewhere = rows.some((r) => writes(r.role));
 /** Those it has only while it works in a repository they were given to. */
 const through = uses.through?.keys ?? [];
@@ -102,6 +104,8 @@ const first = at.length > 6 ? 5 : at.length;
 const unnamed = taking?.by?.more ?? 0;
 const form = switches && open && starts !== null;
 const addForm = manages && adding !== null;
+/** The saved keys it would have back, before it's added: for "Add it again", which names the repository. */
+const backSoon = adding === null ? "" : keysBack(uses, adding.sent.map((r) => r.typed), false);
 const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length === 0 ? [{ typed: "", why: null }] : adding.sent;
 ---
 <ul class="set-sheet set-rows" aria-labelledby={labelledby}>
@@ -166,7 +170,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <form id="add-repo" method="post" action={page} aria-labelledby="add-repo-h" data-awaits>
         <div class="set-body">
-          {adding.added.length > 0 && <p class="may-added">{nowHas(short, adding.role, adding.added)}. The {adding.sent.length === 1 ? "one" : "ones"} below {adding.sent.length === 1 ? "wasn't" : "weren't"} added.</p>}
+          {adding.added.length > 0 && <p class="may-added">{nowHas(short, adding.role, adding.added)}. The {adding.sent.length === 1 ? "one" : "ones"} below {adding.sent.length === 1 ? "wasn't" : "weren't"} added.{" "}{keysBack(uses, adding.added, true)}</p>}
           <fieldset class="may-add" aria-describedby="add-repo-hint">
             <legend id="add-repo-h">Add a repository to where {short} works</legend>
             <ul>
@@ -177,6 +181,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
                 </li>
               ))}
             </ul>
+            {backSoon !== "" && <p class="hint">{backSoon}</p>}
             <p class="hint" id="add-repo-hint">To add several, put spaces or commas between them, up to {String(MOST_NAMED)} at once.</p>
           </fieldset>
           <fieldset class="may-choices may-gives" aria-describedby={rows.length > 0 ? "add-role-hint" : undefined}>
@@ -194,7 +199,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {keys !== null && (
     <li class="set-row may-row" id="may-keys">
       <div class="set-row-main">
-        <p class="may-says">{none && through.length === 0 ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
+        <p class="may-says">{none && through.length === 0 ? "Has no saved key of its own." : idle && through.length === 0 ? "Can't use any of the saved keys it was given." : "Uses these saved keys, without ever holding them."}</p>
         {others && <p class="set-row-d">{none && through.length === 0 ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
       </div>
       {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give it a key… (${short})`}>Give it a key…</Button></div>}
@@ -206,6 +211,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
       <li class="set-row may-row">
         <div class="set-row-main">
           <p class="may-key">{k.href === null ? <span class="mono may-repo">{k.name}</span> : <a class="mono may-repo" href={k.href}>{k.name}</a>} <span class="may-role">{where}</span></p>
+          {k.noRole && <p class="set-row-d">It can't use this one: it has no role there now. Given a role there again, it could.</p>}
           <p class="set-row-d">{k.givenBy !== null && <>Given by {k.givenBy === Astro.locals.me?.name ? "you" : k.givenBy} · </>}{k.lastUsedAt === null ? "Never used" : <>Last used <Time at={k.lastUsedAt} /></>}{k.until !== null && <> · Until <time datetime={dateValue(k.until)}>{longDate(k.until)}</time></>}</p>
         </div>
         {k.href !== null && k.mayTakeAway !== false && <div class="set-row-side"><Button size="sm" href={`${k.href}?${new URLSearchParams({ confirm: "take", agent: String(agentId) })}#take`} aria-label={`Take away… ${k.name}, ${where}, from ${short}`}>Take away…</Button></div>}
