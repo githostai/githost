@@ -1,8 +1,10 @@
-// Claude Code's "may I run this?", answered by a person on their phone (githost#841): a real Claude Code whose
-// settings ask, in a session a runner started on a person's computer, a real githost served here, and the agent's
-// page in a browser at a phone's width, whose own buttons are pressed. Nobody touches the terminal once it asks.
+// Claude Code's "may I run this?", answered by a person away from its computer (githost#841): a real Claude Code
+// whose settings ask, in a session a runner started on a person's computer, and a real githost served here. Nobody
+// touches the terminal once it asks.
 //
-//   node plugins/githost/test/real-question.ts
+//   node plugins/githost/test/real-question.ts          both ways a person answers
+//   node plugins/githost/test/real-question.ts phone    the agent's page at a phone's width, its own buttons pressed
+//   node plugins/githost/test/real-question.ts token    over REST, with a token of the person's
 //
 // Needs `claude` on the PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, Chrome, and githost built. The model
 // is made up (made-up-model.ts), and so is the sign-in. question.ts beside it has every other way a question ends,
@@ -22,12 +24,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startSystem } from "../../../tests/api/system.ts";
-import { obj, str } from "../../../tests/api/types.ts";
+import { arr, obj, str } from "../../../tests/api/types.ts";
 import { servePort } from "../../../tests/port.ts";
 import { joinComputer } from "../../../tests/runner/join.ts";
 import { chrome } from "../../../tests/ui/chrome.ts";
 import { startModel } from "./made-up-model.ts";
 import { DRIVER, plain, withoutRules } from "./terminal.ts";
+
+const WAYS = ["token", "phone"] as const;
+const ways = WAYS.filter(
+  (w) => process.argv.length < 3 || process.argv.includes(w),
+);
+if (ways.length === 0) throw new Error(`one of ${WAYS.join(", ")}`);
 
 const out = realpathSync(mkdtempSync(join(tmpdir(), "real-question-")));
 const work = join(out, "work");
@@ -35,8 +43,11 @@ const config = join(out, "config");
 for (const d of [work, config]) mkdirSync(d);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function until(what: string, holds: () => boolean): Promise<void> {
-  for (const end = Date.now() + 60_000; !holds(); await sleep(200))
+async function until(
+  what: string,
+  holds: () => boolean | Promise<boolean>,
+): Promise<void> {
+  for (const end = Date.now() + 60_000; !(await holds()); await sleep(200))
     if (Date.now() > end) throw new Error(`never: ${what}`);
 }
 
@@ -47,23 +58,33 @@ const system = await startSystem({
   env: { GITHOST_NOTIFY_SETTLE: "0.01" },
 });
 const model = await startModel();
-const browser = await chrome();
+const browser = ways.includes("phone") ? await chrome() : undefined;
 let claude: ReturnType<typeof spawn> | undefined;
 
-async function post(
+/** A POST of `body`, or a GET. */
+async function api(
   token: string,
   path: string,
-  body: object,
+  body?: object,
 ): Promise<Record<string, unknown>> {
   const r = await fetch(system.base + path, {
-    method: "POST",
+    method: body === undefined ? "GET" : "POST",
     headers: { authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${path}: ${String(r.status)} ${text}`);
   return text === "" ? {} : obj(JSON.parse(text));
 }
+
+const allowedBy = (way: string) => `touch ${way}-allowed && echo ${way}-did-it`;
+const refusedBy = (way: string) => `touch ${way}-refused`;
+const made = (file: string) => existsSync(join(work, file));
+/** The agent was told this, so its work goes on from there. */
+const heard = (words: string) =>
+  until(`the agent read "${words}"`, () =>
+    model.asked.some((a) => a.includes("tool_result") && a.includes(words)),
+  );
 
 let failed: unknown;
 try {
@@ -75,20 +96,20 @@ try {
     name: "studio",
     capacity: 1,
   });
-  const started = await post(
+  const started = await api(
     pia.token,
     `/api/v3/users/${encodeURIComponent(agent.login)}/sessions`,
     { runner: runner.id },
   );
-  const { job } = await post(runner.token, "/api/runner/jobs/take", {
+  const { job } = await api(runner.token, "/api/runner/jobs/take", {
     wait: 30,
   });
-  await post(
+  await api(
     runner.token,
     `/api/runner/jobs/${str(obj(job)["id"], "a job")}/ack`,
     { ok: true },
   );
-  const { token } = await post(
+  const { token } = await api(
     runner.token,
     `/api/runner/sessions/${str(started["id"], "the session's id")}/token`,
     {},
@@ -128,9 +149,13 @@ try {
       ...["--plugin-dir", withoutRules(join(import.meta.dirname, ".."), out)],
       ...["--debug-file", join(out, "debug.log")],
       [
-        "Two things to run, one after the other.",
-        'CALL Bash {"command":"touch allowed && echo did-it","description":"Make the first file"}',
-        'CALL Bash {"command":"touch refused","description":"Make the second file"}',
+        "Things to run, one after the other.",
+        ...ways.flatMap((w) =>
+          [allowedBy(w), refusedBy(w)].map(
+            (command) =>
+              `CALL Bash ${JSON.stringify({ command, description: "Make a file" })}`,
+          ),
+        ),
       ].join("\n"),
     ],
     {
@@ -152,60 +177,104 @@ try {
     },
   );
 
-  // Its person, on a phone.
-  const phone = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
-  await phone.addCookies([
-    { name: "githost_session", value: pia.session, url: system.base },
-  ]);
-  const page = await phone.newPage();
-  const shot = (name: string) =>
-    page.screenshot({ path: join(out, `${name}.png`) });
-  const card = page.locator("#question");
-  /** The page, opened until it asks this. */
-  const asks = async (command: string): Promise<void> => {
-    for (const end = Date.now() + 60_000; ; await sleep(1000)) {
-      await page.goto(`${system.base}/agents/${agent.login}?question=next`);
-      if (await card.getByText(command, { exact: true }).isVisible()) return;
-      if (Date.now() > end) throw new Error(`the page never asks: ${command}`);
-    }
-  };
-  /** What the card says, once it says it. */
-  const says = async (words: RegExp): Promise<void> => {
-    for (const end = Date.now() + 30_000; ; await sleep(1000)) {
-      if (words.test(await card.innerText())) return;
-      if (Date.now() > end)
-        throw new Error(`the page says: ${await card.innerText()}`);
-      await page.reload();
-    }
-  };
+  /** A string of its own, as a step's result has it: in the prompt and the call it's part of a longer one. */
+  const printed = (way: string) =>
+    until(`the agent read what ${way}'s command printed`, () =>
+      model.asked.some((a) => a.includes(`"${way}-did-it"`)),
+    );
 
-  await asks("touch allowed && echo did-it");
-  await shot("1-asks");
-  assert.equal(existsSync(join(work, "allowed")), false, "it waits");
-  await card.getByRole("button", { name: "Allow once" }).tap();
-  await until("the command ran", () => existsSync(join(work, "allowed")));
-  await says(/Allowed\./);
-  await shot("2-allowed");
-  await until("the agent read what it printed", () =>
-    model.asked.some((a) => a.includes("tool_result") && a.includes("did-it")),
-  );
+  if (ways.includes("token")) {
+    const at = `/api/v3/users/${encodeURIComponent(agent.login)}/questions`;
+    const first = async (of: "open" | "ended") => {
+      const q = arr((await api(pia.token, at))[of])[0];
+      return q === undefined ? undefined : obj(q);
+    };
+    /** Answers the question about this command, once it's asked, as whoever read it would. */
+    const answers = async (command: string, answer: object): Promise<void> => {
+      let q: Record<string, unknown> | undefined;
+      await until(`githost has: ${command}`, async () => {
+        q = await first("open");
+        return String(q?.["input"]).includes(command);
+      });
+      assert.equal(obj(JSON.parse(String(q?.["input"])))["command"], command);
+      assert.equal(q?.["folder"], work);
+      await api(pia.token, `${at}/${String(q["id"])}/answer`, {
+        digest: q["digest"],
+        ...answer,
+      });
+    };
+    const ended = (how: string) =>
+      until(
+        `githost says it ended: ${how}`,
+        async () => (await first("ended"))?.["ended"] === how,
+      );
+    await answers(allowedBy("token"), { answer: "yes" });
+    await until("the command ran", () => made("token-allowed"));
+    await printed("token");
+    await ended("allowed");
+    await answers(refusedBy("token"), {
+      answer: "no",
+      words: "Not that file, please.",
+    });
+    await heard("Not that file, please.");
+    await ended("refused");
+    assert.equal(made("token-refused"), false);
+    console.log("held: a yes and a no with a token");
+  }
 
-  await asks("touch refused");
-  await card.getByText("Don't allow…").tap();
-  await card.getByRole("textbox").fill("Leave the second file out.");
-  await shot("3-no");
-  await card.getByRole("button", { name: "Don't allow", exact: true }).tap();
-  await until("the agent read the no", () =>
-    model.asked.some((a) => a.includes("Leave the second file out.")),
-  );
-  await says(/Not allowed\./);
-  await shot("4-refused");
-  assert.equal(existsSync(join(work, "refused")), false);
-  console.log(`held: a yes and a no on a phone. Pictures: ${out}`);
+  if (browser !== undefined) {
+    // Its person, on a phone.
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await phone.addCookies([
+      { name: "githost_session", value: pia.session, url: system.base },
+    ]);
+    const page = await phone.newPage();
+    const shot = (name: string) =>
+      page.screenshot({ path: join(out, `${name}.png`) });
+    const card = page.locator("#question");
+    /** The page, opened until it asks this. */
+    const asks = async (command: string): Promise<void> => {
+      for (const end = Date.now() + 60_000; ; await sleep(1000)) {
+        await page.goto(`${system.base}/agents/${agent.login}?question=next`);
+        if (await card.getByText(command, { exact: true }).isVisible()) return;
+        if (Date.now() > end)
+          throw new Error(`the page never asks: ${command}`);
+      }
+    };
+    /** What the card says, once it says it. */
+    const says = async (words: RegExp): Promise<void> => {
+      for (const end = Date.now() + 30_000; ; await sleep(1000)) {
+        if (words.test(await card.innerText())) return;
+        if (Date.now() > end)
+          throw new Error(`the page says: ${await card.innerText()}`);
+        await page.reload();
+      }
+    };
+
+    await asks(allowedBy("phone"));
+    await shot("1-asks");
+    assert.equal(made("phone-allowed"), false, "it waits");
+    await card.getByRole("button", { name: "Allow once" }).tap();
+    await until("the command ran", () => made("phone-allowed"));
+    await says(/Allowed\./);
+    await shot("2-allowed");
+    await printed("phone");
+
+    await asks(refusedBy("phone"));
+    await card.getByText("Don't allow…").tap();
+    await card.getByRole("textbox").fill("Leave the second file out.");
+    await shot("3-no");
+    await card.getByRole("button", { name: "Don't allow", exact: true }).tap();
+    await heard("Leave the second file out.");
+    await says(/Not allowed\./);
+    await shot("4-refused");
+    assert.equal(made("phone-refused"), false);
+    console.log(`held: a yes and a no on a phone. Pictures: ${out}`);
+  }
 } catch (error) {
   failed = error;
   console.log(`FAILED: ${String(error)}`);
@@ -221,7 +290,7 @@ try {
   );
 } finally {
   claude?.kill("SIGKILL");
-  await browser.close();
+  await browser?.close();
   model.close();
   await system.stop();
 }
