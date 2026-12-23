@@ -1499,13 +1499,15 @@ const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
 const HISTORY_COMING: &str = "\n\nThe clone has only its newest commits so far. githost-runner is bringing the rest of its history and its \
      other branches now, in the background, and .git/githost-history is gone once they're here. You can read, change and \
-     commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says.";
+     commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says. \
+     Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
 
 /// What an agent is told as it wakes on a new machine, of a clone whose history is still on its way back.
 const HISTORY_LATER: &str = "Its files and your own branches, commits and stashes are all there. The older history, the other remote \
      branches and the tags are still coming back from your saved folder, in the background, and \
      .git/githost-names-to-come is gone once they're here. You can read, change and commit files meanwhile. Wait for \
-     the history before you merge, rebase, revert, or go by what git log says.";
+     the history before you merge, rebase, revert, or go by what git log says. \
+     Fetch one branch if you must (git fetch origin <branch>): a plain fetch or pull would download all of it again.";
 
 /// What its agent is told while its large files are on their way.
 const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
@@ -7402,7 +7404,7 @@ impl Runner {
             note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
                      into place), so one that's there has everything you left in it. The older history of a large one \
                      comes after it: until then its .git/githost-names-to-come is there, git log stops short, and \
-                     merging, rebasing and reverting should wait. \
+                     fetching, merging, rebasing and reverting should wait. \
                      Don't clone one again meanwhile: if something else is at its path by then, yours is \
                      put beside it as <folder>.from-memory. One that can't be put back leaves why in \
                      <folder>.clone-failed, and stays saved. A git worktree of one works once that \
