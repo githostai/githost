@@ -102,7 +102,10 @@ interface NeedsAgent {
   /** Why: a cause (lib's causes.ts), or for `asks` what it asked on ("goal" for whether its goal is met); null: not known. */
   readonly why: string | null;
   readonly since: number;
-  /** When it goes on by itself, where that's known. */
+  /**
+   * When it goes on by itself, where that's known. For `unheard`, until when it may come back by itself; null in a word
+   * told before this was said. Past it, whoever reads this says so: nothing is told again as time passes.
+   */
   readonly until: number | null;
   /** The agent whose move it would be, if it could act: said once for all of those it made. */
   readonly lead: number | null;
@@ -131,7 +134,7 @@ interface NeedsGroup {
   /** Since the first of them. */
   readonly since: number;
   /**
-   * When the first and the last of those that wait go on by themselves; null where none says. For one cause either
+   * When the first and the last of those that wait go on by themselves, or of those unheard are late; null where none says. For one cause either
    * all of them say or none does (`limit` always, `no-place` never), so past `lastUntil` every one is late.
    */
   readonly firstUntil: number | null;
