@@ -1,6 +1,7 @@
 // The copy of a GitHub repository's issues made here (Repo's github-import aspect, githost#605), as its page,
 // the repository's front page and a copied conversation say it. How it stands comes with the repository
-// itself (Repo.View `copied`), so showing it costs no read of its own; beginning and stopping it are 1 each.
+// itself (Repo.View `copied`), so showing it costs no read of its own, but for the pull requests still open on
+// GitHub (1). Beginning and stopping it are 1 each.
 import { HttpError } from "@githost/lib/http-error";
 import type * as GithubImport from "@githost/repo/github-import";
 import * as GithubImportClient from "@githost/repo/github-import-client";
@@ -41,6 +42,22 @@ export async function startImport(
       : /^token: /.test(e.message)
         ? "That isn't a GitHub token."
         : e.message;
+  }
+}
+
+/** Those still open on GitHub that a copy didn't bring (1): none for whoever may not read pull requests here. */
+export async function stillOpenThere(
+  s: Services,
+  r: FoundRepo,
+): Promise<readonly GithubImport.Elsewhere[]> {
+  try {
+    const seen = await onRepo(s, "repo github import", (a) =>
+      GithubImportClient.view(a, r.repoId),
+    );
+    return seen?.elsewhere ?? [];
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 403) return [];
+    throw e;
   }
 }
 

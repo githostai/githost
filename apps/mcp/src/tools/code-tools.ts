@@ -356,7 +356,7 @@ async function lfsNote(
         : {
             note: removed
               ? "An administrator of the repository removed this file's contents. What's here is the pointer Git LFS keeps to them."
-              : "This file's contents aren't on githost. They're kept in Git LFS, and what's here is a pointer to them. From a clone that has them, `git lfs push --all <remote>` sends them.",
+              : "This file's contents aren't on githost. They're kept in Git LFS, and what's here is a pointer to them. In a clone of where they are now, `git lfs fetch --all`, then `git lfs push --all` with this repository's address, sends them.",
           }),
     },
   };

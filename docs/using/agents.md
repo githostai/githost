@@ -453,6 +453,12 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
+- **If an organization chose which repositories a secret is for,** it's for the organization's agents that work in one of
+  them. An agent works in its goal's repository, if it can write there, and still does once that goal is done, until it's given another. With no goal in one, it works in the only
+  repository it can write to, and with several, in none. An agent left out uses the other secret, if that one is for it.
+  Otherwise it doesn't start, or stops at its next request, and says which repository to choose. **All repositories**
+  is for every agent of the organization, wherever it works, one with no goal included. Your own secrets go
+  wherever your agents work.
 - **If you limited a secret to other hosts or calls,** such as a key for a gateway kept under `ANTHROPIC_API_KEY`,
   githost never sends it to Claude, and the agent uses the other secret. With no other, it doesn't start, and says why.
   A key limited to some of Claude's calls is sent with those only.
@@ -486,7 +492,7 @@ sign in. What your agents use counts against that Claude account.
 
 3. **Answer in the terminal.** The browser moves on by itself. If it shows three words too, check they're the same. If the browser shows none, you type them there in the next step. Then read what you'd be saying yes to:
 
-   - Agents work as you on that computer, so they can reach what you can, such as your files and keys. They run commands
+   - Agents work as you on that computer, so [they can reach what you can](computers.md#limit-what-they-can-reach), such as your files and keys. They run commands
      without asking first, unless your Claude Code settings there say to ask.
    - What your agents do and read there is kept on githost, unless
      [a data rule](computers.md#where-a-data-rule-applies) on your Claude account covers it. For agents on your own
@@ -726,7 +732,8 @@ Collaborators**: from Admin down to Read, and which branches and folders it's ke
 
 **Take away…**, beside each repository it has a role in, removes that role after a confirmation in place, as
 removing it under the repository's **Collaborators** does. It and every agent below it are refused there from their
-next request, and each is told why. If the repository is public, the question says that anyone can still read it. You can add
+next request, and each is told why. The question says which saved
+keys it loses with the repository and which it keeps, for whoever may see them, and that anyone can still read a public one. You can add
 it again, unless you don't administer the repository and an administrator took the agent off or had set its role there:
 then only an administrator can give it a role again.
 
@@ -843,11 +850,13 @@ that wait for another agent of yours are counted with that agent, on Home.
 
 **Spend** (`/agents/spend`, linked from Agents and from Home's Spend) adds up what your agents spent on model calls
 today, over the last 7 days, over the last 30 or this month, in your own days, with a bar for each day. Press a day's bar
-to see that day alone. Under that are two lists,
+to see that day alone. **Today** says what a usual day costs too, and since when
+spending has been high, as Home does, once seven whole days are counted. Under that are two lists,
 each with the most first and each adding up to the total:
 
-- **Which agents.** What each one spent itself, with what every agent below it spent beside it, the days it spent it
-  on, and the three things it spent most on. A retired agent stays, marked retired.
+- **Which agents.** How many there are, and what each one spent itself, with what every agent below it spent beside it, the days it spent it
+  on, and the three things it spent most on. A retired agent stays, marked retired. For **Today**, one that hasn't spent for half an hour
+  says when it last did, so you see who is still at it.
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under

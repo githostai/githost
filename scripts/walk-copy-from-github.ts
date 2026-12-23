@@ -284,6 +284,12 @@ export default async function walk(w: Walk): Promise<void> {
     await heading(/What came/);
     await page.reload();
     await both("8-done");
+    check(
+      "one still open on GitHub is listed by its title",
+      (await page
+        .getByRole("link", { name: /^Say which station/ })
+        .getAttribute("href")) === "https://github.com/tides/reader/pull/36",
+    );
     await page.emulateMedia({ colorScheme: "dark" });
     await both("8-done-dark");
     await page.emulateMedia({ colorScheme: "light" });

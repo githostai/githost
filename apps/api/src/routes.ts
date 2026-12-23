@@ -833,7 +833,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 6,
     summary:
-      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 31, default 7, today included>&day=<one of them, as 2026-12-21: the total and the lists are of it alone>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
+      "Where the money went, ?time_zone=<IANA, default UTC>&days=<1 to 31, default 7, today included>&day=<one of them, as 2026-12-21: the total and the lists are of it alone>: what the agents the person answers for spent in all and each of the reader's days, the agents that spent most themselves (≤25) with their days, what they spent most on (≤3) and what the agents they started spent (`below_usd`), and what most was spent on over them all (≤25), each an issue, a goal's words, no goal or unknown; how many agents spent something (`agents_count`, null past what a read looks at); what the rest spent (`agents_rest_usd`, `goals_rest_usd`), so each list adds up to `total_usd`; `since`, `basis: estimate` and `left_out` as /user/home/spend: the person's organizations (1), each owner's Tenant GET /agents/spent (≤4, at once), the owners' names (1): rest spent (≤6). An agent is 403; none read is 503.",
   },
   {
     aspect: "rest",
@@ -7001,9 +7001,9 @@ const RUNNER_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/runner/claude",
     accepts: [raw],
-    subrequests: 2,
+    subrequests: 14,
     summary:
-      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
+      "The engine asking whether a container's agent may call Claude now, on its claim for that container alone, naming the call if it's a message ({call, model, effort}, the model and effort as its body asks, held to its session's limit), or that it's to start a container ({start: true}): auth's POST /claude/spend at the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the owner's keys object (1), for the agent auth's answer names; one that's kept but not for this agent is a refusal. An organization's that's for some of its repositories only takes where the agent works: auth's POST /runner/start-secrets (1), the goal's repository from the directory (1) and at its Repo (1), else its home (1), at most 5 Repos and the directory (1), then the keys object again (1). Answers the credential's box sealed to the engine and its name, and whose budget lets the call go (budgetId), or why not. A claim that doesn't verify stops at auth and charges the limiter (1) instead of the keys object.",
   },
   {
     aspect: "runner",

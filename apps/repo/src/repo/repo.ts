@@ -225,9 +225,9 @@ interface RepoView {
   readonly inside: boolean;
   /**
    * The copy of a GitHub repository's issues made here, once somebody has begun one (github-import): how far it is,
-   * and what came. One row.
+   * and what came. One row. Which pull requests are still open there is GET /github-import's to say.
    */
-  readonly copied?: GithubImport.View;
+  readonly copied?: GithubImport.Standing;
   /** Set when the caller watches it (the subscriptions aspect): they're told what's said here. */
   readonly subscribed?: true;
   /**

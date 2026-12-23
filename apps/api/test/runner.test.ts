@@ -239,8 +239,13 @@ describe("the runner protocol's calls", () => {
       await acked({ ok: true, saved: false, save_failed: "f".repeat(600) }),
     ).toMatchObject({ saved: false, save_failed: "f".repeat(500) });
     expect(
-      await acked({ ok: false, ended: { ok: true, kept: [{ repo: "r" }] } }),
-    ).toMatchObject({ ended: { kind: "ended", kept: [{ repo: "r" }] } });
+      await acked({
+        ok: false,
+        ended: { ok: true, kept: [{ repo: "r", left_out: 2 }] },
+      }),
+    ).toMatchObject({
+      ended: { kind: "ended", kept: [{ repo: "r", left_out: 2 }] },
+    });
     expect(await acked({ ok: false, ended: null })).toMatchObject({
       ended: { kind: "not-here" },
     });
