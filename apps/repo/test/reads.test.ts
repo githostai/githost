@@ -3281,19 +3281,42 @@ describe("what there is to try, for Home (githost#716)", () => {
   const offers = (
     seq: number,
     n: number,
-    list: readonly ReturnType<typeof by>[],
+    /** Null for an entry that says nothing of offers: a label put on, or one from before they were sent. */
+    list: readonly ReturnType<typeof by>[] | null,
     openedBy: number = A.member,
     repoId: number = REPOS.orgRepo,
   ): Ingest.StreamEvent => ({
-    type: "issue/offers",
+    type: "review/upsert",
     seq: seq + 10,
     at: now,
-    repoId,
-    issue: n,
-    title: "Issue " + String(n),
-    openedBy,
-    closedAt: now - 60_000 + n,
-    offers: list,
+    added: { mentioned: [], commenter: null },
+    text: { body: "", comments: "" },
+    entry: {
+      repoId,
+      number: n,
+      kind: "issue",
+      state: "closed",
+      title: "Issue " + String(n),
+      authorId: openedBy,
+      authorRelation: "none",
+      blocked: false,
+      blocking: false,
+      involved: [],
+      assignees: [],
+      requested: [],
+      labelIds: [],
+      parent: null,
+      typeId: null,
+      milestone: null,
+      createdAt: 0,
+      closedAt: now - 60_000 + n,
+      mergedAt: null,
+      queue: null,
+      updatedAt: now,
+      comments: 0,
+      pull: null,
+    },
+    ...(list === null ? {} : { offers: list }),
   });
   const event = (
     seq: number,
@@ -3370,6 +3393,17 @@ describe("what there is to try, for Home (githost#716)", () => {
     expect((await home()).offers.map((o) => o.href)).toEqual([elsewhere.href]);
     await deliver(A.org, LEDGER, [offers(7, 1, [])]);
     expect(await shown()).toEqual([]);
+  });
+
+  it("keeps what's up when an entry says nothing of offers, and takes an entry whose offers don't read", async () => {
+    await deliver(A.org, LEDGER, [
+      offers(1, 1, [by(WRITER)]),
+      offers(2, 1, null),
+      offers(3, 1, [{ ...by(WRITER), href: "/" + "a".repeat(3_000) }]),
+      // What comes after isn't held behind it.
+      offers(4, 2, [by(WRITER)]),
+    ]);
+    expect((await shown()).map(([n]) => n)).toEqual([2, 1]);
   });
 
   it("lets go of one whose issue is opened again, closed as not planned, or deleted", async () => {

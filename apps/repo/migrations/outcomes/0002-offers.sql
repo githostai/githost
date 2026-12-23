@@ -1,7 +1,7 @@
 -- What there is to try (githost/githost#716): for an issue closed as done here, the link its agent left
 -- for whoever wants to use the work, kept 9 days, so Home can offer it. One an issue, rewritten as the
--- comment that made it changes. Written from the repository's `issue/offers` event; an `issues.reopened`,
--- or a close as not planned, takes it away.
+-- comment that made it changes. Written from the `offers` on the repository's `review/upsert` event; an
+-- `issues.reopened`, or a close as not planned, takes it away.
 CREATE TABLE offers (
   repo_id INTEGER NOT NULL,
   issue INTEGER NOT NULL,

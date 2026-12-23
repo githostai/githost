@@ -69,6 +69,16 @@ const notHeardSince = (row: WakeRow): boolean =>
   row.goneAt !== null && row.goneAt !== GONE_YET;
 
 /**
+ * Whether the agent's plugin may still be listening, as far as the row says: something listened once, and its
+ * session hasn't slept or been told gone since. A `window` told gone is still gone while only something that
+ * names none has listened (GONE_YET).
+ */
+const mayListen = (row: WakeRow | undefined, window: boolean): boolean =>
+  row !== undefined &&
+  row.tookAt !== null &&
+  (window ? row.goneAt === null : !notHeardSince(row));
+
+/**
  * Whether a listen changes anything: an Inbox never listened to, a session that slept or was told
  * gone, or a wake said since the agent last listened. Otherwise a listen writes nothing (docs/contributing/agents.md,
  * "Listening and taking write nothing": connecting writes nothing; presence is the open socket).
@@ -607,6 +617,7 @@ export {
   insertEnded,
   listenChanges,
   listened,
+  mayListen,
   forgetAcks,
   forgetSeen,
   moveAcks,

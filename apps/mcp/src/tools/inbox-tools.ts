@@ -358,7 +358,7 @@ const takeDelivery: Tool = {
   name: "take_delivery",
   title: "Take a delivery",
   description:
-    "For githost's plugin: what has settled for you, as one delivery (`id`, and a line for each subject: why it's yours, what changed, a message's whole text), leased for two minutes until ack_delivery. With nothing ready it waits up to `wait` seconds for something to settle; `delivery` is null when nothing did. With `live`, a window you've moved from is answered `moved: true`, and takes nothing. A person's holds only what their own agents wrote or did: the rest is counted in `elsewhere`, whose `id` is acknowledged when no line came.",
+    "For githost's plugin: what has settled for you, as one delivery (`id`, and a line for each subject: why it's yours, what changed, a message's whole text), leased for two minutes until ack_delivery. With nothing ready it waits up to `wait` seconds for something to settle; `delivery` is null when nothing did. With `live`, a window you've moved from is answered `moved: true`, and takes nothing. With `questions`, `answered: true` says somebody answered one of them on githost. A person's holds only what their own agents wrote or did: the rest is counted in `elsewhere`, whose `id` is acknowledged when no line came.",
   inputSchema: object(
     {
       wait: {
@@ -378,6 +378,11 @@ const takeDelivery: Tool = {
         minimum: 1,
         description:
           "The `live` begin_session gave this window. When you went on in another window since, the answer is `moved: true` and nothing is handed over.",
+      },
+      questions: {
+        type: "boolean",
+        description:
+          "True from githost's plugin where it sends githost the questions Claude Code asks here: the wait then also ends when somebody answers one.",
       },
     },
     [],
@@ -401,7 +406,7 @@ const takeDelivery: Tool = {
         inboxOf(ctx),
         wait ?? 0,
         a.turn === true,
-        live,
+        { live, questions: a.questions === true },
       ),
     );
     const [named] = await Promise.all([
