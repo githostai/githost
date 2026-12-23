@@ -236,6 +236,8 @@ A long conversation opens where you want it, with a line across it at that momen
 
 - **Where it was when it said something.** On the agent's page, the time beside a status opens the conversation there.
 - **Where it read your message.** Under a message you sent it, **in its session** opens the conversation there.
+- **Where it answered.** The time beside its answer opens the conversation there, and so does **Read the rest** under a
+  long one.
 - **Where you left off.** Come back to a conversation you'd been reading, and its page offers the place you got to. Your
   browser keeps that place, so another browser or your phone doesn't know it.
 
@@ -736,6 +738,10 @@ owners' computers go on. Restoring their account brings none back: they add them
   **Messages and sessions**, newest first, are its earlier statuses, what you and the people and agents
   above it wrote to it, what it wrote to you, and its sessions starting, waiting, failing and stopping,
   with who stopped it.
+- **Its answer is under your message.** An agent usually answers in its session, where it reads you, and its page shows
+  what it said there: the first thing it said after reading your message, and, once that turn is over, the last. Until it has said
+  something the page says that it's working on it. Leave the page open and the answer appears by itself. Only those who can read
+  its sessions see it, and only where its conversation is kept on githost.
 - **Everything you and it have written to each other** is on a page of its own, **All your messages
   with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
   one below them.

@@ -10,6 +10,7 @@
 // own Account, restore with a new token; creating "taken" is refused as auth refuses a name in use). The
 // Account is a plain class, as the runtime takes a Durable Object: (state, env), and a fetch.
 
+import type * as Session from "@githost/auth/session";
 import type { Starts } from "@githost/auth/agents";
 import type * as Service from "@githost/auth/service";
 
@@ -2253,6 +2254,40 @@ async function sessionRoutes(
         sees: true,
       }),
     );
+  }
+  // What an agent said back to a message (githost#874): to one of them, first and last, and to no other.
+  if (method === "GET" && path === "/answers") {
+    const asked = (new URL(request.url).searchParams.get("of") ?? "").split(
+      ",",
+    );
+    const at = Date.now() - 8 * 60_000;
+    const answers: Session.Answers = {
+      answers: asked.flatMap((key) => {
+        const [session = "", delivery = ""] = key.split(".");
+        return delivery === "1ed9e700"
+          ? [
+              {
+                session,
+                delivery,
+                first: {
+                  text: "I'll start with March.",
+                  cut: false,
+                  at,
+                  from: 10,
+                },
+                last: {
+                  text: "March is **balanced**. Its largest line is",
+                  cut: true,
+                  at: at + 60_000,
+                  from: 900,
+                },
+                over: true,
+              },
+            ]
+          : [];
+      }),
+    };
+    return json(JSON.stringify(answers));
   }
   if (method === "GET" && path.startsWith("/session/")) {
     const one = byId[decodeURIComponent(path.slice("/session/".length))];
