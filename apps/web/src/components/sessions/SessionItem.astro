@@ -16,6 +16,7 @@ import { sessionPath } from "../../lib/format";
 import { endedWords, ranOn, sessionWords, shownState, type AgentSession, type Budget } from "../../lib/sessions";
 import { span } from "../../lib/format";
 import { ranWords } from "../../lib/runs-on";
+import type { AgentState } from "../../lib/account/agent-state";
 import { overflowWords } from "../../lib/where";
 
 interface Props {
@@ -28,16 +29,20 @@ interface Props {
   budget?: Budget | null | undefined;
   /** Who's reading, so their own start reads "started by you". */
   viewer?: string | undefined;
+  /** How the agent stands, for the session it's in: the row says what the agent's header does (githost/githost#981). */
+  stands?: AgentState | undefined;
   /** The viewer just funded it and it's being woken: it reads Running (agent-state.ts, `fundedAt`). */
   resumed?: boolean | undefined;
   /** It ran on githost because the agent that started it runs there (lib/started.ts beganBeside). */
   beside?: boolean | undefined;
 }
-const { s, runner, renewedBy = null, budget = null, viewer, resumed = false, beside = false } = Astro.props;
+const { s, runner, renewedBy = null, budget = null, viewer, stands, resumed = false, beside = false } = Astro.props;
 const state = resumed ? "running" : shownState(s, budget);
 // Up, and Claude refused its last turn: it isn't at work (githost#915).
 const refused = (state === "running" || state === "unheard") && s.refused !== null;
-const look = lookOf(refused ? "failed" : state, "session");
+// Up says nothing of whether it's at work: the agent's own state does, between turns or on a question.
+const as = stands !== undefined && state === "running" && !refused ? stands : null;
+const look = lookOf(refused ? "failed" : (as?.state ?? state), "session");
 const tone = look.v === "default" ? "" : `tone-${look.v}`;
 const differs = ranWords(s)?.differs ?? null;
 const { words: title, said } = sessionWords(s, s.agent.slice(s.agent.indexOf("/") + 1));
@@ -52,7 +57,7 @@ const ran = ended && s.endedAt !== null && state !== "failed" ? span(new Date(s.
       {ended ? (
         <span><span class:list={{ "session-failed": state === "failed" }}>{endedWords(s, renewedBy, viewer)}</span>{s.endedAt !== null && <> <Time at={s.endedAt} /></>}</span>
       ) : (
-        <><StateLabel kind="session" state={refused ? "failed" : state} label={refused ? "Failed" : undefined} size="sm" /><span>since <Time at={refused && s.refused !== null ? s.refused.at : state === "exhausted" && budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : s.since} /></span></>
+        <><StateLabel kind="session" state={refused ? "failed" : (as?.state ?? state)} label={refused ? "Failed" : as?.label} size="sm" /><span>since <Time at={refused && s.refused !== null ? s.refused.at : state === "exhausted" && budget !== null && budget.exhaustedAt !== null ? budget.exhaustedAt : (as?.at ?? s.since)} /></span></>
       )}
       {ran !== "" && <span>ran {ran}</span>}
       <span>on {ranOn(s, runner ?? null)}{s.overflowed !== null && <>, {overflowWords(s.overflowed, s.place !== "githost")}</>}{beside && ", beside the agent that started it"}</span>

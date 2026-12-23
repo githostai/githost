@@ -1558,7 +1558,10 @@ export default function Transcript(p: Props) {
                 : (p.noMore || staysThere) && state === "running"
                   ? ""
                   : hydrated
-                    ? (STATE_WORDS[state] ?? STATE_WORDS.running)
+                    ? // Up and between turns, nothing is being said: as when it's asleep.
+                      (STATE_WORDS[
+                        resting && state === "running" ? "asleep" : state
+                      ] ?? STATE_WORDS.running)
                     : state === "running"
                       ? "Still going. Reload for more of it."
                       : "Reload for anything after this.";
