@@ -57,7 +57,7 @@ import type * as Directory from "../directory/directory.ts";
 import * as Reviews from "../reviews/reviews.ts";
 import type * as Usage from "../usage/usage.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
-import type * as Listing from "../listing/listing.ts";
+import * as Listing from "../listing/listing.ts";
 import * as ListingGoal from "../listing/listing-goal.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as OrgCodespacesActor from "../org-codespaces/org-codespaces-actor.ts";
@@ -528,6 +528,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting,
+            // Said in a shape this doesn't know, it isn't known.
+            rests: Listing.restsOf(v.rests),
             // A cause this table doesn't have yet is read as none.
             cause: causeOfWire(v.cause),
             last: v.last,
@@ -1106,6 +1108,7 @@ function applyEvent(
         since: e.since,
         session: e.session,
         resting: e.state === "running" ? e.resting : null,
+        rests: e.rests,
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
       };

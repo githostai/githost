@@ -221,6 +221,8 @@ interface CodespaceSaveNotice {
   readonly more?: number | undefined;
   /** For "failed", why, where its owner can do something about it. */
   readonly because?: CodespaceUnsavedFor | undefined;
+  /** For "saved", that an earlier save has it all, though they were told since that it couldn't be saved. */
+  readonly already?: true | undefined;
 }
 
 const SAVE_KINDS: readonly CodespaceSaveKind[] = [
@@ -240,6 +242,15 @@ const isEndedRef = (v: unknown): v is string =>
   v.length <= 512 &&
   isRefName(v);
 
+/** When the work on `ref`, `refs/heads/ended/<whose>/<yyyymmddThhmmssZ>` or that and `-<folder>`, was saved: its name says so. */
+function savedOn(ref: string): number | undefined {
+  const m = /\/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z(?:-[^/]*)?$/.exec(ref);
+  if (m === null) return undefined;
+  const [, y, mo, d, h, mi, s] = m;
+  const at = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+  return Number.isNaN(at) ? undefined : at;
+}
+
 /** A notice's body as it came, or undefined. */
 function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
   if (typeof body !== "object" || body === null) return undefined;
@@ -250,6 +261,7 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
   const name: unknown = Reflect.get(body, "name");
   const more: unknown = Reflect.get(body, "more");
   const because = unsavedFor(Reflect.get(body, "because"));
+  const already = Reflect.get(body, "already") === true;
   const known = SAVE_KINDS.find((k) => k === kind);
   if (
     known === undefined ||
@@ -273,6 +285,7 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
     ...(name === undefined ? {} : { name }),
     ...(more === undefined ? {} : { more }),
     ...(because === undefined ? {} : { because }),
+    ...(already ? { already } : {}),
   };
 }
 
@@ -947,6 +960,7 @@ export {
   leftOf,
   unsavedFor,
   isEndedRef,
+  savedOn,
   saveNoticeOf,
   COUNTED,
   ENDED_KEPT_MS,
