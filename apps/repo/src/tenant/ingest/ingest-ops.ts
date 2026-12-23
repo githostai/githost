@@ -1442,6 +1442,7 @@ function applyEvent(
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
         WaitingOps.closed(context, e.entry.repoId, e.entry.number);
+      // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
       if (e.offers !== undefined)
         OutcomesOps.offered(context, e.entry, e.offers);
       RetentionOps.written(context, Date.now());
