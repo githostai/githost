@@ -239,6 +239,23 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
   assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
 });
 
+void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
+  const acts = (of: Needs): unknown[] =>
+    troublesOf(of, "jun", when).map((t) => [t.act, t.detail]);
+  assert.deepEqual(acts(one("jun/fixer", "turn-refused")), [
+    [
+      { kind: "wake", agent: "jun/fixer" },
+      "Wake, or a message, has fixer try again in the same conversation.",
+    ],
+  ]);
+  assert.deepEqual(acts(needs([group("turn-refused", 3)])), [
+    [
+      { kind: "agents" },
+      "Wake, or a message, has each of them try again in the same conversation.",
+    ],
+  ]);
+});
+
 void test("several stopped by one computer lead to that computer, whose page names it", () => {
   const act = (n: number, machine: Group["machine"]) =>
     troublesOf(needs([group("credential", n, { machine })]), "mara", when)[0]

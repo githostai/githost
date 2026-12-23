@@ -67,11 +67,82 @@ type CodespaceKeepWhere =
  */
 type CodespaceKeepClone = { readonly path: string } & CodespaceKeepWhere &
   (
-    | { readonly kept: { readonly ref: string; readonly sha: string } }
-    | { readonly nothing: true }
-    | { readonly failed: string }
+    | {
+        readonly kept: { readonly ref: string; readonly sha: string };
+        readonly left?: CodespaceLeft | undefined;
+      }
+    | { readonly nothing: true; readonly left?: CodespaceLeft | undefined }
+    | {
+        readonly failed: string;
+        readonly because?: CodespaceUnsavedFor | undefined;
+      }
     | { readonly unkept: string }
   );
+
+/** The files of a clone that no push takes (over 100 MB), so they're on its disk alone: how many, and the first few. */
+interface CodespaceLeft {
+  readonly files: number;
+  readonly named: readonly string[];
+}
+
+/**
+ * Why a clone's work couldn't be saved, where somebody can do something about it: its owner's storage is used up, or
+ * it holds keys push protection refuses. `parts`: nothing is wrong, and it's so large that the next try goes on with it.
+ */
+type CodespaceUnsavedFor = "storage" | "secrets" | "parts";
+
+const UNSAVED_FOR: readonly CodespaceUnsavedFor[] = [
+  "storage",
+  "secrets",
+  "parts",
+];
+
+const unsavedFor = (v: unknown): CodespaceUnsavedFor | undefined =>
+  UNSAVED_FOR.find((one) => one === v);
+
+/** The names an answer gives of a clone's files that weren't saved, at most. */
+const LEFT_NAMED = 3;
+
+/** An answer's `left`, or undefined where it isn't one. */
+function leftOf(v: unknown): CodespaceLeft | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const files: unknown = Reflect.get(v, "files");
+  const named: unknown = Reflect.get(v, "named");
+  return typeof files === "number" &&
+    Number.isSafeInteger(files) &&
+    files > 0 &&
+    Array.isArray(named) &&
+    named.length <= Math.min(files, LEFT_NAMED) &&
+    named.every((n: unknown) => typeof n === "string" && n.length <= 1000)
+    ? { files, named }
+    : undefined;
+}
+
+/** "a.bin", "a.bin and b.bin", "a.bin, b.bin, c.bin and 4 more": the files `left` says. */
+function leftNames({ files, named }: CodespaceLeft): string {
+  const more = files - named.length;
+  const names = more > 0 ? [...named, String(more) + " more"] : named;
+  return names.length < 2
+    ? names.join("")
+    : names.slice(0, -1).join(", ") + " and " + (names.at(-1) ?? "");
+}
+
+/** All that `clones` say weren't saved, as one; null: none. */
+function leftIn(clones: readonly unknown[]): CodespaceLeft | null {
+  const all = clones.flatMap((one) => {
+    const left =
+      typeof one === "object" && one !== null
+        ? leftOf(Reflect.get(one, "left"))
+        : undefined;
+    return left === undefined ? [] : [left];
+  });
+  return all.length === 0
+    ? null
+    : {
+        files: all.reduce((n, l) => n + l.files, 0),
+        named: all.flatMap((l) => l.named).slice(0, LEFT_NAMED),
+      };
+}
 
 /** POST /codespaces/keep/:id: its githostd's answer, each clone's; `failed` when it couldn't do the job at all. */
 interface CodespaceKeepAnswer {
@@ -83,6 +154,8 @@ interface CodespaceKeepAnswer {
 interface CodespaceSave {
   readonly failed: string | null;
   readonly unkept: readonly string[];
+  /** Files no push takes, so not saved with the rest. */
+  readonly left: CodespaceLeft | null;
 }
 
 /** A clone's remote, for its person: "owner/name", or its URL; "a clone at <path>" with neither. */
@@ -94,16 +167,20 @@ function keepCloneName(one: CodespaceKeepClone): string {
       : "a clone at " + one.path;
 }
 
-/** The unkept clones' names in a keep's last answer as stored (CodespaceKeep's clones), each once. */
-function unkeptOf(stored: string | null): readonly string[] {
+/** The clones in a keep's last answer as stored (CodespaceKeep's clones). */
+function clonesIn(stored: string | null): readonly unknown[] {
   if (stored === null) return [];
   const answer: unknown = JSON.parse(stored);
   const clones: unknown =
     typeof answer === "object" && answer !== null
       ? Reflect.get(answer, "clones")
       : undefined;
-  if (!Array.isArray(clones)) return [];
-  const names = clones.flatMap((one: unknown): string[] => {
+  return Array.isArray(clones) ? clones : [];
+}
+
+/** The unkept clones' names in a keep's last answer as stored (CodespaceKeep's clones), each once. */
+function unkeptOf(stored: string | null): readonly string[] {
+  const names = clonesIn(stored).flatMap((one: unknown): string[] => {
     if (typeof one !== "object" || one === null) return [];
     if (typeof Reflect.get(one, "unkept") !== "string") return [];
     const repository: unknown = Reflect.get(one, "repository");
@@ -128,7 +205,7 @@ type CodespaceSaveKind = "saved" | "failed" | "soon" | "deleted";
 
 /**
  * POST /notices/codespace-save at the repository's owner: whose work, where it was to go, and when its disk
- * goes. Never why: githostd's reason may name the person's other repositories, which aren't the owner's to see.
+ * goes. Never githostd's words for why, which may name the person's other repositories: only `because`.
  */
 interface CodespaceSaveNotice {
   readonly kind: CodespaceSaveKind;
@@ -142,6 +219,8 @@ interface CodespaceSaveNotice {
   readonly name?: string | undefined;
   /** For "saved", how many branches beside `ref` its work is on: a clone or a worktree each. */
   readonly more?: number | undefined;
+  /** For "failed", why, where its owner can do something about it. */
+  readonly because?: CodespaceUnsavedFor | undefined;
 }
 
 const SAVE_KINDS: readonly CodespaceSaveKind[] = [
@@ -170,6 +249,7 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
   const at: unknown = Reflect.get(body, "at");
   const name: unknown = Reflect.get(body, "name");
   const more: unknown = Reflect.get(body, "more");
+  const because = unsavedFor(Reflect.get(body, "because"));
   const known = SAVE_KINDS.find((k) => k === kind);
   if (
     known === undefined ||
@@ -192,6 +272,7 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
     at,
     ...(name === undefined ? {} : { name }),
     ...(more === undefined ? {} : { more }),
+    ...(because === undefined ? {} : { because }),
   };
 }
 
@@ -211,6 +292,13 @@ const LOOK_DOWN_MS = 24 * 60 * 60_000;
  * start; githostd's answer ends it sooner.
  */
 const KEEP_TOKEN_MS = 30 * 60_000;
+/**
+ * How long after its `asks`th ask one whose work still isn't saved is asked again: soon at first, as a large one goes
+ * on in the next try, then twice as long each time up to a day. Each ask starts its machine, and what stopped the
+ * last one is mostly somebody's to change.
+ */
+const keepAgainMs = (asks: number): number =>
+  Math.min(KEEP_TOKEN_MS * 2 ** Math.min(asks, 10), 24 * 60 * 60_000);
 
 /** How long a credential for its terminal lasts, as an agent's session's does. */
 const TOKEN_MS = 60 * 60_000;
@@ -714,7 +802,11 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     save:
       row.keepId === null
         ? null
-        : { failed: row.keepFailed, unkept: unkeptOf(row.keepClones) },
+        : {
+            failed: row.keepFailed,
+            unkept: unkeptOf(row.keepClones),
+            left: leftIn(clonesIn(row.keepClones)),
+          },
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
     setup,
     imageMissing:
@@ -834,6 +926,8 @@ export type {
   CodespaceKeepClone as KeepClone,
   CodespaceKeepWhere as KeepWhere,
   CodespaceSave as Save,
+  CodespaceLeft as Left,
+  CodespaceUnsavedFor as UnsavedFor,
   CodespaceSaveKind as SaveKind,
   CodespaceSaveNotice as SaveNotice,
   CodespacePage as Page,
@@ -848,6 +942,10 @@ export type {
 export {
   SAVE_WHY_MAX,
   keepCloneName,
+  leftIn,
+  leftNames,
+  leftOf,
+  unsavedFor,
   isEndedRef,
   saveNoticeOf,
   COUNTED,
@@ -858,6 +956,7 @@ export {
   LOOK_DOWN_MS,
   LOOK_MS,
   KEEP_TOKEN_MS,
+  keepAgainMs,
   KEPT_LEAST_MS,
   KEPT_MS,
   MAX_AT_ONCE,

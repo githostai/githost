@@ -11,6 +11,9 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+/// What githost takes in one push (apps/git serve.ts MAX_PUSH_BODY).
+pub const MOST_A_PUSH: usize = 100_000_000;
+
 pub fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "githostd-test-{tag}-{}-{}",
@@ -85,6 +88,14 @@ pub struct State {
     pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// The size of each push taken or refused for its size, by repository (`<name>.git`), in order.
+    pub pushed: Vec<(String, usize)>,
+    /// Repositories (`<name>.git`) that don't tell a push of saved work, as a public one doesn't (githost#776).
+    pub hides_saved: BTreeSet<String>,
+    /// Repositories (`<name>.git`) whose rule refuses any push to a branch that's there.
+    pub ruled: BTreeSet<String>,
+    /// How many more pushes a repository (`<name>.git`) takes before it answers each 507, as one out of storage.
+    pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
     pub no_tokens: bool,
     /// Whether githost is away to whoever asks for a session's token (a 503).
@@ -114,6 +125,8 @@ pub struct State {
     pub mcp_url: Option<String>,
     /// What an agent's containers saved (`/disk`), each object with its version.
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
+    /// The pieces of each object being stored in several, by its name.
+    pub pieces: BTreeMap<String, BTreeMap<usize, Vec<u8>>>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
     /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
@@ -279,6 +292,36 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .too_large
             .insert(format!("{name}.git"));
+    }
+
+    /// Take `n` more pushes to `name`, and then none until it's told again.
+    pub fn takes(&self, name: &str, n: usize) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.takes.insert(format!("{name}.git"), n);
+    }
+
+    /// Refuse any push to a branch of `name` that's there, as a rule there does (apps/repo git-push-checks.ts).
+    pub fn rule(&self, name: &str) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.ruled.insert(format!("{name}.git"));
+    }
+
+    /// Tell a push to `name` nothing of saved work, as a public repository does.
+    pub fn hide_saved(&self, name: &str) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.hides_saved.insert(format!("{name}.git"));
+    }
+
+    /// The sizes of the pushes to `name` since this was last asked.
+    pub fn pushed(&self, name: &str) -> Vec<usize> {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (its, others) = std::mem::take(&mut g.pushed)
+            .into_iter()
+            .partition(|(repo, _)| *repo == format!("{name}.git"));
+        g.pushed = others;
+        its.into_iter()
+            .map(|(_, bytes): (String, usize)| bytes)
+            .collect()
     }
 
     /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
@@ -845,6 +888,32 @@ fn handle(
         };
         let (m, cv) = &**st;
         let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+        // One stored in pieces: `<name>/uploads`, then `/<upload>/<n>` for each, then `/<upload>/complete`.
+        if let Some((name, rest)) = name.split_once("/uploads") {
+            let (status, said) = match (method.as_str(), rest.rsplit('/').next().unwrap_or("")) {
+                ("POST", "") => {
+                    g.pieces.insert(name.to_string(), BTreeMap::new());
+                    (201, serde_json::json!({ "uploadId": "u1" }))
+                }
+                ("PUT", n) => {
+                    let of = g.pieces.entry(name.to_string()).or_default();
+                    of.insert(n.parse().unwrap(), body);
+                    (200, serde_json::json!({ "etag": n }))
+                }
+                ("POST", _) => {
+                    let whole = g.pieces.remove(name).unwrap_or_default();
+                    let whole: Vec<u8> = whole.into_values().flatten().collect();
+                    g.disk.insert(name.to_string(), (whole, 1));
+                    (200, serde_json::json!({}))
+                }
+                _ => {
+                    g.pieces.remove(name);
+                    (200, serde_json::json!({}))
+                }
+            };
+            drop(g);
+            return json(rq, status, said);
+        }
         let version = g.disk.get(name).map(|(_, v)| *v);
         match method.as_str() {
             "GET" if name.is_empty() => {
@@ -1014,15 +1083,39 @@ fn handle(
     {
         return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
     }
-    if op == "git-receive-pack"
-        && st
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .too_large
-            .contains(repo)
-    {
-        return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
+    if op == "git-receive-pack" {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if g.takes.get(repo) == Some(&0) {
+            drop(g);
+            return respond(rq, 507, "text/plain", b"no storage left\n".to_vec());
+        }
+        g.pushed.push((repo.to_string(), body.len()));
+        if g.too_large.contains(repo) || body.len() > MOST_A_PUSH {
+            drop(g);
+            return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
+        }
+        if let Some(left) = g.takes.get_mut(repo) {
+            *left -= 1;
+        }
+        // The first command: a length, the old id, the new one and the ref.
+        let command = String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
+        if g.ruled.contains(repo) && !command[4..].starts_with(&"0".repeat(40)) {
+            drop(g);
+            let refname = command.split([' ', '\0']).nth(2).unwrap_or("");
+            let report: String = [
+                "unpack ok\n".to_string(),
+                format!("ng {refname} protected: merge commits are not allowed (required_linear_history)\n"),
+            ]
+            .iter()
+            .map(|l| format!("{:04x}{l}", l.len() + 4))
+            .collect();
+            return respond(
+                rq,
+                200,
+                "application/x-git-receive-pack-result",
+                format!("{report}0000").into_bytes(),
+            );
+        }
     }
     if service == "git-receive-pack"
         && st
@@ -1046,9 +1139,12 @@ fn handle(
     };
     let mut cmd = Command::new("git");
     cmd.env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .arg(sub)
-        .arg("--stateless-rpc");
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    let hides = |g: &State| g.hides_saved.contains(repo);
+    if op == "info/refs" && hides(&st.0.lock().unwrap_or_else(PoisonError::into_inner)) {
+        cmd.args(["-c", "receive.hideRefs=refs/heads/ended"]);
+    }
+    cmd.arg(sub).arg("--stateless-rpc");
     if op == "info/refs" {
         cmd.arg("--advertise-refs");
     }
