@@ -72,7 +72,7 @@ import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
-import { onMachine } from "@githost/auth/machine";
+import { onMachine, runnerOf } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
@@ -776,7 +776,7 @@ const madeNames = made === null ? "" : (() => {
   return named.length <= 1 ? named.join("") : `${named.slice(0, -1).join(", ")} and ${named.at(-1) ?? ""}`;
 })();
 /** Where its one session is, for whoever weighs what a revoke interrupts (githost#916); null where that isn't sure or known. */
-const onlyOn = live === undefined || sessions.filter((x) => x.endedAt === null).length !== 1 ? null : live.place === "githost" ? "a machine of githost's" : (nameOfRunner(live.runner) ?? a?.transcripts.find((m) => live.runner === `machine:${m.machineId}`)?.name ?? null);
+const onlyOn = live === undefined || sessions.filter((x) => x.endedAt === null).length !== 1 ? null : live.place === "githost" ? "a machine of githost's" : (nameOfRunner(live.runner) ?? a?.transcripts.find((m) => live.runner === runnerOf(m.machineId))?.name ?? null);
 const onlyThere = onlyOn === null ? "" : `${short}'s only session is on ${onlyOn}. `;
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
