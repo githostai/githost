@@ -2,6 +2,7 @@
 // the caller's seal, and RepoDomain's, which RepoService forwards to (imports-service.ts,
 // imports-http.ts).
 import { service, type Route } from "@githost/lib/route-table";
+import { MAX_NAMED } from "../lfs/lfs.ts";
 
 const API = [service(["api"], "imports")];
 
@@ -99,7 +100,12 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     summary:
       "Each update authorized (can()'s reach, the Tenant's role once), then the receive's commit in one transaction, all or nothing. When the engine found githost credentials, the owner's login (the directory, 1) and their hashes on githost-credential-leaked (one sendBatch, 1).",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 130, written: 75 },
+    // Its items are the files kept in Git LFS that it names: each looked for, and missing or not.
+    rows: {
+      read: 130,
+      written: 75,
+      each: { read: 2, written: 1, most: MAX_NAMED },
+    },
   },
 ];
 

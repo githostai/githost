@@ -292,6 +292,11 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
+  lfs_objects:
+    "which files kept in Git LFS are here, whose contents the export leaves out",
+  lfs_missing:
+    "which files kept in Git LFS a push named and nobody has sent here",
+  lfs_gone: "Git LFS files let go of, waiting to be deleted from R2",
   images_payers:
     "whose storage the source's images count against: a restored image counts with the repository",
 

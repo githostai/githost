@@ -10,6 +10,7 @@
 //   next step.
 // - The wipe (deleteAll) is last, after every external resource is gone (backend-domain).
 import * as ImagesActor from "../images/images-actor.ts";
+import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as KeysTold from "../keys/keys-told.ts";
@@ -297,6 +298,12 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
         await waits(ON_BASES);
         return;
       }
+      // Its Git LFS files before its packs, whose last step ends its part in the fork network.
+      const files = await LfsActor.purgeStep(context);
+      if (files !== "done") {
+        again(files);
+        return;
+      }
       const step = await PacksActor.purgeStep(
         context,
         job.purgedAt,
@@ -553,10 +560,15 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   "repo/delete": {
     kind: "must-not-be-lost",
     ifStuck: "stored",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers (2). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers, or its Git LFS files released and deleted (2). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
     cost: 11 + MAX_OPEN_IMPORTS,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 40, written: 20 },
+    // Its items are a page of its Git LFS files, let go or deleted.
+    rows: {
+      read: 40,
+      written: 20,
+      each: { read: 4, written: 3, most: LfsActor.PAGE },
+    },
   },
   "repo/purge": {
     kind: "must-not-be-lost",
