@@ -39,7 +39,7 @@ const { here, accessHref, repo, anyAgent, refused } = Astro.props;
           <label for="mod-agent">Who writes it</label>
           <LoginBox id="mod-agent" name="agent" required agents={{ in: repo }} invalid={refused !== undefined} value={refused?.agent} describedby={refused === undefined ? "mod-agent-hint" : "mod-agent-why mod-agent-hint"} />
           <KeyWhy id="mod-agent-why" why={refused === undefined ? undefined : `No agent called ${refused.agent} can work in ${repo}.`} />
-          <p id="mod-agent-hint" class="small muted">An agent that can write here. Type the start of its name.</p>
+          <p id="mod-agent-hint" class="small muted">An agent that can write here. Type part of its name.</p>
         </div>
         <div class="mod-ask-go">
           <Button variant="primary" type="submit" name="action" value="ask">Write the issue</Button>

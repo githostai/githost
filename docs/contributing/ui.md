@@ -146,8 +146,8 @@ under it says who the login is, because giving access to the wrong one is the co
 when githost asked about that one account and the answer was no (`/-/read/who`), never because a list stopped short of them.
 
 Where a page asks for an agent, give `LoginBox` its `agents`: `{ in: "harbor/host" }` for those who can work in a repository
-(`readers: true` for whoever has any access), or `{ of: "harbor" }` for an account's own. The box then offers those alone, a
-few before anything is typed, each with what it last said it's doing. A plain list of names is no use past a handful: "bench-1" to
+(`readers: true` for whoever has any access), or `{ of: "harbor" }` for an account's own. The box then offers those alone, each
+with what it last said it's doing: whoever's work changed last before anything is typed, then those with what's typed in their name. A plain list of names is no use past a handful: "bench-1" to
 "bench-14" tells nobody which is the right one, and the wrong one gets a key or a job. The page still refuses an agent who
 isn't one of them, and keeps what was typed.
 

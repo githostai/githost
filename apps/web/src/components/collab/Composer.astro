@@ -52,7 +52,6 @@ const Wrap = gutter ? "div" : Fragment;
         <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder="Leave a comment"></textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
-      {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
       <div class="composer-actions" data-live-part="composer-acts">
         {can.can_close.ok && !merged && (state === "open" ? (
           issue ? (
@@ -67,6 +66,7 @@ const Wrap = gutter ? "div" : Fragment;
         ))}
         <Button type="submit" name="action" value="comment" variant="primary" data-live-key="comment">Comment</Button>
       </div>
+      {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
     </form>
   ) : <p class="hint">{can.can_comment.why}</p>}
   {can.can_comment.ok && !can.can_close.ok && !merged && <p class="hint">{can.can_close.why}</p>}
