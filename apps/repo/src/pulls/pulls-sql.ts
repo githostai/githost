@@ -22,7 +22,8 @@ import migration0022 from "../../migrations/pulls/0022-maintainer-can-modify.sql
 import migration0023 from "../../migrations/pulls/0023-applied-as.sql";
 import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
 import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
-import migration0026 from "../../migrations/pulls/0026-outside.sql";
+import migration0026 from "../../migrations/pulls/0026-base-told.sql";
+import migration0027 from "../../migrations/pulls/0027-outside.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
@@ -58,7 +59,8 @@ const pullsMigrations: readonly Migration[] = [
     name: "comments-changed",
     sql: migration0025,
   },
-  { aspect: "pulls", version: 26, name: "outside", sql: migration0026 },
+  { aspect: "pulls", version: 26, name: "base-told", sql: migration0026 },
+  { aspect: "pulls", version: 27, name: "outside", sql: migration0027 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -1302,6 +1304,41 @@ function selectHeadAct(
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
 
+/**
+ * When pull `number` first had `head`, or undefined when that was never recorded. The first time, since a head
+ * pushed away and back is a newer revision of a commit people may have been reading all along.
+ */
+function selectHeadFirstAt(
+  sql: SqlStorage,
+  number: number,
+  head: Repo.Oid,
+): Repo.Millis | undefined {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT MIN(at) AS at FROM pull_revisions INDEXED BY pull_revisions_head WHERE head_oid = ? AND number = ?",
+        head,
+        number,
+      )
+      .one().at ?? undefined
+  );
+}
+
+/** Pull `number`'s head at `at`, or undefined when none was recorded by then. */
+function selectHeadAt(
+  sql: SqlStorage,
+  number: number,
+  at: Repo.Millis,
+): Repo.Oid | undefined {
+  return sql
+    .exec<{ head: string }>(
+      "SELECT head_oid AS head FROM pull_revisions WHERE number = ? AND at <= ? ORDER BY revision DESC LIMIT 1",
+      number,
+      at,
+    )
+    .toArray()[0]?.head;
+}
+
 /** When the author last pushed (a revision after the first), at or before `before`; 0 if never. */
 function selectLastPushAt(
   sql: SqlStorage,
@@ -2017,6 +2054,52 @@ function baseChangedSince(
         since,
       )
       .toArray().length > 0
+  );
+}
+
+/** Pull `number`'s last change of base, if it was at or after `since`: when, and the branch it left. */
+function selectBaseLeft(
+  sql: SqlStorage,
+  number: number,
+  since: Repo.Millis,
+): { readonly at: Repo.Millis; readonly ref: string } | undefined {
+  const row = sql
+    .exec<{ at: number; prior: string }>(
+      `SELECT at, prior FROM ${VERSIONS_TABLE} WHERE thing_id = ? ORDER BY version DESC LIMIT 1`,
+      "pull/" + String(number) + "/base",
+    )
+    .toArray()[0];
+  if (row === undefined || row.at < since) return undefined;
+  const { ref } = JSON.parse(row.prior) as { readonly ref: string };
+  return { at: row.at, ref };
+}
+
+/** When `accountId` was last told that pull `number`'s base had changed (pulls-base-read.ts). */
+function selectBaseTold(
+  sql: SqlStorage,
+  number: number,
+  accountId: Repo.AccountId,
+): Repo.Millis | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_base_told WHERE number = ? AND account_id = ?",
+      number,
+      accountId,
+    )
+    .toArray()[0]?.at;
+}
+
+function putBaseTold(
+  sql: SqlStorage,
+  number: number,
+  accountId: Repo.AccountId,
+  at: Repo.Millis,
+): void {
+  sql.exec(
+    "INSERT INTO pull_base_told (number, account_id, at) VALUES (?, ?, ?) ON CONFLICT (number, account_id) DO UPDATE SET at = excluded.at",
+    number,
+    accountId,
+    at,
   );
 }
 
@@ -3442,6 +3525,11 @@ export {
   selectLatestVerdicts,
   selectCommenters,
   selectRevision,
+  selectHeadFirstAt,
+  selectHeadAt,
+  selectBaseLeft,
+  selectBaseTold,
+  putBaseTold,
   pullsMigrations as migrations,
   armSweep,
   setSweepDue,

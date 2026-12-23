@@ -463,6 +463,8 @@ interface ReviewCreate {
   readonly event?: ReviewVerdict | undefined;
   readonly body?: string | undefined;
   readonly commitOid?: Repo.Oid | undefined;
+  /** The base branch the reviewer's page showed: an approval is taken only on that one (pulls-base-read.ts). */
+  readonly base?: string | undefined;
   readonly comments?: readonly ReviewCommentCreate[] | undefined;
   /** The reviewer's teams (code owners), resolved by the route. */
   readonly teams?: readonly number[] | undefined;
