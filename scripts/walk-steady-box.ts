@@ -50,20 +50,6 @@ export default async function walk(w: Walk): Promise<void> {
     await box.fill("");
   });
 
-  await four("review", async () => {
-    await page.goto(
-      `${base}/harbor/host/pull/${String(seed.pulls["mainfix"])}`,
-    );
-    const box = page.locator("textarea[data-keep=review]").first();
-    await box.scrollIntoViewIfNeeded();
-    await box.fill("");
-    await box.pressSequentially(words);
-    const row = page.locator(".rf-actions ~ .reach .reach-row").first();
-    await row.waitFor();
-    await row.scrollIntoViewIfNeeded();
-    await box.fill("");
-  });
-
   for (const key of ["mainfix", "pool"])
     await four(`merge-${key}`, async () => {
       await page.goto(`${base}/harbor/host/pull/${String(seed.pulls[key])}`);
@@ -77,4 +63,21 @@ export default async function walk(w: Walk): Promise<void> {
         ),
       );
     });
+
+  await four("review", async () => {
+    await page.goto(
+      `${base}/harbor/host/pull/${String(seed.pulls["mainfix"])}`,
+    );
+    // Folded for somebody who has reviewed it already.
+    const again = page.getByText("Review again", { exact: true });
+    if ((await again.count()) > 0) await again.first().click();
+    const box = page.locator("textarea[data-keep=review]").first();
+    await box.scrollIntoViewIfNeeded();
+    await box.fill("");
+    await box.pressSequentially(words);
+    const row = page.locator(".rf-actions ~ .reach .reach-row").first();
+    await row.waitFor();
+    await row.scrollIntoViewIfNeeded();
+    await box.fill("");
+  });
 }
