@@ -28,6 +28,7 @@ import { REACH, fundedRecently, goesAlong, needsAWay, notHeard, stateWords, type
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import { keysBack } from "../../lib/account/agent-keys";
 import { addRepositories, addedWords, everywhereOf, takeEverywhereAway, takeRepositoryAway } from "../../lib/account/agents";
 import { addRole, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
@@ -244,7 +245,7 @@ if (Astro.request.method === "POST") {
     try {
       const r = await addRepositories(s, name, typed, role);
       if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added, role };
-      else return backTo({ done: addedWords(r, name.slice(name.indexOf("/") + 1), role) });
+      else return backTo({ done: addedWords(r, name.slice(name.indexOf("/") + 1), role), ...(r.added.length > 0 ? { added: r.added.join(",") } : {}) });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
@@ -604,6 +605,8 @@ const limit = a !== null && (head?.state.limited === true || head?.held?.limited
 const note = head !== null && !head.revoked && Astro.url.searchParams.get("restored") === "1"
   ? { kind: "ok" as const, text: `${name} is restored, with no token. ${tokenMaker(head)}` }
   : flash(Astro.url);
+/** Just added to repositories: the saved keys that gives it back, which nobody chose again. */
+const keysToo = note?.kind === "ok" && a !== null && a.uses !== null ? keysBack(a.uses, (Astro.url.searchParams.get("added") ?? "").split(","), true) : "";
 // Right after retiring it, the Done note says so, with what its budget's left went to; later, one quiet line.
 const justRetired = retired !== null && note !== null && note.kind === "ok";
 const canAct = head?.canAct === true;
@@ -1135,7 +1138,7 @@ const haltRunner = live === undefined ? null : (() => {
     </Flash>
   )}
   </div>
-  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
