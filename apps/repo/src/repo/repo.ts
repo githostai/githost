@@ -207,6 +207,8 @@ interface RepoView {
    * visitor's, and nothing may be done here as the caller.
    */
   readonly visitor?: true;
+  /** Set when whoever owns it has blocked the caller, or someone they act for: they read here, and change nothing. */
+  readonly blocked?: true;
   /**
    * The payer's limits, counters and warnings, for an administrator; null for anyone else, or
    * when the payer's Tenant didn't answer (the view doesn't fail for it).

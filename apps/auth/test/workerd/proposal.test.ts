@@ -849,7 +849,9 @@ describe("the press", () => {
       state: "stopped",
       stopped: { at: "form" },
     });
-    expect(at(stopped, "stopped", "why")).toContain("no Claude credential");
+    expect(at(stopped, "stopped", "why")).toContain(
+      "needs an Anthropic API key before it can run on githost",
+    );
     await keeps(ACCOUNTS.person);
     await press();
     await drain();

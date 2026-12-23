@@ -52,6 +52,8 @@
     "./codespace": "./src/codespace/codespace.ts",
     "./codespace-client": "./src/codespace/codespace-client.ts",
     "./place": "./src/place/place.ts",
+    "./waiting-start": "./src/waiting-start/waiting-start.ts",
+    "./waiting-start-client": "./src/waiting-start/waiting-start-client.ts",
     "./place-client": "./src/place/place-client.ts",
     "./proposal": "./src/proposal/proposal.ts",
     "./proposal-defaults": "./src/proposal/proposal-defaults.ts",

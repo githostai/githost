@@ -1122,6 +1122,21 @@ async function routeIssues(
       countItems(heard.length);
       return json({ kept: IssuesSql.insertMentionsHeard(sql, heard) });
     }
+    case "GET /issues/:number(\\d+)/still-assigned": {
+      const { claims } = access;
+      if (claims?.kind !== "service" || claims.acting.kind !== "for")
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message: "Only for the agent it was assigned to",
+        });
+      const issue = IssuesSql.selectRow(sql, number());
+      return json({
+        stands:
+          issue?.state === "open" &&
+          IssuesSql.selectAssignees(sql, number()).includes(claims.acting.id),
+      });
+    }
     case "POST /issues/:number(\\d+)/picked-up": {
       const { claims } = access;
       // The route takes only auth's claim; one acting for no account has no agent to react as.

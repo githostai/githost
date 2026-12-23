@@ -235,6 +235,7 @@ async function viewRepo(access: Repo.ContextAccess): Promise<Repo.View> {
       ? { subscribed: true }
       : {}),
     ...(answer.visitor === true ? { visitor: true } : {}),
+    ...(answer.blocked === true ? { blocked: true } : {}),
     usage,
     ...sourceOf(sql, entity.parentId),
     ...(starting === undefined ? {} : { starting }),
