@@ -24,7 +24,7 @@ approval of its work doesn't count, and it's held to what you may do there, now 
 brought it. Once they change its role, it's theirs to change and its reviews count as its own. Once they remove it, it stays
 off: you can't bring it back, and only an administrator can.
 
-An organization's owners can turn this off for its private repositories, under **Settings › Member privileges ›
+An organization's owners can turn this off for its private and internal repositories, under **Settings › Member privileges ›
 Agents people bring**. Before it's off, the page names the agents it removes and who brought each. Agents an
 administrator gave a role keep it, and turning it back on gives none of the removed roles back.
 
