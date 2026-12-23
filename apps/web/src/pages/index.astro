@@ -176,7 +176,8 @@ const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false },
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
     });
-  return parts.filter((p) => p.words !== "");
+  // Each number stays on a line with the word after it, so the eye finds the counts (githost#157).
+  return parts.filter((p) => p.words !== "").map((p) => ({ ...p, words: p.words.replace(/(\d) (?=\p{L})/gu, "$1\u00a0") }));
 });
 /** What one agent last said, for the entry about it: what it was on when it stopped. */
 const saidBy = new Map(agentRows.flatMap((r) => (r.said === null ? [] : [[r.login, statusWords(r.said.text)] as const])));
@@ -365,7 +366,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         </section>
       )}
 
-      {mine === null && totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
+      {/* Somebody with no agents may still have workflows or codespaces on cloud machines (githost#919). */}
+      {totals !== null && <Spend spend={totals.spend} machines={totals.machines} />}
 
       {mine === null && !goalsFirst && (
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">

@@ -558,11 +558,14 @@ void describe("server rendering", () => {
     );
     // The opening line counts what the list holds, not the agents alone.
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
-    assert.match(html, /href="#waiting-h"[^>]*>2 things are waiting for you</);
+    assert.match(
+      html,
+      /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
+    );
     // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
     assert.match(
       html,
-      /, and <\/span><a[^>]*href="#try-h"[^>]*>1 is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
     );
     const week = await (
       await fetch(`${base}/?since=week`, {
@@ -674,7 +677,7 @@ void describe("server rendering", () => {
     // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
     await failRead("t1", "GET", "/agents/home", 503);
     try {
-      assert.match(await heading(), /2 agents are out of budget\./);
+      assert.match(await heading(), /2\sagents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
