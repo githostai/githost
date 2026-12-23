@@ -342,11 +342,11 @@ async function standingOf(
   };
 }
 
-/** What the directory's row says of the Project's own settings. */
 /** The agent that made it; undefined where a person did. */
 const makerOf = (p: Projects.ProjectVal): number | undefined =>
   p.creator.type === "Bot" ? p.creator.id : undefined;
 
+/** What the directory's row says of the Project's own settings. */
 const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   title: p.title,
   public: p.public,
