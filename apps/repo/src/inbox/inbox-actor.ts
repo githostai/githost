@@ -20,6 +20,7 @@ type InboxMessage =
   | SlotsOps.SettleMessage
   | WakeOps.JudgeMessage
   | PushOps.DrainMessage
+  | PushOps.NoticeMessage
   | RetentionOps.PruneMessage
   | GoneOps.PruneMessage
   | GoneOps.MergeMessage
@@ -41,6 +42,8 @@ async function receiveInboxMessage(
       return WakeOps.judge(access);
     case "push/drain":
       return PushOps.drain(access, message);
+    case "push/notice":
+      return PushOps.queueNotice(access, message);
     case "retention/prune":
       return RetentionOps.prune(access, message);
     case "gone/prune":
@@ -68,6 +71,7 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "slots/settle": SlotsOps.settlePolicy,
   "wake/judge": WakeOps.judgePolicy,
   "push/drain": PushOps.drainPolicy,
+  "push/notice": PushOps.noticePolicy,
   "retention/prune": RetentionOps.prunePolicy,
   "gone/prune": GoneOps.prunePolicy,
   "gone/merge": GoneOps.mergePolicy,

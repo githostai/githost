@@ -108,6 +108,7 @@ const tenant: Tenant.Port = {
   approvers: () => Promise.resolve([]),
   owns: async () => false,
   madeBy: () => Promise.resolve(null),
+  hasMember: async () => false,
   issueTypes: async () => [],
 };
 
@@ -2637,6 +2638,7 @@ describe("forks", () => {
                 stopped: null,
               }),
               owns: async (_org, account) => account === ORG_OWNER,
+              hasMember: async () => false,
             },
           };
           for (const [id, owner, sees] of [

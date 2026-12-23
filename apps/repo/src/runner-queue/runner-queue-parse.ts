@@ -398,6 +398,7 @@ function specOf(v: unknown): JobSpec {
     by: optStr(v, "by"),
     transcripts: v.transcripts === false ? false : undefined,
     cut: optStr(v, "cut"),
+    pressed: v.kind === "wake" && v.pressed === true ? true : undefined,
     kit: kitOf(v.kit),
     devcontainer: devcontainerOf(v.devcontainer),
     path: v.kind === "remove" ? removePathOf(v.path) : undefined,

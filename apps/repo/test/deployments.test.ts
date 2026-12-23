@@ -130,6 +130,7 @@ function fakes(
         teamMembers: async () => ({ members: [], next: null }),
         owns: async () => false,
         madeBy: () => Promise.resolve(null),
+        hasMember: async () => false,
         issueTypes: async () => [],
         deliver: async (_t, b) => ({
           acked: b.events.at(-1)?.seq ?? 0,
