@@ -879,21 +879,35 @@ function selectBudgetsAbove(
   return { path, budgeted };
 }
 
-/** It's retired or deleted: its row goes, and its creator counts one fewer. */
-function remove(sql: SqlStorage, accountId: number): void {
+/**
+ * It's retired or deleted: its row goes, and its creator counts one fewer. What it had spent that the next
+ * listing/spend step would have added up goes with the row, so it's answered, for SpendOps.addUp (githost#388).
+ */
+function remove(
+  sql: SqlStorage,
+  accountId: number,
+): SpendSql.Pending | undefined {
   const gone = sql
     .exec<Row>(
       "DELETE FROM agent_listing WHERE account_id = ? RETURNING " + COLUMNS,
       accountId,
     )
     .toArray()[0];
-  if (gone === undefined) return;
+  if (gone === undefined) return undefined;
   moveCounted(sql, countedOf(gone), NOT_COUNTED);
   IncidentSql.move(sql, IncidentSql.standingOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
   needsMoved(sql, accountId, gone, null);
   if (gone.creatorId !== null && gone.revokedAt === null)
     bumpCreated(sql, gone.creatorId, -1);
+  return gone.spendPending === 0
+    ? undefined
+    : {
+        accountId,
+        path: gone.path,
+        pending: gone.spendPending,
+        on: gone.spendPendingOn,
+      };
 }
 
 /** What a state fact changes: the columns it sets, and whether that's a change the page orders by. */
@@ -1083,7 +1097,8 @@ const FIRST_HEARD_MS = 11 * 60_000;
 
 /**
  * Its spend (account/spend): only a budget spent or funded again moves it in the changed order. What its
- * own running total grew by is added to what the spend step has to add up: true when there's some. A
+ * own running total grew by is added to what the spend step has to add up: "grew" when there's some, and
+ * "unlisted" where it has no row. A
  * row that first hears a total begun over FIRST_HEARD_MS before (it was rebuilt, or restored) counts
  * from there: what's in it was spent before today's quarter hour.
  */
@@ -1092,13 +1107,15 @@ function setSpend(
   accountId: number,
   spend: Listing.SpendTold,
   at: number,
-): boolean {
+): "grew" | "same" | "unlisted" {
   const { own } = spend;
   let grew = 0;
+  let listed = false;
   patch(
     sql,
     accountId,
     (held) => {
+      listed = true;
       const late =
         held.spendOwn === null && at - (spend.ownSince ?? at) > FIRST_HEARD_MS;
       grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
@@ -1126,7 +1143,8 @@ function setSpend(
     (held) => held.exhaustedAt !== spend.exhaustedAt,
     at,
   );
-  return grew > 0;
+  if (!listed) return "unlisted";
+  return grew > 0 ? "grew" : "same";
 }
 
 /** The most agents at work on goals of one agent's that a turn's end looks at. */

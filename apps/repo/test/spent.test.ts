@@ -7,6 +7,7 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeEach, describe, expect, it } from "vitest";
 import tables from "../migrations/agent-spent/0001-tables.sql";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
+import type * as Listing from "../src/tenant/listing/listing.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
 import * as Spent from "../src/tenant/spent/spent.ts";
 import * as SpentOps from "../src/tenant/spent/spent-ops.ts";
@@ -140,6 +141,55 @@ describe("where the money went", () => {
     });
     await made(LEAD, "lead", [A.person]);
     await made(HELPER, "helper", [LEAD, A.person]);
+  });
+
+  it("counts all an agent spent, though it's retired before the next step and tells the rest after", async () => {
+    const now = Date.now();
+    const issue = "mona/site#12";
+    await spent(LEAD, 3, 1_000, [{ goal: "", microUsd: 1_000 }]);
+    await spent(HELPER, 3, 5_000, [{ goal: issue, microUsd: 5_000 }]);
+    await step(now);
+    // It spends again, is retired while that waits for the step, and its session tells what it came to once it ends.
+    await spent(HELPER, 4, 5_800, [{ goal: issue, microUsd: 800 }]);
+    await deliver(HELPER, [
+      { type: "account/retired", seq: 5, at: 5, accountId: HELPER, by: null },
+    ]);
+    const last = [
+      { goal: issue, microUsd: 60 },
+      { goal: '"Save my work"', microUsd: 5 },
+    ];
+    await spent(HELPER, 6, 5_865, last);
+    // Told again, as a delivery whose answer was lost is: once is all it counts.
+    await spent(HELPER, 6, 5_865, last);
+    // One from an account that doesn't say what for yet has no amount to add.
+    await spent(HELPER, 7, 5_865, undefined);
+    await step(now);
+    const read = async <T>(route: string): Promise<T> => {
+      const res = await send(
+        person(A.person),
+        "GET",
+        route + "?at=" + daysTo(now, 1).join(","),
+      );
+      expect(res.status).toBe(200);
+      return res.json<T>();
+    };
+    const went = await read<Spent.Val>("/agents/spent");
+    expect(went.team.microUsd).toBe(6_865);
+    expect(went.agents.map((a) => [a.accountId, a.microUsd])).toEqual([
+      [HELPER, 5_865],
+      [LEAD, 1_000],
+    ]);
+    expect(sums(went.goals)).toEqual([
+      [issue, 5_860],
+      ["", 1_000],
+      ['"Save my work"', 5],
+    ]);
+    // Home's day, and its maker's with everyone below it, say the same.
+    const home = await read<Listing.Spending>("/agents/spend");
+    expect(home.days).toEqual([6_865]);
+    expect(home.leads.map((l) => [l.accountId, l.days])).toEqual([
+      [LEAD, [6_865]],
+    ]);
   });
 
   it("answers each agent's own spend and what for, and the team's, over the days asked", async () => {
