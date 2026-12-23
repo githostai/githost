@@ -796,6 +796,12 @@ export function listedShape(
             since: iso(a.incident.since),
             until: iso(a.incident.until),
           },
+    // The computer it's asleep on that's offline, and since when: it goes on when that's back, or somewhere else, so
+    // `stopped_by` is null. Told to whoever is told why it waits.
+    offline:
+      a.offline === null
+        ? null
+        : { computer: a.offline.computer, since: iso(a.offline.since) },
     unreachable: unreachableOf(a.run),
     // Its codespace (docs/contributing/runners.md): GitHub's state, and the name GET /user/codespaces/{name} opens it
     // by; null while it has none.

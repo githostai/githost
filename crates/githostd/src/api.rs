@@ -198,6 +198,9 @@ pub struct Job {
     /// later jobs, which don't carry it.
     #[serde(default)]
     pub devcontainer: Option<crate::devcontainer::Devcontainer>,
+    /// On a start, fresh or resume that clones one repository, on githost's own machine: its session begins in that clone.
+    #[serde(default)]
+    pub begins_in: Option<BeginsIn>,
     /// On a start, fresh or resume: the repository's wiki, where it has pages (githost/program#477).
     #[serde(default)]
     pub wiki: Option<Wiki>,
@@ -241,6 +244,16 @@ impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Secret(..)")
     }
+}
+
+/// The one repository a start clones (githost#942).
+#[derive(Deserialize, Clone, Debug)]
+pub struct BeginsIn {
+    pub url: String,
+    /// Whose files it has, where its agent's owner hasn't accepted them (`other`, `agent`, `fork`): its Claude Code
+    /// settings aren't used then, as its devcontainer.json isn't.
+    #[serde(default)]
+    pub stranger: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

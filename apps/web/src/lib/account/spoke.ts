@@ -79,6 +79,14 @@ function troubleOf(a: Row): Trouble | null {
       until: ms(a.stopped_by.until),
       asleep: a.run?.status === "waiting",
     };
+  if (a.offline !== null)
+    return {
+      kind: "fault",
+      cause: "machine-lost",
+      since: ms(a.offline.since),
+      until: null,
+      asleep: true,
+    };
   if (s !== null)
     return {
       kind: "fault",
