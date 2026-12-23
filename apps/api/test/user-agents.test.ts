@@ -359,7 +359,22 @@ describe("GET /api/v3/user/home/stops", () => {
     const { days } = r.body as { days: { date: string; usd: number }[] };
     expect(days).toHaveLength(30);
     expect(days.at(-1)?.usd).toBe(4);
-    for (const bad of ["0", "31", "a"])
+    // One of the days alone, which the Tenant is asked for by its place.
+    const last = days.at(-1)?.date ?? "";
+    const one = await call(
+      w,
+      "GET",
+      "/api/v3/user/spend?time_zone=America%2FNew_York&days=30&day=" + last,
+      { auth },
+    );
+    expect(one.body).toMatchObject({ day: last, total_usd: 4 });
+    expect(calls(w.sent, "tenant").at(-1)).toMatch(/&of=29$/);
+    for (const bad of ["2020-01-01", "yesterday"])
+      expect(
+        (await call(w, "GET", "/api/v3/user/spend?day=" + bad, { auth }))
+          .status,
+      ).toBe(422);
+    for (const bad of ["0", "32", "a"])
       expect(
         (await call(w, "GET", "/api/v3/user/spend?days=" + bad, { auth }))
           .status,

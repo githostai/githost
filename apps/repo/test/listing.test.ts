@@ -2180,6 +2180,22 @@ describe("the owner's listing row", () => {
       created: 0,
       statusWithheld: false,
     });
+    // By id, only where they're asked for; one that said nothing has no row.
+    const byId = async (more: string) =>
+      (
+        await call(
+          "GET",
+          "/agents/listing/rows?ids=" + [CHILD, QUIET, AGENT].join(",") + more,
+          await personSeal(),
+        )
+      ).json<Listing.Page>();
+    expect(words(await byId(""))).toEqual([
+      ["lead", "Waiting on helper.", null],
+    ]);
+    expect(words(await byId("&retired=1"))).toEqual([
+      ["helper", "Done: it was the cache.", 400],
+      ["lead", "Waiting on helper.", null],
+    ]);
     // The two ranges page as one.
     const first = await page("&limit=1");
     expect(words(first)).toEqual([["helper", "Done: it was the cache.", 400]]);

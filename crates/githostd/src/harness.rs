@@ -127,20 +127,20 @@ impl Row {
     }
 }
 
-/// How far a session's last write may be past Claude Code's note of what it has going, for the note to be of its last
-/// turn: the turn's own closing lines come within a second of it.
+/// How far the last thing said in a session may be past Claude Code's note of what it has going, for the note to be of
+/// its last turn.
 const NOTED_WITHIN_SECS: i64 = 5;
 
 /// Whether Claude Code's note of a session (`state.json` in its job's folder) says it has nothing going: no command,
 /// subagent, monitor or timer, which it counts together (`inFlight.tasks`, 2.1.348), and nothing queued. False where
-/// that isn't known: no file, no count, or a note from before the session's last write, at `wrote`.
-pub fn left_nothing(note: &Path, wrote: i64) -> bool {
+/// that isn't known: no file, no count, or a note from before the last thing said in the session, at `said`.
+pub fn left_nothing(note: &Path, said: i64) -> bool {
     let read = || -> Option<bool> {
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
         let at = crate::util::parse_time(v["updatedAt"].as_str()?)?;
         let going = &v["inFlight"];
         Some(
-            at + NOTED_WITHIN_SECS >= wrote
+            at + NOTED_WITHIN_SECS >= said
                 && going["tasks"].as_u64()? == 0
                 && going["queued"].as_u64()? == 0,
         )
@@ -765,6 +765,15 @@ pub(crate) fn last_records(conversation: &Path) -> Vec<serde_json::Value> {
 pub(crate) fn last_time(conversation: &Path) -> Option<i64> {
     last_records(conversation)
         .iter()
+        .filter_map(|v| crate::util::parse_time(v["timestamp"].as_str()?))
+        .max()
+}
+
+/// The latest time near the end of a conversation that either side said something, in seconds since the epoch.
+pub(crate) fn last_spoken(conversation: &Path) -> Option<i64> {
+    last_records(conversation)
+        .iter()
+        .filter(|v| is_said(v))
         .filter_map(|v| crate::util::parse_time(v["timestamp"].as_str()?))
         .max()
 }
