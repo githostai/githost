@@ -78,7 +78,7 @@ describe("a Tenant on the version before", () => {
     });
     const read = (days: readonly number[], of?: number) =>
       TenantClient.spent(
-        answering(answer(days)),
+        tenant(answer(days)),
         { tenantId: 1 },
         [0, 1, 2],
         of,
