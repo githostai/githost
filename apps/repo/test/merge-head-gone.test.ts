@@ -162,7 +162,7 @@ function reopen(access: Repo.ContextAccess, n: number, now: number): void {
 /** The same repository, with a fork whose branch is at `tip` (null: deleted; "gone": the fork is). */
 function withFork(
   access: Repo.ContextAccess,
-  tip: string | null | "gone",
+  tip: string | null,
 ): Repo.ContextAccess {
   const { context } = access;
   return {
