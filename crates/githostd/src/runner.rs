@@ -2357,14 +2357,27 @@ const HELD: &str = "Your last turn ended on an error before you were done";
 
 /// What a session woken after its last turn failed on something that has since been put right, or may have, is
 /// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
-/// began the turn counts as heard. None for a failure that would only come again.
-fn held(cause: Cause) -> Option<String> {
-    let why = match cause {
+/// began the turn counts as heard. A failure that would only come again gives githost's own wake nothing to
+/// say, or it would send the session into it over and over. Somebody who pressed Wake (`pressed`) wants
+/// another try (githost#844). They may not know why the turn failed, so nothing here says that they do.
+fn held(end: &crate::harness::TurnEnd, pressed: bool) -> Option<String> {
+    let why = match end.cause {
         Cause::Limit => "Claude's usage limit was reached",
         Cause::ProviderAway => "Claude's API kept failing",
         Cause::BudgetSpent => "your budget was spent",
         Cause::NoKey => "there was no Claude key that you could use",
         Cause::Credential => "Claude refused the key or sign-in you run on",
+        Cause::NoModel if pressed => "there was no model by the name you run on",
+        _ if pressed => {
+            return Some(format!(
+                "{HELD}: Claude refused it, saying \u{201c}{}\u{201d}. Somebody pressed Wake, so try \
+                 again, in the same conversation. If something you sent caused it, such as a file or a picture \
+                 that's too large, go on without it. Say what went wrong to whoever you \
+                 answer to if it matters to them, and carry on from where you stopped. If you had finished, end \
+                 your turn.",
+                end.text.trim()
+            ));
+        }
         _ => return None,
     };
     Some(format!(
@@ -2372,6 +2385,12 @@ fn held(cause: Cause) -> Option<String> {
          stopped. If you had finished, end your turn."
     ))
 }
+
+/// What a session is told that somebody woke with nothing wrong and nothing else to say: resumed without a word,
+/// it would sit there until it slept again (githost#844).
+const PRESSED: &str = "Somebody pressed Wake, so you're started again, in the same conversation. Look at whether anything has changed for \
+     you, and carry on with what's left to do. If you're still waiting for something, or had finished, say so in \
+     a sentence and end your turn.";
 
 /// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
 /// Claude Code's own kinds of question.
@@ -7881,7 +7900,10 @@ impl Runner {
                 self.own.is_some(),
                 s.went_back,
             );
-        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+        } else if let Some(words) = self
+            .ended_without_answer(&s)
+            .and_then(|e| held(&e, job.pressed))
+        {
             told = words;
         }
         // `cut_off` says it itself.
@@ -7892,8 +7914,11 @@ impl Runner {
             let words = commands_stopped(&s.commands_stopped, self.on_own_computer());
             told = format!("{told}\n\n{words}").trim_start().to_string();
         }
+        if told.is_empty() && job.pressed {
+            told = PRESSED.to_string();
+        }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK, PRESSED]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {

@@ -867,7 +867,7 @@ class RepoDomain extends DurableObject<Env> {
       } = Messages.parseConstruct(body);
       const sql = this.ctx.storage.sql;
       const made = RepoOps.constructRepo(
-        { storage: packsAware(this.ctx.storage, sql), sql },
+        { storage: packsAware(this.ctx.storage, sql), sql, env: this.env },
         def,
         reservationId,
         now,

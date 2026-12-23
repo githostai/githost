@@ -64,7 +64,7 @@ function heardAs(
 
 /** Record `event`, done by `by`'s act: its seq in the repository's log. */
 function recordEvent(
-  context: ReplicationOps.Recording,
+  context: ReplicationOps.Telling,
   done: Events.Def,
   now: number,
   by: Events.By,
