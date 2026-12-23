@@ -302,7 +302,7 @@ function incidentOf(
 }
 
 /** Theirs to put right, or to answer: what the opening line counts as wrong. */
-const isWrong = (t: Trouble): boolean =>
+export const isWrong = (t: Trouble): boolean =>
   t.kind === "wrong" || t.kind === "idle";
 
 /** The most agents an entry about several names. */
