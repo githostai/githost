@@ -117,10 +117,16 @@ function askedOne(
   if (retiredAt === null || askedAt <= retiredAt) return;
   const held = ListingSql.selectAsk(sql, asker);
   if (held?.asks === asked && held.at === askedAt) return;
-  queueUnanswered(sql, asker, asked);
+  queueUnanswered(sql, asker, asked, Math.max(Date.now(), askedAt));
 }
 
-function queueUnanswered(sql: SqlStorage, to: number, agentId: number): void {
+/** `at` is when it's said, never when the agent retired: only what's written since an ask ends it (takeAnswers). */
+function queueUnanswered(
+  sql: SqlStorage,
+  to: number,
+  agentId: number,
+  at: number,
+): void {
   QueueSql.enqueue<UnansweredMessage>(
     sql,
     {
@@ -128,7 +134,7 @@ function queueUnanswered(sql: SqlStorage, to: number, agentId: number): void {
       id: crypto.randomUUID().replaceAll("-", ""),
       to,
       agentId,
-      at: Date.now(),
+      at,
     },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
@@ -144,7 +150,7 @@ function tellAskers(
     for (const w of page)
       // Whoever retired it knows, and its turn's end says what it waits on now.
       if (w.asks === agentId && w.accountId !== by)
-        queueUnanswered(sql, w.accountId, agentId);
+        queueUnanswered(sql, w.accountId, agentId, Date.now());
     const last = page.at(-1);
     if (last !== undefined && page.length === WAITERS_PAGE)
       QueueSql.enqueue<AskedGoneMessage>(
@@ -165,7 +171,7 @@ async function tellUnanswered(
   if (login === undefined) return;
   const text =
     login +
-    " was retired before it answered you. If you still need an answer, ask somebody else.";
+    " was retired before it answered you. If it hadn't read your question, that may have gone to whoever is above it.";
   try {
     await within(
       InboxClient.deliver(

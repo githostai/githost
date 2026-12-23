@@ -1006,7 +1006,7 @@ describe("agents that asked one that has retired", () => {
   const unanswered = () => {
     const sent = vi.spyOn(InboxClient, "deliver").mockResolvedValue(undefined);
     onTestFinished(() => sent.mockRestore());
-    return async (): Promise<unknown[]> => {
+    return async (timed = false): Promise<unknown[]> => {
       for (let i = 0; i < 4; i++)
         await within(ORG, async ({ storage }, domain) => {
           storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
@@ -1014,7 +1014,15 @@ describe("agents that asked one that has retired", () => {
         });
       const told = sent.mock.calls.flatMap(([, to, d]) =>
         "event" in d && d.event.startsWith("unanswered:")
-          ? [[to.accountId, d.reason, d.actor?.accountId, d.state?.now.message]]
+          ? [
+              [
+                to.accountId,
+                d.reason,
+                d.actor?.accountId,
+                d.state?.now.message,
+                ...(timed ? [d.at] : []),
+              ],
+            ]
           : [],
       );
       sent.mockClear();
@@ -1022,7 +1030,7 @@ describe("agents that asked one that has retired", () => {
     };
   };
   const words = (id: number): string =>
-    `o/a${String(id - 2 ** 40)} was retired before it answered you. If you still need an answer, ask somebody else.`;
+    `o/a${String(id - 2 ** 40)} was retired before it answered you. If it hadn't read your question, that may have gone to whoever is above it.`;
   const asking = (who: number, at: number): Said =>
     run({ asks: who, asksAt: at, asksOn: "message" });
 
@@ -1075,14 +1083,18 @@ describe("agents that asked one that has retired", () => {
     // From before it retired: the retirement's own to tell.
     await say(ORG, LEAD, asking(WORKER, 1));
     expect(await told()).toEqual([]);
-    await say(ORG, LEAD, asking(WORKER, 900));
-    expect(await told()).toEqual([[LEAD, "message", WORKER, words(WORKER)]]);
+    // Said no earlier than it asked, or its Account wouldn't take it for an answer.
+    const asked = Date.now() + 60_000;
+    await say(ORG, LEAD, asking(WORKER, asked));
+    expect(await told(true)).toEqual([
+      [LEAD, "message", WORKER, words(WORKER), asked],
+    ]);
     await say(
       ORG,
       LEAD,
       run({
         asks: WORKER,
-        asksAt: 900,
+        asksAt: asked,
         asksOn: "message",
         state: "running",
         since: 9,
