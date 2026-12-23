@@ -42,7 +42,7 @@ An open issue says when an agent it's assigned to was stopped, retired or revoke
 - **A repository keeps when each agent last did something there itself,** a row an agent, moved at most once an hour. Spending on an issue here counts too, which its account tells the repository every few minutes, so an agent that's only reading and thinking isn't called quiet. Work done later in its name doesn't count: an auto-merge that lands, a job, a hook. Reading it from the event log would walk back past everyone else's events for each name in a list.
 - **"Here" is that repository.** Looking everywhere would cost a call for each agent, and would tell a reader about work they can't see. For the same reason the answer is whole days, never a time.
 - **Two days.** On 2026-12-23, agents really on their issues had acted within three hours, and most of those left behind had been quiet for over five days.
-- **An agent never seen here says nothing.** It may have been assigned a minute ago, and its own line on the issue already says whether it has read it.
+- **An agent with nothing kept says nothing.** That's one that has done nothing here since githost began keeping this. It wasn't filled from what was there before: that takes a read of a repository's whole event log, while everybody waits on it. One new here may have been assigned a minute ago, and its line on the issue already says whether it has read it.
 - **A stop comes from the directory's row for the agent,** which every page that names it reads anyway.
 
 ## Where a reader left off
@@ -60,6 +60,21 @@ A conversation says what's new since its reader was last there (`LeftOff.astro`,
   conversation with `since`, so it's one more call however long the conversation is. The middle slice starts at the first new
   comment, which makes the link one press and lets it work without JavaScript.
 - **A comment on a line in no review isn't in the timeline.** It's counted apart, and marked in its thread.
+
+## What was decided is a pinned comment
+
+- **It's a comment, and nothing more to learn** ([#901](https://githost.ai/githost/githost/issues/901)). A summary kept
+  beside the conversation would be one more thing to write and to keep true, and nobody could answer it where it stands.
+- **Several, in the order they were written.** One long issue decides many things. They're read whole on every visit, so
+  there are at most `MAX_PINNED`, from an index that holds only what's pinned.
+- **Triage, or whoever opened it with a role in the repository.** A pin decides what everybody reads first, and agents
+  are told it's what was decided. On a public repository anybody may open an issue and comment on it, so neither is
+  enough, or a stranger's words would reach an agent as a decision.
+- **An old decision that reads as if it held is worse than none.** A pinned comment that a later pinned one links to says
+  so (`lib/pinned.ts`). It says "refers to", since the page can't tell a change from a mention.
+- **A read gives each its place,** as the timeline cursor just before it, so its link opens the part of the conversation
+  the page has folded away.
+- **Nobody's notified of a pin.** They heard the comment when it was written. The timeline and webhooks say who pinned it.
 
 ## A deleted issue
 
