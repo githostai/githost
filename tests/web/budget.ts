@@ -368,7 +368,10 @@ export const CEILINGS: Record<string, number> = {
   "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
-  "codespaces/index.astro": 6, // and whether a limit stops them (1)
+  "codespaces/index.astro": 7, // and whether a limit stops them (1), and what was saved of those deleted (1)
+  // What was saved of a deleted codespace passes through: the shell's 2, the viewer's own object, which may ask whether
+  // they still read the repository.
+  "codespaces/downloads.ts": 3,
   // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
   "codespaces/new.astro": 12, // who starts by itself once this is there, and their budgets (2, lib/account/waiting.ts); the month's machine time (1), whether a limit is reached (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.

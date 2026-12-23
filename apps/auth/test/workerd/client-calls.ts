@@ -871,6 +871,20 @@ const CALLS = {
     f: Fixture<{ readonly codespace: string; readonly agent: string }, unknown>,
     sent: Sent[],
   ) => CodespaceClient.saveCredential(account(f, sent), refOf(f), f.body),
+  "GET /codespaces/downloads": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.listDownloads(account(f, sent), refOf(f)),
+  "GET /codespaces/downloads/:id": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.openDownload(
+      machineAccount(f, sent),
+      refOf(f),
+      Number(arg(f, 0)),
+    ),
+  "DELETE /codespaces/downloads/:id": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.removeDownload(
+      account(f, sent),
+      refOf(f),
+      Number(arg(f, 0)),
+    ),
   "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>

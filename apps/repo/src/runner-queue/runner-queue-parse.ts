@@ -190,7 +190,7 @@ function parseKeep(body: Json): KeepBody {
   )
     return contract("author must be {name, email}");
   if (body.downloads !== undefined) {
-    if (!upTo(MAX_PATH)(body.downloads))
+    if (!upTo(MAX_PATH)(body.downloads) || body.downloads === "")
       return contract("downloads must be what its person calls it");
     return {
       id: body.id,

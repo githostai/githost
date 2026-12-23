@@ -59,12 +59,13 @@ const notFound = (): HttpError =>
 function begin(context: Account.Context, now: number): void {
   const { sql, entity } = context;
   const c = CodespaceLastSql.takeDue(sql, now);
-  // A closed account's has nobody to open a download.
+  // A closed account's has nobody to open a download, and one whose access came back late has no disk left.
   if (
     c === undefined ||
     c.expiresAt === null ||
     c.accessEndedAt !== null ||
-    entity.retiredAt !== null
+    entity.retiredAt !== null ||
+    CodespaceSql.cameBackLate(sql, c.id)
   )
     return;
   const id = crypto.randomUUID();

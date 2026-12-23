@@ -5728,9 +5728,9 @@ describe("a person's own codespace", () => {
     expect((await left("DELETE", "/left/left-0x2.zip")).status).toBe(204);
     expect((await left("DELETE", "/left")).status).toBe(204);
     expect(f.lefts).toEqual([
-      ["read", CS, "left-0x2.zip"],
-      ["drop", CS, "left-0x2.zip"],
-      ["drop", CS, undefined],
+      ["read", "cs-1", "left-0x2.zip"],
+      ["drop", "cs-1", "left-0x2.zip"],
+      ["drop", "cs-1", undefined],
     ]);
     expect(f.forgets).toEqual([]);
   });

@@ -5089,7 +5089,6 @@ impl Runner {
     }
 
     /// `run`, its machine noted as in use each minute until it's done, so githost doesn't put it to sleep in the middle.
-    #[cfg(any(unix, test))]
     fn while_used<R>(&self, run: impl FnOnce() -> R) -> R {
         std::thread::scope(|s| {
             let (over, wait) = std::sync::mpsc::channel::<()>();

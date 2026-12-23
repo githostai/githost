@@ -264,7 +264,7 @@ const idle = limit?.kind !== "cost" && whole && waiting < 2 && !page.rows.some((
         </section>
       </>
     )}
-    {saved.length > 0 && <SavedWork of={saved} me={me.login} here={here} confirm={ask === "saved" ? q.get("of") : null} />}
+    {saved.length > 0 && <SavedWork of={saved} me={me.name} here={here} confirm={ask === "saved" ? q.get("of") : null} />}
   </div>
   </div>
 </Layout>
