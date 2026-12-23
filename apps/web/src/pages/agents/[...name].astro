@@ -67,6 +67,7 @@ import SpentPanel from "../../components/sessions/SpentPanel.astro";
 import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, codespacePath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, sessionPath, sessionsPath } from "../../lib/format";
 import { onMachine } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
+import { beganBeside } from "../../lib/started";
 import { closedThere, usd, usdDown, usdExact, usdRow, goalHref, goalWords, goalInput, parseGoal, ledgerChange, usageWords, type Goal } from "../../lib/sessions";
 import { PROFILE_TABS, type ProfileTabKey } from "../../lib/nav";
 import { alreadyFound } from "../../lib/already-found";
@@ -1382,7 +1383,7 @@ const haltRunner = live === undefined ? null : (() => {
         <Blankslate icon="history" title="No sessions yet" level={3}>A session is one conversation {name} has, on a runner. {canAct ? "Start one to have githost run it." : ""}</Blankslate>
       ) : (
         <ul class="sheet sheet-rows sess-list" aria-labelledby="sess-h">
-          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} />)}
+          {sessions.map((x) => <SessionItem s={x} runner={codespaces.find((c) => c.id === x.runner)?.displayName ?? runnerName(x.runner)} renewedBy={sess?.renewedBy.get(x.id) ?? null} budget={budget} viewer={me.name} resumed={fundedRecently(fundedAt, now) && x.id === st.session} beside={beganBeside(x, { only: sessions.length === 1, unchosen: place === null ? undefined : place.holds === null, elsewhere: codespaces.length > 0 || runners.some((r) => r.kind !== "container") })} />)}
         </ul>
       )}
     </section>
