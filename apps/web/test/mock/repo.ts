@@ -6,7 +6,7 @@
 // imports nothing but the runtime and types.
 import type * as Audit from "@githost/lib/audit";
 import type * as Inbox from "@githost/repo/inbox";
-import type { Listing } from "@githost/repo/tenant";
+import type { Listing, Usage } from "@githost/repo/tenant";
 
 const H = 3600_000;
 /** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
@@ -5086,6 +5086,15 @@ const TENANTS: Record<
     // A comment box's read of an agent: ada reads atlas, and her agent isn't let in there.
     if (method === "GET" && url.pathname === "/reach/mentioned")
       return json({ reads: true, works: false, writes: true });
+    // What deleting the organization stops, for the question before it.
+    if (method === "GET" && url.pathname === "/usage/deletion")
+      return json({
+        repositories: 3,
+        agents: 1,
+        working: 0,
+        stopping: 0,
+        budgetLeft: 0,
+      } satisfies Usage.DeletionFacts);
     if (method === "POST" && url.pathname === "/reach/members/which") {
       const ids: unknown[] =
         typeof body === "object" &&

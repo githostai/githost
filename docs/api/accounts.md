@@ -69,6 +69,7 @@ token is refused `403`, and so is an agent's, `403 sign-in-required`. From then 
 - its agents stop and their tokens end, a few at a time, and none of its workflows starts. Work an agent
   hadn't pushed is lost, so the settings page offers to stop the working ones first, which pushes it;
 - its computers are removed. Each stops the agents working there and keeps their folders;
+- its paid plan isn't renewed ([When a plan ends](../using/billing.md#when-a-plan-ends));
 - its name stays taken, and forks of its public repositories that others own stay.
 
 Within 90 days an owner restores it with `POST /api/v3/orgs/:org/restore`, or from its page. Everything
