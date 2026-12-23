@@ -1495,7 +1495,7 @@ const TURN_ARRIVES_MS = 30_000;
  * Where the session's turn is, as far as its plugin has said. `arriving`: it has ended, and githostd may not have
  * sent the last of it yet. A session that isn't up has sent it: that comes before it's put to sleep or ended.
  */
-function turnOf(
+function turnStage(
   context: Account.Context,
   ref: Session.Ref,
   now: number,
@@ -10736,7 +10736,7 @@ export {
   turnUnheard,
   pluginHeard,
   heardSinceUp,
-  turnOf,
+  turnStage,
   tellListed,
   tellListing,
   undoStart,

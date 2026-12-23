@@ -1017,7 +1017,7 @@ async function readAnswers(
       const noted = AnswersSql.select(sql, ref, ask.delivery);
       if (t.deletedAt !== null || noted === undefined) return [];
       const turn = noted.open
-        ? SessionOps.turnOf(context, { accountId, id: ask.session }, now)
+        ? SessionOps.turnStage(context, { accountId, id: ask.session }, now)
         : "over";
       const wordsAt = async (place: AnswersSql.Place | null) =>
         place === null
