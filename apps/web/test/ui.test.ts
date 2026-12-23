@@ -1187,7 +1187,7 @@ void describe("server rendering", () => {
     assert.match(may, /Works in the repositories below\./);
     assert.match(
       may,
-      />acceptance\/atlas<\/a>[\s\S]*?Reads<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
+      />acceptance\/atlas<\/a>[\s\S]*?Read<[\s\S]*?aria-label="Take away… acceptance\/atlas from builder-1"/,
     );
     assert.match(may, /Can make agents, and start and steer them/);
     assert.match(may, /href="[^"]*\?starts=1#starts"[^>]*>\s*Change…/);
