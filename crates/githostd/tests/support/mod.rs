@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
+/// What githost takes in one push (apps/git serve.ts MAX_PUSH_BODY).
+pub const MOST_A_PUSH: usize = 100_000_000;
+
 pub fn tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "githostd-test-{tag}-{}-{}",
@@ -84,6 +87,10 @@ pub struct State {
     pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
+    /// The size of each push taken or refused for its size, by repository (`<name>.git`), in order.
+    pub pushed: Vec<(String, usize)>,
+    /// How many more pushes a repository (`<name>.git`) takes before it answers each 507, as one out of storage.
+    pub takes: BTreeMap<String, usize>,
     /// Whether every session's token is refused (`refuse_tokens`).
     pub no_tokens: bool,
     /// Whether githost is away to whoever asks for a session's token (a 503).
@@ -268,6 +275,24 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .too_large
             .insert(format!("{name}.git"));
+    }
+
+    /// Take `n` more pushes to `name`, and then none until it's told again.
+    pub fn takes(&self, name: &str, n: usize) {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.takes.insert(format!("{name}.git"), n);
+    }
+
+    /// The sizes of the pushes to `name` since this was last asked.
+    pub fn pushed(&self, name: &str) -> Vec<usize> {
+        let mut g = self.state.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (its, others) = std::mem::take(&mut g.pushed)
+            .into_iter()
+            .partition(|(repo, _)| *repo == format!("{name}.git"));
+        g.pushed = others;
+        its.into_iter()
+            .map(|(_, bytes): (String, usize)| bytes)
+            .collect()
     }
 
     /// Refuse the next `asks` for `name`'s refs to push, saying to wait.
@@ -1003,15 +1028,20 @@ fn handle(
     {
         return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
     }
-    if op == "git-receive-pack"
-        && st
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .too_large
-            .contains(repo)
-    {
-        return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
+    if op == "git-receive-pack" {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if g.takes.get(repo) == Some(&0) {
+            drop(g);
+            return respond(rq, 507, "text/plain", b"no storage left\n".to_vec());
+        }
+        g.pushed.push((repo.to_string(), body.len()));
+        if g.too_large.contains(repo) || body.len() > MOST_A_PUSH {
+            drop(g);
+            return respond(rq, 413, "text/plain", b"Payload Too Large\n".to_vec());
+        }
+        if let Some(left) = g.takes.get_mut(repo) {
+            *left -= 1;
+        }
     }
     if service == "git-receive-pack"
         && st

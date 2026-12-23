@@ -11,12 +11,15 @@
 //! (alternates, a `.git` file or symlink, `commondir`) are refused, so one agent can't push
 //! another's objects as its own.
 //!
+//! githost takes 100 MB in one push, so more goes in several, to the one branch (parts.rs). A file too large for any
+//! push is left out and named, and the rest is saved.
+//!
 //! What lands: a single commit whose tree is the worktree as it was (tracked files, plus untracked
 //! files that aren't ignored). Its first parent is HEAD and its further parents are the tips of
 //! every other local branch, and every stash, that githost doesn't have, so one branch holds everything.
 //! When the worktree is clean and only one branch's tip is unpushed, with no stash, it points at that tip.
 //!
-//! When githost refuses the push (too big, a write fault, githost away), the same pack goes into a
+//! When githost refuses the push (a write fault, storage used up, githost away), the same work goes into a
 //! git bundle in the agent's folder, [`KEPT_DIR`], saved with it and named in the answer and the
 //! next session's first words. A clone whose history githost no longer has (a rewritten remote)
 //! has nothing githost holds to build on, so that bundle holds all of it; its size says so.
@@ -26,8 +29,9 @@
 //! keeps the codespace's disk when a push is refused.
 
 use crate::memory::{name_of, path_of};
+use crate::parts::{By, Halfway, Part, Plan, Sizes, commit, hash};
 use crate::util::Real;
-use githost_commit::{Obj, encode_tree, pack};
+use githost_commit::encode_tree;
 use gix::ObjectId;
 use gix::objs::Kind;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -37,7 +41,7 @@ use std::time::{Duration, Instant};
 
 pub type Res<T> = Result<T, String>;
 
-fn e(x: impl std::fmt::Display) -> String {
+pub(crate) fn e(x: impl std::fmt::Display) -> String {
     x.to_string()
 }
 
@@ -47,14 +51,21 @@ pub struct Limits {
     pub file_bytes: u64,
     pub total_bytes: u64,
     pub files: usize,
+    /// How much goes in one push.
+    pub sizes: Sizes,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Limits {
-            file_bytes: 50 << 20,
+            // What one push takes, less room for what goes with it (apps/git serve.ts MAX_PUSH_BODY, 100 MB).
+            file_bytes: 90_000_000,
             total_bytes: 512 << 20,
             files: 200_000,
+            sizes: Sizes {
+                push: 80_000_000,
+                object: 91_000_000,
+            },
         }
     }
 }
@@ -247,7 +258,7 @@ fn ends_as_kept(name: &str) -> bool {
 /// memory is saved from.
 const BUNDLE_HEADROOM: u64 = 256 << 20;
 
-/// The pack that couldn't be pushed, as a git bundle (v2) in [`KEPT_DIR`]: `prereqs` are the
+/// What couldn't be pushed, as a git bundle (v2) in [`KEPT_DIR`]: `prereqs` are the
 /// commits githost has that it builds on, and `refname` names `target`. `git fetch <bundle>
 /// <refname>` in the clone (or any clone of the same repository) takes it back; the note says the
 /// bundle's path from the clone, since it's in the folder beside it. Written beside and
@@ -256,9 +267,8 @@ fn write_bundle(
     workdir: &Path,
     name: &str,
     prereqs: &[ObjectId],
-    target: ObjectId,
-    refname: &str,
-    pack: &[u8],
+    (target, refname): (ObjectId, &str),
+    (plan, last): (&Plan, Option<&[u8]>),
     left: &Beside,
 ) -> Res<(String, u64)> {
     let mut head = String::from("# v2 git bundle\n");
@@ -266,35 +276,55 @@ fn write_bundle(
         head += &format!("-{p}\n");
     }
     head += &format!("{target} {refname}\n\n");
-    let bytes = (head.len() + pack.len()) as u64;
     let dir = workdir.join(KEPT_DIR);
-    let free = crate::disk::free(workdir);
-    if free != u64::MAX && free < bytes.saturating_add(BUNDLE_HEADROOM) {
-        return Err(format!(
-            "no room for a bundle of it ({} needed, {} free)",
-            crate::disk::human(bytes),
-            crate::disk::human(free)
-        ));
-    }
+    let mut free = crate::disk::free(workdir);
+    let mut looked = 0;
+    // As it's written, a few MB at a time: how large it is isn't known before.
+    let room = |bytes: u64| {
+        if bytes >= looked + ROOM_LOOKED {
+            looked = bytes;
+            free = crate::disk::free(workdir);
+        } else if looked > 0 {
+            return Ok(());
+        }
+        looked = looked.max(1);
+        if free != u64::MAX && free < BUNDLE_HEADROOM {
+            return Err(format!(
+                "no room for a bundle of it (past {} of it, {} free)",
+                crate::disk::human(bytes),
+                crate::disk::human(free)
+            ));
+        }
+        Ok(())
+    };
     std::fs::create_dir_all(&dir).map_err(e)?;
     let file = dir.join(format!("{name}.bundle"));
     let part = dir.join(format!("{name}.bundle.part"));
-    let wrote = (|| {
+    let wrote = (|| -> Res<u64> {
         use std::io::Write;
+        let said = |x: std::io::Error| format!("its bundle couldn't be written: {x}");
         // First, so a bundle that's there has it.
-        std::fs::write(beside(&file), serde_json::to_vec(left)?)?;
-        let mut f = std::fs::File::create(&part)?;
-        f.write_all(head.as_bytes())?;
-        f.write_all(pack)?;
-        f.sync_all()?;
-        std::fs::rename(&part, &file)
+        std::fs::write(beside(&file), serde_json::to_vec(left).map_err(e)?).map_err(said)?;
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&part).map_err(said)?);
+        f.write_all(head.as_bytes()).map_err(said)?;
+        let (mut f, bytes) = plan.write(f, last, room)?;
+        f.flush().map_err(said)?;
+        f.get_ref().sync_all().map_err(said)?;
+        std::fs::rename(&part, &file).map_err(said)?;
+        Ok(bytes + head.len() as u64)
     })();
-    if let Err(x) = wrote {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!("its bundle couldn't be written: {x}"));
+    match wrote {
+        Ok(bytes) => Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes)),
+        Err(why) => {
+            let _ = std::fs::remove_file(&part);
+            let _ = std::fs::remove_file(beside(&file));
+            Err(why)
+        }
     }
-    Ok((format!("{KEPT_DIR}/{name}.bundle"), bytes))
 }
+
+/// How much of a bundle is written between looks at the room there is.
+const ROOM_LOOKED: u64 = 8 << 20;
 
 /// The bundles ends kept in an agent's folder ([`KEPT_DIR`]), oldest first: each one's path from the folder,
 /// and its size.
@@ -812,7 +842,7 @@ fn keep_inner(
     http: &ureq::Agent,
     k: &mut Kept,
 ) -> Res<()> {
-    contained(workdir, repo_dir)?;
+    let git_dir = contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated())
         .map_err(|x| format!("not readable as a git repository: {x}"))?;
     // A codespace's keep reads a clone githost can't take as well, from what it last fetched: one
@@ -942,8 +972,6 @@ fn keep_inner(
 
     // Objects githost certainly has, to leave out of the pack: the trees of pushed commits we touch.
     let mut known: HashSet<ObjectId> = HashSet::new();
-    let mut objects: Vec<Obj> = Vec::new();
-    let mut queued: HashSet<ObjectId> = HashSet::new();
 
     // And the commits githost has that what's sent builds on: a bundle's prerequisites.
     let mut prereqs: Vec<ObjectId> = Vec::new();
@@ -974,104 +1002,52 @@ fn keep_inner(
             prereqs.push(h);
         }
     }
-    for c in &new_commits {
-        add_object(&repo, *c, &known, &mut queued, &mut objects)?;
-        if let Some(t) = tree_of(&repo, c) {
-            add_tree(&repo, t, &known, &mut queued, &mut objects)?;
-        }
-    }
-
     // The worktree as it was.
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
     let runners = runners_in(workdir, repo_dir);
+    let head_tree = head.and_then(|h| tree_of(&repo, &h));
+    let was = head_tree.map(|t| files_of(&repo, t)).unwrap_or_default();
     let mut snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
         ctx.limits,
-        true,
+        Reads::All(&was),
         &mut k.notes,
     )?;
-    let mut snap_objs = Vec::new();
-    let snap_tree = build_tree(&snap, "", &mut snap_objs)?;
+    let left_out = std::mem::take(&mut snap.left_out);
     let left = Beside {
         changed: snap
             .files
             .iter()
-            .filter(|(_, (mode, id))| mode & 0o170000 == 0o100000 && !known.contains(id))
+            .filter(|(path, (mode, id))| {
+                mode & 0o170000 == 0o100000 && !known.contains(id) && !left_out.contains(path)
+            })
             .map(|(path, _)| path.clone())
-            .chain(std::mem::take(&mut snap.left_out))
+            .chain(left_out.iter().cloned())
             .collect(),
         ignored: std::mem::take(&mut snap.ignored),
     };
-    let head_tree = head.and_then(|h| tree_of(&repo, &h));
-    let dirty = Some(snap_tree) != head_tree;
-
-    let target = if !dirty && stashed.is_empty() && unpushed.len() == 1 {
-        unpushed[0].1
-    } else if !dirty && stashed.is_empty() && unpushed.is_empty() {
+    let work = Work {
+        ctx,
+        head,
+        head_name,
+        unpushed,
+        stashed,
+        new_commits,
+        known,
+        snap,
+    };
+    let none = HashSet::new();
+    let Some(whole) = work.ready(&repo, &none, &k.notes)? else {
         k.result = "nothing";
         k.notes.push(match refused {
             Some(_) => "nothing was changed since it was last fetched".into(),
             None => "everything was pushed and the worktree was clean".into(),
         });
         return Ok(());
-    } else {
-        for o in snap_objs {
-            if !known.contains(&o.id) && queued.insert(o.id) {
-                objects.push(o);
-            }
-        }
-        let mut parent_ids: Vec<ObjectId> = head.into_iter().collect();
-        for (_, t) in unpushed.iter().chain(&stashed) {
-            if !parent_ids.contains(t) {
-                parent_ids.push(*t);
-            }
-        }
-        let mut msg = format!(
-            "Ended work of {}, kept by the runner\n\n{}\n\n",
-            ctx.login, ctx.why
-        );
-        msg += &format!(
-            "HEAD: {}{}\n",
-            head_name.as_deref().unwrap_or("(none)"),
-            head.map(|h| format!(" {h}")).unwrap_or_default()
-        );
-        msg += &format!(
-            "Uncommitted changes: {}\n",
-            if dirty {
-                "yes, in this commit's tree"
-            } else {
-                "none"
-            }
-        );
-        for (n, t) in &unpushed {
-            msg += &format!("Unpushed: {n} {t}\n");
-        }
-        for (n, t) in &stashed {
-            msg += &format!("Stashed: {n} {t} (`git stash store {t}` puts it back)\n");
-        }
-        for n in &k.notes {
-            msg += &format!("Note: {n}\n");
-        }
-        let mut data = format!("tree {snap_tree}\n");
-        for p in &parent_ids {
-            data += &format!("parent {p}\n");
-        }
-        let who = format!("{} <{}> {} +0000", ctx.name, ctx.email, ctx.now);
-        data += &format!(
-            "author {who}\ncommitter githost-runner <githost-runner@localhost> {} +0000\n\n{msg}",
-            ctx.now
-        );
-        let id = hash(Kind::Commit, data.as_bytes())?;
-        objects.push(Obj {
-            kind: Kind::Commit,
-            data: data.into_bytes(),
-            id,
-        });
-        id
     };
 
     // A linked worktree shares its repository's remote, and so would its ended branch, as does
@@ -1111,81 +1087,437 @@ fn keep_inner(
         taken.insert(format!("{url} {branch}"));
         branch
     };
-    let mut branch = next(&advertised);
-    let (p, _) = pack(&objects)?;
-    let send = |branch: &str| {
-        let refname = format!("refs/heads/{branch}");
-        patiently(ctx.until, || push(http, &url, ctx, &refname, target, &p)).map_err(|r| r.why)
+    // A file no push can take, in a commit: the commit goes without it, so that all the rest does.
+    let big = if refused.is_none() {
+        whole.plan.too_large(ctx.limits.sizes)?
+    } else {
+        Vec::new()
     };
-    // Refused (too big for githost, a write fault, githost away): the same commits go into a
-    // bundle in the folder, which is saved with it, so they're in one file someone can fetch from.
-    let pushed = match refused {
-        Some(why) => Err(why),
-        None => send(&branch).or_else(|why| {
-            // The other save's push came between the look and this one.
-            let there = advertise(http, &url, ctx).map_err(|_| why.clone())?;
-            if !there
-                .iter()
-                .any(|(n, _)| *n == format!("refs/heads/{branch}"))
-            {
-                return Err(why);
-            }
-            branch = next(&there);
-            send(&branch)
-        }),
+    let mut notes = k.notes.clone();
+    let slim = if big.is_empty() {
+        None
+    } else {
+        let without = big.iter().map(|(id, _, _)| *id).collect();
+        notes.push(big_said(&big));
+        let slim = work.ready(&repo, &without, &notes)?;
+        Some(slim)
     };
-    let refname = format!("refs/heads/{branch}");
+    let sending = slim.as_ref().map_or(Some(&whole), Option::as_ref);
+    let mut branch = String::new();
+    let mut parts = 0;
+    let pushed = match (refused, sending) {
+        (Some(why), _) => {
+            branch = next(&advertised);
+            Err(why)
+        }
+        // It was all in files that no push takes.
+        (None, None) => Ok(None),
+        (None, Some(ready)) => send(
+            &mut Sending {
+                http,
+                url: &url,
+                ctx,
+                git_dir: &git_dir,
+                next: &next,
+                branch: &mut branch,
+                parts: &mut parts,
+            },
+            ready,
+            &advertised,
+        )
+        .map(Some),
+    };
+    let some = match parts {
+        0 => String::new(),
+        n => format!(
+            "; {n} part{} of it {} at {branch}, and the next try goes on from there",
+            if n == 1 { "" } else { "s" },
+            if n == 1 { "is" } else { "are" }
+        ),
+    };
     if let Err(why) = &pushed
         && !ctx.bundle
     {
-        // Nothing was saved anywhere, so no ref or commit is said.
+        // Not all of it was saved anywhere, so no ref or commit is said.
         return Err(if k.elsewhere {
             format!("{why}; its work is still in {} on the disk", k.repo)
         } else {
             format!(
-                "{why}; its work is still in {} on the disk, which is kept",
+                "{why}{some}; its work is still in {} on the disk, which is kept",
                 k.repo
             )
         });
     }
-    if let Err(why) = pushed {
+    // Where the disk goes with the work, what no push takes is bundled too, with all it belongs to.
+    if pushed.is_err() || (ctx.bundle && !big.is_empty()) {
+        if branch.is_empty() {
+            branch = next(&advertised);
+        }
+        let refname = format!("refs/heads/{branch}");
         let name = file_name(&format!(
             "{}-{}",
             branch.rsplit('/').next().unwrap_or(&branch),
             k.repo
         ));
-        k.ref_name = Some(branch);
-        k.sha = Some(target.to_string());
-        return Err(
-            match write_bundle(workdir, &name, &prereqs, target, &refname, &p, &left) {
-                Ok((path, bytes)) => {
-                    // The bundle is in the agent's folder, beside the clone: the command is said from the clone,
-                    // where whoever reads it runs it.
-                    let up = if k.repo == "." {
-                        0
-                    } else {
-                        Path::new(&k.repo).components().count()
-                    };
-                    let from_clone = format!("{}{path}", "../".repeat(up));
-                    k.notes.push(format!(
-                        "kept instead in the agent's folder, at {path} ({}): `git fetch {from_clone} {refname}` in this clone takes it back",
-                        crate::disk::human(bytes)
-                    ));
-                    k.bundle = Some(path);
-                    k.bundle_bytes = Some(bytes);
-                    why
-                }
-                Err(b) => format!(
-                    "{why}; not kept: {b}. The work is still in {} in the agent's folder, as its memory last saved it",
-                    k.repo
-                ),
-            },
+        let (target, last) = whole.last(None, 0)?;
+        let wrote = write_bundle(
+            workdir,
+            &name,
+            &prereqs,
+            (target, &refname),
+            (&whole.plan, last.as_deref()),
+            &left,
         );
+        let kept = wrote.map(|(path, bytes)| {
+            // The bundle is in the agent's folder, beside the clone: the command is said from the clone,
+            // where whoever reads it runs it.
+            let up = if k.repo == "." {
+                0
+            } else {
+                Path::new(&k.repo).components().count()
+            };
+            let from_clone = format!("{}{path}", "../".repeat(up));
+            k.bundle = Some(path.clone());
+            k.bundle_bytes = Some(bytes);
+            format!(
+                "in the agent's folder, at {path} ({}): `git fetch {from_clone} {refname}` in this clone takes it back",
+                crate::disk::human(bytes)
+            )
+        });
+        match (pushed, kept) {
+            (Err(why), kept) => {
+                k.ref_name = Some(branch.clone());
+                k.sha = Some(target.to_string());
+                return Err(match kept {
+                    Ok(at) => {
+                        k.notes.push(format!("kept instead {at}"));
+                        format!("{why}{some}")
+                    }
+                    Err(b) => format!(
+                        "{why}{some}; not kept: {b}. The work is still in {} in the agent's folder, as its memory last saved it",
+                        k.repo
+                    ),
+                });
+            }
+            (Ok(target), kept) => {
+                notes.push(match kept {
+                    Ok(at) => format!("the whole of it, those files with it, is {at}"),
+                    Err(b) => format!("those files are only on this disk: {b}"),
+                });
+                k.notes = notes;
+                return settle(k, branch, target);
+            }
+        }
     }
-    k.result = "kept";
-    k.ref_name = Some(branch);
-    k.sha = Some(target.to_string());
+    if let Ok(target) = pushed {
+        k.notes = notes;
+        return settle(k, branch, target);
+    }
     Ok(())
+}
+
+/// What was saved, where; or that nothing was, as all that's unpushed is in files left out.
+fn settle(k: &mut Kept, branch: String, target: Option<ObjectId>) -> Res<()> {
+    match target {
+        Some(target) => {
+            k.result = "kept";
+            k.ref_name = Some(branch);
+            k.sha = Some(target.to_string());
+        }
+        None => k.result = "nothing",
+    }
+    Ok(())
+}
+
+/// How a note says that committed files weren't saved, and what became of their commits.
+fn big_said(big: &[(ObjectId, String, u64)]) -> String {
+    let mut names: Vec<String> = big
+        .iter()
+        .map(|(_, name, size)| format!("{} ({})", said_path(name), crate::disk::human(*size)))
+        .collect();
+    names.sort();
+    names.dedup();
+    format!(
+        "{} {LEFT_OUT}, too large for one push: {}. The commits that have {} are saved without {}, under new ids",
+        names.len(),
+        named(&names),
+        if names.len() == 1 { "it" } else { "them" },
+        if names.len() == 1 { "it" } else { "them" },
+    )
+}
+
+/// A file's name as people read it, from as [`name_of`] writes it.
+fn said_path(name: &str) -> String {
+    path_of(name).display().to_string()
+}
+
+/// The first few of them, and how many more.
+fn named(names: &[String]) -> String {
+    let more = names.len().saturating_sub(NAMED);
+    let mut out = names[..names.len().min(NAMED)].join(", ");
+    if more > 0 {
+        out += &format!(" and {more} more");
+    }
+    out
+}
+
+/// What a clone holds that githost doesn't, as read once: sent as it is, or without what no push takes.
+struct Work<'a> {
+    ctx: &'a Ctx<'a>,
+    head: Option<ObjectId>,
+    head_name: Option<String>,
+    unpushed: Vec<(String, ObjectId)>,
+    stashed: Vec<(String, ObjectId)>,
+    new_commits: Vec<ObjectId>,
+    known: HashSet<ObjectId>,
+    snap: Snap,
+}
+
+/// The work as it's to be sent.
+struct Ready<'a> {
+    ctx: &'a Ctx<'a>,
+    plan: Plan<'a>,
+    /// The worktree's tree, and the commit's parents and message, where one is made on top. Else the one tip.
+    top: Result<(ObjectId, Vec<ObjectId>, String), ObjectId>,
+}
+
+impl<'a> Work<'a> {
+    /// None: there's nothing githost doesn't have. `without`: files to leave out wherever they are.
+    fn ready(
+        &'a self,
+        repo: &'a gix::Repository,
+        without: &HashSet<ObjectId>,
+        notes: &[String],
+    ) -> Res<Option<Ready<'a>>> {
+        let mut plan = Plan::new(repo, &self.new_commits, &self.known, without)?;
+        let now = |id: &ObjectId, plan: &Plan| *plan.anew.get(id).unwrap_or(id);
+        let head = self.head.map(|h| now(&h, &plan));
+        let head_tree = head.and_then(|h| plan.tree_of(&h));
+        let tree = build_tree(&self.snap, "", without, &mut plan)?;
+        let dirty = Some(tree) != head_tree;
+        let of = |tips: &[(String, ObjectId)], plan: &Plan| -> Vec<(String, ObjectId)> {
+            tips.iter()
+                .map(|(n, t)| (n.clone(), now(t, plan)))
+                .collect()
+        };
+        let unpushed = of(&self.unpushed, &plan);
+        let stashed = of(&self.stashed, &plan);
+        if !dirty && stashed.is_empty() && unpushed.len() <= 1 {
+            return Ok(unpushed.first().map(|(_, tip)| Ready {
+                ctx: self.ctx,
+                top: Err(*tip),
+                plan,
+            }));
+        }
+        plan.worktree(head, tree, &self.known)?;
+        let mut parents: Vec<ObjectId> = head.into_iter().collect();
+        for (_, t) in unpushed.iter().chain(&stashed) {
+            if !parents.contains(t) {
+                parents.push(*t);
+            }
+        }
+        let mut msg = format!(
+            "Ended work of {}, kept by the runner\n\n{}\n\n",
+            self.ctx.login, self.ctx.why
+        );
+        msg += &format!(
+            "HEAD: {}{}\n",
+            self.head_name.as_deref().unwrap_or("(none)"),
+            head.map(|h| format!(" {h}")).unwrap_or_default()
+        );
+        msg += &format!(
+            "Uncommitted changes: {}\n",
+            if dirty {
+                "yes, in this commit's tree"
+            } else {
+                "none"
+            }
+        );
+        for (n, t) in &unpushed {
+            msg += &format!("Unpushed: {n} {t}\n");
+        }
+        for (n, t) in &stashed {
+            msg += &format!("Stashed: {n} {t} (`git stash store {t}` puts it back)\n");
+        }
+        for n in notes {
+            msg += &format!("Note: {n}\n");
+        }
+        Ok(Some(Ready {
+            ctx: self.ctx,
+            plan,
+            top: Ok((tree, parents, msg)),
+        }))
+    }
+}
+
+impl Ready<'_> {
+    fn by(&self) -> By<'_> {
+        By {
+            login: self.ctx.login,
+            name: self.ctx.name,
+            email: self.ctx.email,
+        }
+    }
+
+    /// The commit the branch ends at, after `parts` of it, the last at `before`; and its bytes where it's made here.
+    fn last(&self, before: Option<ObjectId>, parts: usize) -> Res<(ObjectId, Option<Vec<u8>>)> {
+        let (tree, mut parents, msg) = match &self.top {
+            Ok(top) => top.clone(),
+            Err(tip) if before.is_none() => return Ok((*tip, None)),
+            // The tip as it is, joined to what brought it.
+            Err(tip) => (
+                self.plan.tree_of(tip).ok_or("its tip can't be read")?,
+                vec![*tip],
+                format!(
+                    "Ended work of {}, kept by the runner\n\n{}\n\nUnpushed: {tip}\n",
+                    self.ctx.login, self.ctx.why
+                ),
+            ),
+        };
+        parents.extend(before);
+        let msg = match parts {
+            0 => msg,
+            _ => format!(
+                "{msg}Sent in {} parts, as it was too large for one push: the last parent here is the part before.\n",
+                parts + 1
+            ),
+        };
+        let data = commit(&self.by(), tree, &parents, self.ctx.now, &msg);
+        Ok((hash(Kind::Commit, &data)?, Some(data)))
+    }
+}
+
+/// What sending needs beside the work, and what it finds out.
+struct Sending<'a, N> {
+    http: &'a ureq::Agent,
+    url: &'a str,
+    ctx: &'a Ctx<'a>,
+    git_dir: &'a Path,
+    /// A branch of its own, none of those it's given.
+    next: &'a N,
+    branch: &'a mut String,
+    /// The parts of it on githost once this ends.
+    parts: &'a mut usize,
+}
+
+/// Why a try at sending ended.
+enum Ended {
+    /// It can't go on from where the last save stopped: the clone changed since, or githost won't add to that
+    /// branch. All of it goes to a new one.
+    Anew,
+    /// The branch it named is another save's.
+    Taken(String),
+    Why(String),
+}
+
+impl From<String> for Ended {
+    fn from(why: String) -> Self {
+        Ended::Why(why)
+    }
+}
+
+/// `ready` to githost, in as many pushes as it takes, going on from where one before this stopped. → where it ends.
+fn send<N: Fn(&[(String, ObjectId)]) -> String>(
+    to: &mut Sending<N>,
+    ready: &Ready,
+    advertised: &[(String, ObjectId)],
+) -> Res<ObjectId> {
+    if let Some(half) = Halfway::read(to.git_dir, to.url) {
+        for from in half.tips() {
+            *to.branch = half.branch.clone();
+            match one_try(to, ready, Some(from)) {
+                Ok(target) => return Ok(target),
+                Err(Ended::Anew | Ended::Taken(_)) => {}
+                Err(Ended::Why(why)) => return Err(why),
+            }
+        }
+    }
+    *to.branch = (to.next)(advertised);
+    let why = match one_try(to, ready, None) {
+        Ok(target) => return Ok(target),
+        Err(Ended::Why(why)) => return Err(why),
+        Err(Ended::Anew) => return Err("its branch couldn't be added to".into()),
+        Err(Ended::Taken(why)) => why,
+    };
+    // Another save's push came between the look and this one. In a public repository no look shows saved work, so
+    // the name itself is what's taken.
+    let mut there = advertise(to.http, to.url, to.ctx).map_err(|_| why.clone())?;
+    there.push((
+        format!("refs/heads/{}", to.branch),
+        ObjectId::null(gix::hash::Kind::Sha1),
+    ));
+    *to.branch = (to.next)(&there);
+    match one_try(to, ready, None) {
+        Ok(target) => Ok(target),
+        Err(Ended::Why(why) | Ended::Taken(why)) => Err(why),
+        Err(Ended::Anew) => Err(why),
+    }
+}
+
+fn one_try<N>(
+    to: &mut Sending<N>,
+    ready: &Ready,
+    from: Option<ObjectId>,
+) -> Result<ObjectId, Ended> {
+    *to.parts = 0;
+    let refname = format!("refs/heads/{}", to.branch);
+    // Where the branch is, once what's made here has got to it.
+    let mut at: Option<ObjectId> = None;
+    let mut first = true;
+    let target = ready.plan.send(
+        &ready.by(),
+        to.ctx.limits.sizes,
+        &|before, parts| ready.last(before, parts),
+        |part: Part| {
+            if let Some(from) = from
+                && at.is_none()
+            {
+                if part.tip == from && !part.last {
+                    at = Some(from);
+                    *to.parts = part.before + 1;
+                    return Ok(());
+                }
+                return if part.last { Err(Ended::Anew) } else { Ok(()) };
+            }
+            // One push at least each time, so every try gets further.
+            if !first && Instant::now() > to.ctx.until {
+                return Err(Ended::Why("it's too large to save all at once".into()));
+            }
+            if !part.last || at.is_some() {
+                Halfway {
+                    url: to.url.to_string(),
+                    branch: to.branch.clone(),
+                    at: at.map(|a| a.to_string()),
+                    sent: part.tip.to_string(),
+                }
+                .note(to.git_dir);
+            }
+            let sent = patiently(to.ctx.until, || {
+                push(to.http, to.url, to.ctx, &refname, at, part.tip, &part.pack)
+            });
+            match sent {
+                Ok(()) => {}
+                Err(r) if r.not_there && first && from.is_some() => return Err(Ended::Anew),
+                Err(r) if r.not_there && first => return Err(Ended::Taken(r.why)),
+                Err(r) => return Err(Ended::Why(r.why)),
+            }
+            first = false;
+            at = Some(part.tip);
+            *to.parts = part.before + 1;
+            if !part.last {
+                Halfway {
+                    url: to.url.to_string(),
+                    branch: to.branch.clone(),
+                    at: Some(part.tip.to_string()),
+                    sent: part.tip.to_string(),
+                }
+                .note(to.git_dir);
+            }
+            Ok(())
+        },
+    )?;
+    Halfway::done(to.git_dir);
+    Ok(target)
 }
 
 /// The branches the clone last fetched, whichever remote they came from.
@@ -1204,10 +1536,6 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
-fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {
-    gix::objs::compute_hash(gix::hash::Kind::Sha1, kind, data).map_err(e)
-}
-
 /// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
 fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
     let own = workdir.join(RUNNERS_OWN);
@@ -1220,12 +1548,17 @@ pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<Path
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
     let runners = runners_in(workdir, repo_dir);
+    let head = repo
+        .head_id()
+        .ok()
+        .and_then(|h| tree_of(&repo, &h.detach()));
+    let was = head.map(|t| files_of(&repo, t)).unwrap_or_default();
     let snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
         limits,
-        false,
+        Reads::Names(&was),
         &mut Vec::new(),
     )?;
     Ok(snap.left_out.iter().map(|p| path_of(p)).collect())
@@ -1238,6 +1571,7 @@ fn basic(ctx: &Ctx) -> Result<String, Refused> {
             status: Some(401),
             why: NO_ACCESS.into(),
             again_in: None,
+            not_there: false,
         });
     };
     Ok(format!(
@@ -1296,6 +1630,8 @@ struct Refused {
     /// How long githost said to wait before asking again, when it did: it took nothing, and may
     /// shortly (a deploy changing over, too many requests).
     again_in: Option<Duration>,
+    /// githost took the push and wouldn't move this ref: it isn't where the push said, or isn't this pusher's.
+    not_there: bool,
 }
 
 /// No answer worth asking again for: a broken connection, or one that can't be read.
@@ -1304,6 +1640,7 @@ fn broken(why: impl std::fmt::Display) -> Refused {
         status: None,
         why: why.to_string(),
         again_in: None,
+        not_there: false,
     }
 }
 
@@ -1346,6 +1683,7 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
                 status: Some(s),
                 why: format!("http status {s}"),
                 again_in: None,
+                not_there: false,
             });
         }
         Err(x) => return Err(broken(x)),
@@ -1376,6 +1714,7 @@ fn answered(r: Result<Response, ureq::Error>) -> Result<Response, Refused> {
             format!("http status {status}: {why}")
         },
         again_in,
+        not_there: false,
     })
 }
 
@@ -1413,12 +1752,13 @@ fn push(
     url: &str,
     ctx: &Ctx,
     refname: &str,
+    old: Option<ObjectId>,
     new: ObjectId,
     pack: &[u8],
 ) -> Result<(), Refused> {
-    let zero = "0".repeat(40);
+    let old = old.unwrap_or(ObjectId::null(gix::hash::Kind::Sha1));
     let mut body = githost_wire::pkt(
-        format!("{zero} {new} {refname}\0report-status agent=githostd/0.1\n").as_bytes(),
+        format!("{old} {new} {refname}\0report-status agent=githostd/0.1\n").as_bytes(),
     );
     body.extend_from_slice(b"0000");
     body.extend_from_slice(pack);
@@ -1449,11 +1789,15 @@ fn push(
             status: None,
             why: format!("githost didn't take the push to {url}: {}", text.join("; ")),
             again_in: push_again_in(&text),
+            not_there: text.iter().any(|l| l == "unpack ok")
+                && text
+                    .iter()
+                    .any(|l| l.starts_with(&format!("ng {refname} "))),
         })
     }
 }
 
-fn parents(repo: &gix::Repository, c: &ObjectId) -> Vec<ObjectId> {
+pub(crate) fn parents(repo: &gix::Repository, c: &ObjectId) -> Vec<ObjectId> {
     match repo.find_object(*c) {
         Ok(o) if o.kind == Kind::Commit => {
             gix::objs::CommitRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1)
@@ -1464,7 +1808,7 @@ fn parents(repo: &gix::Repository, c: &ObjectId) -> Vec<ObjectId> {
     }
 }
 
-fn tree_of(repo: &gix::Repository, c: &ObjectId) -> Option<ObjectId> {
+pub(crate) fn tree_of(repo: &gix::Repository, c: &ObjectId) -> Option<ObjectId> {
     let o = repo.find_object(*c).ok()?;
     if o.kind != Kind::Commit {
         return None;
@@ -1531,52 +1875,6 @@ fn mark_known(repo: &gix::Repository, tree: ObjectId, known: &mut HashSet<Object
     }
 }
 
-fn add_object(
-    repo: &gix::Repository,
-    id: ObjectId,
-    known: &HashSet<ObjectId>,
-    queued: &mut HashSet<ObjectId>,
-    out: &mut Vec<Obj>,
-) -> Res<bool> {
-    if known.contains(&id) || !queued.insert(id) {
-        return Ok(false);
-    }
-    let o = repo
-        .find_object(id)
-        .map_err(|x| format!("object {id}: {x}"))?;
-    out.push(Obj {
-        kind: o.kind,
-        data: o.data.clone(),
-        id,
-    });
-    Ok(true)
-}
-
-fn add_tree(
-    repo: &gix::Repository,
-    tree: ObjectId,
-    known: &HashSet<ObjectId>,
-    queued: &mut HashSet<ObjectId>,
-    out: &mut Vec<Obj>,
-) -> Res<()> {
-    let mut stack = vec![tree];
-    while let Some(t) = stack.pop() {
-        if !add_object(repo, t, known, queued, out)? {
-            continue;
-        }
-        let o = repo.find_object(t).map_err(e)?;
-        for en in gix::objs::TreeRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1).flatten() {
-            let id = en.oid.to_owned();
-            if en.mode.is_tree() {
-                stack.push(id);
-            } else if !en.mode.is_commit() {
-                add_object(repo, id, known, queued, out)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// A worktree file as git would record it: (mode, object id), with its data kept for the pack.
 struct Snap {
     /// By where each is in the clone, as [`name_of`] writes it: a name may be any bytes.
@@ -1593,17 +1891,76 @@ struct Snap {
 /// The runner's folder inside each agent's folder: see session_env.
 pub const RUNNERS_OWN: &str = ".xdg";
 
-///
-/// Without `reads`, only which files there are and which the limits leave out: their contents and ids aren't known.
+/// Whether [`snapshot`] takes what's in the files, or only which there are and which the limits leave out: then the
+/// ids of those changed since HEAD aren't known. Either way with HEAD's files, by name: one that's as it was there is
+/// taken as that, at any size, and counts toward no limit, since it's in the clone's history already.
+#[derive(Clone, Copy)]
+enum Reads<'a> {
+    All(&'a Files),
+    Names(&'a Files),
+}
+
+/// Files by where each is in the clone, as [`name_of`] writes it: its mode and contents.
+type Files = BTreeMap<String, (u32, ObjectId)>;
+
+/// Every file in `tree`.
+fn files_of(repo: &gix::Repository, tree: ObjectId) -> Files {
+    let mut out = Files::new();
+    let mut stack = vec![(gix::bstr::BString::default(), tree)];
+    while let Some((at, t)) = stack.pop() {
+        let Ok(o) = repo.find_object(t) else { continue };
+        for en in gix::objs::TreeRefIter::from_bytes(&o.data, gix::hash::Kind::Sha1).flatten() {
+            let mut path = at.clone();
+            if !path.is_empty() {
+                path.push(b'/');
+            }
+            path.extend_from_slice(en.filename);
+            if en.mode.is_tree() {
+                stack.push((path, en.oid.to_owned()));
+            } else if !en.mode.is_commit()
+                && let Ok(p) = gix::path::from_bstring(path)
+                && let Some(name) = name_of(&p)
+            {
+                out.insert(name, (u32::from(en.mode.value()), en.oid.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// Whether the file at `path`, of `len` bytes, holds what `id` does. Read a little at a time: it may be large.
+fn holds(repo: &gix::Repository, path: &Path, len: u64, id: ObjectId) -> bool {
+    if !repo.find_header(id).is_ok_and(|h| h.size() == len) {
+        return false;
+    }
+    let Ok(mut f) = open_itself(path) else {
+        return false;
+    };
+    let mut sha = gix::hash::hasher(gix::hash::Kind::Sha1);
+    sha.update(format!("blob {len}\0").as_bytes());
+    let mut some = vec![0; 1 << 16];
+    loop {
+        match f.read(&mut some) {
+            Ok(0) => return sha.try_finalize().is_ok_and(|is| is == id),
+            Ok(n) => sha.update(&some[..n]),
+            Err(_) => return false,
+        }
+    }
+}
+
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
     runners: Option<&str>,
     lim: Limits,
-    reads: bool,
+    reads: Reads,
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
+    let (was, reads) = match reads {
+        Reads::All(was) => (was, true),
+        Reads::Names(was) => (was, false),
+    };
     let mut snap = Snap {
         files: BTreeMap::new(),
         data: BTreeMap::new(),
@@ -1629,8 +1986,8 @@ fn snapshot(
             gix::worktree::stack::state::ignore::Source::WorktreeThenIdMappingIfNotSkipped,
         )
         .map_err(e)?;
-    let mut skipped_big = 0usize;
-    let mut skipped_cap = 0usize;
+    let mut skipped_big = Vec::new();
+    let mut skipped_cap = Vec::new();
     // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
     let unread = std::cell::Cell::new(0usize);
     let missed = |e: &std::io::Error| {
@@ -1655,16 +2012,6 @@ fn snapshot(
             let t = std::fs::read_link(&path).map_err(e)?;
             (0o120000, t.as_os_str().as_encoded_bytes().to_vec())
         } else if md.is_file() {
-            if md.len() > lim.file_bytes {
-                skipped_big += 1;
-                snap.left_out.push(rel.to_string());
-                return Ok(());
-            }
-            if *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
-                skipped_cap += 1;
-                snap.left_out.push(rel.to_string());
-                return Ok(());
-            }
             // Windows keeps no executable bit: every file there is a plain one.
             #[cfg(unix)]
             let mode = {
@@ -1677,6 +2024,27 @@ fn snapshot(
             };
             #[cfg(windows)]
             let mode = 0o100644;
+            let before = was.get(rel).filter(|(m, _)| m & 0o170000 == 0o100000);
+            if let Some((_, id)) = before
+                && holds(repo, &path, md.len(), *id)
+            {
+                snap.files.insert(rel.to_string(), (mode, *id));
+                return Ok(());
+            }
+            let big = md.len() > lim.file_bytes;
+            if big || *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
+                if big {
+                    skipped_big.push(rel.to_string());
+                } else {
+                    skipped_cap.push(rel.to_string());
+                }
+                snap.left_out.push(rel.to_string());
+                // As it was last committed, rather than as if it had been deleted.
+                if let Some(as_it_was) = before {
+                    snap.files.insert(rel.to_string(), *as_it_was);
+                }
+                return Ok(());
+            }
             if !reads {
                 *total += md.len();
                 let unknown = ObjectId::null(gix::hash::Kind::Sha1);
@@ -1788,17 +2156,25 @@ fn snapshot(
         .iter()
         .map(|n| path_of(n).to_string_lossy().into_owned())
         .collect();
-    if skipped_big > 0 {
+    let names = |left: &[String]| {
+        let left: Vec<String> = left.iter().map(|n| said_path(n)).collect();
+        named(&left)
+    };
+    if !skipped_big.is_empty() {
         notes.push(format!(
-            "{skipped_big} {LEFT_OUT}, over {} MiB each",
-            lim.file_bytes >> 20
+            "{} {LEFT_OUT}, over {} MB each: {}",
+            skipped_big.len(),
+            lim.file_bytes / 1_000_000,
+            names(&skipped_big)
         ));
     }
-    if skipped_cap > 0 {
+    if !skipped_cap.is_empty() {
         notes.push(format!(
-            "{skipped_cap} {LEFT_OUT}, past the {} MiB / {} file cap",
-            lim.total_bytes >> 20,
-            lim.files
+            "{} {LEFT_OUT}, past the {} MB / {} file cap: {}",
+            skipped_cap.len(),
+            lim.total_bytes / 1_000_000,
+            lim.files,
+            names(&skipped_cap)
         ));
     }
     if unread.get() > 0 {
@@ -1838,9 +2214,14 @@ pub(crate) fn open_itself(path: &Path) -> std::io::Result<std::fs::File> {
     o.open(path)
 }
 
-/// Build the tree for directory `prefix` (`""` for the root) from the snapshot, pushing the new
-/// trees and blobs onto `out`.
-fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
+/// Build the tree for directory `prefix` (`""` for the root) from the snapshot, less what's in `without`, putting the
+/// new trees and blobs in `plan`.
+fn build_tree<'a>(
+    snap: &'a Snap,
+    prefix: &str,
+    without: &HashSet<ObjectId>,
+    plan: &mut Plan<'a>,
+) -> Res<ObjectId> {
     let mut entries: Vec<(String, u32, ObjectId)> = Vec::new();
     let mut subdirs: Vec<String> = Vec::new();
     let start = if prefix.is_empty() {
@@ -1858,14 +2239,11 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
                     subdirs.push(d.to_string());
                 }
             }
+            None if without.contains(id) => {}
             None => {
                 entries.push((rest.to_string(), *mode, *id));
                 if let Some(data) = snap.data.get(id) {
-                    out.push(Obj {
-                        kind: Kind::Blob,
-                        data: data.clone(),
-                        id: *id,
-                    });
+                    plan.files.insert(*id, data);
                 }
             }
         }
@@ -1877,7 +2255,7 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
         } else {
             format!("{prefix}/{d}")
         };
-        let id = build_tree(snap, &sub, out)?;
+        let id = build_tree(snap, &sub, without, plan)?;
         entries.push((d, 0o040000, id));
     }
     let mut named = Vec::with_capacity(entries.len());
@@ -1885,14 +2263,7 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
         let name = gix::path::into_bstr(path_of(n)).map_err(e)?.into_owned();
         named.push((name, *mode, *id));
     }
-    let data = encode_tree(named.into_iter())?;
-    let id = hash(Kind::Tree, &data)?;
-    out.push(Obj {
-        kind: Kind::Tree,
-        data,
-        id,
-    });
-    Ok(id)
+    plan.make(Kind::Tree, encode_tree(named.into_iter())?)
 }
 
 #[cfg(test)]
