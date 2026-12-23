@@ -101,3 +101,11 @@ void test("an answer keeps the branch it was given for", () => {
   Box.keep(s, AT, { ...draft("ada"), choice: "APPROVE", base: "tides" });
   assert.equal(Box.kept(s, AT, "ada")?.base, "tides");
 });
+
+void test("only an approval kept for the branch it merges into now is one: Back can choose any other again", () => {
+  const given = { ...draft("ada"), choice: "APPROVE", base: "tides" };
+  assert.equal(Box.approves(given, "tides"), true);
+  assert.equal(Box.approves(given, "main"), false);
+  assert.equal(Box.approves({ ...given, choice: "" }, "tides"), false);
+  assert.equal(Box.approves(undefined, "tides"), false);
+});
