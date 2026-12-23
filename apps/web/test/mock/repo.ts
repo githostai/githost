@@ -3268,16 +3268,47 @@ export class RepoDomain {
                     scope: "you",
                   },
                 ]
-              : [],
+              : p.number === 6
+                ? [
+                    {
+                      rule: "draft",
+                      reason: "draft",
+                      hint: "mark it ready for review first",
+                      scope: "pull",
+                    },
+                  ]
+                : p.number === 7
+                  ? [
+                      {
+                        rule: "required_pull_request_reviews",
+                        reason: "approval required",
+                        hint: "main needs 1 approval",
+                        scope: "pull",
+                      },
+                    ]
+                  : [],
           failing: [],
           requiredChecks: [],
           mergeableState: conflict ? "dirty" : "clean",
           methods: { merge: clean, squash: clean, rebase: clean },
         },
         allowed: ["merge", "squash", "rebase"],
-        autoMerge: null,
+        // Merging is on for builder-1's two: a draft, by ada, and one that needs an approval, by builder-1.
+        autoMerge:
+          p.number === 6 || p.number === 7
+            ? {
+                method: "merge",
+                title: null,
+                message: null,
+                enabledAt: now - H,
+                enabledBy: {
+                  accountId: p.number === 6 ? ADA : BUILDER,
+                  ownerId: p.number === 6 ? null : ADA,
+                },
+              }
+            : null,
         // Through the queue, not by this caller (the merge_queue blocker is scope "you").
-        canMerge: !conflict && p.number !== 2,
+        canMerge: !conflict && ![2, 6, 7].includes(p.number),
         canAutoMerge: true,
         suggestUpdate: false,
         codeOwners: null,

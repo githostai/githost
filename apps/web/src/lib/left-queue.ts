@@ -82,7 +82,7 @@ export function queueAnswerHolds(
     return now.place === undefined && now.waiting;
   if (answer === "Removed from the merge queue.")
     return now.place === undefined;
-  if (answer === "It won't join the merge queue.")
+  if (answer === "Merging is off. It won't merge by itself.")
     return now.place === undefined && !now.waiting;
   return true;
 }
