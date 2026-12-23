@@ -899,7 +899,7 @@ fn work_in_a_repository_the_agent_may_only_read_is_bundled_with_githosts_reason(
 #[test]
 fn a_clone_nobody_changed_has_nothing_to_save_whatever_githost_answers() {
     type Change = fn(&Path);
-    let changes: [(&str, Change); 7] = [
+    let changes: [(&str, Change); 8] = [
         ("a changed file", |r| {
             std::fs::write(r.join("README.md"), "changed\n").unwrap();
         }),
@@ -918,6 +918,12 @@ fn a_clone_nobody_changed_has_nothing_to_save_whatever_githost_answers() {
             std::fs::write(r.join("README.md"), "committed\n").unwrap();
             git(r, &["commit", "-qam", "committed"]);
             git(r, &["checkout", "-q", "main"]);
+        }),
+        ("a commit only another remote has", |r| {
+            std::fs::write(r.join("README.md"), "committed\n").unwrap();
+            git(r, &["commit", "-qam", "committed"]);
+            git(r, &["remote", "add", "other", "https://other.test/r.git"]);
+            git(r, &["update-ref", "refs/remotes/other/main", "HEAD"]);
         }),
         ("a stash", |r| {
             std::fs::write(r.join("README.md"), "stashed\n").unwrap();
