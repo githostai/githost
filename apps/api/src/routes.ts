@@ -111,7 +111,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "?limit (≤500)&after (an id): every repository on the instance, those deleted that can still be undeleted among them, by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt, deletedAt}], deletedAt null for one that's there, a full page linking the next.",
+      "?limit (≤500)&after (an id): every repository on the instance, those deleted that can still be restored among them (by themselves or with their organization), by id, from the directory's primary (1), after the caller and auth's GET /service/site-admin (1). 200 [{name, full_name, id, createdAt, deletedAt}], deletedAt null for one that's there, a full page linking the next.",
   },
   {
     aspect: "admin",

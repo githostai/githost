@@ -5861,6 +5861,8 @@ const TENANTS: Record<
             tenantId: 102,
             role: "admin",
             effective: true,
+            isPublic: false,
+            mayChange: false,
           },
         ],
         next: null,
@@ -6109,7 +6111,16 @@ const TENANTS: Record<
       url.searchParams.get("accountId") === "101"
     )
       return json({
-        repos: [{ repoId: 10, tenantId: 101, role: "admin", effective: true }],
+        repos: [
+          {
+            repoId: 10,
+            tenantId: 101,
+            role: "admin",
+            effective: true,
+            isPublic: false,
+            mayChange: false,
+          },
+        ],
         next: null,
         every: null,
       });
@@ -6396,6 +6407,7 @@ const TENANTS: Record<
       return json({
         accounts: [],
         moreAccounts: false,
+        through: null,
         repos: [
           {
             repoId: 7,
@@ -6444,8 +6456,22 @@ const TENANTS: Record<
         ? json({ type: "not-found", message: "No such agent here" }, 404)
         : json({
             repos: [
-              { repoId: 7, tenantId: 1, role: "read", effective: false },
-              { repoId: 10, tenantId: 101, role: "write", effective: true },
+              {
+                repoId: 7,
+                tenantId: 1,
+                role: "read",
+                effective: false,
+                isPublic: true,
+                mayChange: false,
+              },
+              {
+                repoId: 10,
+                tenantId: 101,
+                role: "write",
+                effective: true,
+                isPublic: false,
+                mayChange: true,
+              },
             ],
             next: null,
             every: null,
@@ -6583,6 +6609,7 @@ function agentsHome(url: URL, org: boolean): Response {
     month: Array.from({ length: month }, (_, i) =>
       org ? 0 : i === month - 1 ? 6_300_000 : 2_000_000,
     ),
+    machines: { period: "2026-12", usedMicros: org ? 12_400_000 : 4_200_000 },
     toTry: {
       offers: org
         ? [
@@ -7590,6 +7617,7 @@ function ownAuditPage(
     projects: [],
     repository: null,
     signIn: null,
+    key: null,
     reason: null,
     ...more,
     entry: {
@@ -7833,6 +7861,7 @@ function auditPage(now: number): Audit.Page {
     seq,
     origin: null,
     signIn: null,
+    key: null,
     reason: null,
     names: [
       { id: 101, name: "ada" },

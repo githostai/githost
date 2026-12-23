@@ -72,20 +72,52 @@ pub const WONT_START: &str = "Claude Code won't start on this computer";
 /// started, and keeps no reason, so nobody would hear why (githost#930). Asked for an answer to nothing, it
 /// looks at the same thing first and asks no model. Only that refusal counts: any other error is a Claude
 /// Code that would have started.
+///
+/// Never with the person's sign-in: Claude Code uses it before it ends, and empties its file when Anthropic refuses it.
+/// One due to be renewed could be lost too, with Claude Code gone before the new one is written. So it's asked in an
+/// empty folder of its own, and given only what the person's settings say of the sandbox: the rest may hold a key.
 pub fn wont_start(claude: &str, env: &[(String, String)]) -> Option<String> {
+    let theirs = env
+        .iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map_or_else(crate::runner::claude_dir, |(_, v)| v.into());
+    let settings = std::fs::read(theirs.join("settings.json")).unwrap_or_default();
+    wont_start_with(claude, env, &settings)
+}
+
+/// What signs Claude Code in from its environment.
+const SIGNS_IN: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+];
+
+fn wont_start_with(claude: &str, env: &[(String, String)], theirs: &[u8]) -> Option<String> {
+    let folder = std::env::temp_dir().join(format!("githost-runner-asks-{}", crate::util::uuid()));
+    let mut new = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        new.mode(0o700);
+    }
+    new.create(&folder).ok()?;
     // Without the person's own hooks and MCP servers, which would run each time it's asked.
-    let args = [
-        "-p",
-        "",
-        "--strict-mcp-config",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
-    ]
-    .map(str::to_string);
+    let mut settings = serde_json::json!({ "disableAllHooks": true });
+    let theirs: serde_json::Value = serde_json::from_slice(theirs).unwrap_or_default();
+    if let Some(sandbox) = theirs.get("sandbox") {
+        settings["sandbox"] = sandbox.clone();
+    }
+    let settings = settings.to_string();
+    let args = ["-p", "", "--strict-mcp-config", "--settings", &settings].map(str::to_string);
+    let mut env = env.to_vec();
+    env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR" && !SIGNS_IN.contains(&k.as_str()));
+    env.push(("CLAUDE_CONFIG_DIR".into(), folder.display().to_string()));
     let wait = std::time::Duration::from_secs(20);
-    let home = crate::util::person_home();
-    let (_, _, said) = crate::harness::run_as(claude, &args, Some(&home), env, wait).ok()?;
-    refusal(&said)
+    // In that folder: from the person's home, Claude Code reads their settings there as a project's.
+    let said = crate::harness::run_as(claude, &args, Some(&folder), &env, wait);
+    let _ = std::fs::remove_dir_all(&folder);
+    refusal(&said.ok()?.2)
 }
 
 fn refusal(said: &str) -> Option<String> {
@@ -217,6 +249,49 @@ pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn whether_it_would_start_is_asked_without_the_sign_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("claude-asked-apart");
+        let (claude, heard) = (d.join("claude"), d.join("heard"));
+        let script = format!(
+            "#!/bin/sh\n{{ echo \"$CLAUDE_CONFIG_DIR\"; pwd; ls -A \"$CLAUDE_CONFIG_DIR\"; echo \"$@\"; env; }} > '{}'\n\
+             case \"$*\" in *failIfUnavailable*) echo 'Error: sandbox required but unavailable: no bwrap' >&2 ;; esac\n\
+             exit 1\n",
+            heard.display()
+        );
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let env: Vec<_> = [
+            ("PATH", "/usr/bin:/bin"),
+            ("CLAUDE_CONFIG_DIR", "/somewhere/theirs"),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "made-up-1"),
+            ("ANTHROPIC_API_KEY", "made-up-2"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        let ask = |settings: &str| {
+            wont_start_with(&claude.display().to_string(), &env, settings.as_bytes())
+        };
+        assert_eq!(ask(""), None);
+        assert_eq!(ask(r#"{"env":{"ANTHROPIC_API_KEY":"made-up-3"}}"#), None);
+        let said = ask(
+            r#"{"env":{"ANTHROPIC_API_KEY":"made-up-3"},"sandbox":{"failIfUnavailable":true}}"#,
+        );
+        assert!(said.is_some_and(|w| w.contains("no bwrap")));
+        // Nothing of theirs but the sandbox: an empty folder, which Claude Code works in, and which goes after.
+        let heard = std::fs::read_to_string(heard).unwrap();
+        assert!(!heard.contains("made-up"), "{heard}");
+        assert!(!heard.contains("theirs"), "{heard}");
+        let mut lines = heard.lines();
+        let folder = Path::new(lines.next().unwrap());
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        assert!(lines.next().unwrap().ends_with(name), "{heard}");
+        assert!(lines.next().unwrap().starts_with("-p "), "{heard}");
+        assert!(!folder.exists());
+    }
+
     #[test]
     fn a_claude_code_that_refuses_to_start_is_told_from_one_asked_nothing() {
         // Both as 2.1.354 says them.

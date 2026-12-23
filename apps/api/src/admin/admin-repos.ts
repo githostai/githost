@@ -16,7 +16,7 @@
 //   nothing; 409 while another pack job runs); with `id` it reads it (202 while it runs, then 200
 //   with the engine's answer or `{id, error}`). `id` is a check's (^[A-Za-z0-9-]{1,64}$, else 400).
 //   A GET: what it starts writes nothing and runs one at a time. Repo takes api's
-//   `check` seal.
+//   `check` seal. This and reclaim's state also read a deleted repository that can still be restored.
 // - `POST /api/admin/repos/{r}/retell` → 202 `{telling: true}`: its owner's lists and search are told
 //   its issues, pull requests, labels and milestones again as they stand, a page at a time from its
 //   queue. How an operator puts right a search index that is missing something the repository has.
@@ -27,7 +27,7 @@
 // repo takes api's `kept-expire` seal on that check's strength.
 //
 // Subrequests: the caller's (≤ 2), auth's site-admin (1), the directory's repository (1), repo (1).
-import { repoByName } from "@githost/directory/read";
+import { repoByName, restorableRepoByName } from "@githost/directory/read";
 import { statusOf } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { checkState, startCheck } from "@githost/repo/check-client";
@@ -68,16 +68,24 @@ async function beforeOf(request: Request, now: number): Promise<number> {
   return Math.min(at, now);
 }
 
-/** The repository `{r}` names (one segment: `x` for the acceptance org's, or `owner/x`), or 404. */
+/**
+ * The repository `{r}` names (one segment: `x` for the acceptance org's, or `owner/x`), or 404. With `restorable`,
+ * one deleted that can still be restored too, by itself or with its organization: only for what reads, so that a loss
+ * is found while there's time to mend it.
+ */
 async function repoNamed(
   call: AdminCall,
   repo: string,
+  restorable = false,
 ): Promise<{ id: number }> {
   const slash = repo.indexOf("/");
   const owner = slash < 0 ? ACCEPTANCE_OWNER : repo.slice(0, slash);
   const name = slash < 0 ? repo : repo.slice(slash + 1);
   if (owner === "" || name === "" || name.includes("/")) return notFound();
-  return (await repoByName(call.directory, owner, name)) ?? notFound();
+  const found = restorable
+    ? (await restorableRepoByName(call.directory, owner, name))?.repo
+    : await repoByName(call.directory, owner, name);
+  return found ?? notFound();
 }
 
 /** repo's access for the site administrator `who`, under api's seal for `purpose`. */
@@ -137,7 +145,7 @@ async function getReclaimState(
   repo: string,
 ): Promise<Response> {
   const who = await siteAdmin(call);
-  const found = await repoNamed(call, repo);
+  const found = await repoNamed(call, repo, true);
   try {
     return Response.json(
       await reclaimState(
@@ -211,7 +219,7 @@ async function getCheck(call: AdminCall, repo: string): Promise<Response> {
       type: "validation",
       message: "id is a check's id",
     });
-  const found = await repoNamed(call, repo);
+  const found = await repoNamed(call, repo, true);
   try {
     const access = await adminAccess(call, who, "check");
     const out =

@@ -414,6 +414,27 @@ function selectRepos(sql: SqlStorage, number?: number): readonly RepoRow[] {
     .toArray();
 }
 
+/** The keys given to repositories that haven't run out, by key then repository, at most `limit`. */
+function selectGivenRepos(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): readonly Keys.GivenRepo[] {
+  return sql
+    .exec<{
+      readonly repoId: number;
+      readonly number: number;
+      readonly name: string;
+      readonly until: number | null;
+    }>(
+      "SELECT g.repo_id AS repoId, g.number, k.name, g.until FROM keys_repos g JOIN keys_saved k ON k.number = g.number " +
+        "WHERE g.until IS NULL OR g.until > ? ORDER BY g.number, g.repo_id LIMIT ?",
+      now,
+      limit,
+    )
+    .toArray();
+}
+
 /** The keys given to repository `repoId` that haven't run out, by number: at most MAX_KEYS. */
 function selectKeysAt(
   sql: SqlStorage,
@@ -1614,6 +1635,7 @@ export {
   putRepo,
   sayAsked,
   selectHomesOut,
+  selectGivenRepos,
   selectKeysAt,
   selectLastIn,
   selectLastUse,
