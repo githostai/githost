@@ -3,7 +3,7 @@
 // AccountDomain and binds repo's Domains) and resources.ts (D1, R2, queues, limiters, secrets and
 // vars): binding names PascalCase for DOs, services and queues, lowercase for D1 and R2,
 // SCREAMING_SNAKE for secrets and vars.
-import type { LimitNamespace } from "@githost/lib/limits";
+import type { ClosingLimits } from "./limit/limits-closing.ts";
 import type {
   D1Database,
   DurableObjectNamespace,
@@ -22,7 +22,7 @@ interface AuthEnv {
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
   /** Each address's, credential's or account's limits, on its own object (limit/limit-domain.ts): auth's own and the fronts'. */
-  readonly LimitDomain: LimitNamespace;
+  readonly LimitDomain: ClosingLimits;
   /** repo's service scope: a program's start makes its repository there (proposal-steps.ts). */
   readonly RepoService: Fetcher;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */

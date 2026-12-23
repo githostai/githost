@@ -1082,13 +1082,10 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// `owner/name` wherever the remote is on this githost; an `unkept` clone off it says its `url`.
 fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     let mut v = json!({ "path": repo.display().to_string() });
-    let repository = k.url.as_deref().and_then(|u| {
-        u.strip_prefix(host.trim_end_matches('/')).map(|p| {
-            p.trim_start_matches('/')
-                .trim_end_matches(".git")
-                .to_string()
-        })
-    });
+    let repository = k
+        .url
+        .as_deref()
+        .and_then(|u| crate::last_zips::on_githost(host, u));
     if let Some(r) = &repository {
         v["repository"] = json!(r);
         // A clone of the codespace's own repository: what its owners are told of, and only that.
@@ -5120,6 +5117,25 @@ impl Runner {
         Ok(())
     }
 
+    /// `run`, its machine noted as in use each minute until it's done, so githost doesn't put it to sleep in the middle.
+    fn while_used<R>(&self, run: impl FnOnce() -> R) -> R {
+        std::thread::scope(|s| {
+            let (over, wait) = std::sync::mpsc::channel::<()>();
+            s.spawn(move || {
+                while wait.recv_timeout(Duration::from_secs(60))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                {
+                    if let Some(door) = self.machine_door.lock().unwrap().clone() {
+                        door.note(crate::machine_door::Use::Sign);
+                    }
+                }
+            });
+            let ran = run();
+            drop(over);
+            ran
+        })
+    }
+
     /// Make a person's codespace ready to work in (own_codespace.rs), and then let agents start. It asks
     /// githost what the codespace is opened on until it answers. Where githost doesn't say, there's nothing
     /// to do.
@@ -5214,22 +5230,8 @@ impl Runner {
                 let _ = self.report();
             },
         };
-        let ran = std::thread::scope(|s| {
-            let (over, wait) = std::sync::mpsc::channel::<()>();
-            // A setup under way is a sign of use, so the codespace doesn't sleep in the middle of it.
-            s.spawn(move || {
-                while wait.recv_timeout(Duration::from_secs(60))
-                    == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                {
-                    if let Some(door) = self.machine_door.lock().unwrap().clone() {
-                        door.note(crate::machine_door::Use::Sign);
-                    }
-                }
-            });
-            let ran = own.open(opened, &machine);
-            drop(over);
-            ran
-        });
+        // A setup under way is a sign of use, so the codespace doesn't sleep in the middle of it.
+        let ran = self.while_used(|| own.open(opened, &machine));
         if let Err(e) = ran {
             record(
                 &self.home,
@@ -9328,9 +9330,17 @@ impl Runner {
         // This job is one of those at work. A job or an agent that won't stop doesn't keep the rest from being kept.
         wait_until(REST_WAIT, || self.at_work.load(Ordering::SeqCst) <= 1);
         self.put_to_sleep();
-        let answer = match self.keep_all(job) {
-            Ok(clones) => json!({ "clones": clones }),
-            Err(e) => json!({ "clones": [], "failed": e }),
+        let answer = if let Some(codespace) = &job.downloads {
+            match self.while_used(|| self.last_downloads(job, codespace)) {
+                Ok((sent, failed)) if failed.is_empty() => json!({ "downloads": sent }),
+                Ok((sent, failed)) => json!({ "downloads": sent, "failed": failed.join("; ") }),
+                Err(e) => json!({ "downloads": [], "failed": e }),
+            }
+        } else {
+            match self.keep_all(job) {
+                Ok(clones) => json!({ "clones": clones }),
+                Err(e) => json!({ "clones": [], "failed": e }),
+            }
         };
         record(
             &self.home,
@@ -9349,6 +9359,10 @@ impl Runner {
                     if crate::api::Client::refused(&e)
                         || Instant::now() + Duration::from_secs(wait) > until
                     {
+                        // Saved for a delete that's asked for no more, it's its person's to use again.
+                        if job.downloads.is_some() {
+                            self.keeping.store(false, Ordering::SeqCst);
+                        }
                         return;
                     }
                 }
@@ -9356,6 +9370,73 @@ impl Runner {
             std::thread::sleep(Duration::from_secs(wait));
             wait = (wait * 2).min(30);
         }
+    }
+
+    /// All that only this codespace has, as downloads for its person before githost deletes it (last_zips.rs): the
+    /// folders, clones and all, that `keep_all` looks in. Nothing is pushed.
+    fn last_downloads(
+        &self,
+        job: &Job,
+        codespace: &str,
+    ) -> Res<(Vec<crate::last_zips::Sent>, Vec<String>)> {
+        let c = self
+            .cfg
+            .container
+            .as_ref()
+            .filter(|c| c.codespace)
+            .ok_or("downloads are of a person's codespace, and this isn't one")?;
+        let person = job.author.as_ref().ok_or("a keep without its author")?;
+        let agents = self.folders_now();
+        let agent_of = |folder: &Path| {
+            let mut of = agents.iter().filter(|(_, (path, ..))| path == folder);
+            of.next().map(|(login, _)| login.as_str())
+        };
+        let mut found = self.work_folders();
+        for (_, except) in &mut found {
+            // The setup's log and what else githost keeps beside the clones, in every codespace: none of it is theirs.
+            except.push(workspaces().join(".codespaces"));
+        }
+        let folders: Vec<_> = found
+            .iter()
+            .map(|(path, except)| {
+                let agent = agent_of(path);
+                crate::last_zips::Folder {
+                    login: agent.unwrap_or(&person.name),
+                    agent,
+                    path,
+                    except,
+                    home: *path == person_home(),
+                }
+            })
+            .collect();
+        let saved = Self::still_saved(&self.saves(), Instant::now() + left_here::LOOK);
+        let now = now();
+        let from = crate::last_zips::From {
+            codespace,
+            host: self.cfg.host(),
+            folders: &folders,
+            saved: &saved,
+            apart: &self.sign_ins(),
+            reach: crate::last_zips::REACH,
+            now,
+            stamp: &stamp(now),
+        };
+        let out = crate::memory::Http::new(&format!("{}/disk", c.gateway), &self.runner_token);
+        Ok(crate::last_zips::send(&from, &self.git_http, &out))
+    }
+
+    /// Where its person is signed in, in their home, and githost-runner's own: what no save of theirs reads, even
+    /// where their whole home is a clone.
+    fn sign_ins(&self) -> Vec<PathBuf> {
+        ended::sign_ins(&person_home())
+            .into_iter()
+            .chain([
+                claude_dir(),
+                claude_dir().join(".credentials.json"),
+                self.home.clone(),
+                self.cfg.root(&self.home),
+            ])
+            .collect()
     }
 
     /// Where a codespace's work is, each folder with what in it is left out: the person's home, less githost-runner's
@@ -9578,6 +9659,7 @@ impl Runner {
         let token = job.token.as_ref().ok_or("a keep without its credential")?;
         let author = job.author.as_ref().ok_or("a keep without its author")?;
         let taken = Mutex::new(HashSet::new());
+        let sign_ins = self.sign_ins();
         let ctx = ended::Ctx {
             host: self.cfg.host(),
             login: &author.name,
@@ -9590,9 +9672,11 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle: false,
+            into: None,
             agents_own: false,
             taken: &taken,
             digests_until: None,
+            apart: &sign_ins,
         };
         // The codespace's own repository, as githost says now, else as it said when the codespace opened.
         let own = self
@@ -9674,6 +9758,7 @@ impl Runner {
             limits: ended::Limits::default(),
             until: Instant::now() + ENDED_PUSHES,
             bundle,
+            into: None,
             agents_own: self.cfg.agents_machine().is_some(),
             taken: &taken,
             digests_until: self
@@ -9681,6 +9766,7 @@ impl Runner {
                 .agents_machine()
                 .is_none()
                 .then(|| Instant::now() + left_here::LOOK),
+            apart: &[],
         };
         let found = ended::search(workdir, &[], ended::Reach::FAR);
         let mut kept = Vec::new();

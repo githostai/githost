@@ -56,7 +56,7 @@ const goalPolicies: Queue.Policies<Message> = {
   "goal/look": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "Scheduled for when an agent's last word to another agent stops counting as waiting: nothing else looks at an agent that rested on it, so if this is lost it rests, its goal unmet, until something else happens to wake it. The receiver makes no call: it queues the line and the wake, which have their own tries.",
+    why: "Scheduled for when an agent's last word to another agent, or a command it left running, stops counting as waiting: nothing else looks at an agent that rested on it, so if this is lost it rests, its goal unmet, until something else happens to wake it. The receiver makes no call: it queues the line and the wake, which have their own tries.",
     cost: 0,
     rows: { read: 20, written: 10 },
   },

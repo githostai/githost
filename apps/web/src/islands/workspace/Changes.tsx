@@ -88,11 +88,19 @@ function Files({
   );
 }
 
+/** Asking the agent whose folder it is to push, by putting the words in the box that writes to it. */
+export interface AskToPush {
+  /** The agent, as the page says it. */
+  readonly short: string;
+  readonly ask: (words: string) => void;
+}
+
 export function Changes({
   whose,
   short,
   mine,
   pushes,
+  askToPush,
   repo,
   before,
   onCommitted,
@@ -109,6 +117,8 @@ export function Changes({
   mine: ReadonlySet<string>;
   /** Whether a commit can go out from here as this person. */
   pushes: boolean;
+  /** Where it can't: who can. */
+  askToPush: AskToPush | undefined;
   /** One's own codespace: its repository, `owner/name`, cloned at the folder's top. */
   repo: string | undefined;
   before: (paths: readonly string[]) => Promise<string | undefined>;
@@ -257,6 +267,21 @@ export function Changes({
                     </li>
                   ))}
                 </ul>
+                {!pushes && askToPush !== undefined && (
+                  // Only the agent's sign-in is in its folder, so nobody else can push from there.
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      askToPush.ask(
+                        `Please push ${waiting.length === 1 ? "the commit" : `the ${String(waiting.length)} commits`} on ${c.branch ?? "your branch"}${c.path === "" ? "" : ` in ${c.path}`}.`,
+                      )
+                    }
+                  >
+                    Ask {askToPush.short} to push{" "}
+                    {waiting.length === 1 ? "it" : "them"}
+                  </button>
+                )}
               </>
             )}
             {held.length > 0 && (

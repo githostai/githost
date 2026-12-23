@@ -344,9 +344,12 @@ function codespaceSave(
   if (n.kind === "saved") {
     record(
       context,
-      "codespace-save:" + n.ref + ":saved",
+      "codespace-save:" +
+        n.ref +
+        (n.already === true ? ":already:" + String(n.at) : ":saved"),
       lead +
-        "was saved to it at " +
+        (n.already === true ? "had already been" : "was") +
+        " saved to it at " +
         branch +
         (n.more === undefined
           ? ""
@@ -354,7 +357,8 @@ function codespaceSave(
             String(n.more) +
             (n.more === 1 ? " more branch" : " more branches")) +
         ".",
-      n.name === undefined
+      // An earlier save's branch may have been deleted since.
+      n.name === undefined || n.already === true
         ? ownersPage(entity)
         : "/" +
             [entity.login, n.name, "tree", ...branch.split("/")]

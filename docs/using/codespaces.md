@@ -113,6 +113,15 @@ or a test run, two hours. A build that takes longer is stopped, and the agent is
 machine time from then until it sleeps again. One that sleeps for 30 days is deleted, and
 githost tells you before. Its settings change both, as well as its name and size.
 
+Work in it that was never pushed isn't lost with it. About three days before, or as it's deleted if you keep it for three days or less,
+githost saves that work for you to download, yours and your agents'. A notification says who left what and in which repository,
+and [Your codespaces](https://githost.ai/codespaces) lists each download for 30 days. A repository's download has the files that changed, the commits, and a
+note on how to use them. Another has your files in no repository. The codespace's Claude sign-in isn't in any of them, nor are hidden files in
+your home folder, or folders that tools fill again, such as `node_modules`. Only you can download them, and one from a repository only while you can read
+that repository. If you open the codespace before it's deleted, everything in it is kept as it was, and the downloads go.
+If some of it couldn't be read from the codespace's disk, the notification says so, and the download names each file.
+If githost can't save the work, it keeps trying, and keeps the codespace meanwhile, for up to 30 days.
+
 When a codespace is almost out of memory, its page says so and names what uses the most, since its terminals can stop
 for seconds at a time once there's none left. Stop something that's running, or choose a larger size in its settings.
 Nothing stops when you choose one: the codespace takes it the next time it starts.
@@ -153,10 +162,19 @@ A codespace's page is yours: your files, your changes and your terminals. The ag
 top. Each works in a folder of its own, apart from your files. Choose one to open its place:
 its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
 next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+Its folder has only the agent's sign-in, so you can't push from there yourself: **Changes** has a button that asks the
+agent to.
+
+Over the box you write to it in is the last thing you wrote to it, and what it answered, with a link to all your
+messages.
 
 Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
-answer, as on Home. Open its place and write your answer beside its files. One that asked and is still working says
-that instead.
+answer, as on Home. Open its place: what it asked is there beside its files, over the box to write your answer in. If it
+asked on an issue or a pull request, a link takes you to the comment. One that asked and is still working says that
+instead.
+
+If an agent is restarted while its place is open, a message you've begun to it is kept, and is in the box in its new
+session too.
 
 **How many work at once** goes by the codespace's size: four on ½ vCPU, six on 1, eight on 2 and twelve on 4. The next one waits, and its page says so. It starts by itself when another there
 finishes or goes to sleep. To change the number, set `capacity` in `~/.githost-runner/config.json` there.
@@ -176,8 +194,8 @@ there can't act as you.
 
 Without a domain for apps, the codespace's page shows the app beside your files. Press **Open** beside its name above
 the terminal, or its `localhost` address in the terminal. A browser in the codespace opens the app, and what you see is that
-browser's picture: save a file, and if the app updates itself, the picture changes. An app that reads its
-files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
+browser's picture: save a file, and if the app updates itself, the picture changes. When a file you have open changes and
+the picture doesn't, the page says so, with **Reload** to load the app again. An app that reads its files only when it starts has to be started again: stop it with <kbd>Ctrl C</kbd> in its terminal and run it once more,
 and the picture follows. You can press, scroll and type in it,
 go to another of its pages, and see it as wide as a phone or a computer. <kbd>F6</kbd> gives the keyboard back to the
 page. If the connection drops, the app is as you left it for three minutes.
@@ -206,7 +224,7 @@ network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 
-Deleting can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
+When you delete a codespace yourself, nothing in it is saved, and that can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
 after, and always within 30 days. Before it's done, the question names each codespace and what goes with it:
 
 - **Work that was never pushed,** in each repository cloned there: commits on any branch, changed files and
