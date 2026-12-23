@@ -518,6 +518,7 @@ press Ctrl-C. To have them carry on, run the command it shows as it stops.
 
 - **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
   browser ends the code too.
+- **The terminal can't find `githost-runner`** when you run it again. On a Mac or Linux, run `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
   `githost-runner` goes on by itself once Claude Code is installed, signed in and
   [new enough](computers.md#what-it-needs-there).

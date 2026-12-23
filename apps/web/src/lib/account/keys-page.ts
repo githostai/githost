@@ -9,7 +9,12 @@
 import type { AstroGlobal } from "astro";
 import { HttpError } from "@githost/lib/http-error";
 import { formText } from "../form";
-import { ended, type AccountKey, type AccountKeyRow } from "../keys-held";
+import {
+  ended,
+  type AccountKey,
+  type AccountKeyRow,
+  type KeysElsewhere,
+} from "../keys-held";
 import {
   accountRefusal,
   EMPTY_KEY,
@@ -78,6 +83,7 @@ export interface ListView {
   readonly mode: "list";
   readonly asks: readonly KeyAsk[];
   readonly keys: readonly AccountKeyRow[];
+  readonly elsewhere: KeysElsewhere;
   readonly canSave: boolean;
   readonly claude: Awaited<ReturnType<typeof claudeKept>>;
   /** The organizations whose keys the viewer keeps too, by login: on their own list alone. */
@@ -176,7 +182,7 @@ export async function keysPage(
 
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
-  const [{ keys, canSave }, asks, claude, orgs] = await Promise.all([
+  const [{ keys, canSave, elsewhere }, asks, claude, orgs] = await Promise.all([
     accountKeys(services, p),
     accountAsks(services, p),
     claudeKept(services, p, me?.admin === true),
@@ -188,6 +194,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     mode: "list",
     asks,
     keys,
+    elsewhere,
     canSave,
     claude,
     owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
