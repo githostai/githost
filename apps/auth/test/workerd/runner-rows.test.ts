@@ -83,7 +83,7 @@ async function rowsOf(
   method: string,
   path: string,
   body: unknown,
-  bearer?: string | undefined,
+  bearer?: string,
 ): Promise<{ readonly status: number; readonly rows: Rows }> {
   const seal = bearer ?? (await principalSeal("person", "session"));
   const count = await countRowsAt("person");

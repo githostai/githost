@@ -69,7 +69,7 @@ const title = `Keep transcripts from ${m.name} on githost?`;
     <section class="set-sheet set-body tr-known" aria-labelledby="tr-known-h">
       <h2 class="set-row-h" id="tr-known-h">Is {m.name} yours?</h2>
       <MachineFacts machine={m} usedBy={usedBy} />
-      <p>An agent of yours worked there in somebody's own Claude Code window. githost can't start anything on it, and it holds no access of its own.</p>
+      <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
       <p>If you don't recognize it, somebody may have {usedBy === null ? "an agent's" : `${usedBy}'s`} token. {usedBy === null ? <>Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</> : <>End it under <a href={`${accountPath(usedBy, "Bot")}#credentials`}>its Credentials</a>.</>} Removing the computer here doesn't do that.</p>
     </section>
 

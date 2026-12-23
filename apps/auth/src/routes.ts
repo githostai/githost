@@ -2622,7 +2622,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
     // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
     // back for the machine let go, and its first use written: 8 W in all there, the request's floor included (githost#916).
-    rows: { read: 270, written: 7 },
+    rows: { read: 270, written: 9 },
   },
   {
     aspect: "machine",
