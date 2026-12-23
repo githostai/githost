@@ -62,6 +62,8 @@ interface TimelineHeard {
   readonly at: number;
   /** The session whose credential acknowledged it; null when it wasn't a session's. */
   readonly session: string | null;
+  /** The delivery it came in, as the session's conversation names it. Absent from an Inbox's older rows. */
+  readonly delivery?: string | undefined;
   /** It was given again: its session's conversation had lost it (githost#742). Absent: the first time. */
   readonly again?: true | undefined;
 }
@@ -108,6 +110,11 @@ interface TimelineHeardAt {
   readonly at: number;
   /** Null when it wasn't heard in a session (its own token outside one). */
   readonly session: string | null;
+  /**
+   * The delivery that gave it, as the session's conversation names it: what auth's GET /answers finds the agent's
+   * answer by. Null for one heard before this was kept (githost#874).
+   */
+  readonly delivery: string | null;
   /** When it was last given again, its session's conversation having lost it (githost#742); null: never. */
   readonly again: number | null;
 }

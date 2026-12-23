@@ -2433,6 +2433,7 @@ function ack(
           accountId: context.entity.accountId,
           at: t,
           session,
+          delivery: ringId(line),
           ...(putBack.get(key)?.lost === true ? { again: true } : {}),
         });
     }

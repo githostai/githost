@@ -43,7 +43,9 @@ import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as Transcript from "./transcript.ts";
+import * as TranscriptAnswers from "./transcript-answers.ts";
 import * as TranscriptChanges from "./transcript-changes.ts";
+import * as AnswersSql from "./transcript-answers-sql.ts";
 import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptMoment from "./transcript-moment.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
@@ -447,6 +449,8 @@ async function appendTranscript(
       saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
+    if (scanned !== null)
+      TranscriptAnswers.note(context.sql, ref, start, scanned.stored);
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
     if (oldest !== undefined)
       SessionSql.beganBy(
@@ -966,6 +970,76 @@ async function readTranscript(
     final,
     pluginOld,
   };
+}
+
+/** GET /answers's `of`: at most MAX_ANSWERS, each once. */
+function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
+  const of = [...new Set((params.get("of") ?? "").split(","))];
+  if (of.length > Session.MAX_ANSWERS)
+    throw invalid("of: at most " + String(Session.MAX_ANSWERS));
+  return of.map((o) => {
+    const [, session, delivery] =
+      /^([\w-]{1,64})\.([0-9a-f]{8})$/.exec(o) ?? [];
+    if (session === undefined || delivery === undefined)
+      throw invalid("of: <session>.<delivery>, separated by commas");
+    return { session, delivery };
+  });
+}
+
+/**
+ * GET /answers?of=: what the agent answered to messages people sent it (transcript-answers.ts), read from the
+ * transcripts of the sessions that took them in, by whoever may read each: requireReader for each session, whose
+ * one call is the same for all of them. One that can't be read, or isn't kept, is left out, so nothing says it's
+ * there. Two R2 reads for each message at most.
+ */
+async function readAnswers(
+  access: Account.ContextAccess,
+  params: URLSearchParams,
+): Promise<Session.Answers> {
+  const asks = parseAsks(params);
+  const { context } = access;
+  const { sql, env } = context;
+  const { accountId } = context.entity;
+  const readable = new Set<string>();
+  for (const session of new Set(asks.map((a) => a.session)))
+    try {
+      await requireReader(access, session);
+      readable.add(session);
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 404) throw error;
+    }
+  const answers = await Promise.all(
+    asks.map(async (ask): Promise<readonly Session.AnswerView[]> => {
+      if (!readable.has(ask.session)) return [];
+      const ref = { accountId, session: ask.session };
+      const t = transcriptOf(context, ask.session);
+      const noted = AnswersSql.select(sql, ref, ask.delivery);
+      if (t.deletedAt !== null || noted === undefined) return [];
+      const over =
+        !noted.open ||
+        !SessionOps.isWorking(context, { accountId, id: ask.session });
+      const wordsAt = async (place: AnswersSql.Place | null) =>
+        place === null
+          ? null
+          : await TranscriptAnswers.wordsAt(sql, env.transcripts, t, place);
+      const { first, last } = noted;
+      const [firstWords, lastWords] = await Promise.all([
+        wordsAt(first),
+        wordsAt(over && last?.start !== first?.start ? last : null),
+      ]);
+      // Said, and gone since: that isn't having said nothing.
+      if (firstWords === undefined || lastWords === undefined) return [];
+      return [
+        {
+          ...ask,
+          ...(firstWords === null ? {} : { first: firstWords }),
+          ...(lastWords === null ? {} : { last: lastWords }),
+          over,
+        },
+      ];
+    }),
+  );
+  return { answers: answers.flat() };
 }
 
 // ---- Retention
@@ -1594,6 +1668,7 @@ export {
   checkTranscript,
   mergeParts,
   parseCheckBody,
+  readAnswers,
   readTranscript,
   retain,
   scheduleAfterChange,

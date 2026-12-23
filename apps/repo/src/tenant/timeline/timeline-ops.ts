@@ -99,14 +99,18 @@ function heardOf(v: unknown): Timeline.Heard {
     !isInt(v.accountId) ||
     !isInt(v.at) ||
     (v.session !== null && !isStr(v.session)) ||
+    (v.delivery !== undefined && !isStr(v.delivery)) ||
     (v.again !== undefined && v.again !== true)
   )
-    return contract("each heard is {id, accountId, at, session, again?}");
+    return contract(
+      "each heard is {id, accountId, at, session, delivery?, again?}",
+    );
   return {
     id: v.id,
     accountId: v.accountId,
     at: v.at,
     session: v.session,
+    ...(v.delivery === undefined ? {} : { delivery: v.delivery }),
     ...(v.again === true ? { again: true } : {}),
   };
 }
@@ -448,7 +452,12 @@ function list(
           heard:
             m.heardAt === null
               ? null
-              : { at: m.heardAt, session: m.heardIn, again: m.heardAgainAt },
+              : {
+                  at: m.heardAt,
+                  session: m.heardIn,
+                  delivery: m.heardAs,
+                  again: m.heardAgainAt,
+                },
         },
       });
   }

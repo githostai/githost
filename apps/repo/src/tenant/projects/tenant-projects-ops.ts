@@ -2,13 +2,17 @@
 // to the owner, which a Project asks to decide its roles, and making a Project, numbered in the
 // directory and then constructed. The Project decides everything after that.
 import * as DirectoryProjects from "@githost/directory/projects";
+import { isAgentId } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
+import { countItems } from "@githost/lib/row-meter-part";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as ProjectsClient from "../../projects/projects-client.ts";
 import * as Projects from "../../projects/projects.ts";
 import { underMcp } from "../../projects/projects-routes.ts";
+import * as BlocksSql from "../blocks/blocks-sql.ts";
+import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
@@ -73,6 +77,19 @@ function collaboratorCap(
   return p.token === null ? null : (tokenProjects(access, p) ?? "none");
 }
 
+/** Who an act of this account's is judged by: itself, whose agent it is, and whoever made it. */
+const answersTo = (account: {
+  readonly id: number;
+  readonly owner: number | null;
+  readonly chain: readonly number[];
+}): number[] => [
+  ...new Set([
+    account.id,
+    ...(account.owner === null ? [] : [account.owner]),
+    ...account.chain,
+  ]),
+];
+
 /** The standing the caller's account holds here, before a person's token narrows it. */
 function standingHeld(
   access: Tenant.ContextAccess,
@@ -80,6 +97,8 @@ function standingHeld(
 ): Projects.ProjectStanding {
   const kind = access.context.entity.kind;
   if (TenantAuth.isOwner(access, p)) return "owner";
+  // Blocked, or answering to somebody who is: a stranger here, an agent an owner made a member included.
+  if (BlocksSql.anyBlocked(access.context.sql, answersTo(p))) return "outside";
   if (kind !== "User" && p.kind === "agent") {
     if (!orgAgent(access, p)) return "outside";
     const level = orgProjects(p);
@@ -93,6 +112,59 @@ function standingHeld(
   }
   if (!TenantAuth.isInside(access, p)) return "outside";
   return kind === "User" ? "owner" : "member";
+}
+
+/**
+ * When what a Project gave an account by name stopped counting (Projects.StandingAnswer.rolesEndedAt). A
+ * person's agent answers to them and to the agents above it, so it loses its roles with any of those. The
+ * organization's own agent stays when the person who made it leaves, and goes with an agent above it.
+ */
+function rolesEndedAt(
+  { sql, entity }: Tenant.Context,
+  account: {
+    readonly id: number;
+    readonly owner: number | null;
+    readonly chain: readonly number[];
+  },
+): number {
+  const { id, owner, chain } = account;
+  if (BlocksSql.anyBlocked(sql, answersTo(account)))
+    return Projects.ROLES_BLOCKED;
+  if (owner === null) return ReachSql.lastLeft(sql, [id]);
+  return ReachSql.lastLeft(
+    sql,
+    owner === entity.tenantId
+      ? [id, ...chain.filter(isAgentId)]
+      : answersTo(account),
+  );
+}
+
+/**
+ * POST /projects/roles-ended (repo, for a Project showing who it's shared with): of `accountIds`, those whose
+ * named roles ended here, and when. An agent's makers are as this Tenant knows them.
+ */
+function rolesEnded(
+  context: Tenant.Context,
+  accountIds: readonly number[],
+): Projects.RolesEndedAnswer {
+  countItems(accountIds.length);
+  return {
+    ended: accountIds.flatMap((accountId) => {
+      const lineage = isAgentId(accountId)
+        ? AccessSetSql.selectLineage(context.sql, accountId)
+        : undefined;
+      const at = rolesEndedAt(context, {
+        id: accountId,
+        owner:
+          lineage?.ownerId ??
+          (isAgentId(accountId)
+            ? (ReachSql.selectAgentHome(context.sql, accountId) ?? null)
+            : null),
+        chain: lineage?.chain ?? [],
+      });
+      return at === 0 ? [] : [{ accountId, at }];
+    }),
+  };
 }
 
 /**
@@ -131,6 +203,7 @@ function standingWith(
       membersOnly: null,
       unasked: [],
       teams: [],
+      rolesEndedAt: 0,
       readable: unique.filter(
         (id) => ReachSql.publicRankOn(access.context.sql, id) >= read,
       ),
@@ -142,6 +215,8 @@ function standingWith(
     cap: collaboratorCap(access, p),
     membersOnly: held === "outside" ? TenantAuth.membersOnly(access, p) : null,
     unasked: [],
+    // An owner's say is theirs whatever they were given by name, so nothing of it is read for them.
+    rolesEndedAt: held === "owner" ? 0 : rolesEndedAt(access.context, p),
     // Which of the Project's teams the caller is in: a person inside an organization only. An agent
     // is never given a role through a team, and a person's Tenant has none.
     teams:
@@ -232,4 +307,4 @@ async function create(
 }
 
 export type { ProjectMake };
-export { create, standing, standingWith };
+export { create, rolesEnded, standing, standingWith };

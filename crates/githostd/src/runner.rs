@@ -2931,7 +2931,17 @@ impl Runner {
             let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             m.only(conversations(&st, &self.home, &claude_dir()));
         }
-        Some(match m.save() {
+        let saved = m.save().and_then(|s| {
+            // The rest is saved. These may be readable at the next try, so this one isn't the last.
+            if s.unread > 0 {
+                return Err(format!(
+                    "{} of its files or folders couldn't be read, and are kept as last saved",
+                    s.unread
+                ));
+            }
+            Ok(s)
+        });
+        Some(match saved {
             Ok(s) => {
                 if s.sent > 0 {
                     crate::warn!(
@@ -7069,7 +7079,10 @@ impl Runner {
                     }
                 };
                 if let Some(e) = why
-                    && let Some(home) = r.coming.as_ref().map(|c| c.root().join(rel))
+                    && let Some(home) = r
+                        .coming
+                        .as_ref()
+                        .map(|c| c.root().join(crate::memory::path_of(rel)))
                 {
                     r.not_back
                         .lock()
@@ -8308,12 +8321,17 @@ impl Runner {
         Ok(json!({ "bytes": bytes }))
     }
 
-    /// A closed codespace's work (program#474): githost woke it from its saved disk for this alone.
+    /// A closed codespace's work (program#474). It may have been up, with agents at work, as its person's access
+    /// ended: they're put to sleep first, so nothing they write comes after what's kept (githost#876). Otherwise
+    /// githost woke it from its saved disk for this alone.
     /// Every clone in the person's home, and in each agent folder whose last end didn't keep all its
     /// work, goes to the ref githost gave, with the credential it gave, and the answer says what
     /// became of each. A refused push stays on the disk, which githost keeps, so no bundle is
     /// written. The credential is held only in this job, and nothing runs in its sight.
     fn keep_codespace(&self, job: &Job) {
+        // This job is one of those at work. A job or an agent that won't stop doesn't keep the rest from being kept.
+        wait_until(REST_WAIT, || self.at_work.load(Ordering::SeqCst) <= 1);
+        self.put_to_sleep();
         let answer = match self.keep_all(job) {
             Ok(clones) => json!({ "clones": clones }),
             Err(e) => json!({ "clones": [], "failed": e }),

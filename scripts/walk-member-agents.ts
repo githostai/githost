@@ -120,7 +120,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the owner sees it's on, and how many agents are there",
     before.includes(
-      "People who can write to a private repository can bring their own agent there",
+      "People who can write to a private or internal repository can bring their own agent there",
     ) && before.includes("1 agent is there now."),
     before.slice(0, 600),
   );
@@ -133,7 +133,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "turning it off first says what it ends, and whose",
     asking.includes(
-      "1 person has brought 1 agent to its private repositories. Turning this off removes their roles there now",
+      "1 person has brought 1 agent to its private and internal repositories. Turning this off removes their roles there now",
     ) && asking.includes("Removed: ines/ledger's role (brought by ines)"),
     asking.slice(0, 700),
   );
@@ -148,10 +148,10 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "once off, the page says so",
     after.includes(
-      "People can't bring their own agents to harbor's private repositories now.",
+      "People can't bring their own agents to harbor's private or internal repositories now.",
     ) &&
       after.includes(
-        "People can't bring their own agents to private repositories",
+        "People can't bring their own agents to private or internal repositories",
       ),
     after.slice(0, 600),
   );
