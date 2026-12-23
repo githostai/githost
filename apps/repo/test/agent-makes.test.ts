@@ -10,6 +10,7 @@ import type { Principal } from "@githost/lib/claims";
 import * as Acts from "../src/acts/acts.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
+import { tenantPort } from "../src/repo/ports.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
@@ -1141,5 +1142,24 @@ describe("a repository that's an agent's own", () => {
     // One that works in all of them could have changed where it leads anyway.
     const boss = await begin([], "write");
     expect((await create(boss, "own-moved-from")).status).toBe(201);
+  });
+
+  it("reads an owner still on the release before as holding none an agent made", async () => {
+    const answering = (status: number, type: string) =>
+      tenantPort({
+        ...env,
+        TenantDomain: new Proxy(env.TenantDomain, {
+          get: () => () => ({
+            fetch: () =>
+              Promise.resolve(Response.json({ type, message: "" }, { status })),
+          }),
+        }),
+      });
+    // It has no such route. Refusing on that would stop workflows lent between any two private repositories.
+    expect(await answering(404, "not-found").madeBy(PERSON, 1)).toBeNull();
+    // Any other refusal is one: whose it is isn't known.
+    await expect(
+      answering(403, "forbidden").madeBy(PERSON, 1),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

@@ -3868,14 +3868,14 @@ async function peopleByRole(
   const you = ownSources(access, r);
   const writing =
     writes === undefined || !whole || find !== undefined || everywhere
-      ? null
+      ? undefined
       : everyone.map(writes);
   return {
     groups,
     everywhere: whole ? acting.filter(isEverywhere).length : null,
     writers:
-      writing === null
-        ? null
+      writing === undefined
+        ? undefined
         : {
             ref: writing.filter((w) => w === "there").length,
             elsewhere: writing.filter((w) => w === "elsewhere").length,

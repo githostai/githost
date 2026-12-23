@@ -263,14 +263,14 @@ const FEW = 10;
 
     <section aria-labelledby="direct-h" class="set-sec">
       <div class="set-head">
-        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>{view.writers === null ? "Who" : view.writers.ref} can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
+        <h2 id="direct-h">{everywhere ? "Agents with a role on every repository" : writesMain ? <>{view.writers === undefined ? "Who" : view.writers.ref} can push to <code>{main}</code></> : role !== undefined ? GROUP_TITLE[role] : "People and agents"}</h2>
         {total !== undefined && total > 0 && !some && <p class="set-count">{total === 1 ? "1 can reach it" : `${String(total)} can reach it`}</p>}
       </div>
       {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
       {/* The question behind the list, after something was pushed that shouldn't have been: writing here isn't always pushing to main. */}
       {main !== null && !everywhere && finding === "" && role === undefined && (
         <p class="ac-every ink-links"><span class="ac-main-icon"><Icon name="git-branch" /></span> <span>
-          {view.writers !== null && !writesMain && <><strong>{view.writers.ref} can push to <code>{main}</code>.</strong>{view.writers.elsewhere > 0 && ` ${view.writers.elsewhere === 1 ? "1 other can write, but only" : `${String(view.writers.elsewhere)} others can write, but only`} to other branches.`} <a href={`${here}?main=1#direct-h`}>See who</a>.{" "}</>}
+          {view.writers !== undefined && !writesMain && <><strong>{view.writers.ref} can push to <code>{main}</code>.</strong>{view.writers.elsewhere > 0 && ` ${view.writers.elsewhere === 1 ? "1 other can write, but only" : `${String(view.writers.elsewhere)} others can write, but only`} to other branches.`} <a href={`${here}?main=1#direct-h`}>See who</a>.{" "}</>}
           {ruleOnMain === undefined
             ? <><code>{main}</code> has no rule, so what they push there lands at once.{mayRule && <> <a href={rulePath(name, main)}>Add a rule</a></>}</>
             : mainRule !== undefined && <>What <code>{main}</code>'s rule asks: {[`${ruleInShort(mainRule)}.`, ...ruleAlso(mainRule)].join(" ")}{mayRule && <> <a href={rulePath(name, ruleOnMain.replace(/^refs\/heads\//, ""))}>See the rule</a></>}</>}

@@ -104,12 +104,19 @@ function tenantPort(env: Env): Tenant.Port {
     },
     async madeBy(tenantId, repoId) {
       const ref = { tenantId };
-      const { made } = await TenantClient.madeBy(
-        await tenantAccess(env, ref, "authorize"),
-        ref,
-        repoId,
-      );
-      return made;
+      try {
+        const { made } = await TenantClient.madeBy(
+          await tenantAccess(env, ref, "authorize"),
+          ref,
+          repoId,
+        );
+        return made;
+      } catch (error) {
+        // An object still on release 58 has no such route, and one never set up or emptied answers nothing: neither
+        // holds a repository an agent made. Once no object runs 58, this goes and a 404 refuses (githost#931).
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
     },
     async reserve(tenantId, r) {
       const ref = { tenantId };
