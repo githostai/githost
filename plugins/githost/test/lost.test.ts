@@ -540,6 +540,28 @@ void describe("the plugin, as its session starts", () => {
     assert.deepEqual(stub.lost, []);
   });
 
+  void test("back in reach, it asks after an answer githost may have given while it was away, once", async () => {
+    let down = false;
+    let asked = 0;
+    const { c } = await courier(undefined, [], {
+      take: async () => {
+        if (down) throw new Error("not connected");
+        return { delivery: null };
+      },
+    });
+    c.onAnswered = () => {
+      asked++;
+    };
+    for (let i = 0; i < 3; i++) await c.tick();
+    assert.equal(asked, 0, "nothing was missed");
+    down = true;
+    for (let i = 0; i < 5; i++) await c.tick();
+    assert.equal(asked, 0);
+    down = false;
+    for (let i = 0; i < 80; i++) await c.tick();
+    assert.equal(asked, 1);
+  });
+
   void test("gives nothing again when the conversation can't be read", async () => {
     const logs: string[] = [];
     const { stub, c } = await courier(

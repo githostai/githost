@@ -3339,7 +3339,7 @@ export class Courier {
   lookAgain: (() => Promise<void>) | undefined;
   /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
   onHeard: (() => Promise<void>) | undefined;
-  /** githost has an answer to a question open here (take_delivery's `answered`). */
+  /** githost has an answer to a question open here (take_delivery's `answered`), or may have had since it was out of reach. */
   onAnswered: (() => void) | undefined;
   private busy = false;
   private failures = 0;
@@ -3429,6 +3429,7 @@ export class Courier {
         this.failures > 0 ? 0 : WAIT_S,
         this.live,
       );
+      const wasOut = this.failures > 0;
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
@@ -3438,7 +3439,9 @@ export class Courier {
       if (this.isLeft()) return;
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
-      if (isObj(answer) && answer.answered === true) this.onAnswered?.();
+      // After a failure it asks unprompted: githost may have forgotten by now that somebody answered meanwhile.
+      if (wasOut || (isObj(answer) && answer.answered === true))
+        this.onAnswered?.();
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
