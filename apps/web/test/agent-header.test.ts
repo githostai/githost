@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as Ending from "@githost/auth/ending";
 import { AGENT_IDS } from "@githost/directory/read";
 import {
   timerOf,
@@ -613,6 +614,48 @@ void test("asleep, with whom it asked having written back: it waits for them no 
     [out.state.label, out.wroteBack],
     ["Out of Claude usage", back],
   );
+});
+
+void test("a start refused once it was written to isn't Waking: the header says why it couldn't start (githost#835)", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+    asleepWhy: Ending.endingOf({
+      state: "asleep",
+      endedWhy: null,
+      wakeRefused: "you can't start agents on it",
+      waitsUntil: null,
+      wakeAgainAt: null,
+      exhausted: false,
+      by: null,
+      place: "computer",
+      cause: "not-theirs",
+    }),
+  };
+  const head = headerOf(
+    facts({
+      sessions: {
+        sessions: [asleep],
+        compact: { state: "asleep", since: 1_000, session: "s1" },
+        live: asleep,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000, sentAt: 2_000 },
+    [],
+  );
+  assert.equal(head.state.label, "Failed");
+  assert.equal(
+    head.state.why,
+    "Whoever answers for it now can't start agents on the machine it was on",
+  );
+  assert.equal(head.state.next, "restart");
 });
 
 void test("its computer offline, it waits: never waking or failed, and an open page reads itself again as it moves", () => {

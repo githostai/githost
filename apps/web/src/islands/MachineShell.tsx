@@ -121,6 +121,7 @@ export default function MachineShell({
   /** The terminal in front takes what's typed: said of an answer only while it's so. */
   const [joined, setJoined] = useState(false);
   const box = useRef<HTMLElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
   const kept = whoseKey(whose);
   useEffect(() => {
     if (here !== null)
@@ -156,6 +157,17 @@ export default function MachineShell({
     setEnd("no");
     setAsked((a) => ({ n: a.n + 1, join, take }));
   };
+  // The one in front has its whole name on show, where the row is wider than its place, as on a phone. Only the row
+  // moves: scrollIntoView would move the page too.
+  useEffect(() => {
+    const row = tabs.current;
+    const front = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row === null || front === null || front === undefined) return;
+    const at = row.getBoundingClientRect();
+    const its = front.getBoundingClientRect();
+    if (its.left < at.left) row.scrollLeft -= at.left - its.left;
+    else if (its.right > at.right) row.scrollLeft += its.right - at.right;
+  }, [here, onRun, inSession, own.length, runId, shown]);
   /** Nobody has asked for a terminal yet. */
   const idle = !wants && asked.n === 0;
   const inFront = shown && !onRun && inSession;
@@ -179,7 +191,12 @@ export default function MachineShell({
       aria-describedby="mc-term-as"
     >
       <div className="mc-term-h">
-        <div className="mc-term-tabs" role="group" aria-label="Which terminal">
+        <div
+          ref={tabs}
+          className="mc-term-tabs"
+          role="group"
+          aria-label="Which terminal"
+        >
           {run !== undefined && (
             <button
               type="button"

@@ -118,7 +118,8 @@ never run, before there's a Claude API key, a computer or a codespace for it, an
 you, on what you asked. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
 you must still be allowed to start it. Pressing Start again
 replaces what you asked before. Stop or retire the agent to call it off. An issue that's closed or given to
-somebody else meanwhile starts nothing.
+somebody else meanwhile starts nothing. When it's an organization's agent, the organization's owners get one
+notification that agents are waiting, however many there are.
 
 There are three other ways to start one:
 

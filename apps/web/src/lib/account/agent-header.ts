@@ -159,6 +159,9 @@ export function restoreGives(
     : `It comes back without a token. ${tokenMaker(head)}`;
 }
 
+/** The causes a start is refused for at once, each time, until a person changes what refuses it. */
+const REFUSED: ReadonlySet<string> = new Set(["not-theirs", "no-key"]);
+
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
 const WAKING_MS = 2 * 60_000;
 
@@ -175,6 +178,8 @@ function waking(
   if (live === undefined || live.state !== "asleep") return null;
   // Nothing wakes it until its account's limit for the month lifts (githost#739).
   if (live.asleepWhy !== null && MONTHLY.has(live.asleepWhy.cause)) return null;
+  // Nor until somebody puts right what refused its last start: what was written since found the same (githost#835).
+  if (live.asleepWhy !== null && REFUSED.has(live.asleepWhy.cause)) return null;
   // On a person's own machine with no runner, nothing githost does wakes it: what's sent waits there.
   if (onMachine(live.runner)) return null;
   // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right

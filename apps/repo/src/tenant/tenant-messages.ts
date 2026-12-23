@@ -20,6 +20,7 @@ import * as SteppedInOps from "./stepped-in/stepped-in-ops.ts";
 import type * as Tenant from "./tenant.ts";
 import * as UsageActor from "./usage/usage-actor.ts";
 import * as ViewsActor from "./views/views-actor.ts";
+import * as WaitingActor from "./waiting/waiting-actor.ts";
 
 type TenantMessage =
   | ClaudeSavedActor.Message
@@ -40,7 +41,8 @@ type TenantMessage =
   | ReviewsActor.Message
   | SteppedInOps.Message
   | UsageActor.Message
-  | ViewsActor.Message;
+  | ViewsActor.Message
+  | WaitingActor.Message;
 
 async function receiveTenantMessage(
   access: Queue.ReceiveAccess<Tenant.Context>,
@@ -118,6 +120,8 @@ async function receiveTenantMessage(
     case "views/agent-reach":
     case "views/deletion":
       return ViewsActor.receive(access, message);
+    case "waiting/asker-gone":
+      return WaitingActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -143,6 +147,7 @@ const tenantPolicies: Queue.Policies<TenantMessage> = {
   ...SteppedInOps.policies,
   ...UsageActor.policies,
   ...ViewsActor.policies,
+  ...WaitingActor.policies,
 };
 
 export type { TenantMessage as Message };

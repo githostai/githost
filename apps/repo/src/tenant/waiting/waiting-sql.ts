@@ -6,12 +6,14 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/waiting/0002-tables.sql";
 import migration0003 from "../../../migrations/waiting/0003-asks.sql";
 import migration0004 from "../../../migrations/waiting/0004-keys.sql";
+import migration0005 from "../../../migrations/waiting/0005-keys-kept.sql";
 import type * as Waiting from "./waiting.ts";
 
 const waitingMigrations: readonly Migration[] = [
   { aspect: "waiting", version: 2, name: "tables", sql: migration0002 },
   { aspect: "waiting", version: 3, name: "asks", sql: migration0003 },
   { aspect: "waiting", version: 4, name: "keys", sql: migration0004 },
+  { aspect: "waiting", version: 5, name: "keys-kept", sql: migration0005 },
 ];
 
 /**
@@ -132,26 +134,16 @@ function selectKeys(sql: SqlStorage, agentId: number, since: number): KeyRow[] {
     .toArray();
 }
 
-/** The agent is gone, and asks for nothing. */
-function dropKeys(sql: SqlStorage, agentId: number): void {
-  sql
-    .exec(
-      "DELETE FROM key_asked WHERE agent_id = ? RETURNING agent_id",
-      agentId,
-    )
-    .toArray();
-}
-
-/** Retention's page: at most `limit` of the keys asked for before `cutoff`. How many went. */
-function pruneKeys(sql: SqlStorage, cutoff: number, limit: number): number {
+/** At most `limit` of the agent's asks that aren't over, however old. */
+function selectOpen(sql: SqlStorage, agentId: number, limit: number): string[] {
   return sql
-    .exec(
-      "DELETE FROM key_asked WHERE (agent_id, ask) IN " +
-        "(SELECT agent_id, ask FROM key_asked WHERE at < ? LIMIT ?) RETURNING agent_id",
-      cutoff,
+    .exec<{ readonly ask: string }>(
+      "SELECT ask FROM key_asked WHERE agent_id = ? LIMIT ?",
+      agentId,
       limit,
     )
-    .toArray().length;
+    .toArray()
+    .map((row) => row.ask);
 }
 
 /** Retention's page: at most `limit` of those asked before `cutoff`. How many went. */
@@ -226,11 +218,10 @@ export {
   answered,
   ask,
   drop,
-  dropKeys,
   prune,
-  pruneKeys,
   selectAsked,
   selectKeys,
+  selectOpen,
   selectOpenPulls,
   selectSpoken,
   setKey,

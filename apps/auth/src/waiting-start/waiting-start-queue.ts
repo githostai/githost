@@ -23,7 +23,19 @@ interface EndMessage {
   readonly attempt: number;
 }
 
-type WaitingStartMessage = LookMessage | EndMessage;
+/** What waits at an organization changed: its owners' line is to say what's so now. */
+interface SayMessage {
+  readonly type: "waiting-start/say";
+}
+
+/** The line as said at `at`, to the owners after account id `after`. */
+interface TellMessage {
+  readonly type: "waiting-start/tell";
+  readonly at: number;
+  readonly after: number;
+}
+
+type WaitingStartMessage = LookMessage | EndMessage | SayMessage | TellMessage;
 
 /** Try what waits, if anything does. In the caller's transaction. */
 function queueLook(sql: SqlStorage): void {
@@ -33,6 +45,22 @@ function queueLook(sql: SqlStorage): void {
       { type: "waiting-start/look", after: 0 },
       { priority: Queue.PRIORITY_FOREGROUND },
     );
+}
+
+/**
+ * At the owner, in the caller's transaction, once a start was found to have nowhere to run (`began`), or one that
+ * waited is over. Only an organization's owners have a line: a person sees it on their agent's page. A start that's
+ * still being placed is no reason to say anything, so one that's over matters only to a line that stands.
+ */
+function queueSay(context: Account.Context, began: boolean): void {
+  const { entity, sql } = context;
+  if (entity.type !== "Organization") return;
+  if (!began && WaitingStartSql.selectLine(sql)?.over !== false) return;
+  QueueSql.ensure<SayMessage>(
+    sql,
+    { type: "waiting-start/say" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
 }
 
 /**
@@ -67,6 +95,8 @@ function queueEnd(
 export type {
   LookMessage as Look,
   EndMessage as End,
+  SayMessage as Say,
+  TellMessage as Tell,
   WaitingStartMessage as Message,
 };
-export { queueEnd as end, queueLook as look };
+export { queueEnd as end, queueLook as look, queueSay as say };

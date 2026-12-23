@@ -1,7 +1,7 @@
 ---
 title: "Know when part of your githost is stuck"
 date: "2026-12-22"
-order: 6
+order: 8
 added: "2026-12-23T01:05:06Z"
 docs:
   label: "When part of githost is stuck"
