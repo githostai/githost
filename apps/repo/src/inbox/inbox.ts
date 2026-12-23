@@ -306,6 +306,12 @@ interface Delivery {
    */
   readonly settled?: boolean | undefined;
   /**
+   * A folded account notice that goes to its reader's phone too, for work that stands still until they do
+   * something: the heading there ("tide-reader is waiting for you"), above the notice's own title. Both show on
+   * a locked screen. Without it, the notice waits on the page (githost#841).
+   */
+  readonly push?: string | undefined;
+  /**
    * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
    * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
    * anything.

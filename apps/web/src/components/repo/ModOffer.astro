@@ -4,10 +4,12 @@
  * writes, when to leave it out, the button that adds it, and its code. The page owns the POST. Where the trial
  * fails, adding it is still there to press, and no longer what the page advises.
  *
- * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} agents={[]} accessHref={undefined} />
+ * @example <ModOffer mod={mod} code={code} repoId={found.repoId} name="acme/web" branch="main" pull={false} here={here} anyAgent={false} accessHref={undefined} />
  */
 import Button from "../Button.astro";
 import Coming from "../Coming.astro";
+import KeyWhy from "../keys/KeyWhy.astro";
+import LoginBox from "../LoginBox.astro";
 import type { Offered } from "../../lib/repo/mods-offered";
 import LateModTrial from "./LateModTrial.astro";
 
@@ -24,13 +26,15 @@ interface Props {
   pull: boolean;
   /** The page, which takes the POST. */
   here: string;
-  /** For one that starts an agent: those who can work here. */
-  agents: readonly string[];
+  /** For one that starts an agent: whether any can work here. */
+  anyAgent: boolean;
+  /** The agent typed, where none by that name can work here; empty: none was typed. */
+  refused?: string | undefined;
   /** Where the reader gives an agent access here; undefined where they may not. */
   accessHref: string | undefined;
 }
-const { mod, code, repoId, name, branch, pull, here, agents, accessHref } = Astro.props;
-const stuck = mod.starts && agents.length === 0;
+const { mod, code, repoId, name, branch, pull, here, anyAgent, refused, accessHref } = Astro.props;
+const stuck = mod.starts && !anyAgent;
 const lines = code.trimEnd().split("\n").length;
 ---
 <div class="stack-lg offer">
@@ -52,8 +56,9 @@ const lines = code.trimEnd().split("\n").length;
     {mod.starts && (
       <div class="field">
         <label for="offer-agent">Which agent it starts</label>
-        <select id="offer-agent" name="agent" required aria-describedby="offer-agent-why"><option value="">Choose an agent</option>{agents.map((a) => <option value={a}>{a}</option>)}</select>
-        <p id="offer-agent-why" class="small muted">One you can start yourself, with a budget that has some left.</p>
+        <LoginBox id="offer-agent" name="agent" required agents={{ in: name }} invalid={refused !== undefined} value={refused} describedby={refused === undefined ? "offer-agent-hint" : "offer-agent-why offer-agent-hint"} />
+        <KeyWhy id="offer-agent-why" why={refused === undefined ? undefined : refused === "" ? "Choose which agent it starts." : `No agent called ${refused} can work in ${name}.`} />
+        <p id="offer-agent-hint" class="small muted">One you can start yourself, with a budget that has some left. Type the start of its name.</p>
       </div>
     )}
     <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
@@ -78,7 +83,7 @@ const lines = code.trimEnd().split("\n").length;
   .offer-add > :global(.offer-anyway) { display: none; }
   .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-go) { display: none; }
   .offer:has(:global(.trial-failed)) .offer-add > :global(.offer-anyway) { display: inline-flex; }
-  .offer-add select { max-width: 100%; }
+  .offer-add .field { width: 100%; max-width: var(--measure); }
   .offer-stuck, .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
   .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
 </style>

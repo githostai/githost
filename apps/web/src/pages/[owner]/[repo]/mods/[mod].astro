@@ -7,8 +7,8 @@
  *
  * One that starts an agent asks which, of those who can work here.
  *
- * Calls: the repository (2), and for one that starts an agent, who can work here (1). The trial is an island's
- * (LateModTrial). A post: the same, then the commit (1).
+ * Calls: the repository (2), and for one that starts an agent, whether any can work here (1). The trial is an island's
+ * (LateModTrial). A post: the same, whether the agent typed can (1), then the commit (1).
  */
 import Flash from "../../../../components/Flash.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
@@ -16,8 +16,9 @@ import ModOffer from "../../../../components/repo/ModOffer.astro";
 import ModsFrame from "../../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../../lib/can";
 import { failure } from "../../../../lib/collab-forms";
+import { formText } from "../../../../lib/form";
 import { comparePath, modsPath, refName, repoParam, repoSettingsPath } from "../../../../lib/format";
-import { assignable } from "../../../../lib/repo/assignable";
+import { agentWhoCan, assignableAgents } from "../../../../lib/repo/assignable";
 import { codeFor } from "../../../../lib/repo/mods-offered";
 import { addMod, OFFERED, whereTo } from "../../../../lib/repo/offered";
 import { repoPage } from "../../../../lib/repo/page";
@@ -33,15 +34,19 @@ const here = `${mods}/${mod.id}`;
 // Nothing pushed yet: its first commit makes the default branch.
 const branch = refName(found.view.empty ? found.view.repo.defaultBranch : (found.detail.defaultBranch ?? ""));
 const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me.name);
-const agents = mod.starts ? (await assignable(s, true, name, "")).items.filter((p) => p.type === "Bot").map((p) => p.login) : [];
+const anyAgent = mod.starts && (await assignableAgents(s, name, "").then((a) => a.more || a.agents.length > 0));
 const accessHref = viewerCan(found.detail, "members:admin") ? repoSettingsPath(name, "access") : undefined;
 const code = codeFor(mod, me.name);
 let error: string | null = null;
+/** The agent typed, where none by that name can work here. */
+let refused: string | undefined;
 if (Astro.request.method === "POST") {
-  const picked = mod.starts ? (await Astro.request.formData()).get("agent") : null;
-  const agent = agents.find((a) => a === picked);
-  if (mod.starts && agent === undefined) error = "Choose which agent it starts first.";
-  else try {
+  const typed = mod.starts ? formText(await Astro.request.formData(), "agent").trim() : "";
+  const agent = typed === "" ? undefined : await agentWhoCan(s, name, typed);
+  if (mod.starts && agent === undefined) {
+    refused = typed;
+    Astro.response.status = 422;
+  } else try {
     if (await addMod(s, found.repoId, target, mod, codeFor(mod, me.name, agent)))
       return Astro.redirect(target.kind === "branch" ? comparePath(name, branch, target.branch) : `${mods}?${new URLSearchParams({ did: "added", file: mod.file })}`, 303);
     error = `This repository already has a file at .githost/mods/${mod.file}.`;
@@ -54,7 +59,7 @@ if (Astro.request.method === "POST") {
   {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
   <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
   <PageHeader title={mod.title} description={mod.does} />
-  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} agents={agents} accessHref={accessHref} />
+  <ModOffer mod={mod} code={code} repoId={found.repoId} name={name} branch={branch} pull={target.kind === "branch"} here={here} anyAgent={anyAgent} refused={refused} accessHref={accessHref} />
 </ModsFrame>
 <style>
   .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
