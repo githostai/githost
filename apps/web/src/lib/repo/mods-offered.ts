@@ -99,6 +99,9 @@ export interface Tried {
   } | null;
 }
 
+/** The line githost puts over a mod's comment, naming the mod and who answers for it: here the page says both. */
+const SIGNED = /^<sub>[^\n]*<\/sub>\s*/;
+
 /** A title and a body in a call's JSON, where it has them. */
 function written(body: string | null): {
   readonly title: string | null;
@@ -149,7 +152,7 @@ export function wouldHave(
       })),
       ...h.comments.map((c) => ({
         what: `Comments on #${String("pull" in c.on ? c.on.pull : c.on.issue)}`,
-        text: c.body,
+        text: c.body.replace(SIGNED, ""),
         markdown: true,
       })),
       ...(h.start === null

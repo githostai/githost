@@ -61,7 +61,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
         {shown.title !== null && <p class="trial-eg">{shown.title}</p>}
         {shown.items.map((d, i) => (
           <div class="trial">
-            <p class="trial-what">{d.what}{d.about !== undefined && <span class="trial-on">{d.about.title !== null && `${d.about.title}, `}<Time at={d.about.at} /></span>}</p>
+            <p class="trial-what">{d.what}{d.about !== undefined && <span class="trial-on facts-line">{d.about.title !== null && <span>{d.about.title}</span>}<span><Time at={d.about.at} /></span></span>}</p>
             {d.text !== null && (html[i] !== undefined ? <div class="md" set:html={html[i]} /> : <p class="trial-text">{d.text}</p>)}
           </div>
         ))}
@@ -75,7 +75,7 @@ const shown: { title: string | null; items: readonly Would[] } | null =
   .trials p { margin: 0; }
   .trial { display: flex; flex-direction: column; gap: var(--space-line); padding-inline-start: var(--pad-inline); border-inline-start: 2px solid var(--border-muted); }
   .trial-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-  .trial-on { display: block; font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
+  .trial-on { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .trial-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .trial-eg, .trial-more { font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

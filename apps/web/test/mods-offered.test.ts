@@ -180,7 +180,13 @@ void test("a trial of the past says how often it would have acted, and shows the
   const asks = (n: number): Partial<Tried> => ({
     comments:
       n % 2 === 0
-        ? [{ on: { issue: n }, body: "What did you do?", refused: null }]
+        ? [
+            {
+              on: { issue: n },
+              body: `<sub>mod a/a in x/y, on issues.opened by u${String(n)}</sub>\n\nWhat did you do?`,
+              refused: null,
+            },
+          ]
         : [],
   });
   const got = wouldHavePast(
