@@ -1532,6 +1532,10 @@ async function markdown(call: CodeCall, p: Params): Answer<"markdown"> {
   if (shas !== undefined && shas !== null)
     if (!Array.isArray(shas) || !shas.every((s) => typeof s === "string"))
       return fail(400, "shas must be strings");
+  const github = p.github;
+  if (github !== undefined && github !== null)
+    if (!Array.isArray(github) || !github.every((i) => Number.isInteger(i)))
+      return fail(400, "github must be the numbers of docs");
   const refs = p.refs;
   if (
     refs !== undefined &&
@@ -1550,6 +1554,7 @@ async function markdown(call: CodeCall, p: Params): Answer<"markdown"> {
   return engine<CodeActions["markdown"]["answer"]>(call, "markdown", {
     ...(readable === undefined ? {} : { readable }),
     docs,
+    ...(github === undefined || github === null ? {} : { github }),
     shas: shas ?? [],
     refs: {
       issues: given.issues ?? {},

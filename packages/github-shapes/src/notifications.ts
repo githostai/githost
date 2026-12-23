@@ -15,6 +15,8 @@ export interface WroteFacts {
   readonly words: string;
   readonly more: boolean;
   readonly passages: readonly string[];
+  /** How its author stands to the agent told of it, where that's worth saying (Inbox.WriterStands). */
+  readonly from?: "your_person" | "cannot_write" | undefined;
 }
 
 /** One change to a subject since its reader last saw it (Inbox.Change). */
@@ -800,6 +802,7 @@ export function saidShape(
         quote: passage ?? w.words,
         more: passage === undefined ? w.more : passage !== w.words || w.more,
         mentions_you: passage !== undefined,
+        ...(w.from === undefined ? {} : { from: w.from }),
         url: page + anchorOf(w),
         at: iso(w.at),
       };
