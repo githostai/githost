@@ -71,6 +71,7 @@ import * as Ingest from "./ingest.ts";
 import {
   MAX_DELIVER_EVENTS,
   SEARCH_TEXT,
+  type AgentOffline,
   type AgentStopped,
   type DeliverAnswer,
   type StreamEvent,
@@ -238,6 +239,21 @@ function stoppedOf(v: unknown): AgentStopped | null | undefined {
         since: v.since,
         until: v.until,
       }
+    : undefined;
+}
+
+/** A computer's name as its owner may give it, and more. */
+const MAX_COMPUTER = 200;
+
+/** The computer an agent waits for, or null for none, as an Account that doesn't say it yet has it; undefined when it doesn't read. */
+function offlineOf(v: unknown): AgentOffline | null | undefined {
+  if (v === null || v === undefined) return null;
+  return isObject(v) &&
+    isStr(v.computer) &&
+    v.computer !== "" &&
+    v.computer.length <= MAX_COMPUTER &&
+    isInt(v.since)
+    ? { computer: v.computer, since: v.since }
     : undefined;
 }
 
@@ -479,8 +495,10 @@ function parseEvent(v: unknown): StreamEvent | null {
     case "account/run": {
       const state = RUN_STATES.find((r) => r === v.state);
       const stopped = stoppedOf(v.stopped);
+      const offline = offlineOf(v.offline);
       return isInt(v.accountId) &&
         stopped !== undefined &&
+        offline !== undefined &&
         state !== undefined &&
         isIntOrNull(v.since) &&
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
@@ -525,7 +543,8 @@ function parseEvent(v: unknown): StreamEvent | null {
             // Not said, it isn't known, so nothing is made of it.
             waits: v.waits !== false,
             goal: v.goal,
-            stopped,
+            stopped: offline === null ? stopped : null,
+            offline,
           }
         : null;
     }
@@ -1110,6 +1129,7 @@ function applyEvent(
           ? null
           : { account: e.answered, at: e.answeredAt },
         e.stopped,
+        e.offline,
         e.at,
       );
       // The timeline's history of its runs: each change once (timeline_run).
