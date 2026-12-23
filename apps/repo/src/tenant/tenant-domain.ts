@@ -3115,7 +3115,6 @@ class TenantDomain extends DurableObject<Env> {
         return json(UsageOps.usage(sql, now));
       case "GET /usage/deletion": {
         TenantAuth.requireOwner(access, "read");
-        const { limits } = UsageOps.usage(sql, now);
         const facts: Usage.DeletionFacts = {
           // As its own list counts them, and not the plan's count of what it's stored.
           repositories: DirectorySql.selectRepoCounts(
@@ -3123,8 +3122,6 @@ class TenantDomain extends DurableObject<Env> {
             access.context.entity.tenantId,
           ).total,
           ...ListingSql.deletionCounts(sql),
-          paidPlan:
-            limits.unlimited || limits.plan === "free" ? null : limits.label,
         };
         return json(facts);
       }
