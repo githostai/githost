@@ -2984,7 +2984,7 @@ jobs:
   const ci = {} as CiSeed;
 
   await check(
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean",
     async () => {
       const ada$ = { auth: `Bearer ${ada.token}` };
       const agent = await api<{ login: string; token: string }>(
@@ -3120,6 +3120,31 @@ jobs:
         ),
         `the comments: ${JSON.stringify(comments)}`,
       );
+      // The goals it has had: one that names an issue, then another in its place, on a page of their own.
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: {
+          sentence: "Every note is in the index.",
+          body: "Start with the **oldest**.",
+          issue: { repository: repo.full_name, number: made.number },
+        },
+      });
+      await api("PUT", goal, {
+        ...ada$,
+        body: { sentence: "The index is one page." },
+      });
+      const goals = await b.get(`${page}/goals`);
+      expect(
+        goals.html.includes("Every note is in the index.") &&
+          goals.html.includes(`${repo.full_name}#${String(made.number)}`) &&
+          goals.html.includes("Another goal took its place") &&
+          goals.html.includes("The index is one page.") &&
+          goals.html.includes("Its goal now"),
+        "the goals it has had aren't on their page",
+      );
+      const g = await audit(`${page}/goals`, goals.html);
+      expect(g.length === 0, g.join("\n    "));
     },
   );
 

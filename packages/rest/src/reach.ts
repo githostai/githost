@@ -82,6 +82,11 @@ interface AgentReach {
    */
   readonly limited_until: string | null;
   /**
+   * Since when it runs with nothing taking what's sent to it, so it reads nothing until that's mended; null: it takes
+   * messages, or the viewer may not read its sessions.
+   */
+  readonly unheard_since: string | null;
+  /**
    * Whether it has read the newest time it was handed what was asked about: `at` null while it hasn't. Null
    * where that isn't kept (it took the issue itself); left out where no issue was asked about, or that couldn't be read.
    */
@@ -223,7 +228,7 @@ async function agentReach(
         ).catch(() => undefined),
   ]);
   const goal = on === null ? null : { ...on, title };
-  const { held, limitedUntil } = agentView;
+  const { held, limitedUntil, unheardAt } = agentView;
 
   const creator =
     agentView.creatorId !== null && isAgentId(agentView.creatorId)
@@ -263,6 +268,8 @@ async function agentReach(
       limitedUntil !== null && limitedUntil > Date.now()
         ? new Date(limitedUntil).toISOString()
         : null,
+    unheard_since:
+      unheardAt === null ? null : new Date(unheardAt).toISOString(),
     ...(heard === undefined
       ? {}
       : {
