@@ -15,6 +15,8 @@ import { failingTitle, type Failing } from "./failing.ts";
 
 /** The agents one cause has, as Home says it. */
 export interface Incident {
+  /** What they need, as GET /user/home/needs names it, so a page can list just those; null for one about a lead and whoever waits for it. */
+  readonly need: string | null;
   /** One of lib's causes; null where it isn't known, or it's a lead somebody stopped. */
   readonly cause: string | null;
   /** Who could put it right; a null login where that isn't the reader's to know. */
@@ -57,7 +59,7 @@ export interface Trouble {
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | {
-        readonly kind: "fund" | "restart" | "renew" | "write";
+        readonly kind: "fund" | "restart" | "renew" | "wake" | "write";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -287,6 +289,14 @@ function troubleOf(
           detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
         };
+      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915).
+      if (i.cause === "turn-refused")
+        return {
+          ...base,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+          detail: `Wake, or a message, has ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} try again in the same conversation.`,
+          act: one !== null ? { kind: "wake", agent: one } : many,
+        };
       return {
         ...base,
         title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
@@ -304,6 +314,7 @@ function incidentOf(
   viewer: string | null,
 ): Incident {
   return {
+    need: g.need,
     cause: g.why,
     about: g.yours
       ? { type: "User", login: viewer }
@@ -514,6 +525,7 @@ export function troublesOf(
       }`;
     return {
       incident: {
+        need: null,
         cause: own?.incident.cause ?? null,
         about: { type: "Bot", login: u.lead },
         machine: null,
