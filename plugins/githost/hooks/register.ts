@@ -4432,9 +4432,15 @@ export class Questions {
     )
       return undefined;
     // One string, and the digest is of that string: what's shown, what's answered and what's compared are the same.
-    const { text, hidden } = (await this.dock.isOn())
-      ? await this.shown(tool, input)
-      : { text: "", hidden: "off" as const };
+    const on = await this.reach(
+      () => this.dock.isOn(),
+      () => step.over,
+    );
+    if (on === undefined) return undefined;
+    const { text, hidden } =
+      on === true
+        ? await this.shown(tool, input)
+        : { text: "", hidden: "off" as const };
     const digest = await digestOf(text);
     void this.tell(step, {
       step: id,
@@ -4603,26 +4609,28 @@ export class Questions {
  * session a runner started, whose terminal its person can already type into from githost.
  *
  * A repository's own `.claude/settings.json` can set environment variables, GITHOST_SESSION too (tried on 2.1.354),
- * so the variable alone turns nothing on: askedFrom has githost check it. The choice is in the plugin's store, under
- * `~/.claude`, which a repository's settings don't reach, and which every session reads as it is now.
+ * so where only that says so, githost is asked whether this token is a runner's session, before anything asked here
+ * is sent. The choice is in the plugin's store, under `~/.claude`, which a repository's settings don't reach, and
+ * which every session reads as it is now. Rejects where githost can't be asked.
  */
 async function answersHere($: Host): Promise<boolean> {
   const chose = await $.store.get(ANSWERS);
   if (chose === "on" || chose === "off") return chose === "on";
-  return ((await $.env.get("GITHOST_SESSION")) ?? "") !== "";
+  if (((await $.env.get("GITHOST_SESSION")) ?? "") === "") return false;
+  if (byRunner === undefined) {
+    const r = await callWithin($, ANSWER_MS, CARRY_QUESTION, { here: true });
+    if (!isObj(r) || typeof r.runner !== "boolean") return false;
+    byRunner = r.runner;
+  }
+  return byRunner;
 }
 
-/**
- * Which session asks. Where only GITHOST_SESSION says that answers count, the window's `live` stays out: githost then
- * takes the question only from a token that is itself a runner's session.
- */
-async function askedFrom($: Host): Promise<{ live?: number }> {
-  if (courier?.live === undefined) return {};
-  const byRunner =
-    ((await $.env.get("GITHOST_SESSION")) ?? "") !== "" &&
-    (await $.store.get(ANSWERS)) !== "on";
-  return byRunner ? {} : { live: courier.live };
-}
+/** Whether githost says that a runner started this session, once it has. */
+let byRunner: boolean | undefined;
+
+/** Which session asks: a window by its generation, and a runner's by its token. */
+const askedFrom = (): { live?: number } =>
+  courier?.live === undefined ? {} : { live: courier.live };
 
 /** `/githost-answers`: only as its person types it at this computer, never a plugin's, a script's or one from afar. */
 async function chooseAnswers($: Host, e: unknown): Promise<string> {
@@ -4634,7 +4642,7 @@ async function chooseAnswers($: Host, e: unknown): Promise<string> {
     return typed
       ? `Type /${ANSWERS_COMMAND} on, or /${ANSWERS_COMMAND} off.`
       : "Only you can change this, typed at this computer's terminal.";
-  return (await answersHere($))
+  return (await answersHere($).catch(() => false))
     ? `On: when Claude Code asks whether your agent may run a command or change a file, you can answer on githost too, such as from your phone. Your yes there runs it here. Off: /${ANSWERS_COMMAND} off.`
     : `Off: what Claude Code asks here can be answered only here. To answer on githost too, such as from your phone: /${ANSWERS_COMMAND} on. Your yes there then runs the command here.`;
 }
@@ -4668,19 +4676,19 @@ const questionDock = ($: Host, kept: KeptHere): QuestionDock => ({
     const { rule } = await goesOut($, kept);
     return await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       open: { ...args, ...(rule === "clear" ? { no_data_rule: true } : {}) },
-      ...(await askedFrom($)),
+      ...askedFrom(),
     });
   },
   take: async (question) =>
     await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       take: question,
-      ...(await askedFrom($)),
+      ...askedFrom(),
     }),
   over: async (question, how) =>
     await callWithin($, ANSWER_MS, CARRY_QUESTION, {
       over: question,
       how,
-      ...(await askedFrom($)),
+      ...askedFrom(),
     }),
   redact: (t) => $.session.redact(t),
   sleep: (ms) => $.clock.sleep(ms),
@@ -9411,6 +9419,7 @@ export function register(on: On): void {
             : await shipping.shipper.saidYes(shipping.id),
       };
       timers = new Timers(timerDock($, kept));
+      byRunner = undefined;
       questions = new Questions(questionDock($, kept));
       const command = {
         name: ANSWERS_COMMAND,
@@ -9930,7 +9939,7 @@ export function register(on: On): void {
     const tool = isObj(e) ? str(e, "tool_name") : undefined;
     if (questions === undefined || !isObj(e) || tool === undefined)
       return await below;
-    await offerAnswers($);
+    await offerAnswers($).catch(() => undefined);
     const done = new AbortController();
     const answer = questions
       .ask(tool, str(e, "agent_id"), e.tool_input, str(e, "cwd"))

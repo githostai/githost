@@ -150,6 +150,10 @@ const CASES: Case[] = [
       assert.match(screen, /proceed\?/);
       assert.equal(ran, false);
       assert.deepEqual(stub.questions, []);
+      assert.ok(
+        stub.carried.every((a) => !JSON.stringify(a).includes("touch")),
+        "the command never left",
+      );
     },
   },
   {

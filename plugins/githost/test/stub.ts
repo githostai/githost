@@ -90,6 +90,8 @@ export interface Stub {
   readonly commits: Record<string, unknown>[];
   /** Every question opened (githost#841), as `carry_question` gave it, with how it ended. */
   readonly questions: StubQuestion[];
+  /** Every `carry_question` but `here`, kept or refused: what left the computer. */
+  readonly carried: Record<string, unknown>[];
   /** The person's answer, as githost keeps it: the waiting take hears of it. `digest`: other words than were asked. */
   answer(
     question: string,
@@ -145,6 +147,7 @@ export async function startStub(
   const moved: number[] = [];
   const commits: Record<string, unknown>[] = [];
   const questions: StubQuestion[] = [];
+  const carried: Record<string, unknown>[] = [];
   let runnersToken = false;
   let answered = false;
   let newest = 0;
@@ -499,6 +502,8 @@ export async function startStub(
           );
         if (m.params?.name === "waiting_delivery") return text(waiting());
         if (m.params?.name === "carry_question") {
+          if (a.here === true) return text({ runner: runnersToken });
+          carried.push(a);
           const o = a.open as Record<string, unknown> | undefined;
           if (o !== undefined) {
             // As githost has it: a window names its generation, and only a runner's own token does without.
@@ -654,6 +659,7 @@ export async function startStub(
     moved,
     commits,
     questions,
+    carried,
     answer(question, allow, words, digest) {
       const q = questions.find((x) => x.id === question);
       if (q === undefined) throw new Error(`no question ${question}`);

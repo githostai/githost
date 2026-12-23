@@ -339,10 +339,25 @@ void test("only its person, typing at this computer, turns it on or off", async 
   });
   const store = new Map<string, unknown>();
   const env = new Map<string, string>();
+  const asked: unknown[] = [];
+  let reachable = false;
   const bare = bareHost();
   const $: Host = {
     ...bare,
     env: { get: async (n) => env.get(n) },
+    // Time doesn't pass, so no call runs out of it.
+    clock: { ...bare.clock, sleep: () => new Promise(() => undefined) },
+    mcp: {
+      ...bare.mcp,
+      call: async (_server, _tool, args) => {
+        asked.push(args);
+        if (!reachable) throw new Error("unreachable");
+        return {
+          isError: false,
+          content: [{ type: "text", text: JSON.stringify({ runner: true }) }],
+        };
+      },
+    },
     store: {
       ...bare.store,
       get: async (k) => store.get(k),
@@ -365,10 +380,15 @@ void test("only its person, typing at this computer, turns it on or off", async 
   assert.match(await run("on"), /^On:/);
   assert.match(await run("off"), /^Off:/);
   assert.match(await run("yes"), /^Type \/githost-answers on/);
-  // In a session a runner started: on, until its person says no.
+  // A variable isn't enough: githost says whether a runner started the session. Then it's on, until its person says no.
   store.clear();
+  assert.deepEqual(asked, []);
   env.set("GITHOST_SESSION", "1");
+  assert.match(await run(""), /^Off:/);
+  reachable = true;
   assert.match(await run(""), /^On:/);
+  assert.match(await run(""), /^On:/);
+  assert.deepEqual(asked, [{ here: true }, { here: true }]);
   assert.match(await run("off"), /^Off:/);
 });
 
