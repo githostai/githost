@@ -10808,7 +10808,10 @@ describe("what's ready (GET /ready)", () => {
         closed: true,
       },
     );
-    expect((await first()).over?.at).toBeGreaterThanOrEqual(closedAt);
+    const { over } = await first();
+    expect(over?.at).toBeGreaterThanOrEqual(closedAt);
+    // They wrote nothing there, so nothing says that they did.
+    expect(over?.answered).toBe(false);
     expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });

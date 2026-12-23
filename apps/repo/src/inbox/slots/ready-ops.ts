@@ -15,7 +15,7 @@ import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
-import { ANSWER, ASK_KINDS, askedBy, awaited } from "./asks.ts";
+import { ANSWER, ASK_KINDS, CLOSED, askedBy, awaited } from "./asks.ts";
 import * as SlotsOps from "./slots-ops.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
@@ -94,7 +94,7 @@ function overIn(row: {
   const question = SlotsSql.heldOf(row.now)[ANSWER];
   return question === undefined || row.ask !== null || row.askAt === null
     ? null
-    : { at: row.askAt, answered: question[0] === "" };
+    : { at: row.askAt, answered: question[0] === "" && question[2] !== CLOSED };
 }
 
 /**
