@@ -462,6 +462,8 @@ export interface Pull {
   maintainer_can_modify: boolean;
   /** Why this repository has no copy of a fork's head, as a sentence: the pull request needs its fork. */
   head_not_copied?: string | null;
+  /** Why its commits aren't here, so it has no diff and can't be reopened; null while they are. */
+  commits_gone?: "removed" | "copied" | null;
   draft: boolean;
   merged: boolean;
   mergeable: boolean | null;

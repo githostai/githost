@@ -253,10 +253,15 @@ interface PullDef extends PullRef {
 }
 
 /** What the pulls aspect stores and reads: a pull without the merge aspect's parts. */
+/** Why a pull request's commits aren't here: a removal let go of them, or it was copied without them. */
+type PullCommitsGone = "removed" | "copied";
+
 interface PullStored extends PullDef, Repo.Versioned {
   readonly issue: Issues.Val;
   /** Null for a head in this repository. */
   readonly headCopy: PullHeadCopy | null;
+  /** Null while its commits are here. Without them it has no diff and can't be reopened. */
+  readonly commitsGone: PullCommitsGone | null;
   readonly maintainerCanModify: boolean;
   /** A merged pull is closed too (its issue part's state). */
   readonly merged: PullMerged | null;
@@ -748,6 +753,7 @@ export type {
   Applied,
   AppliedElsewhere,
   PullApplies as Applies,
+  PullCommitsGone as CommitsGone,
   PullAppliesIn as AppliesIn,
 };
 export {

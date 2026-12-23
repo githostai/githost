@@ -66,13 +66,15 @@ function putPull(
   };
   const at = tips ?? { head: head.oid, base: base.oid };
   sql.exec(
-    "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, draft, waiting_on, act, " +
+    "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, head_gone_at, base_ref, base_oid, draft, waiting_on, act, " +
       "merged_at, merged_by_id, merged_oid, let_go_at, let_go_why, commits_kept) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
     issue.number,
     head.ref,
     at.head,
-    repoId,
+    // A fork's branch may share a name with one here: it's a fork that isn't on githost, never this repository's.
+    head.here ? repoId : 0,
+    head.here ? null : now,
     base.ref,
     at.base,
     pull.draft ? 1 : 0,

@@ -5,6 +5,8 @@ import { test } from "node:test";
 import {
   missedWords,
   missingLine,
+  moreElsewhere,
+  readingWords,
   unreadYet,
 } from "../src/lib/repo/github-import-words.ts";
 
@@ -25,6 +27,26 @@ void test("lists what didn't come, whole things first", () => {
   );
 });
 
+void test("says how far through the reviews it is", () => {
+  assert.equal(
+    readingWords({ list: "reviews", reviewed: 1200, came: { pulls: 1319 } }),
+    "Reading reviews: 1,200 of 1,319 pull requests done",
+  );
+  assert.equal(
+    readingWords({ list: "comments", reviewed: 0, came: {} }),
+    "Reading comments",
+  );
+});
+
+void test("says how many more are open on GitHub than it names", () => {
+  const elsewhere = [{ number: 4, title: "A" }];
+  assert.equal(
+    moreElsewhere({ missed: { "open-pull-requests": 3 }, elsewhere }),
+    2,
+  );
+  assert.equal(moreElsewhere({ missed: {}, elsewhere: [] }), 0);
+});
+
 void test("says what a stopped copy hadn't read yet", () => {
   const stopped = "asked";
   assert.equal(
@@ -33,7 +55,7 @@ void test("says what a stopped copy hadn't read yet", () => {
   );
   assert.equal(
     unreadYet({ list: "issues", came: { labels: 2 }, stopped }).what,
-    "Issues and comments",
+    "Issues, comments, comments on lines of code, and reviews",
   );
   assert.match(
     unreadYet({ list: "issues", came: {}, stopped: "too-large" }).why,

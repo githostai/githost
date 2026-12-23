@@ -1,7 +1,8 @@
-// A GitHub repository's issues copied here (githost#605), from a made-up GitHub on loopback: the page before,
+// A GitHub repository's issues and pull requests copied here (githost#605), from a made-up GitHub on loopback: the page before,
 // a wrong name said on the form, the copy running, waiting for GitHub's limit, stopped and gone on with, what
 // didn't come, the repository's front page, and a long copied conversation, whose people and @names lead to
-// GitHub. No request leaves the computer.
+// GitHub. Then its pull requests: a merged one with its review and line comments and no diff, one still open whose
+// branches are here, and one that isn't here and is listed. No request leaves the computer.
 //
 //   GITHOST_GITHUB_API=http://127.0.0.1:7799 LOOK_OUT=<folder> \
 //     node scripts/look.ts --walk scripts/walk-copy-from-github.ts
@@ -59,6 +60,84 @@ const comments = Array.from({ length: 130 }, (_, i) => ({
   updated_at: day(30 + i + (i % 9 === 0 ? 1 : 0)),
 }));
 
+const oid = (n: number): string => n.toString(16).padStart(40, "a");
+const HUNK =
+  "@@ -12,5 +12,7 @@ export function read(station) {\n   const at = clock.now();\n-  return tide(station);\n+  const zone = zoneOf(station);\n+  return tide(station, zone);";
+/** 6 to 36: merged, or closed from a fork that's gone. 42 is open, and so is 36, from a fork. */
+const pulls = issues.flatMap((issue) => {
+  if (!("pull_request" in issue)) return [];
+  const { number: n, pull_request: _, ...rest } = issue;
+  const open = n >= 36;
+  const merged = !open && n % 12 === 6;
+  return [
+    {
+      ...rest,
+      number: n,
+      state: open ? "open" : "closed",
+      closed_at: open ? null : day(n + 20),
+      draft: false,
+      merged_at: merged ? day(n + 20) : null,
+      merge_commit_sha: merged ? oid(n + 500) : null,
+      head: {
+        ref: n === 42 ? "zones" : "patch-" + String(n),
+        sha: oid(n),
+        repo: merged || n === 42 ? { id: 1 } : n === 36 ? { id: 2 } : null,
+      },
+      base: { ref: "main", sha: oid(900), repo: { id: 1 } },
+    },
+  ];
+});
+const REVIEWS: Readonly<Record<string, readonly object[]>> = {
+  "6": [
+    {
+      id: 1,
+      user: by(1),
+      state: "CHANGES_REQUESTED",
+      body: "Close, but this reads the zone twice.",
+      commit_id: oid(6),
+      submitted_at: day(16),
+    },
+    {
+      id: 2,
+      user: by(0),
+      state: "APPROVED",
+      body: "",
+      commit_id: oid(6),
+      submitted_at: day(19),
+    },
+  ],
+  "42": [
+    {
+      id: 3,
+      user: by(1),
+      state: "APPROVED",
+      body: "Ship it.",
+      commit_id: oid(42),
+      submitted_at: day(60),
+    },
+  ],
+};
+const lines = [
+  { id: 1, by: 1, body: "Could this be read once, outside the loop?" },
+  { id: 2, by: 2, reply: 1, body: "Yes. Done, and @hubot was right." },
+].map((c) => ({
+  id: c.id,
+  pull_request_url: "https://api.github.com/repos/tides/reader/pulls/6",
+  pull_request_review_id: c.reply === undefined ? 1 : null,
+  ...(c.reply === undefined ? {} : { in_reply_to_id: c.reply }),
+  user: by(c.by),
+  body: c.body,
+  path: "src/reader.ts",
+  line: 14,
+  side: "RIGHT",
+  commit_id: oid(6),
+  original_commit_id: oid(6),
+  original_line: 14,
+  diff_hunk: HUNK,
+  created_at: day(16 + c.id),
+  updated_at: day(16 + c.id),
+}));
+
 /** What the made-up GitHub does to the next page of comments. */
 type Mood = "answer" | "hold" | "limit" | "gone";
 
@@ -80,12 +159,18 @@ export default async function walk(w: Walk): Promise<void> {
       res.end(JSON.stringify(body));
     };
     const [, list] = /^\/repos\/tides\/reader\/(.+)$/.exec(url.pathname) ?? [];
-    const all = {
-      labels: LABELS,
-      milestones: [],
-      issues,
-      "issues/comments": comments,
-    }[list ?? ""];
+    const reviewed = /^pulls\/(\d+)\/reviews$/.exec(list ?? "")?.[1];
+    const all: readonly object[] | undefined =
+      reviewed !== undefined
+        ? (REVIEWS[reviewed] ?? [])
+        : {
+            labels: LABELS,
+            milestones: [],
+            pulls,
+            issues,
+            "issues/comments": comments,
+            "pulls/comments": lines,
+          }[list ?? ""];
     if (all === undefined) return send(404, {});
     const page = Number(url.searchParams.get("page") ?? "1");
     const per = Number(url.searchParams.get("per_page"));
@@ -146,6 +231,22 @@ export default async function walk(w: Walk): Promise<void> {
     });
     check("a repository to copy into", made.status === 201, made.status);
     const repo = `/harbor/${NAME}`;
+    // The two branches pull request 42 is between.
+    const put = (path: string, branch?: string) =>
+      ask("PUT", `/api/v3/repos${repo}/contents/${path}`, {
+        message: "Add " + path,
+        content: Buffer.from("tides\n").toString("base64"),
+        ...(branch === undefined ? {} : { branch }),
+      });
+    const first = (await (await put("README.md")).json()) as {
+      commit: { sha: string };
+    };
+    await ask("POST", `/api/v3/repos${repo}/git/refs`, {
+      ref: "refs/heads/zones",
+      sha: first.commit.sha,
+    });
+    const second = await put("zones.txt", "zones");
+    check("a branch to open one from", second.status === 201, second.status);
     const here = `${base}${repo}/import`;
 
     await page.goto(here);
@@ -160,7 +261,7 @@ export default async function walk(w: Walk): Promise<void> {
     await heading(/Reading comments/);
     await both("3-running");
     await page.goto(base + repo);
-    await heading(/Copying issues from GitHub/);
+    await heading(/Copying from GitHub/);
     await both("4-front-running");
 
     // The page follows by itself: nothing reloads it from here.
@@ -188,7 +289,9 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(base + repo);
     check(
       "the front page says what didn't come",
-      await page.getByText("7 pull requests and more didn't come.").isVisible(),
+      await page
+        .getByText("1 pull request still open on GitHub and more didn't come.")
+        .isVisible(),
     );
     await both("9-front-done");
 
@@ -226,6 +329,37 @@ export default async function walk(w: Walk): Promise<void> {
     await both("10-conversation", false);
     await page.goto(`${base}${repo}/issues`);
     await both("11-list", false);
+    await page.goto(`${base}${repo}/pulls?q=is%3Apr`);
+    await both("12-pulls", false);
+    await page.goto(`${base}${repo}/pull/6`);
+    check(
+      "a merged one names who merged it, on GitHub",
+      await page
+        .getByText(/on GitHub.*merged/)
+        .first()
+        .isVisible(),
+    );
+    check(
+      "and isn't offered to be reopened",
+      (await page.getByRole("button", { name: /Reopen/ }).count()) === 0,
+    );
+    await both("13-merged");
+    await page.goto(`${base}${repo}/pull/6/files`);
+    await heading(/files aren't here/);
+    check(
+      "its files lead to GitHub",
+      (await page
+        .getByRole("link", { name: "See them on GitHub" })
+        .getAttribute("href")) ===
+        "https://github.com/tides/reader/pull/6/files",
+    );
+    await both("14-merged-files");
+    await page.goto(`${base}${repo}/pull/12`);
+    await both("15-closed");
+    await page.goto(`${base}${repo}/pull/42`);
+    await both("16-open");
+    await page.goto(`${base}${repo}/pull/42/files`);
+    await both("17-open-files");
     const heard = (await (
       await ask("GET", "/api/v3/notifications?all=true")
     ).json()) as { repository: { name: string } }[];

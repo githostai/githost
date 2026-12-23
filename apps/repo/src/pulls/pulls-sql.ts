@@ -103,6 +103,7 @@ type PullRow = {
   readonly topic: string | null;
   /** The act that opened it (acts). */
   readonly act: Acts.Id;
+  readonly commitsGone: Pulls.CommitsGone | null;
 };
 
 /** repo.epoch_base, which a recovery to an earlier moment raises (repo-sql.ts recoverRepo). */
@@ -124,7 +125,7 @@ const PULL_COLUMNS =
   "p.merged_by_id AS mergedById, p.merged_by_owner_id AS mergedByOwnerId, p.merged_by_outside AS mergedByOutside, p.merged_oid AS mergedOid, " +
   "p.merge_method AS mergeMethod, p.facts_head AS factsHead, p.mergeable, p.rebaseable, p.commits, " +
   "p.additions, p.deletions, p.changed_files AS changedFiles, p.waiting_on AS waitingOn, p.version, p.topic, " +
-  "p.act";
+  "p.act, CASE WHEN p.let_go_at IS NOT NULL THEN COALESCE(p.let_go_why, 'removed') END AS commitsGone";
 
 type ReviewRow = {
   readonly reviewId: number;
@@ -629,7 +630,9 @@ function headGoneWhy(
     row === undefined ||
     row.headRepoId === repoId ||
     row.headGoneAt === null ||
-    row.headKeptAt !== null
+    row.headKeptAt !== null ||
+    // Said as what it is, with 410: no fork's owner can bring these back.
+    row.commitsGone !== null
   )
     return null;
   return ForksSql.selectHeadCopy(sql, number, row.headOid).oid === row.headOid
@@ -676,6 +679,7 @@ function fromPullRow(
             ...(row.headKeptAt === null ? {} : { missing: null }),
           },
     base: { ref: row.baseRef, oid: row.baseOid, repoId },
+    commitsGone: row.commitsGone,
     draft: row.draft !== 0,
     maintainerCanModify: row.maintainersAct !== null,
     issue,
@@ -3233,7 +3237,7 @@ function countHunksAt(sql: SqlStorage, oids: string): number {
 function letGoWhy(
   sql: SqlStorage,
   number: number,
-): "removed" | "copied" | undefined {
+): Pulls.CommitsGone | undefined {
   const [row] = sql
     .exec<{ why: "copied" | null }>(
       "SELECT let_go_why AS why FROM pulls WHERE number = ? AND let_go_at IS NOT NULL",

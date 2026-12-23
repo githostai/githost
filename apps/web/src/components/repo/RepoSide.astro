@@ -109,7 +109,7 @@ const ACCESS_SHOWN = 8;
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
     {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}
   </dl>}
-  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>Issues copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
+  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>{copied.pulls ? "Issues and pull requests" : "Issues"} copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
 </section>}
 <slot name="about-after" />
 {log.length > 0 && <section class="panel panel-pad stack" aria-labelledby="activity-h">

@@ -1,6 +1,6 @@
 ---
 /**
- * A GitHub repository's issues, copied here (githost#605). Before: its administrators say which repository, with a token
+ * A GitHub repository's issues and pull requests, copied here (githost#605). Before: its administrators say which repository, with a token
  * where one is needed. While it runs: what has come. Stopped: why, and the way to go on. After: what came, then
  * what didn't and why. Whoever may read the repository sees how it went; only its administrators begin or stop it.
  *
@@ -18,9 +18,9 @@ import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
-import { githubImportPath, repoIssuesPath, repoParam, repoPath } from "../../../lib/format";
+import { githubImportPath, repoIssuesPath, repoPullsPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, missedWords, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, count, missedWords, moreElsewhere, readingWords, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -54,14 +54,17 @@ const by = copied === undefined || copied.by === null ? undefined : (await peopl
 const came = copied === undefined ? [] : cameWords(copied.came);
 const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
-const takes = admin && copied?.state !== "running" && copied?.state !== "done";
-const title = copied === undefined ? "Copy issues from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
+// A copy made before pull requests came can go on for them.
+const lacksPulls = copied?.state === "done" && !copied.pulls;
+const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacksPulls);
+const more = copied === undefined ? 0 : moreElsewhere(copied);
+const title = copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
 const has = (found.view.openIssues ?? 0) > 0;
 ---
 <Layout title={`${title} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   {nothing ? (
     <ErrorState status={404} title="Nothing copied from GitHub" icon="repo">
-      <p>{name}'s issues were all opened here.</p>
+      <p>Everything in {name} was opened here.</p>
       <Button slot="actions" href={repoPath(name)}>Back to {name}</Button>
     </ErrorState>
   ) : (
@@ -70,7 +73,7 @@ const has = (found.view.openIssues ?? 0) > 0;
         <PageHeader title={title}>
           <Fragment slot="description">
             {copied === undefined ? (
-              <>A repository's issues, comments, labels and milestones, with their numbers, authors and dates. Nobody is notified.</>
+              <>A repository's issues and pull requests, with their reviews, comments, labels and milestones. Numbers, authors and dates stay the same, and nobody is notified.</>
             ) : (
               <><a href={there}>{copied.repository}</a>{by !== undefined && <>, by <Who name={by.login} kind={kindOf(by)} /></>}, <Time at={copied.startedAt} />.{copied.state === "done" && " What changed on GitHub since then isn't here."}</>
             )}
@@ -82,9 +85,10 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.state === "running" && (
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
-                  <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied.list) : "Waiting for GitHub"}</h2>
+                  <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
                   {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and far fewer without a token. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
+                  {copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>
                 {admin && <form method="post" action={here} class="set-foot"><Button type="submit" size="sm" name="action" value="stop">Stop</Button></form>}
               </section>
@@ -95,7 +99,8 @@ const has = (found.view.openIssues ?? 0) > 0;
             {copied.state !== "running" && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a></p></div></div>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}</p>
+                  {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">GitHub doesn't say which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}
             {copied.state !== "running" && missed.length > 0 && (
@@ -106,13 +111,23 @@ const has = (found.view.openIssues ?? 0) > 0;
                 </dl>
               </section>
             )}
+            {copied.elsewhere.length > 0 && (
+              <section aria-labelledby="gi-open">
+                <h2 id="gi-open">Still open on GitHub</h2>
+                <p class="gi-p gi-lead">Somebody has to finish these there, or push their branches here and open them again.</p>
+                <ul class="set-sheet gi-list gi-open">
+                  {copied.elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
+                  {more > 0 && <li><a href={`${there}/pulls`}>{count(more, "more on GitHub", "more on GitHub")}</a></li>}
+                </ul>
+              </section>
+            )}
           </div>
         )}
 
         {takes && (copied === undefined && has ? (
-          <div class="set-sheet"><p class="set-empty">{name} already has issues of its own, and they'd share numbers with GitHub's. Issues are copied into a repository that has none yet.</p></div>
+          <div class="set-sheet"><p class="set-empty">{name} already has issues of its own, and they'd share numbers with GitHub's. A copy goes into a repository that has none yet.</p></div>
         ) : (
-          <form method="post" action={here} class="set-sheet" aria-label={copied === undefined ? "Copy issues from GitHub" : "Go on"}>
+          <form method="post" action={here} class="set-sheet" aria-label={copied === undefined ? "Copy from GitHub" : "Go on"}>
             <div class="set-body">
               {copied === undefined && (
                 <div class="field">
@@ -125,11 +140,11 @@ const has = (found.view.openIssues ?? 0) > 0;
               <div class="field">
                 <label for="gi-token">GitHub token <span class="muted">(optional for a public repository)</span></label>
                 <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">Without one, GitHub answers 60 requests an hour, about 4,000 issues and comments, and a larger repository waits for the next hour. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
+                <span class="hint" id="gi-token-hint">Worth giving for more than about 50 pull requests. githost asks GitHub once for each one's reviews, and without a token GitHub answers at most 60 requests an hour: 1,000 pull requests take about 17 hours. With one they take well under an hour. Either way the reviews come last, after everything else. For a private repository, <a href="https://github.com/settings/personal-access-tokens/new">make a fine-grained token on GitHub</a> for that one repository, with Issues and Pull requests set to read-only. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
               </div>
-              <p class="gi-p">Pull requests and their reviews don't come yet. Their numbers are kept, so <code>#12</code> means the same here as there. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
+              <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. One still open comes if you've pushed both its branches here first; the others are listed for you afterward. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
             </div>
-            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start">{copied === undefined ? "Copy issues" : "Go on"}</Button></div>
+            <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start">{copied === undefined ? "Copy" : lacksPulls ? "Bring pull requests" : "Go on"}</Button></div>
           </form>
         ))}
       </div>
@@ -142,8 +157,10 @@ const has = (found.view.openIssues ?? 0) > 0;
   .gi-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
   .gi-n { font-variant-numeric: tabular-nums; }
   .gi-list { margin: 0; }
-  .gi-list > div { padding: var(--space-inline) var(--pad-sheet); }
-  .gi-list > div + div { border-top: 1px solid var(--border-muted); }
+  .gi-lead { margin: 0 0 var(--space-inline); }
+  .gi-open { padding: 0; list-style: none; }
+  .gi-list > :is(div, li) { padding: var(--space-inline) var(--pad-sheet); }
+  .gi-list > :is(div + div, li + li) { border-top: 1px solid var(--border-muted); }
   .gi-list dt { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   .gi-list dd { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

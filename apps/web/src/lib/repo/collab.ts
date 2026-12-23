@@ -426,6 +426,7 @@ export function pullOf(
     base: { ref: p.base.ref.replace(/^refs\/heads\//, ""), sha: p.base.oid },
     maintainer_can_modify: p.maintainerCanModify,
     head_not_copied: Pulls.headMissing(p),
+    commits_gone: p.commitsGone,
     draft: p.draft,
     merged: p.merged !== null,
     mergeable: p.mergeable === "unknown" ? null : p.mergeable === "clean",

@@ -818,7 +818,7 @@ export const repoSettingsPath = (
 ) => `${repoPath(repo)}/settings${section !== undefined ? `/${section}` : ""}`;
 /** Target: `/<owner>/<repo>/tree/<ref>/<path>`. */
 /** The branches page: every branch, its tip and protection. */
-/** A GitHub repository's issues copied here: beginning it, how far it is, what didn't come (pages/[owner]/[repo]/import.astro). */
+/** A GitHub repository's issues and pull requests copied here: beginning it, how far it is, what didn't come (pages/[owner]/[repo]/import.astro). */
 export function githubImportPath(repo: string): string {
   return `${repoPath(repo)}/import`;
 }

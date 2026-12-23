@@ -106,7 +106,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
   import: "issue imported from a file",
-  "github-import": "issues copied from GitHub",
+  "github-import": "issues and pull requests copied from GitHub",
   webhook: "webhook",
   visibility: "visibility",
   owner: "owner",

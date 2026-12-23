@@ -61,6 +61,7 @@ void test("what's said: a deleted fork's words, the engine's refusal, or only th
     await said(new ApiError(409, "no copy", { type: "head-gone" })),
     { why: "fork", detail: "no copy" },
   );
+  assert.deepEqual(await said(new ApiError(410, "removed")), { why: "gone" });
   assert.deepEqual(await said(new ApiError(422, "too far apart")), {
     why: "failed",
     detail: "too far apart",

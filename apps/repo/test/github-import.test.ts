@@ -909,6 +909,12 @@ describe("copying a GitHub repository's pull requests", () => {
       });
       expect(pullAt(context, 2)).toMatchObject({
         issue: { state: "closed", closedBy: outsider(HUBOT) },
+        // A branch here by its fork's name isn't its own.
+        head: {
+          ref: "patch-1",
+          repoId: 0,
+          goneAt: expect.any(Number) as number,
+        },
         merged: null,
       });
       for (const number of [1, 2])

@@ -1706,6 +1706,7 @@ const pull = (
     mergedAt: o.merged === true ? o.at : null,
   }),
   headCopy: null,
+  commitsGone: null,
   maintainerCanModify: true,
   merged:
     o.merged === true

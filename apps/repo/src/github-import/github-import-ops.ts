@@ -1,4 +1,4 @@
-// Copying a GitHub repository's issues here (githost#605). `start` looks at the newest issue there, in the
+// Copying a GitHub repository's issues and pull requests here (githost#605). `start` looks at the newest issue there, in the
 // request, so whoever asked hears at once of a wrong name or token. Then one queued message reads a page
 // and writes it, and queues itself for the next (github-import/step): two calls a step, however large the
 // repository is.
@@ -65,7 +65,7 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
   token: "GitHub doesn't accept that token. It may have ended or been revoked.",
   // Said with a token and without: GitHub refuses some addresses that send none.
   forbidden:
-    "GitHub refused to show githost that repository's issues. Give a token that may read them.",
+    "GitHub refused to show githost that repository's issues or pull requests. Give a token that may read both.",
   "not-found":
     "GitHub shows no such repository. If it's private, the token has to be one that may read it.",
   gone: "That repository has its issues turned off on GitHub.",

@@ -93,7 +93,7 @@ const rows: Row[] = w === null ? [] : [
     <PullHeader canAssign={abilities(Astro.locals.me, repo, pull).can_label.ok} me={Astro.locals.me?.name} canMerge={abilities(Astro.locals.me, repo, pull).can_merge.ok} canWeighIn={abilities(Astro.locals.me, repo, pull).can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="commits" note={flash(Astro.url)} commits={w === null ? null : total} />
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={stored.base.oid} />}
     {changes.read === null ? (
-      <ChangesUnread what="commits" unread={changes.unread} again={Astro.url.pathname + Astro.url.search} />
+      <ChangesUnread what="commits" unread={changes.unread} there={pull.commits_gone === "copied" && found.view.copied !== undefined ? `https://github.com/${found.view.copied.repository}/pull/${pull.number}/commits` : undefined} again={Astro.url.pathname + Astro.url.search} />
     ) : listed === 0 ? (
       <Blankslate level={2} icon="git-commit" title={pull.merged ? "Its commits are in the base branch" : "No commits beyond the base"}>
         {pull.merged ? <>Merged{pull.merge_commit_sha && <> as <Oid oid={pull.merge_commit_sha} href={commitPath(name, pull.merge_commit_sha)} /></>}: its commits are in the history of {pull.base.ref}.</> : <>The head is already in {pull.base.ref}.</>}

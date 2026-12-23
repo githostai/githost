@@ -9,6 +9,8 @@ import { headGoneWhy } from "../code/reads.ts";
 export type Unread =
   /** Its fork was deleted and no copy is kept here: nothing to try again. */
   | { readonly why: "fork"; readonly detail: string }
+  /** Its commits were removed for good, or it was copied without them (Pull.commits_gone): nothing to try again. */
+  | { readonly why: "gone" }
   /** The read failed. `detail`: the engine's words, when it refused this comparison itself. */
   | { readonly why: "failed"; readonly detail: string | null };
 
@@ -52,6 +54,7 @@ export async function pullChanges<T>(
     if (gone !== null)
       return { read: null, unread: { why: "fork", detail: gone } };
     const status = statusOf(e);
+    if (status === 410) return { read: null, unread: { why: "gone" } };
     if (
       status === undefined ||
       isChangeover(e) ||

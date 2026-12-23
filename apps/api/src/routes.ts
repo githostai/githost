@@ -4874,7 +4874,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The copy of a GitHub repository's issues made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed}), or null. Directory repoByName (1), the Repo (1).",
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -4883,7 +4883,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
+      "Copy a GitHub repository's issues and pull requests here, or have a copy that stopped go on (members:admin): {repository: owner/name, token?}, the token kept sealed while it runs. 202 GithubImport.View; 409 has-issues, running, done or other-repository; 422 what GitHub refused; 503 github-limit or github-down. Directory repoByName (1), the Repo (1; its own calls 2).",
   },
   {
     aspect: "rest",
