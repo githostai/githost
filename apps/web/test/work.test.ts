@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GitEvent } from "../src/lib/api.ts";
-import { workOf } from "../src/lib/account/work.ts";
+import { askedAt, workOf } from "../src/lib/account/work.ts";
 
 const on17 = {
   cursor: "",
@@ -118,4 +118,29 @@ void test("a branch it deleted says so once, and what it pushed there before say
     rows([ref(3, "try-1", gone), ref(4, "try-1")])[0]?.[0],
     "Pushed",
   );
+});
+
+void test("an agent's page quotes what it asked, and not what it added under it (githost#886)", () => {
+  const asked: GitEvent = {
+    ...on17,
+    id: 3,
+    at: 100_000,
+    type: "issue_comment",
+    action: "created",
+    title: "Count rows",
+    body: "@mona Shall I count them twice?",
+  };
+  const later: GitEvent = {
+    ...asked,
+    id: 4,
+    at: 400_000,
+    body: "@mona The first count is in.",
+  };
+  const at = (href: string, since: number, who = "mona") =>
+    askedAt([later, asked], who, href, since);
+  const here = "/harbor/host/pull/17";
+  assert.equal(at(here, 100_040), "Shall I count them twice?");
+  assert.equal(at(here, 200_000), null);
+  assert.equal(at("/harbor/host/issues/18", 100_040), null);
+  assert.equal(at(here, 100_040, "mon"), null);
 });
