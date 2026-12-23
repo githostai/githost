@@ -2,12 +2,14 @@
 // keys waiting to be deleted from R2.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/lfs/0001-tables.sql";
+import migration0002 from "../../migrations/lfs/0002-forks.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Repo from "../repo/repo.ts";
 import type * as Lfs from "./lfs.ts";
 
 const lfsMigrations: readonly Migration[] = [
   { aspect: "lfs", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "lfs", version: 2, name: "forks", sql: migration0002 },
 ];
 
 type LfsRow = {
@@ -18,10 +20,11 @@ type LfsRow = {
   readonly uploaderId: number;
   readonly uploaderOwnerId: number | null;
   readonly at: number;
+  readonly standing: Lfs.Standing;
 };
 
 const COLUMNS =
-  "oid, bytes, state, key, uploader_id AS uploaderId, uploader_owner_id AS uploaderOwnerId, at";
+  "oid, bytes, state, key, uploader_id AS uploaderId, uploader_owner_id AS uploaderOwnerId, at, standing";
 
 const fromRow = (r: LfsRow): Lfs.Val => ({
   oid: r.oid,
@@ -30,6 +33,7 @@ const fromRow = (r: LfsRow): Lfs.Val => ({
   key: r.key,
   uploader: { accountId: r.uploaderId, ownerId: r.uploaderOwnerId },
   at: r.at,
+  standing: r.standing,
 });
 
 function select(sql: SqlStorage, oid: string): Lfs.Val | undefined {
@@ -86,11 +90,11 @@ function markHere(
   return marked;
 }
 
-/** The files a push's pointers name: those that aren't here are missing. */
-function noteMissing(
-  sql: SqlStorage,
-  named: readonly (readonly [oid: string, bytes: number])[],
-): void {
+/** Files that pointers name, each its SHA-256 and size. */
+type Named = readonly (readonly [oid: string, bytes: number])[];
+
+/** The files that commits of this repository's own name: those that aren't here are missing. */
+function noteMissing(sql: SqlStorage, named: Named): void {
   for (const [oid, bytes] of named)
     sql.exec(
       "INSERT OR IGNORE INTO lfs_missing (oid, bytes) SELECT ?1, ?2 WHERE NOT EXISTS " +
@@ -100,10 +104,199 @@ function noteMissing(
     );
 }
 
+const isMissing = (sql: SqlStorage, oid: string): boolean =>
+  sql.exec("SELECT 1 FROM lfs_missing WHERE oid = ?", oid).toArray().length > 0;
+
+/**
+ * This repository's own commits name these: any that came for a pull request is its own from now.
+ * Answers the bytes it newly counts.
+ */
+function own(sql: SqlStorage, named: Named): number {
+  let bytes = 0;
+  for (const [oid] of named)
+    for (const row of sql.exec<{ bytes: number }>(
+      "UPDATE lfs_objects SET standing = 'own' WHERE oid = ? AND standing = 'pull' RETURNING bytes",
+      oid,
+    ))
+      bytes += row.bytes;
+  return bytes;
+}
+
+/** Whose commits name files here: another repository in the network, through a pull request or a sync. */
+interface From {
+  readonly repoId: number;
+  /** The pull request, while it isn't merged; null: these are this repository's own commits now. */
+  readonly pull: number | null;
+}
+
+/** The files `from`'s commits name that aren't this repository's own yet: those not here wait for it. */
+function noteNamed(sql: SqlStorage, named: Named, from: From): void {
+  for (const [oid, bytes] of named) {
+    const held = select(sql, oid);
+    const here = held?.state === "here";
+    if (here && (held.standing !== "pull" || from.pull === null)) continue;
+    sql.exec(
+      "INSERT INTO lfs_named (oid, from_id, pull, bytes, waiting) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT DO UPDATE SET bytes = excluded.bytes, waiting = excluded.waiting",
+      oid,
+      from.repoId,
+      from.pull ?? 0,
+      bytes,
+      here ? 0 : 1,
+    );
+  }
+}
+
+/** A file to ask another repository for, as a pointer from there names it. */
+interface Sought {
+  readonly oid: string;
+  readonly bytes: number;
+}
+
+/** Up to `limit` files to ask repository `from` for, after `after`; one may be named with several sizes. */
+function selectSought(
+  sql: SqlStorage,
+  from: number,
+  after: string,
+  limit: number,
+): Sought[] {
+  return sql
+    .exec<{ oid: string; bytes: number }>(
+      "SELECT oid, bytes FROM lfs_named WHERE from_id = ? AND waiting = 1 AND oid > ? ORDER BY oid LIMIT ?",
+      from,
+      after,
+      limit,
+    )
+    .toArray();
+}
+
+/** The repositories still to be asked for the file `oid`, up to `limit`. */
+const selectAskable = (sql: SqlStorage, oid: string, limit: number): number[] =>
+  sql
+    .exec<{ from_id: number }>(
+      "SELECT DISTINCT from_id FROM lfs_named WHERE oid = ? AND waiting = 1 LIMIT ?",
+      oid,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.from_id);
+
+/**
+ * The file `oid` is here, so repository `from` needn't be asked for it: only what an unmerged pull
+ * request of its names is still to be known.
+ */
+function setAsked(sql: SqlStorage, from: number, oid: string): void {
+  sql.exec(
+    "DELETE FROM lfs_named WHERE oid = ? AND from_id = ? AND pull = 0",
+    oid,
+    from,
+  );
+  sql.exec(
+    "UPDATE lfs_named SET waiting = 0 WHERE oid = ? AND from_id = ? AND waiting = 1",
+    oid,
+    from,
+  );
+}
+
+/** A file another repository in the network holds, taken here with the ledger's borrow of its key. */
+function insertBorrowed(
+  sql: SqlStorage,
+  file: Lfs.Lent,
+  standing: Lfs.Standing,
+  now: number,
+): void {
+  sql.exec(
+    "INSERT INTO lfs_objects (oid, bytes, state, key, uploader_id, uploader_owner_id, at, standing) " +
+      "VALUES (?, ?, 'here', ?, ?, ?, ?, ?)",
+    file.oid,
+    file.bytes,
+    file.key,
+    file.uploader.accountId,
+    file.uploader.ownerId,
+    now,
+    standing,
+  );
+  sql.exec("DELETE FROM lfs_missing WHERE oid = ?", file.oid);
+  sql.exec("DELETE FROM lfs_gone WHERE key = ?", file.key);
+}
+
+/** Up to `limit` files that unmerged pull request `pull` names, each with where it came from. */
+const selectByPull = (
+  sql: SqlStorage,
+  pull: number,
+  limit: number,
+): (Sought & { readonly from: number })[] =>
+  sql
+    .exec<{ oid: string; bytes: number; from: number }>(
+      'SELECT oid, bytes, from_id AS "from" FROM lfs_named WHERE pull = ? ORDER BY oid LIMIT ?',
+      pull,
+      limit,
+    )
+    .toArray();
+
+const removeNamed = (sql: SqlStorage, oid: string, pull: number): void => {
+  sql.exec("DELETE FROM lfs_named WHERE oid = ? AND pull = ?", oid, pull);
+};
+
+/** What of a file another repository is lent. */
+const lentOf = ({ oid, bytes, key, uploader, at }: Lfs.Val): Lfs.Lent => ({
+  oid,
+  bytes,
+  key,
+  uploader,
+  at,
+});
+
+/** Those of the files `named` that are here, for another repository to take. */
+const selectLent = (sql: SqlStorage, named: readonly string[]): Lfs.Lent[] =>
+  named.flatMap((oid) => {
+    const held = select(sql, oid);
+    return held?.state === "here" ? [lentOf(held)] : [];
+  });
+
+/** Up to `limit` files that are here and came after `since`, in the order they came. */
+function selectSince(
+  sql: SqlStorage,
+  since: Lfs.Since,
+  limit: number,
+): Lfs.Lent[] {
+  return sql
+    .exec<LfsRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM lfs_objects WHERE state = 'here' AND (at, oid) > (?, ?) ORDER BY at, oid LIMIT ?",
+      since.at,
+      since.oid,
+      limit,
+    )
+    .toArray()
+    .map((row) => lentOf(fromRow(row)));
+}
+
+/** How far this fork has taken the files of repository `source`: from the first, before it has. */
+const selectFollowed = (sql: SqlStorage, source: number): number =>
+  sql
+    .exec<{ at: number }>(
+      "SELECT at FROM lfs_followed WHERE source_id = ?",
+      source,
+    )
+    .toArray()[0]?.at ?? 0;
+
+function setFollowed(sql: SqlStorage, source: number, at: number): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO lfs_followed (source_id, at) VALUES (?, ?)",
+    source,
+    at,
+  );
+}
+
 /** The most missing files counted: past it, only that there are more. */
 const MISSING_COUNTED = 10_000;
 
-/** How many files are missing, and their bytes together, of the first MISSING_COUNTED; `more`: there are others. */
+/**
+ * How many files are missing, and their bytes together, of the first MISSING_COUNTED; `more`: there are
+ * others. What only an unmerged pull request names isn't among them: anybody can open one.
+ */
 function countMissing(sql: SqlStorage): Lfs.Missing {
   const { files, bytes } = sql
     .exec<{ files: number; bytes: number }>(
@@ -208,21 +401,35 @@ function setPurged(sql: SqlStorage, key: string, done: boolean): void {
   );
 }
 
+export type { From, Named, Sought };
 export {
   lfsMigrations as migrations,
   countMissing,
   expect,
   forgetGone,
+  insertBorrowed,
   insertGone,
+  isMissing,
   isPurged,
   markHere,
   noteMissing,
+  noteNamed,
+  own,
   remove,
+  removeNamed,
   select,
+  selectAskable,
+  selectByPull,
+  selectFollowed,
   selectGone,
+  selectLent,
   selectOldest,
   selectOverdue,
   selectPage,
   selectPurged,
+  selectSince,
+  selectSought,
+  setAsked,
+  setFollowed,
   setPurged,
 };

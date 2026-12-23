@@ -646,6 +646,7 @@ export const engineDomain: Pick<
       fastForward: v.fastForward === true,
       tooLarge: v.tooLarge === true,
       headMissing: v.headMissing === true,
+      lfs: optional(v.lfs, isLfsTold),
       forgotten: forgottenOf(res),
     };
   },

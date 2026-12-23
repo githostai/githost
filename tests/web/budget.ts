@@ -69,7 +69,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/agents.ts": 5, // the agents a box offers for a repository: who may be assigned there (1), its owner's id (1), and what each last said at that owner's home (1), plus the shell's 2
-  "-/read/people.ts": 4, // whom a login box suggests: the organization's members (1) and the directory (1), plus the shell's 2
+  "-/read/people.ts": 5, // whom a login box suggests: the organization's members (1), the directory (1), and for part of an agent's name whether the viewer may read its owner's list (1), plus the shell's 2
   "-/read/who.ts": 4, // who a login is: the directory (1), then whether they're the organization's member (1), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
