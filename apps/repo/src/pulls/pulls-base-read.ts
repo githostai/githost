@@ -174,7 +174,10 @@ async function difference(
       wasOnto,
       perPage: 1,
     });
-    return answer.ok ? differs(row, was, answer.value) : undefined;
+    // An engine from before `wasOnto` answers something else: nothing is said of it.
+    return answer.ok && answer.value.since?.fromStart !== undefined
+      ? differs(row, was, answer.value)
+      : undefined;
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => {

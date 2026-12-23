@@ -2717,7 +2717,7 @@ class PullRequestNode extends Conversation {
       commitBody: am.commitMessage,
       commitHeadline: am.commitTitle,
       mergeMethod: am.method.toUpperCase(),
-      enabledAt: iso(am.enabledAt),
+      enabledAt: am.enabledAt === undefined ? null : iso(am.enabledAt),
       enabledBy: actorOf(this.ctx, names, am.enabledBy),
       pullRequest: this,
     };

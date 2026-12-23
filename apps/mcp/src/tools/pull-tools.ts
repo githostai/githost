@@ -152,7 +152,10 @@ function mergingView(
         ? null
         : {
             enabled_by: loginOf(named, autoMerge.enabledBy.accountId),
-            enabled_at: iso(autoMerge.enabledAt),
+            enabled_at:
+              autoMerge.enabledAt === undefined
+                ? null
+                : iso(autoMerge.enabledAt),
             method: autoMerge.method,
           },
     approval_merges: box.approvalMerges,

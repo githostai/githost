@@ -3316,8 +3316,6 @@ mod tests {
         }
     }
 
-    /// Log and compare under their caps: with room, the answers walks gave before (rev_walk's
-    /// order, merge base and counts); past a cap, a 422 that says which and what to do.
     /// What a reviewer is shown once a pull request goes into another branch than the one it did as they read it.
     #[test]
     fn a_new_base_shows_what_merging_does_now_that_it_didnt() {
@@ -3500,6 +3498,8 @@ mod tests {
         assert_eq!(v["since"], json!({"rewritten": true, "moved": false, "carried": false}));
     }
 
+    /// Log and compare under their caps: with room, the answers walks gave before (rev_walk's
+    /// order, merge base and counts); past a cap, a 422 that says which and what to do.
     #[test]
     fn log_and_compare_stop_at_their_caps() {
         let r = crate::merge::tests::Repo::new("walk-caps");

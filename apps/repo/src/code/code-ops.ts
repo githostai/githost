@@ -1396,6 +1396,12 @@ async function compare(call: CodeCall, p: Params): Answer<"compare"> {
     across === null
       ? await engine<Compared>(call, "compare", params)
       : await engineAcross<Compared>(call, across.keys, "compare", params);
+  // An engine from before `wasOnto`, for the minutes a deploy takes: it compared something else.
+  if (wasOnto !== undefined && cmp.since?.fromStart === undefined)
+    return fail(
+      503,
+      "this comparison isn't available yet: try again in a few minutes",
+    );
   return {
     ...cmp,
     baseRef: base.ref,

@@ -209,7 +209,8 @@ type PullReviewState = "none" | "commented" | "approved" | "changes_requested";
 
 interface PullAutoMerge {
   readonly enabledBy: Repo.Actor;
-  readonly enabledAt: Repo.Millis;
+  /** Absent from 59's answers. */
+  readonly enabledAt?: Repo.Millis | undefined;
   readonly method: PullMergeMethod;
   readonly commitTitle: string | null;
   readonly commitMessage: string | null;

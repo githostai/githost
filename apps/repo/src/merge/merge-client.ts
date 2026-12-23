@@ -13,6 +13,10 @@ function pullPath(number: number): string {
   return "/pulls/" + seg(number);
 }
 
+/** As 59 answers it too, without these. */
+type OlderBox = Omit<Merge.MergeBox, "approvalMerges" | "baseSince"> &
+  Partial<Pick<Merge.MergeBox, "approvalMerges" | "baseSince">>;
+
 /** `GET /pulls/:n/merge`: the merge box for the caller. */
 async function readMergeBox(
   access: CollabAccess,
@@ -21,8 +25,7 @@ async function readMergeBox(
 ): Promise<Merge.MergeBox> {
   const box = await (
     await callRepo(access, repoId, "GET", pullPath(number) + "/merge")
-  ).json<Older<Merge.MergeBox, "approvalMerges" | "baseSince">>();
-  // A repository still on 59 sends neither.
+  ).json<OlderBox>();
   return { approvalMerges: false, baseSince: null, ...box };
 }
 
