@@ -9,8 +9,8 @@
 // leaves an organization is asked again from then on.
 //
 // What it accepts: whoever can write the default branch of an organization's repository can change what runs
-// for its members, as on Codespaces. A repository is transferred only by whoever owns both ends, so nobody can
-// hand a stranger's to a person.
+// for its members, as on Codespaces. An administrator transfers a repository only to themselves or to an
+// organization they own, so nobody can hand a stranger's to a person.
 import { primary, repoTenantQuery } from "@githost/directory/read";
 import type { Reads } from "@githost/directory/d1";
 
