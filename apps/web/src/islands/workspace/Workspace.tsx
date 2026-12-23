@@ -282,6 +282,9 @@ export default function Workspace({
   const [pressed, setPressed] = useState<PortPressed | undefined>();
   /** The app shown beside the files. On a phone, where one thing shows at a time, `appFront` says it's the one. */
   const [app, setApp] = useState<AppHere | undefined>();
+  const [appStarted, setAppStarted] = useState<number | undefined>();
+  /** The last file saved here, and how many have been. */
+  const [saved, setSaved] = useState({ path: "", n: 0 });
   const [appFront, setAppFront] = useState(false);
   // An agent's own machine shows none yet (auth's openMachine).
   const showsApps = whose.agent === undefined;
@@ -1324,8 +1327,14 @@ export default function Workspace({
               onState={(path, s) => {
                 // Saved here: the count of changes says so now, not when Changes is next looked at.
                 const was = states.get(path);
-                if (was?.unsaved === true && !s.unsaved && was.etag !== s.etag)
+                if (
+                  was?.unsaved === true &&
+                  !s.unsaved &&
+                  was.etag !== s.etag
+                ) {
                   changedHere();
+                  setSaved((had) => ({ path, n: had.n + 1 }));
+                }
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
                   touched(path);
@@ -1412,6 +1421,8 @@ export default function Workspace({
                     showApp={showApp}
                     pressed={pressed}
                     showing={app?.port}
+                    hides={narrow() ? undefined : app?.port}
+                    onStarted={setAppStarted}
                     onShow={
                       showsApps
                         ? (next, stays) => {
@@ -1421,6 +1432,8 @@ export default function Workspace({
                               app?.port === next.port &&
                               !narrow();
                             setApp(away ? undefined : next);
+                            if (next.port !== app?.port)
+                              setAppStarted(undefined);
                             setAppFront(!away);
                           }
                         : undefined
@@ -1459,6 +1472,8 @@ export default function Workspace({
           whose={whose}
           app={app}
           reach={reach}
+          started={appStarted}
+          saved={saved}
           onClose={() => {
             setApp(undefined);
             setAppFront(false);

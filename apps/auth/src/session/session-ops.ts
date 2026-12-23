@@ -4841,7 +4841,13 @@ async function pickRunner(
   if (!picked.picked) {
     if (picked.why === "live")
       throw ask.stays === true ? startsWhereItIs(agent.login) : busy();
-    const refused = PickRefused.refused(picked, agent.login, by.login, runner);
+    const refused = PickRefused.refused(
+      picked,
+      agent.login,
+      by.login,
+      runner,
+      picked.signInAt,
+    );
     if (ask.start === undefined) throw refused;
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.
