@@ -1701,7 +1701,7 @@ const comment: Tool = {
       asks: {
         type: "boolean",
         description:
-          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply: a question you asked them before still stands. False when you no longer need the answer you asked them for here; say in the text what you found. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+          "First look for what you can find out yourself. True when you can't go on until whoever you @mention answers: access, a decision, a file only they have. Your page then says you're waiting for them. It stays on a person's list until they answer; without it, it's off their list once they've read it. Leave it out for a report, even one that invites a reply: what you asked before still stands. False takes back what you asked here; say why. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
     },
     // Text too, unless it only settles a thread.

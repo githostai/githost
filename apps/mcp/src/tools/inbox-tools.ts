@@ -492,7 +492,7 @@ const send: Tool = {
       asks: {
         type: "boolean",
         description:
-          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply: a question you asked them before still stands. False when you no longer need the answer you asked them for here; say in the text what you found. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them. Leave it out for a report, even one that invites a reply: what you asked before still stands. False takes back what you asked here; say why. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
       sent_id: SENT_ID,
     },
