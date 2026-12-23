@@ -49,7 +49,8 @@ export interface AgentState {
    */
   readonly limited?: true;
   /**
-   * githost couldn't start it, for a cause that may pass, and tries again by itself at `until` (githost#815): there's
+   * githost couldn't start it, for a cause that may pass, or it slept again without reading what it was woken for,
+   * and githost tries again by itself at `until` (githost#815): there's
    * nothing to press meanwhile.
    */
   readonly trying?: true;
@@ -301,6 +302,10 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** What's said of an agent with nothing to run on, wherever its page says it (githost#870). */
 export const needsAWay = (short: string): string =>
   `${short} needs a way to use Claude before it can start.`;
+
+/** Of an agent that came up for what waits for it, and went back to sleep first. */
+export const WOKE_UNREAD =
+  "It was woken, and went back to sleep before it read its messages";
 
 /** Of a message to an agent githost is going to try again to start. */
 export const TRYING_READS =
@@ -589,6 +594,24 @@ export function agentState(f: AgentStateFacts): AgentState {
         ...(against.cause === "sign-in-refused"
           ? { signInRefused: true as const }
           : {}),
+      };
+    // Woken for what waits, and asleep again without having read it: resting is what it would look like.
+    const unread =
+      !out && compact.state === "asleep" && newest?.id === compact.session
+        ? newest.wokeUnread
+        : null;
+    if (unread !== null)
+      return {
+        state: "asleep",
+        label: "Waiting",
+        at: compact.since,
+        live: true,
+        by: null,
+        why: WOKE_UNREAD,
+        until: unread,
+        session: compact.session,
+        next: "wait",
+        trying: true,
       };
     const closed =
       !out &&
