@@ -2,7 +2,8 @@
 /**
  * An agent's page header (docs/contributing/agent-pages.md): its name; its state in one
  * line; the one thing it needs or that is wrong; its spend against its budget; then the one act people take
- * often (Change goal, or Start a session, where the page doesn't offer it itself) and More for the rarer ones (Renew, Stop, Fund,
+ * often (Change goal, or Start a session, where the page doesn't offer it itself; with a question open, its answer, and
+ * Change goal waits in More) and More for the rarer ones (Renew, Stop, Fund,
  * End session, Stop, its tokens, Revoke), with what it may use line by line at its foot: each key with Change
  * (the key's own page, where it's taken away), and the viewer's Claude login with Revoke while it
  * holds it. The acts are the Sessions tab's forms and the page's own posts: this only points at them.
@@ -321,7 +322,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            ? !goalHere && !answers && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
           {/* Asked on an issue, it's answered there, as on Home and the Agents list: a message to it would leave the question on the issue open (githost#886). */}
           {answers && askedOn !== null ? <Button data-live-key="answer" href={askedOn} variant="primary" icon="comment">Answer there</Button>
@@ -355,6 +356,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
+              {steer && !halted && running && !goalHere && answers && <li data-live-key="goal"><a href={goalAt ?? sessionsPath(login, { goal: "1" })}><Icon name="pencil" />Change goal</a></li>}
               {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a><p class="ah-end-note">Ends this conversation and starts a fresh one, on the same goal and in the same folder.</p></li>}
               {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="moon" />End session</button>{inWindow && <input type="hidden" name="window" value="1" />}</form><p class="ah-end-note">{inWindow ? "githost can't close its Claude Code window. It finishes its turn, then gets nothing more from githost." : "What's in its repositories is kept. Writing to it starts it again."}</p></li>}
               {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}

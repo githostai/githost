@@ -342,6 +342,27 @@ export default async function walk(w: Walk): Promise<void> {
     "/agents/mara/tidewater",
     /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add the wind\?/,
   );
+  // Its answer comes first, then the close; Change goal waits in More (githost#886).
+  const acts = (await page.locator(".ah-acts").innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "the answer comes first there, and the close after it",
+    /^Answer there Close without answering /.test(acts) &&
+      !acts.includes("Change goal"),
+    acts,
+  );
+  await page.locator(".ah-acts").getByRole("button", { name: "More" }).click();
+  check(
+    "and Change goal is in More",
+    await page
+      .locator(".ah-acts")
+      .getByRole("link", { name: "Change goal" })
+      .isVisible(),
+    (await page.locator(".ah-acts").innerText()).slice(0, 300),
+  );
+  await four("goal-in-more", ".ah-more-panel");
   await turn(4, "idle");
   await live.host.mcp.call("githost", "turn_end", { session: id });
   await closes("/agents/mara/tidewater", onIssue, OFFERS);
