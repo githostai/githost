@@ -5375,7 +5375,10 @@ describe("its items follow their issues", () => {
         status_name: null,
       },
     ]);
+    // For good: one that can still be restored goes on hearing its issues (projects-deleted.test.ts).
     await ok(call(projectOf(gone.id), owner, "DELETE", "/"));
+    await ok(call(projectOf(gone.id), owner, "DELETE", "/deleted"));
+    await runDurableObjectAlarm(projectOf(gone.id));
 
     // Two changes, one message per Project: the second finds each already waiting.
     await ok(
@@ -10587,6 +10590,9 @@ describe("what the lists of Projects have", () => {
     await ok(call(P, owner, "PATCH", "/", { title: "Gone while behind, too" }));
     await directory.back();
     await ok(call(P, owner, "DELETE", "/"));
+    await runDurableObjectAlarm(P);
+    expect(await strangerSees("gone while behind")).toEqual([]);
+    await ok(call(P, owner, "DELETE", "/deleted"));
     await runDurableObjectAlarm(P);
     expect(await strangerSees("gone while behind")).toEqual([]);
     expect(

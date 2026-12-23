@@ -1291,6 +1291,33 @@ interface ProjectVal {
   readonly updatedAt: number;
 }
 
+/** A Project's deletion, as its object keeps it. */
+interface ProjectDeletion {
+  readonly at: number;
+  readonly by: ProjectPerson;
+  /** It's going for good, so nothing brings it back. */
+  readonly ending: boolean;
+}
+
+/** GET /deleted: a deleted Project, to its admins, while it can be restored. */
+interface DeletedProjectVal {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly ownerLogin: string;
+  readonly ownerType: "User" | "Organization";
+  readonly number: number;
+  readonly title: string;
+  readonly deletedAt: number;
+  readonly deletedBy: ProjectPerson;
+  /** Until when it can be restored; then it's gone for good. */
+  readonly restorableUntil: number;
+}
+
+/** DELETE /: the Project as it was, and until when it can be restored. */
+interface ProjectRemoved extends ProjectView {
+  readonly restorableUntil: number;
+}
+
 /** Whether the Project is gone with its organization, waits for its audit log's copies, or isn't its. */
 interface ProjectOrgRemovedAnswer {
   readonly answer: "gone" | "copying" | "not-its";
@@ -2211,6 +2238,9 @@ export { ZONE_HEADER };
 
 export type {
   ProjectOrgRemovedAnswer as OrgRemovedAnswer,
+  ProjectDeletion,
+  DeletedProjectVal,
+  ProjectRemoved,
   AutoClose,
   StatusTold,
   IssueState,

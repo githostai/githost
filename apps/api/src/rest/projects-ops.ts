@@ -12,6 +12,7 @@
 //   PATCH  /orgs/:org/projectsV2/:n/items/:item_id        → its values set
 //   DELETE /orgs/:org/projectsV2/:n/items/:item_id        → 204
 //   POST   /orgs/:org/projectsV2/:n/drafts                → 201 a draft
+//   POST   /orgs/:org/projectsV2/:n/restore               → a deleted one back
 // and each again under /users/:username (drafts under /user/:user_id, GitHub's own path).
 //
 // Each is one directory read for the Project (its owner's login and number in one statement) and
@@ -20,6 +21,7 @@
 // repository and number reads that repository's id from the directory first.
 import { batch, type Query, type Reads } from "@githost/directory/read";
 import {
+  deletedProjectId,
   listAfter,
   listCursor,
   listSearchOf,
@@ -1374,6 +1376,22 @@ async function postView(call: RestCall, path: ProjectPath): Promise<Response> {
 }
 
 /**
+ * @route POST /api/v3/{orgs,users}/:owner/projectsV2/:project_number/restore
+ * githost's own (githost#885): a deleted Project back as it was. The Project says who may: its admins, and
+ * 404 to anyone else.
+ */
+async function postRestore(
+  call: RestCall,
+  path: ProjectPath,
+): Promise<Response> {
+  const caller = await callerOf(call, WRITE_METER);
+  const id = await deletedProjectId(call.directory, path.owner, path.number);
+  if (id === undefined) return notFound();
+  const back = await ProjectsClient.restore(access(call, caller), id);
+  return json(projectShape(originOf(call.env, call.url), back));
+}
+
+/**
  * `/user/:user_id/projectsV2/:n/drafts` names its owner by id (GitHub's path): the login, from the
  * directory, so the Project's own lookup is the one every other route makes.
  */
@@ -1426,6 +1444,8 @@ async function routeProjects(
   const path: ProjectPath = { kind: root, owner, number: numberOf(rawNumber) };
   if (s.length === 4)
     return m === "GET" ? await getProject(call, path) : notAllowed();
+  if (s.length === 5 && part === "restore")
+    return m === "POST" ? await postRestore(call, path) : notAllowed();
   if (s.length === 5 && part === "fields")
     return m === "GET"
       ? await getFields(call, path)
@@ -1478,6 +1498,7 @@ async function routeProjects(
 
 export {
   BOUNDS,
+  access as projectAccess,
   escapeHtml,
   fieldShape,
   itemShape,

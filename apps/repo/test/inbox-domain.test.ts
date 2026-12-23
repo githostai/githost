@@ -9785,6 +9785,14 @@ describe("what's ready (GET /ready)", () => {
         was: { ...both.state?.was, assigned: "0" },
       },
     });
+    // The question comes first, on Home and on Notifications, though the assignment is unread too.
+    expect((await ready(name)).groups[0]?.asks).toMatchObject([
+      { kind: "mention", asks: true, by: A.member },
+    ]);
+    await settle(name);
+    expect((await threadsOf(name, "person")).threads).toMatchObject([
+      { subject: { number: 1 }, asks: "mention", answerAwaited: true },
+    ]);
     await calledDone(A.member, Date.now() + fake.skew);
     expect((await ready(name)).groups[0]?.asks).toMatchObject([
       { kind: "assigned", asks: false },

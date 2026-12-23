@@ -50,6 +50,8 @@ import * as PicturesSql from "./transcript-pictures-sql.ts";
 import * as TranscriptMoment from "./transcript-moment.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 import * as SubagentsSql from "./transcript-subagents-sql.ts";
+import * as TranscriptTasks from "./transcript-tasks.ts";
+import * as TasksSql from "./transcript-tasks-sql.ts";
 
 const noSession = (): HttpError =>
   new HttpError({
@@ -449,8 +451,10 @@ async function appendTranscript(
       saidAt === undefined ? undefined : Math.min(saidAt, now),
     );
     if (dropped > 0) scheduleGone(context);
-    if (scanned !== null)
+    if (scanned !== null) {
       TranscriptAnswers.note(context.sql, ref, start, scanned.stored);
+      TranscriptTasks.note(context.sql, ref, scanned.stored, now);
+    }
     const oldest = start === 0 ? firstTimeIn(bytes) : undefined;
     if (oldest !== undefined)
       SessionSql.beganBy(
@@ -536,10 +540,32 @@ async function requireReader(
   }
   if (!own && !(await AccountOps.isChainMember(access, chain)))
     throw noSession();
-  if (from === undefined) throw noSession();
-  if (own) return;
-  const since = AgentsSql.selectSince(context.sql, accountId);
-  if (from < ChainSince.sinceOf(since, principal.id)) throw noSession();
+  if (from === undefined || !readsFrom(access, chain, from)) throw noSession();
+}
+
+/**
+ * Whether the caller reads a conversation of its that holds something from `from` on: the agent itself, its person
+ * owner, or an account in its chain since before then, with a full credential. Who's in its chain is still a member
+ * is the caller's to settle. What else says some of a conversation's words asks this too.
+ */
+function readsFrom(
+  access: Account.ContextAccess,
+  chain: readonly number[],
+  from: number,
+): boolean {
+  const principal = AccountOps.principalOf(access);
+  if (principal?.token !== null) return false;
+  if (AccountOps.isSelf(access) || AccountOps.isPersonOwner(access))
+    return true;
+  const { sql, entity } = access.context;
+  return (
+    chain.includes(principal.id) &&
+    from >=
+      ChainSince.sinceOf(
+        AgentsSql.selectSince(sql, entity.accountId),
+        principal.id,
+      )
+  );
 }
 
 /**
@@ -570,6 +596,7 @@ async function deleteTranscript(
       now,
       now + Transcript.GONE_GRACE_MS,
     );
+    TasksSql.dropAll(context.sql, ref);
     scheduleAfterChange(context);
   });
 }
@@ -795,6 +822,8 @@ async function putSubagent(
       ? { refused: "full" }
       : undefined;
   };
+  // It's sent once it has ended, whether or not it's kept.
+  TasksSql.drop(context.sql, ref, callId);
   const refused = refusal();
   if (refused !== undefined) return refused;
   const stored = await TranscriptLeaks.scanSubagent(access, ref, bytes);
@@ -995,6 +1024,7 @@ function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
 async function readAnswers(
   access: Account.ContextAccess,
   params: URLSearchParams,
+  now: number,
 ): Promise<Session.Answers> {
   const asks = parseAsks(params);
   const { context } = access;
@@ -1015,9 +1045,9 @@ async function readAnswers(
       const t = transcriptOf(context, ask.session);
       const noted = AnswersSql.select(sql, ref, ask.delivery);
       if (t.deletedAt !== null || noted === undefined) return [];
-      const over =
-        !noted.open ||
-        !SessionOps.isWorking(context, { accountId, id: ask.session });
+      const turn = noted.open
+        ? SessionOps.turnStage(context, { accountId, id: ask.session }, now)
+        : "over";
       const wordsAt = async (place: AnswersSql.Place | null) =>
         place === null
           ? null
@@ -1025,7 +1055,9 @@ async function readAnswers(
       const { first, last } = noted;
       const [firstWords, lastWords] = await Promise.all([
         wordsAt(first),
-        wordsAt(over && last?.start !== first?.start ? last : null),
+        wordsAt(
+          turn !== "working" && last?.start !== first?.start ? last : null,
+        ),
       ]);
       // Said, and gone since: that isn't having said nothing.
       if (firstWords === undefined || lastWords === undefined) return [];
@@ -1034,7 +1066,7 @@ async function readAnswers(
           ...ask,
           ...(firstWords === null ? {} : { first: firstWords }),
           ...(lastWords === null ? {} : { last: lastWords }),
-          over,
+          over: turn === "over",
         },
       ];
     }),
@@ -1073,6 +1105,7 @@ function sessionEnded(
   endedAt: number,
 ): void {
   const ref = { accountId: context.entity.accountId, session };
+  TasksSql.dropAll(context.sql, ref);
   if (TranscriptSql.setEnded(context.sql, ref, endedAt))
     scheduleAfterChange(context);
 }
@@ -1670,6 +1703,7 @@ export {
   parseCheckBody,
   readAnswers,
   readTranscript,
+  readsFrom,
   retain,
   scheduleAfterChange,
   transcriptOf,

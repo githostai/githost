@@ -354,15 +354,17 @@ fn conversation(line: &Value) -> Option<Value> {
         }
         "attachment" => {
             let a = &line["attachment"];
-            if a["type"] != "queued_command" {
-                return None;
-            }
-            let prompt = told_in(a["prompt"].as_str()?);
+            let prompt = match a["type"].as_str()? {
+                "queued_command" => told_in(a["prompt"].as_str()?),
+                "hook_additional_context" => told_in(&given_beside(&a["content"])),
+                _ => return None,
+            };
+            // Given beside the prompt that began a turn or in the middle of one, it's read the same.
             return (!prompt.is_empty()).then(|| {
                 with(
                     when,
                     "attachment",
-                    json!({ "type": a["type"], "prompt": prompt }),
+                    json!({ "type": "queued_command", "prompt": prompt }),
                 )
             })?;
         }
@@ -403,6 +405,22 @@ fn conversation(line: &Value) -> Option<Value> {
         }
     }
     (!parts.is_empty()).then(|| with(when, "message", json!({ "content": parts })))?
+}
+
+/// The deliveries githost's plugin gave beside a prompt that was starting a turn anyway (its `besideText`), such as
+/// what somebody wrote while the agent was starting (githost#874). Claude Code writes them as a hook's context.
+/// Empty for any other hook's, and what the plugin tells the agent of itself before them stays.
+fn given_beside(content: &Value) -> String {
+    let given = |text: &Value| {
+        let words = text.as_str()?.strip_prefix(BESIDE)?;
+        let at = match words.starts_with(DELIVERY) {
+            true => 0,
+            false => words.find(&format!("\n{DELIVERY}"))? + 1,
+        };
+        Some(words[at..].to_string())
+    };
+    let texts = content.as_array().into_iter().flatten();
+    texts.filter_map(given).collect::<Vec<_>>().join("\n\n")
 }
 
 /// The texts among `parts`, each as `words` has it, but for those it leaves nothing of.
@@ -476,6 +494,12 @@ const MACHINERY: [&str; 7] = [
     "<local-command-caveat>",
     "<task-notification>",
 ];
+/// Claude Code's word that something it ran in the background is over: which call started that, and how it ended.
+static OVER: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"^<task-notification>[\s\S]*?<tool-use-id>([A-Za-z0-9_-]+)</tool-use-id>[\s\S]*?<status>([A-Za-z0-9_]+)</status>",
+    )
+});
 /// githost's own words in a hook's feedback.
 static HOOK_SAID: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?:[A-Za-z]+ hook feedback:\n)?githost:"));
@@ -487,12 +511,25 @@ const DELIVERED: [&str; 5] = [
     "githost role ",
     "githost budget ",
 ];
+const DELIVERY: &str = "githost delivery ";
+/// What the plugin says before what it gives beside a prompt.
+const BESIDE: &str = "The githost plugin, with what piled up while you worked: ";
 const REMINDER: &str = "<system-reminder>";
 const REMINDER_END: &str = "</system-reminder>";
 const OUTPUTS: [&str; 2] = ["<bash-stdout>", "<bash-stderr>"];
 /// What says, in the page's row, that something was kept here.
 const KEPT_REMINDER: &str = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT: &str = "<bash-stdout></bash-stdout>";
+
+/// What's kept of Claude Code's own words: only that something it ran is over, for the agent's page (#884).
+fn over_in(words: &str) -> String {
+    OVER.captures(words).map_or_else(String::new, |c| {
+        format!(
+            "<task-notification><tool-use-id>{}</tool-use-id><status>{}</status></task-notification>",
+            &c[1], &c[2]
+        )
+    })
+}
 
 /// Words the agent was given, without Claude Code's own; empty where they're all its own. The reminders before
 /// them go unsaid, as on the page. Further on, in what githost gave it, only a tag that starts a line is Claude
@@ -511,7 +548,7 @@ fn told_in(text: &str) -> String {
     }
     let words = words.trim_matches(space);
     if MACHINERY.iter().any(|m| words.starts_with(m)) {
-        return String::new();
+        return over_in(words);
     }
     let delivered = DELIVERED.iter().any(|d| words.starts_with(d));
     let mut out = String::new();

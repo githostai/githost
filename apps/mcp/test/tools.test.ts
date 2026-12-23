@@ -763,6 +763,7 @@ function accountAnswer(s: Sent): Answer {
         begun: true,
         afresh: false,
         timer: null,
+        tasks: null,
         waitsToStart: null,
         ownersTold: false,
         waitsOn: null,
@@ -5934,6 +5935,7 @@ describe("the supervisor tools", () => {
                 begun: true,
                 afresh: false,
                 timer: null,
+                tasks: null,
                 waitsToStart: null,
                 ownersTold: false,
                 waitsOn: null,
@@ -6018,6 +6020,7 @@ describe("the supervisor tools", () => {
                   begun: true,
                   afresh: false,
                   timer: null,
+                  tasks: null,
                   waitsToStart: null,
                   ownersTold: false,
                   waitsOn: null,
@@ -6099,6 +6102,7 @@ describe("the supervisor tools", () => {
                   begun: true,
                   afresh: false,
                   timer: null,
+                  tasks: null,
                   waitsToStart: null,
                   ownersTold: false,
                   waitsOn: null,
@@ -6806,10 +6810,27 @@ describe("the supervisor tools", () => {
       already: true,
     });
     // To the tools that steer one, it's no longer there.
-    const steered = await callTool(w, token, "suspend_agent", {
+    const steered = await callTool(w, token, "set_goal", {
       agent: "ranger",
+      goal: "Go on",
     });
     expect(at(steered.body, "result", "isError")).toBe(true);
+    // But suspending one is refused by its Account, in the words that say what to do instead.
+    const words = "This agent is retired, so there's nothing to stop.";
+    const refuses = fakeWorld({
+      account: () => ({
+        status: 422,
+        body: { type: "revoked", message: words },
+      }),
+    });
+    const refused = await callTool(
+      refuses,
+      refuses.accounts.person.token,
+      "suspend_agent",
+      { agent: "ranger" },
+    );
+    expect(at(refused.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(refused.body)).toContain(words);
     const none = fakeWorld({ account: accountAnswer });
     const missing = await callTool(none, token, "retire_agent", {
       agent: "mona/nobody",

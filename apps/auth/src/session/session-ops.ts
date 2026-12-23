@@ -117,6 +117,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
+import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
 import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
@@ -1488,15 +1489,28 @@ function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   };
 }
 
-/** Whether the session is in a turn, as far as its plugin has said: not once it isn't up, nor before it said. */
-function isWorking(context: Account.Context, ref: Session.Ref): boolean {
+/** How long after a turn the last of its conversation may still be on its way from where it ran. */
+const TURN_ARRIVES_MS = 30_000;
+
+/**
+ * Where the session's turn is, as far as its plugin has said. `arriving`: it has ended, and githostd may not have
+ * sent the last of it yet. A session that isn't up has sent it: that comes before it's put to sleep or ended.
+ */
+function turnStage(
+  context: Account.Context,
+  ref: Session.Ref,
+  now: number,
+): "working" | "arriving" | "over" {
   const session = SessionSql.select(context.sql, ref);
-  return (
-    session !== undefined &&
-    (session.state === "running" || session.state === "starting") &&
-    // Nothing heard: its turn is what its conversation says it is.
-    session.doing?.activity !== "idle"
-  );
+  if (
+    session === undefined ||
+    (session.state !== "running" && session.state !== "starting")
+  )
+    return "over";
+  const { doing } = session;
+  // Nothing heard: its turn is what its conversation says it is.
+  if (doing?.activity !== "idle") return "working";
+  return now - doing.activitySince < TURN_ARRIVES_MS ? "arriving" : "over";
 }
 
 /** The agent's compact state, read from its sessions. */
@@ -7403,6 +7417,7 @@ async function listSessions(
     held: heldOf(context, open, personAsking(access)),
     lost: lostOf(context, open),
     timer: TimerOps.next(access, open, Date.now()),
+    tasks: TranscriptTasks.now(access, open),
     waitsToStart: waits?.at ?? null,
     waitsOn: waitsOnFor(access),
     ownersTold: waits !== undefined && (await ownersTold(access)),
@@ -10723,7 +10738,7 @@ export {
   turnUnheard,
   pluginHeard,
   heardSinceUp,
-  isWorking,
+  turnStage,
   tellListed,
   tellListing,
   undoStart,
