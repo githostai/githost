@@ -38,7 +38,7 @@ export function emptyWords(q: {
   if (q.by !== null)
     return q.narrowed
       ? `Nothing of this kind by ${q.by} is in this log.`
-      : `Nothing ${q.by} did is in this log.`;
+      : `Nothing ${q.by} did is in this log. It doesn't hold pushes: those are under each repository's Activity.`;
   return q.narrowed ? "None of this kind." : "Nothing recorded yet.";
 }
 
