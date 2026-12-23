@@ -147,7 +147,7 @@ containers and on a computer of yours, where your own plugins load too.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:
 `take_delivery`, `waiting_delivery`, `ack_delivery`, `recheck_deliveries`, `session`, `begin_session`, `come_back`,
-`append_transcript`, `append_picture`, `append_subagent`, `end_session`, `report_usage`, `status_since`, `turn_end` and `turn_rest`.
+`append_transcript`, `append_picture`, `append_subagent`, `end_session`, `report_usage`, `status_since`, `turn_end`, `turn_rest` and `keep_timers`.
 
 ## What the plugin does in your session
 
@@ -169,6 +169,9 @@ This is what githost's does:
   that came from.
 - **It adds a hint to one kind of refusal:** when a command that uses both `cd` and `git` was refused, how to
   write it so Claude Code can run it. The command stays refused.
+- **It tells githost of the timers an agent sets itself,** with their words, and adds a sentence to the tool's answer
+  where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again
+  ([An agent's own timers](#an-agents-own-timers)). It does so only in an agent's session.
 - **Its own calls to githost don't ask you.** They go through the connection you set up. They fetch what's
   waiting for you, and say that the session is open, with your computer's name and the conversation's id. In an
   agent's session they also say when it's working, the tokens each turn used, what it's waiting on when it stops,
@@ -189,6 +192,25 @@ gives a session a new goal, the agent hears it from the plugin before anything e
 session is woken to it, and a running one hears it within seconds. The new goal is said once,
 with the setter's message quoted, and a restarted plugin doesn't say it again. The plugin finds
 the session as the agent's newest live one.
+
+## An agent's own timers
+
+An agent can set itself a timer in Claude Code, for once or repeating: "check this every hour", "come back to this at
+5", or `/loop`. Claude Code holds a timer only while it runs, and an agent sleeps about half an hour after its last turn.
+So githost keeps each timer as well:
+
+- **While the agent is awake,** Claude Code runs the timer, as it does without githost.
+- **Due while the agent sleeps,** it wakes the agent, which reads the timer's words as a message from itself: "Your timer
+  is due."
+- **While the agent may not run,** as when it's stopped, its budget is spent or it's waiting for a Claude limit, the
+  message waits, and says when the timer was due. A repeating timer is said once, however many rounds passed.
+- **In a new session,** such as after a renewal, its timers are set again. A repeating one goes on until the agent deletes
+  it, so to end one, tell the agent to stop.
+- **When somebody else takes the agent over,** its timers end.
+
+githost can't wake an agent in a window you opened on your own computer. There, a timer runs while the window is
+open, and the agent is told so as it sets one. githost keeps at most 50 timers an agent, each of up to 12,000 characters,
+and the agent is told of one it can't keep.
 
 ## A session started in a role has its guide
 

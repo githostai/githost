@@ -18,7 +18,6 @@ import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
-import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Who } from "../fixtures/fixture.ts";
@@ -126,15 +125,6 @@ const lastRest = () =>
     const session = SessionSql.selectLive(c.sql, AGENT);
     return session === undefined ? null : GoalSql.selectRest(c.sql, session);
   });
-const wakesQueued = () =>
-  inAgent((c) =>
-    c.sql
-      .exec<{ scheduled: number }>(
-        "SELECT scheduled FROM actor_queue WHERE type = 'session/rested'",
-      )
-      .toArray()
-      .map((r) => r.scheduled),
-  );
 const moveTo = (state: "running" | "asleep") =>
   inAgent((c) => {
     const session = SessionSql.selectLive(c.sql, AGENT);
@@ -944,42 +934,6 @@ describe("an agent's goal", () => {
     expect((await set()).body).toMatchObject({ hears: "now" });
     await moveTo("asleep");
     expect((await set()).body).toMatchObject({ hears: "waking" });
-  });
-
-  it("wakes an asleep session at the time its newest rest asked for, and no other", async () => {
-    await start(null);
-    await set();
-    const later = Date.now() + 3_600_000;
-    await rest({ as: "waiting", on: ["wake"], wakeAt: later });
-    const first = await lastRest();
-    await rest({ as: "waiting", on: ["wake"], wakeAt: later });
-    expect(await lastRest()).toEqual(first);
-    await rest({ as: "waiting", on: ["wake"], wakeAt: later + 1 });
-    expect(await wakesQueued()).toEqual([later + 1]);
-    const fire = (wakeAt: number) =>
-      runInDurableObject(stubOf("agent"), async (instance) => {
-        if (!(instance instanceof AccountDomain)) throw new Error("no context");
-        const context = instance.view(reads(env.directory), reads(env.signin));
-        if (context === undefined) throw new Error("no context");
-        const session = SessionSql.selectLive(context.sql, AGENT)?.id ?? "";
-        await SessionOps.tellRested(context, { session, wakeAt });
-      });
-    const woken = async (): Promise<number> =>
-      (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
-        JSON.stringify(s.body).includes('"kind":"wake"'),
-      ).length;
-    // Running, its own timer does it.
-    await moveTo("running");
-    await fire(later + 1);
-    expect(await woken()).toBe(0);
-    await moveTo("asleep");
-    await fire(later);
-    expect(await woken()).toBe(0);
-    await fire(later + 1);
-    expect(await woken()).toBe(1);
-    // A rest that asks for none takes back the one before.
-    await rest({ as: "waiting", on: ["review"] });
-    expect(await wakesQueued()).toEqual([]);
   });
 
   /** The second look: what its Inbox was sent, and how often its machine was told to wake it. */

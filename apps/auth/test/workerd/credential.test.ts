@@ -892,6 +892,8 @@ describe("a web session in use", () => {
     expect(opened.status).toBe(201);
     const body = await opened.json<Credential.SessionOpened>();
     expect(body.slides).toBe(false);
+    // Signed in to by hand, so it isn't cut to a link's 12 hours.
+    expect(body.expiresAt).toBeGreaterThan(Date.now() + 24 * 3_600_000);
     const tokenId = await runInDurableObject(
       stubOf("person"),
       (_instance, state) =>
