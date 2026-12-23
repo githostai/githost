@@ -3365,9 +3365,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
-      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (2).",
   },
   {
     aspect: "rest",

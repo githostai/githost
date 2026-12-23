@@ -3360,6 +3360,7 @@ describe("what a repository's mods may send, over HTTP", () => {
     const origins = async (): Promise<unknown> => {
       const listed = await call(stub, MEMBER, "GET", "/push-hooks/secrets");
       expect(listed.status).toBe(200);
+      expect(listed.body).toMatchObject({ eachMod: true });
       return (listed.body as { secrets: { origins: string[] }[] }).secrets.map(
         (s) => s.origins,
       );

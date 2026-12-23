@@ -1,5 +1,6 @@
 // The push hooks aspect's typed client (backend-client): one function per route in
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
+import { HttpError } from "@githost/lib/http-error";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import type { RegisteredHook, ModsPermissions } from "@githost/hooks/types";
@@ -136,13 +137,34 @@ async function listModSecrets(
   };
 }
 
-/** `PUT /push-hooks/secrets/:name`: true when it's new. */
+/**
+ * Refuses to give a secret while the repository's object is on deploy 59, which doesn't read `mods`: it would give
+ * the secret to its one file, whichever mod was named. An object only moves on to newer code, so one that reads
+ * `mods` when it's asked still does when the secret comes.
+ */
+async function requireEachMod(
+  access: CollabAccess,
+  repoId: number,
+): Promise<void> {
+  const res = await callRepo(access, repoId, "GET", "/push-hooks/secrets");
+  const { eachMod } = await res.json<{ readonly eachMod?: true }>();
+  if (eachMod === undefined)
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message:
+        "githost is being updated and can't give a secret to one mod yet. Nothing was changed: try again in a few minutes",
+    });
+}
+
+/** `PUT /push-hooks/secrets/:name`: true when it's new. First requireEachMod: 2 calls. */
 async function grantModSecret(
   access: CollabAccess,
   repoId: number,
   name: string,
   body: unknown,
 ): Promise<boolean> {
+  await requireEachMod(access, repoId);
   const res = await callRepo(
     access,
     repoId,
