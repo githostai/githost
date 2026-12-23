@@ -742,6 +742,10 @@ organization gave it by name. **Take away…** beside one asks on that key's pag
 it. After those come the keys its organization gave a repository it writes in, with which one: it has each only while it
 works there, as every agent that writes there does.
 
+Taking a repository from an agent leaves its keys there given but unusable, and the page says so beside each: *it has no
+role there now*. Given a role there again, it can use them again, and the page says which when you add the repository. If it shouldn't,
+take the key away too.
+
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 
 From the API, give an agent that's already made more repositories:

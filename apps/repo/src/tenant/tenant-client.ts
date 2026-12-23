@@ -757,9 +757,17 @@ async function tenantAgentKeyUses(
       "GET",
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
-  ).json<Older<Reach.AgentKeyUses, "through">>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it: nobody said.
-  return { ...uses, through: uses.through ?? null };
+  ).json<
+    Omit<Older<Reach.AgentKeyUses, "through">, "repos"> & {
+      readonly repos: readonly Older<Reach.AgentKeyRepo, "hasRole">[];
+    }
+  >();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them: nobody said.
+  return {
+    ...uses,
+    through: uses.through ?? null,
+    repos: uses.repos.map((r) => ({ ...r, hasRole: r.hasRole ?? null })),
+  };
 }
 
 /** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */

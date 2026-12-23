@@ -91,6 +91,19 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
   await says("its Repositories tab lists harbor/books", /harbor\/books/);
 
+  // A saved key of that repository's, for wren.
+  await page.goto(
+    `${base}/harbor/books/settings/keys/new?agent=${encodeURIComponent("harbor/wren")}`,
+  );
+  await page.fill("#key-name", "MAPS_KEY");
+  await page.fill("#key-key", "not-a-real-key-1");
+  await page.fill("#key-hosts", "maps.example.com");
+  await page.locator("[name=requests]").fill("GET /v1/tiles");
+  await page.getByRole("button", { name: /^Save$/ }).click();
+  await page.waitForLoadState("load");
+  await page.getByRole("button", { name: /^Give the key$/ }).click();
+  await page.waitForURL("**/settings/keys/*");
+
   // 4. Taken away again, after a confirmation that says what it loses.
   await page.goto(`${base}/agents/harbor/wren`);
   const away = page.getByRole("link", {
@@ -101,7 +114,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "the confirmation says what it loses",
-    /Take harbor\/books away from wren\? wren can't work there from its next request\./,
+    /Take harbor\/books away from wren\? wren can't work there from its next request\..*It loses MAPS_KEY, which it had only there\./,
   );
   await four("take-away");
   await page.getByRole("button", { name: "Take harbor/books away" }).click();
@@ -116,6 +129,10 @@ export default async function walk(w: Walk): Promise<void> {
       .getByRole("link", { name: "Take away… harbor/books from wren" })
       .count()) === 0,
   );
+  await says(
+    "and that it can't use its key there",
+    /Can't use any of the saved keys it was given\..*MAPS_KEY in harbor\/books It can't use this one: it has no role there now\./,
+  );
   await four("taken-away");
   await page.getByRole("link", { name: "Add it again" }).click();
   await page.waitForLoadState("load");
@@ -123,6 +140,11 @@ export default async function walk(w: Walk): Promise<void> {
     "Add it again opens the form with harbor/books in it",
     (await page.locator("#add-repo-1").inputValue()) === "harbor/books",
   );
+  await says(
+    "and says which key it would have back",
+    /Added there, it can use MAPS_KEY in harbor\/books, given to it earlier\./,
+  );
+  await four("add-again");
   await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
   const listed = await main();
   check(
@@ -130,6 +152,19 @@ export default async function walk(w: Walk): Promise<void> {
     !/harbor\/books/.test(listed),
     listed.slice(0, 400),
   );
+  // And added again: it has the key back, which nobody gave it again, so the page says that.
+  await page.goto(`${base}/agents/harbor/wren?add=1&repo=harbor%2Fbooks`);
+  await page.locator('button[value="add-repos"]').click();
+  await page.waitForLoadState("load");
+  const back =
+    /wren now has Write in harbor\/books\. It can use MAPS_KEY in harbor\/books, given to it earlier\./;
+  await says("added again, it says which key it has back", back);
+  check(
+    "and the key is no longer marked",
+    !/It can't use this one/.test(await main()),
+  );
+  await page.evaluate("scrollTo(0, 0)");
+  await shot("added-again", true);
 
   // 5. Its own person, who isn't an administrator of the repository, takes it away too.
   const send = async (
