@@ -11232,7 +11232,7 @@ describe("the owner's list", () => {
         "failedTurn",
       );
     const failed = {
-      cause: "turn-refused",
+      cause: "turn-refused" as const,
       why: "its last turn failed: The model refused its last turn, and would refuse it again.",
       at: t0 + 1_000,
     };
