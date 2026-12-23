@@ -13,7 +13,7 @@ import {
   formatAuthorization,
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
@@ -2186,7 +2186,7 @@ async function tenantSpent(
   bounds: readonly number[],
   of?: number,
 ): Promise<Spent.Val> {
-  return (
+  const spent = await (
     await callTenant(
       access,
       ref,
@@ -2196,6 +2196,18 @@ async function tenantSpent(
         (of === undefined ? "" : "&of=" + String(of)),
     )
   ).json<Spent.Val>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers for every day, whichever
+  // was asked for: not read, rather than told as that day's.
+  if (
+    of !== undefined &&
+    [...spent.agents, ...spent.goals].some((s) => s.days.length !== 1)
+  )
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "One day's spend can't be read yet; try again shortly",
+    });
+  return spent;
 }
 
 /** `GET /agents/home?at=&since=`: what `spend` answers, and what a merge got done since `since`, in one call. */
@@ -2205,14 +2217,16 @@ async function tenantHome(
   bounds: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  return (
+  const home = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Listing.Home>();
+  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
