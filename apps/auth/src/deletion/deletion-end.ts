@@ -4,15 +4,19 @@
 //   repositories  each told to go (org-removed), which each does only once its own Tenant agrees. A repository
 //                 purges itself in its own time, when its audit log, its secrets and its forks are done with
 //                 it. The part is over when neither the directory's primary nor the Tenant lists any.
+//   projects      each told to go too, which empties itself at once and then leaves the directory. The part is
+//                 over when the directory's primary lists none.
 //
 // Nothing here can meet a restore: a restore reads the clock after its last wait and refuses from `until`
 // on (deletion-ops.ts), and the job begins at `until`. Every call may be made again. A part goes through its
 // list from the start each time, since what's gone leaves it, so a call that failed is simply made again.
 import { primaryReads } from "@githost/directory/d1";
+import { projectsOwnedAfter } from "@githost/directory/project-reads";
 import { reposPaidByAfter } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as ProjectsClient from "@githost/repo/projects-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
@@ -35,7 +39,7 @@ interface DeletionPartMessage {
 
 /** Things a step tells, one call each. */
 const PAGE = 8;
-/** A step's calls at most: the directory's page, the Tenant's list, and one to each on it. */
+/** A step's calls at most: the directory's page, the Tenant's list of repositories, and one to each on it. */
 const PART_COST = 2 + PAGE;
 /** The wait before a part looks again at what's left, doubling to the longest: a purge takes 15 minutes at least. */
 const LOOK_MS = 20 * 60_000;
@@ -43,7 +47,7 @@ const LOOK_MAX_MS = 6 * 3600_000;
 /** How long a part may take before the site administrators hear that it's waiting (the queue's stuck steps). */
 const EXPECTED_MS = 24 * 3600_000;
 
-const PARTS: readonly Deletion.RemovalPart[] = ["repositories"];
+const PARTS: readonly Deletion.RemovalPart[] = ["repositories", "projects"];
 
 function queuePart(
   context: Account.Context,
@@ -139,6 +143,55 @@ async function tell(
   }
 }
 
+/** auth's word to repo that an organization goes for good. */
+const tokenOf = ({ env, entity }: Account.Context): Promise<string> =>
+  signService({
+    keys: env.SERVICE_KEYS,
+    purpose: "org-removed",
+    aud: ["repo"],
+    acting: { for: entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+
+/** Each of its Projects, closed or not: emptied, and out of the directory. */
+async function projects(
+  context: Account.Context,
+  mark: Deletion.Mark,
+  after: number,
+): Promise<Told> {
+  const { env, entity } = context;
+  const org = entity.accountId;
+  const token = await tokenOf(context);
+  const listed = await projectsOwnedAfter(
+    primaryReads(env.directory),
+    org,
+    after,
+    PAGE,
+  );
+  const answers = await Promise.all(
+    listed.map(async ({ id }): Promise<boolean> => {
+      try {
+        const { answer } = await ProjectsClient.goWithOrg(
+          { ProjectDomain: env.ProjectDomain, token },
+          id,
+          { org, at: mark.at },
+        );
+        // `copying`: its audit log is on its way to the Tenant, and it's told again when that's had time.
+        if (answer !== "not-its") return true;
+        console.error(`deletion: p${String(id)} isn't ${entity.login}'s`);
+      } catch (error) {
+        console.error(`deletion: p${String(id)} didn't answer`, error);
+      }
+      return false;
+    }),
+  );
+  return {
+    last: listed.at(-1)?.number ?? null,
+    none: after === 0 && listed.length === 0,
+    answered: answers.every(Boolean),
+  };
+}
+
 /**
  * Each repository it pays for, its agents' too, in whatever state: deleted if it isn't, and its purge begun.
  * Past the directory's last, any its Tenant still lists, which the directory may have lost.
@@ -150,13 +203,7 @@ async function repositories(
 ): Promise<Told> {
   const { env, entity } = context;
   const org = entity.accountId;
-  const token = await signService({
-    keys: env.SERVICE_KEYS,
-    purpose: "org-removed",
-    aud: ["repo"],
-    acting: { for: org },
-    rid: crypto.randomUUID(),
-  });
+  const token = await tokenOf(context);
   // The primary: a replica that's behind could say there are none.
   const listed = await reposPaidByAfter(
     primaryReads(env.directory),
@@ -215,7 +262,7 @@ const TELL: Readonly<
       after: number,
     ) => Promise<Told>
   >
-> = { repositories };
+> = { repositories, projects };
 
 export type {
   DeletionEndMessage as EndMessage,

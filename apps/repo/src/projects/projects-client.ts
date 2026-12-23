@@ -112,6 +112,23 @@ async function deleteProject(
   ).json<Projects.ProjectView>();
 }
 
+/**
+ * `POST /org-removed` (S(auth, org-removed)): the organization that owns it is removed for good, so it goes too,
+ * once its Tenant says so. One subrequest.
+ */
+async function goWithOrg(
+  access: Pick<Projects.ProjectAccess, "ProjectDomain" | "token">,
+  projectId: number,
+  told: { readonly org: number; readonly at: number },
+): Promise<Projects.OrgRemovedAnswer> {
+  return (
+    await callProject(access, projectId, "POST", "/org-removed", {
+      id: projectId,
+      ...told,
+    })
+  ).json<Projects.OrgRemovedAnswer>();
+}
+
 async function linkRepo(
   access: Projects.ProjectAccess,
   projectId: number,
@@ -1050,6 +1067,7 @@ export {
   deleteField,
   deleteItem,
   deleteProject as remove,
+  goWithOrg,
   getField as field,
   getItem as item,
   getProject as get,

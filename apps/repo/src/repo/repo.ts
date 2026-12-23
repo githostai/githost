@@ -457,19 +457,12 @@ interface RepoDomainAccess {
   readonly token: string | undefined;
 }
 
-/** POST /org-removed: the organization, and when it was deleted, which names that deletion. */
-interface RepoOrgRemoved {
-  readonly org: AccountId;
-  readonly at: number;
-}
-
 /** Whether the repository is going with it, or isn't its. */
 interface RepoOrgRemovedAnswer {
   readonly answer: "going" | "not-its";
 }
 
 export type {
-  RepoOrgRemoved as OrgRemoved,
   RepoOrgRemovedAnswer as OrgRemovedAnswer,
   RepoContext as Context,
   RepoKept as Kept,

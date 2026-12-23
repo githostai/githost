@@ -646,12 +646,12 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   const acts = (over: Partial<Parameters<typeof waysFor>[0]> = {}) =>
     ways(over)?.map((w) => w.act);
 
-  void it("offers a person their own computer first, then a codespace, then an API key", () => {
+  void it("offers a person a codespace first, then their own computer, then an API key", () => {
     assert.deepEqual(
       ways()?.map((w) => [w.act, w.href]),
       [
-        ["Connect a computer", "/settings/runners#add-computer"],
         ["Make a codespace", "/codespaces/new?agents=1"],
+        ["Connect a computer", "/settings/runners#add-computer"],
         [
           "Add an API key",
           "/settings/codespaces/secrets/new?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com",
@@ -678,7 +678,7 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
   });
 
   void it("offers no key where githost runs no agents, or the viewer can't save one", () => {
-    const two = ["Connect a computer", "Make a codespace"];
+    const two = ["Make a codespace", "Connect a computer"];
     assert.deepEqual(
       acts({ claude: { containers: false, credential: null } }),
       two,

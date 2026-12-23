@@ -316,7 +316,7 @@ export function notHeard(st: AgentState, sentAt: number): string {
   if (st.label === "Revoked")
     return "Not read. It's revoked, so it reads this only if it's restored and started.";
   if (st.noWay === true)
-    return "Not read yet. It needs a way to use Claude before it can start.";
+    return "Not read yet. It starts by itself, and reads this, once it has a way to use Claude.";
   if (st.unbegun === true)
     return "Not read yet. It reads this once it's started.";
   if (st.went !== undefined)

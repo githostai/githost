@@ -105,6 +105,8 @@ export type StartOutcome =
       readonly where: string;
       /** How it went, for the session's page. */
       readonly said: string;
+      /** It waits for somewhere to run, and starts by itself then. */
+      readonly later: boolean;
       /** What it waits for on its computer, which the session's page says with the computer's name (heldWords). */
       readonly waits: ComputerWaits | null;
     }
@@ -218,9 +220,11 @@ export async function startPost(
   const runsOn = postedRunsOn(form);
   if (runsOn.wrong !== null)
     return refuse({ why: `${runsOn.wrong}.`, at: "form" });
+  // Pressed with nothing to run it on: no place is named, so it starts wherever there's a way first (githost#870).
+  const anywhere = field("anywhere") !== "";
   const where = values.where === "" ? ON_GITHOST : values.where;
-  const choice = choiceOf(where);
-  if (choice === null)
+  const choice = anywhere ? null : choiceOf(where);
+  if (choice === null && !anywhere)
     return refuse({ why: "Choose where it runs.", at: "form" });
   // The role is read before anything is done, so one that isn't there is said here rather than by a
   // start that failed; the start reads it again.
@@ -268,8 +272,11 @@ export async function startPost(
     // Kept for its next starts, where the form offered a choice. Someone who may start it but not choose for
     // it has it for this one, which can name one place and no more.
     const kept =
-      field("choose") !== "" && (await choosePlace(s, to.agent, choice));
+      choice !== null &&
+      field("choose") !== "" &&
+      (await choosePlace(s, to.agent, choice));
     if (
+      choice !== null &&
       !kept &&
       choice.runner === null &&
       choice.place !== "githost" &&
@@ -281,11 +288,13 @@ export async function startPost(
     // Kept, the start goes by the choice. Otherwise it names the place the form showed: a computer, or
     // "githost", the agent's own container, or auth's refusal saying why (no credential, none here).
     const named =
-      choice.place === "githost"
-        ? ON_GITHOST
-        : choice.place === "codespaces"
-          ? IN_CODESPACES
-          : choice.runner;
+      choice === null
+        ? null
+        : choice.place === "githost"
+          ? ON_GITHOST
+          : choice.place === "codespaces"
+            ? IN_CODESPACES
+            : choice.runner;
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,
@@ -306,6 +315,7 @@ export async function startPost(
       session: r.session,
       where,
       said: startedWords(to.agent, r),
+      later: r.startWaits !== null,
       waits:
         r.on?.kind !== "codespace" && isComputerWaits(r.waits) ? r.waits : null,
     };
