@@ -30,8 +30,10 @@ const pageOf = (login: string) => accountPath(login, isAgent(login) ? "agent" : 
 const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
 const shown = rows.slice(0, rows.length > WAITING_SHOWN + 1 ? WAITING_SHOWN : WAITING_SHOWN + 1);
 const rest = rows.slice(shown.length);
-const agents = rest.flatMap((r) => (r.who !== null && isAgent(r.who) ? [r.who] : []));
-const things = rest.length - agents.length;
+const byAgents = rest.flatMap((r) => (r.who !== null && isAgent(r.who) ? [r.who] : []));
+/** Each once, however many things it waits for. */
+const agents = [...new Set(byAgents)];
+const things = rest.length - byAgents.length;
 /** As many of the agents under the rows as are named; the rest are counted. */
 const NAMED = 3;
 const named = agents.slice(0, agents.length > NAMED + 1 ? NAMED : NAMED + 1);

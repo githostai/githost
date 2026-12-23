@@ -187,6 +187,14 @@ export default async function walk(w: Walk): Promise<void> {
       named === undefined || !also.join(" ").includes(named),
       { says, also },
     );
+    const who = await page
+      .locator("[data-live-also] a[href^='/agents/']")
+      .allInnerTexts();
+    check(
+      "and each that also waits is named once",
+      new Set(who).size === who.length,
+      who,
+    );
     await shot(`home-held-${String(width)}-${colorScheme}`);
     await held.click();
     check(
