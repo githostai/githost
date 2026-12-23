@@ -3,7 +3,7 @@
 // a chat with their connectors, so no tool gives one.
 import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
-import { askedTool } from "@githost/lib/asked-tool";
+import { askedTool, type AskedQuestion } from "@githost/lib/asked-tool";
 import { withCodes } from "@githost/lib/unseen";
 import { agentWords, agoWords, iso } from "./collab-kit.ts";
 import { AGENT, at, isReport, reportOf } from "./supervisor-tools.ts";
@@ -33,7 +33,29 @@ const HIDDEN: Readonly<Record<Question.Hidden, string>> = {
   masked: "Part of it looks like a secret, and was kept back.",
   long: "It's too long to send whole.",
   off: "Answering from githost is off in that window.",
+  rule: "githost isn't shown what it asks: a data rule covers the Claude account there.",
+  unsaid:
+    "githost isn't shown what it asks: Claude Code there didn't say whether a data rule covers it.",
 };
+
+/** One of the agent's own questions, with the choices it gives. */
+const askedWords = (q: AskedQuestion): string =>
+  [
+    "It asks:\n" + quoted(q.question),
+    ...(q.choices.length === 0
+      ? []
+      : [
+          `${q.several ? "Any of these" : "One of these"}, or their own words:\n` +
+            quoted(
+              q.choices
+                .map(
+                  (c) =>
+                    `- ${c.label}${c.suggested ? " (the one it would take)" : ""}${c.explains === null ? "" : `: ${c.explains}`}`,
+                )
+                .join("\n"),
+            ),
+        ]),
+  ].join("\n\n");
 
 /** The question whole, and where it's answered. */
 function told(ctx: ToolContext, login: string, q: Question.View): string {
@@ -46,6 +68,7 @@ function told(ctx: ToolContext, login: string, q: Question.View): string {
     ...(short
       ? [
           ...(runs.path === null ? [] : ["The file:\n" + quoted(runs.path)]),
+          ...runs.asks.map(askedWords),
           ...runs.shown.map(
             (t) =>
               `${t.label ?? "The whole command"}${t.text === "" ? ": nothing" : ":\n" + quoted(t.text)}`,
@@ -100,7 +123,11 @@ const questions: Tool = {
       QuestionClient.listQuestions(at(ctx, token), { accountId: report.id }),
     );
     const id = str(a, "question");
-    const asks = id === undefined ? open[0] : open.find((q) => q.id === id);
+    const asks =
+      id === undefined
+        ? // One whose yes waits already isn't asking.
+          open.find((q) => q.goodUntil === null)
+        : open.find((q) => q.id === id);
     const name = agentWords(ctx, report.login);
     const others = open.filter((q) => q !== asks).map(questionOut);
     const page = pageOf(ctx, report.login);

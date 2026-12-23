@@ -393,7 +393,7 @@ pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
 pub fn command(home: &Path, cmd: &str) -> String {
     let meant = chosen(None, &crate::util::here(), false);
     let said = command_given(home, cmd, &meant);
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = crate::claude_code::terminals_path();
     match std::env::home_dir().filter(|person| only_by_path(person, &path)) {
         Some(_) => said.replacen("githost-runner", "~/.local/bin/githost-runner", 1),
         None => said,
@@ -471,6 +471,13 @@ pub fn beside(home: &Path) -> Vec<PathBuf> {
         .chain(projects)
         .filter(|h| h != home && h.join("runner-token").exists())
         .collect()
+}
+
+/// Whether another computer is joined here, once the one whose home is `left` isn't: beside it, or the person's own
+/// and their projects', which aren't beside a home set with `--home`.
+pub fn joined_too(left: &Path, person: &Path) -> bool {
+    let own = default_home(person, false);
+    own.join("runner-token").exists() || !beside(&own).is_empty() || !beside(left).is_empty()
 }
 
 /// A session's temporary folder. All of them are in the person's home, a project's too, under a short

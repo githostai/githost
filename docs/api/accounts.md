@@ -474,15 +474,33 @@ Claude Code asks before it does some things, such as running a command. Where gi
 answer it reads and answers it here: a person who may type where the agent runs, with a full credential, and on
 somebody's own computer or codespace only that person. Never an agent.
 
-|                                                    |                                                                                                  |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.           |
-| `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?}`: `yes` or `no`. `words`, only with a no, are for the agent to act on. |
+|                                                    |                                                                                                                                                                                        |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/users/<agent>/questions`              | `{open, ended, there}`: what it asks now, the oldest first, and the newest that ended.                                                                                                 |
+| `POST /api/v3/users/<agent>/questions/<id>/answer` | `{digest, answer, words?, replies?}`: `yes`, `no`, `reply` or `back`, as the question's `can` allows. `words`, only with a no, are for the agent to act on. `replies` go with a reply. |
 
-Each question has the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
+Each question has the `session` it was asked in, the `tool`, its whole `input` as Claude Code has it, the `folder` it runs in, and `can`: what may be
 answered here. **A yes allows it once, and it runs at once**, so read all of `input` and `folder` first. `input` can hold
 characters a terminal doesn't show. `digest` is the `input`'s SHA-256: an answer with another is refused, so nobody allows
-what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`.
+what they haven't read. Where part of it was kept back (`hidden`: `masked` or `long`), `can` has no `yes`. Where all of it was, `can` is empty and it's
+answered where the agent runs: answering from githost is `off` there, a data `rule` covers its Claude account, or Claude
+Code left it `unsaid` whether one does.
+
+**A question of the agent's own** (`tool` is `AskUserQuestion`), such as which database to use, takes a `reply` in place
+of a yes. Its `input` holds one or more `questions`, each with its `options` and whether several may be picked
+(`multiSelect`). `replies` has one entry for each, in the same order: `picked`, the options by their place from 0, the
+person's own `words`, or both. Such as `[{"picked": [1]}, {"words": "Neither: use what we have"}]`. The agent goes on with
+it as if it had been picked at its computer. Once it has, githost keeps the question and the reply as a message from
+whoever answered to the agent. That message stays when the agent's conversation is deleted, or is too old for its
+repository to keep. A `no` closes the question unanswered.
+
+**A question the agent didn't wait for** (`held` is `false`) comes from githost's own machine, where a repository's settings
+say to ask first. Claude Code refused the step, and the agent went on. The question stands until somebody answers it, and
+`rule` is the setting that had it asked. A `yes` waits for the agent to run exactly the same step again in the same
+folder: once, and until `good_until`, a day later. The agent hears of it as a message. Until the step has run, `back` takes
+the yes back. The yes also ends when the token or sign-in it was given with ends, when whoever gave it may no longer open
+the agent's machine, and when the agent is suspended or retired. `said_no` is who last said no to the very same step, and
+when.
 
 `there` is whether the agent's computer is there to take an answer; `null` when githost can't tell. An answer nobody
 takes in 30 seconds is withdrawn: the question's `state` is `missed`, and it can be answered again. `ended` says how it

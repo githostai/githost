@@ -99,6 +99,7 @@ import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as PermissionSql from "../question/permission-sql.ts";
 import * as QuestionDomain from "../question/question-domain.ts";
 import * as QuestionSql from "../question/question-sql.ts";
 import * as TimerDomain from "../timer/timer-domain.ts";
@@ -148,6 +149,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...GoalSql.migrations,
   ...TimerSql.migrations,
   ...QuestionSql.migrations,
+  ...PermissionSql.migrations,
   ...TranscriptSql.migrations,
   ...MachineSql.migrations,
   ...TreeSql.migrations,
@@ -615,6 +617,8 @@ class AccountDomain extends DurableObject<Env> {
         return TreeDomain.deleteMaking(access, params["id"] ?? "");
       case "PUT /agents/listed":
         return await AgentsDomain.putListed(access, request);
+      case "GET /tree/room":
+        return AgentsDomain.getRoom(access);
       case "GET /starts":
         return await AgentsDomain.getStarts(access);
       case "PUT /starts":
@@ -876,6 +880,8 @@ class AccountDomain extends DurableObject<Env> {
         return await QuestionDomain.getQuestions(access);
       case "POST /questions":
         return await QuestionDomain.postQuestion(access, request);
+      case "POST /questions/use":
+        return await QuestionDomain.postUse(access, request);
       case "POST /questions/:id/answer":
         return await QuestionDomain.postAnswer(
           access,

@@ -54,7 +54,7 @@ const { agent } = Astro.props;
           (r.querySelector<HTMLElement>("[data-new-here]") ?? r).append(" ", badge);
         }
         const k = r.dataset["newKind"] ?? "";
-        if (k !== "") counts.set(k, (counts.get(k) ?? 0) + 1);
+        counts.set(k, (counts.get(k) ?? 0) + 1);
       }
       const ago = (() => {
         const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -70,6 +70,8 @@ const { agent } = Astro.props;
         status: ["status", "statuses"],
         wrote: ["message from it", "messages from it"],
         said: ["said to it", "said to it"],
+        // A row of what happened to it (Stream.astro): marked New like the rest, so counted like the rest.
+        "": ["event", "events"],
         work: ["other thing it did", "other things it did"],
       };
       const parts = [...counts].map(([k, n]) => `${String(n)} ${(WORDS[k] ?? [k, k])[n === 1 ? 0 : 1]}`);

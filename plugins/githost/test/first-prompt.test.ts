@@ -86,6 +86,7 @@ void test("the first message ever typed goes, where the yes came after the windo
     },
     prompt: { submit: async () => ({}) },
     session: {
+      cwd: async () => "/w",
       id: async () => "11111111-1111-4111-8111-111111111111",
       info: async () => ({ transcriptPath: "/t.jsonl", dataRules: [] }),
       messages: async () => [],

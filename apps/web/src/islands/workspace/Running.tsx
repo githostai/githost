@@ -488,7 +488,7 @@ export function Running({
         >
           <span className="ws-app-what">{a.program}</span>
           <span className="ws-app-port">{String(a.port)}</span>
-          <span>stopped</span>
+          <span>stopped · start again</span>
         </button>
       ))}
       {seen.commands.map((c) => {

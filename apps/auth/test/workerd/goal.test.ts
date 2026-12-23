@@ -1272,6 +1272,44 @@ describe("an agent's goal", () => {
     expect(await looks()).toEqual([]);
   });
 
+  it("tells whoever set the goal, and wakes nobody, where it slept on nothing but what it had left running (githost#984)", async () => {
+    await start(null);
+    await set();
+    await moveTo("running");
+    const at = Date.now() + 7_200_000;
+    const fire = () =>
+      inAgent((c) => {
+        const session = SessionSql.selectLive(c.sql, AGENT)?.id ?? "";
+        GoalOps.lookAgain(c, { type: "goal/look", session, at });
+      });
+    // Awake, a server still running: it's asked to look at its goal, which stays worked on.
+    await rest({ as: "waiting", on: ["background"], lookAt: at });
+    expect(await looksQueued()).toEqual([at]);
+    await fire();
+    expect(await goalState()).toBe("working");
+
+    // Asleep with a word to another agent unanswered too, it's woken as before.
+    await moveTo("asleep");
+    await rest({ as: "waiting", on: ["message", "background"], lookAt: at });
+    await fire();
+    expect(await goalState()).toBe("working");
+    await rest({ as: "waiting", on: ["background"], lookAt: at });
+    await fire();
+    expect(await goalState()).toBe("idle");
+    const news = await inAgent((c) =>
+      c.sql
+        .exec<{ payload: string }>(
+          "SELECT payload FROM actor_queue WHERE type = 'goal/message'",
+        )
+        .toArray()
+        .map((m) => m.payload),
+    );
+    expect(news).toHaveLength(1);
+    expect(news[0]).toContain(
+      "is asleep with its goal unmet. It was waiting only for something it had left running",
+    );
+  });
+
   it("writes two rows for each act", async () => {
     const rows = await inAgent((c) => {
       const spent: number[] = [0];
