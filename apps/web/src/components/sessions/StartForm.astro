@@ -106,7 +106,8 @@ const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
-const spendHint = choices.find((c) => c.value === chosen)?.spend ?? STOPS;
+// Who pays depends on the way that comes first, and each says so above.
+const spendHint = ways !== null ? STOPS : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
 // What was sent, else the role it had.
 const role = roles === null ? "" : (values?.role ?? had ?? "");
 const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
