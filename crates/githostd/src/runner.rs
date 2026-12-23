@@ -2562,6 +2562,17 @@ fn newest_write(dir: &Path) -> Option<i64> {
 /// by the file's own time read as an agent that's never quiet for longer than that (program#474). A file that has no
 /// times in it goes by its own.
 fn last_said(dir: &Path) -> Option<i64> {
+    latest(dir, crate::harness::last_time)
+}
+
+/// When either side last said something there, which a line that Claude Code or a plugin adds after a turn isn't:
+/// githost's own that it can't be reached came 80 seconds after one (githost#859).
+fn last_spoken(dir: &Path) -> Option<i64> {
+    latest(dir, crate::harness::last_spoken)
+}
+
+/// The latest `time` of `dir`'s conversations. One that has none goes by when its file was written.
+fn latest(dir: &Path, time: fn(&Path) -> Option<i64>) -> Option<i64> {
     let mut files = conversations_in(dir);
     files.sort_unstable_by_key(|(at, _)| std::cmp::Reverse(*at));
     let mut last: Option<i64> = None;
@@ -2570,11 +2581,12 @@ fn last_said(dir: &Path) -> Option<i64> {
         if last.is_some_and(|l| l >= wrote) {
             break;
         }
-        let said = crate::harness::last_time(&p).map_or(wrote, |t| t.min(wrote));
+        let said = time(&p).map_or(wrote, |t| t.min(wrote));
         last = last.max(Some(said));
     }
     last
 }
+
 /// Whether Claude has answered in the conversation since `at`, be it with an error.
 fn answered_since(conversation: &Path, at: i64) -> bool {
     crate::harness::last_records(conversation)
@@ -9627,7 +9639,12 @@ impl Runner {
                             let done = quiet >= after
                                 && r.id.as_deref().is_some_and(|id| {
                                     let note = claude_dir().join("jobs").join(id).join("state.json");
-                                    crate::harness::left_nothing(&note, now() - quiet)
+                                    // No conversation to see: by what `quiet` counts from.
+                                    let said = self
+                                        .project_dir(&s)
+                                        .and_then(|d| last_spoken(&d))
+                                        .map_or(now() - quiet, |at| at.max(s.woken).max(s.started));
+                                    crate::harness::left_nothing(&note, said)
                                 });
                             let may = r.may_sleep(quiet, after, asked, in_turn, done);
                             let up = (left || may) && self.stays_up(&s, quiet);
@@ -12501,6 +12518,24 @@ mod tests {
             "2026-12-22T21:00:00Z",
         );
         assert_eq!(last_said(&d), at("2026-12-22T21:00:00Z"));
+    }
+
+    /// As githost's plugin leaves one it can't reach githost from (githost#859).
+    #[test]
+    fn a_line_added_after_a_turn_isnt_something_said_in_it() {
+        let d = crate::util::TestDir::new("githostd-last-spoken");
+        let turn = "{\"type\":\"user\",\"timestamp\":\"2026-12-23T12:40:10.000Z\"}\n\
+                    {\"type\":\"assistant\",\"timestamp\":\"2026-12-23T12:40:12.000Z\"}\n";
+        let line = "{\"type\":\"system\",\"timestamp\":\"2026-12-23T12:41:32.000Z\"}\n";
+        std::fs::write(d.join("p.jsonl"), format!("{turn}{line}")).unwrap();
+        let at = |t: &str| crate::util::parse_time(t);
+        assert_eq!(last_said(&d), at("2026-12-23T12:41:32Z"));
+        assert_eq!(last_spoken(&d), at("2026-12-23T12:40:12Z"));
+        // A subagent's words count: Claude Code's note from before them is out of date.
+        std::fs::create_dir_all(d.join("p/subagents")).unwrap();
+        let sub = "{\"type\":\"assistant\",\"timestamp\":\"2026-12-23T12:41:00.000Z\"}\n";
+        std::fs::write(d.join("p/subagents/a.jsonl"), sub).unwrap();
+        assert_eq!(last_spoken(&d), at("2026-12-23T12:41:00Z"));
     }
 
     #[test]
