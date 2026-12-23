@@ -104,8 +104,9 @@ function askOf(s: AskOf): Inbox.AskKind | null {
           ? "key"
           : null;
     }
-    if (value("assigned") === "1" && unread("assigned")) return "assigned";
+    // Somebody can't go on without them: said before an assignment, which is news once it's read (githost#793).
     if (awaited(now) !== undefined && since(ANSWER)) return "mention";
+    if (value("assigned") === "1" && unread("assigned")) return "assigned";
     if (unread("mention")) return "mention";
   }
   // One sent before it had a facet of its own stands until it's read.

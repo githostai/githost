@@ -219,6 +219,8 @@ const timeline = windowRuns(windowRows(win, (f) => withParam(Astro.url, TIMELINE
   issueEntries(run.filter(isCommented), run.filter((e): e is IssueEvent => !isCommented(e) && !isReviewed(e))),
 );
 const editing = Astro.url.searchParams.get("edit") === "1" && can.can_edit.ok;
+// A locked conversation says so itself, in place of the comment box.
+const composes = !(issue.locked && !can.can_comment.ok);
 // Each unticked checklist line in the description offers to become an issue of its own, to whoever may
 // edit it (promote's rule): its words on hover with a mouse, a quiet icon at the line's end elsewhere
 // (styles/components/convert.css), so four tasks don't carry four rows of it. A sub-issue takes triage: its author without it gets an issue the line names.
@@ -298,9 +300,9 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         </section>
         <Locked locked={issue.locked} reason={issue.active_lock_reason} />
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
-        {!(issue.locked && !can.can_comment.ok) && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
+        {composes && <Composer noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}

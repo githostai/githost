@@ -3,8 +3,8 @@
  * A repository's mods (`/<owner>/<repo>/mods`, githost#574): the code in .githost/register.ts that githost runs
  * here, for anyone who can read the repository. Who answers for it, then each mod by what sets it off: on a
  * schedule, soonest first, with when it next runs in the reader's own zone; when something happens; and before a
- * push lands, which can refuse it. No tab of its own: the Overview's "Mods" beside About is its short form and
- * opens it.
+ * push lands, which can refuse it. No tab of its own: it's in the Settings menu for whoever can write here, and the
+ * Overview's "Mods" beside About is its short form and opens it.
  *
  * What each does is in its author's words (the comment above it in the file); the rest is what githost
  * registered and saw run.
@@ -17,6 +17,7 @@
  * Calls: the repository (2), then lib/repo/mods-here.ts (6) and who may be assigned (1). Taking a secret back: the
  * repository, then 1. Asking for a mod: the repository alone.
  */
+import Button from "../../../components/Button.astro";
 import Blankslate from "../../../components/Blankslate.astro";
 import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
@@ -24,7 +25,7 @@ import Who from "../../../components/Who.astro";
 import ModAsk from "../../../components/repo/ModAsk.astro";
 import ModRow from "../../../components/repo/ModRow.astro";
 import ModSecrets from "../../../components/repo/ModSecrets.astro";
-import Layout from "../../../layouts/Layout.astro";
+import ModsFrame from "../../../components/repo/ModsFrame.astro";
 import { viewerCan } from "../../../lib/can";
 import { blobPath, pullPath, repoParam, repoSettingsPath } from "../../../lib/format";
 import { loadFound } from "../../../lib/page";
@@ -78,7 +79,7 @@ const groups = [
   { id: "push", title: "Before a push lands", mods: mods.filter((m) => m.kind === "push") },
 ].filter((g) => g.mods.length > 0);
 ---
-<Layout title={`Mods · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
+<ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
   {mayTakeBack && did === "taken-back" && <Flash variant="success" title={`${which} taken back.`} focus>From their next run, mods here can't send it.</Flash>}
   {mayTakeBack && did === "gone" && <Flash variant="default" title="Already taken back." focus>Mods here couldn't send {which}.</Flash>}
   {mods.length === 0 ? (
@@ -94,6 +95,7 @@ const groups = [
   ) : (
     <>
       <PageHeader title="Mods">
+        {mayWrite && <Button slot="actions" href="#mod-add">Add a mod</Button>}
         <Fragment slot="description">
           Code in <a href={file}>register.ts</a> that githost runs here by itself. {by === null ? "githost has no record of who put it in place." : <><Who name={by} kind={by.includes("/") ? "agent" : "user"} /> put it in place{landed !== null && landed.pull !== null && <> in <a href={pullPath(name, landed.pull)}>#{landed.pull}</a></>}, and answers for what it does.</>}{` ${can}`}{outside && <span class="mods-outside">Mods here may send what they see to any public https address.</span>}
         </Fragment>
@@ -110,7 +112,7 @@ const groups = [
       </div>
     </>
   )}
-</Layout>
+</ModsFrame>
 <style>
   .mods { margin-top: var(--space-parts); }
   .mods-outside { display: block; margin-top: var(--space-pair); color: var(--fg-default); font-weight: var(--fw-medium); }
