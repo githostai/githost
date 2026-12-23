@@ -144,6 +144,11 @@ export default async function walk(w: Walk): Promise<void> {
   const approve = page.locator('label:has(input[value="APPROVE"])').first();
   const theirs = async (name: string, path: string) => {
     await page.goto(base + path);
+    // Just pushed, githost is still looking for conflicts: the page asks again, and says it once it knows.
+    await approve
+      .filter({ hasText: words })
+      .waitFor({ timeout: 20_000 })
+      .catch(() => undefined);
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 900 });
@@ -172,11 +177,7 @@ export default async function walk(w: Walk): Promise<void> {
 
   // And it does what it says.
   await approve.click();
-  await page
-    .locator("#review button[type=submit]")
-    .filter({ hasNotText: "Request" })
-    .first()
-    .click();
+  await page.locator("#review .rf-send").click();
   await page.waitForLoadState();
   let merged = false;
   for (let i = 0; i < 20 && !merged; i++) {
