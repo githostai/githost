@@ -42,10 +42,21 @@ export async function switches(
   }
 }
 
-/** Who used some of the month: an agent by its login (null once the directory doesn't name it), or a codespace. */
+/**
+ * What used some of the month: an agent by its login (null once the directory doesn't name it), a codespace,
+ * or a workflow, whose repository is null once the account doesn't have it.
+ */
 export type MachineUse = { readonly micros: number } & (
   | { readonly kind: "agent"; readonly login: string | null }
   | { readonly kind: "codespace"; readonly name: string }
+  | {
+      readonly kind: "workflow";
+      readonly name: string;
+      readonly file: string;
+      readonly repo: string | null;
+      readonly jobs: number;
+      readonly ms: number;
+    }
 );
 
 /** The month of cloud machines, as MachineTime shows it. */
@@ -82,8 +93,10 @@ export async function machineTimeOf(
     throw e;
   }
   const ids = month.most.flatMap((u) => ("agentId" in u ? [u.agentId] : []));
-  if (ids.length > 0) s.budget.spend("directory names by id");
-  const { agents } = await namedByIds(await s.directory(), ids);
+  const named = month.most.some((u) => "path" in u) ? [...ids, accountId] : ids;
+  if (named.length > 0) s.budget.spend("directory names by id");
+  const { accounts, agents } = await namedByIds(await s.directory(), named);
+  const login = accounts.get(accountId)?.login;
   return {
     ...month,
     most: month.most.map((u) =>
@@ -93,7 +106,20 @@ export async function machineTimeOf(
             login: agents.get(u.agentId)?.login ?? null,
             micros: u.micros,
           }
-        : { kind: "codespace", name: u.codespace, micros: u.micros },
+        : "codespace" in u
+          ? { kind: "codespace", name: u.codespace, micros: u.micros }
+          : {
+              kind: "workflow",
+              name: u.name,
+              file: u.path.slice(u.path.lastIndexOf("/") + 1),
+              repo:
+                u.repo === null || login === undefined
+                  ? null
+                  : login + "/" + u.repo,
+              jobs: u.jobs,
+              ms: u.ms,
+              micros: u.micros,
+            },
     ),
   };
 }

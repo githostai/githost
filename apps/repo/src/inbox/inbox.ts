@@ -178,6 +178,8 @@ interface Wrote {
   readonly kind: "wrote";
   /** How its author stands, where an agent hears it and that changes how to weigh the words (slots-ops.ts standsOf). */
   readonly from?: WriterStands | undefined;
+  /** Somebody other than `by` changed the words since: never `from: "your_person"` then. */
+  readonly changed?: true | undefined;
   readonly what: WroteWhat;
   readonly id: number;
   readonly by: number;

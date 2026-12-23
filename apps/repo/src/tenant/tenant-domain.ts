@@ -675,6 +675,22 @@ function machineOf(v: unknown): MachineTime.Machine {
   return contract("machine takes {agentId, size} or {codespace, size}");
 }
 
+/** What a workflow's finished job used. */
+function machineJobOf(v: unknown): MachineTime.Job {
+  if (
+    !isObject(v) ||
+    !isInt(v.repoId) ||
+    !isStr(v.path) ||
+    !isStr(v.name) ||
+    !isAgentSize(v.size) ||
+    !isInt(v.ms) ||
+    v.ms < 0
+  )
+    return contract("workflow takes {repoId, path, name, size, ms}");
+  const { repoId, path, name, size, ms } = v;
+  return { repoId, path, name, size, ms };
+}
+
 /** The stretch a container's charge is for. */
 function machineStretchOf(v: unknown): MachineTime.Stretch {
   if (
@@ -860,6 +876,9 @@ function ciChargeOf(body: Json): Usage.CiChargeBody {
     ...(body.machine === undefined
       ? {}
       : { machine: machineStretchOf(body.machine) }),
+    ...(body.workflow === undefined
+      ? {}
+      : { workflow: machineJobOf(body.workflow) }),
   };
 }
 
@@ -3032,7 +3051,17 @@ class TenantDomain extends DurableObject<Env> {
           return contract("a job's holder is its repository's id");
         return json(
           storage.transactionSync(() => {
-            const r = PlacesOps.ask(sql, body, now);
+            // At a limit for the month no job starts on a cloud machine, and none waits to: what it
+            // holds goes on. A job on somebody's own computer never asks.
+            const refused =
+              body.kind === "job" && body.wants.length > 0
+                ? MachineTimeActor.refusedNow(access.context, now, "job")
+                : null;
+            const r = PlacesOps.ask(
+              sql,
+              refused === null ? body : { ...body, wants: [] },
+              now,
+            );
             tell(body.kind, r.tell);
             // A cloud machine counts while it holds its place: those whose places went count no more.
             if (body.kind === "session")
@@ -3056,7 +3085,7 @@ class TenantDomain extends DurableObject<Env> {
                 limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
               };
             }
-            return r.answer;
+            return refused === null ? r.answer : { ...r.answer, refused };
           }),
         );
       }
@@ -3164,6 +3193,20 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
         if (access.context.entity.deletion !== undefined) throw orgDeleted();
+        const refused = storage.transactionSync(() => {
+          const r = MachineTimeActor.admitJobs(access.context, now);
+          // Its people hear why with the first run refused, if nothing told them yet.
+          if (r !== null)
+            MachineTimeActor.queueNotice(
+              sql,
+              MachineTimeOps.ratesOf(this.env.MACHINE_RATES),
+              now,
+              false,
+              true,
+            );
+          return r;
+        });
+        if (refused !== null) throw refused;
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
       case "POST /usage/minutes/admit": {
@@ -3224,6 +3267,10 @@ class TenantDomain extends DurableObject<Env> {
           if (fresh && body.machine !== undefined) {
             MachineTimeOps.charge(sql, body.machine, rates(), now);
             AgentTimeOps.addMachine(sql, body.machine, now);
+          }
+          if (fresh && body.workflow !== undefined) {
+            MachineTimeOps.chargeJob(sql, body.period, body.workflow, rates());
+            MachineTimeActor.queueNotice(sql, rates(), now);
           }
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);

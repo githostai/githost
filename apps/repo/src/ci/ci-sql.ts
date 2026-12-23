@@ -20,6 +20,7 @@ import migration0041 from "../../migrations/ci/0041-lends.sql";
 import migration0042 from "../../migrations/ci/0042-run-issue.sql";
 import migration0043 from "../../migrations/ci/0043-environments.sql";
 import migration0044 from "../../migrations/ci/0044-environment-gate.sql";
+import migration0045 from "../../migrations/ci/0045-ran.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -54,6 +55,7 @@ const ciMigrations: readonly Migration[] = [
   { aspect: "ci", version: 42, name: "run-issue", sql: migration0042 },
   { aspect: "ci", version: 43, name: "environments", sql: migration0043 },
   { aspect: "ci", version: 44, name: "environment-gate", sql: migration0044 },
+  { aspect: "ci", version: 45, name: "ran", sql: migration0045 },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
