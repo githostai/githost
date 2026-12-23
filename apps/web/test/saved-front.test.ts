@@ -10,7 +10,7 @@ const refs = (...names: string[]): { name: string }[] =>
 const EARLIER = "refs/heads/ended/ada/scout/20261222T080000Z";
 const LATER = "refs/heads/ended/ines/20261223T090000Z-notes";
 
-test("a repository with nothing but saved work says whose it is and when, newest first", () => {
+void test("a repository with nothing but saved work says whose it is and when, newest first", () => {
   assert.deepEqual(onlySaved(refs(EARLIER, LATER, "refs/tags/v1"), undefined), [
     {
       branch: "ended/ines/20261223T090000Z-notes",
@@ -25,13 +25,13 @@ test("a repository with nothing but saved work says whose it is and when, newest
   ]);
 });
 
-test("a branch somebody pushed, or one that may be past those read, and it isn't a new repository", () => {
+void test("a branch somebody pushed, or one that may be past those read, and it isn't a new repository", () => {
   assert.deepEqual(onlySaved(refs(EARLIER, "refs/heads/draft"), undefined), []);
   assert.deepEqual(onlySaved(refs(EARLIER), { branches: true }), []);
   assert.deepEqual(onlySaved([], undefined), []);
 });
 
-test("a stranger's front page goes on without a README only where no branch is shown to them", async () => {
+void test("a stranger's front page goes on without a README only where no branch is shown to them", async () => {
   const missing = new ApiError(404, "unknown ref main");
   const read = () => Promise.reject(missing);
   assert.equal(await orNone(read(), async () => false), null);
