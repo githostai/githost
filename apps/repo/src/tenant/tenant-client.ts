@@ -2197,14 +2197,16 @@ async function tenantHome(
   bounds: readonly number[],
   since: number,
 ): Promise<Listing.Home> {
-  return (
+  const home = await (
     await callTenant(
       access,
       ref,
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Listing.Home>();
+  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */

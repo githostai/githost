@@ -383,7 +383,7 @@ page. Either way the choice is kept:
   the Claude Code signed in there. While
   the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
   then you're told it couldn't start because the computer was off, with a button to start it again. While Claude Code is
-  missing or too old there, doesn't trust the agents' folder, or has its sign-in open, a start waits. The agent's page
+  missing, too old or won't start there, doesn't trust the agents' folder, or has its sign-in open, a start waits. The agent's page
   says which, and what to do on the computer. The agent starts by itself once that's done.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
   here, which it's billed to. There's no computer to keep on.
