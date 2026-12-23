@@ -120,7 +120,7 @@ const plain = (t: string): string =>
   t.replace(/\s+/g, " ").replaceAll("’", "'").trim();
 
 export default async function walk(w: Walk): Promise<void> {
-  const { page, base, shot, check } = w;
+  const { page, base, seed, shot, check } = w;
   const open = async (path: string): Promise<void> => {
     await page.goto(base + path);
     await page.waitForTimeout(600);
@@ -184,8 +184,34 @@ export default async function walk(w: Walk): Promise<void> {
     (await seen("section.tr li")).join(" | "),
   );
   if (offered) {
+    // As githost-runner reports it where Claude has no sign-in, which is why those agents stopped.
+    const told = await fetch(`${base}/api/runner/report`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${seed.runner?.token ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sessions: seed.live ?? [],
+        folders: [],
+        disk_free: 182_400_000_000,
+        budgets: true,
+        claude_signed_in: false,
+      }),
+    });
+    check("the computer says it isn't signed in", told.ok, told.status);
     await there.click();
     await page.waitForLoadState();
+    const status = plain(await page.locator(".rv-sum").innerText());
+    check(
+      "its page says the same as Home",
+      status.includes("No Claude sign-in found"),
+      status,
+    );
+    check(
+      "and how to sign in there",
+      (await page.getByText("claude auth login").count()) > 0,
+    );
     const name = plain(await page.locator("h1").first().innerText());
     check(
       "and its page names that computer, and the agents there",

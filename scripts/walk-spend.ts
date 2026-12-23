@@ -20,6 +20,13 @@ export default async function walk({ page, base, shot, check }: Walk) {
     /high since|usual/i.test(card),
     /.{0,120}(?:high since|usual).{0,120}/i.exec(card)?.[0] ?? card.slice(-600),
   );
+  const high = page.locator("h1 a", { hasText: "the usual" });
+  check("the heading's words on spending are a link", (await high.count()) > 0);
+  if ((await high.count()) > 0) {
+    await high.click();
+    await page.waitForURL("**/agents/spend");
+    await page.goto(base);
+  }
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
   await page.waitForURL("**/agents/spend");
   const dollars = (text: string): number =>
