@@ -196,7 +196,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
-  // After the events, the statuses and what was spent, whose rows it starts from.
   ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
