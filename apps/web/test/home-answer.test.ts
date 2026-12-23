@@ -434,7 +434,11 @@ void test("none is said to be stuck only when all of them were counted and heard
 });
 
 void test("an entry says which need its agents have, so a page can list just those (githost#388)", () => {
-  const [entry] = troublesOf(needs([group(null, 3, silent)]), null, when);
+  const [entry] = troublesOf(
+    needs([group(null, 3, { need: "unheard" })]),
+    null,
+    when,
+  );
   assert.deepEqual(
     [entry?.incident.need, entry?.incident.cause],
     ["unheard", null],

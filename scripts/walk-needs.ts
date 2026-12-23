@@ -65,5 +65,30 @@ export default async function walk(w: Walk): Promise<void> {
     if (n > 0) await four(key, path);
   }
   check("something needs mara", seen.size > 0, [...seen]);
+  // From Home, an entry about several agents opens just those, as many as it says.
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base);
+    const several = page.locator('main a[href^="/agents/needs"]');
+    const count = await several.count();
+    check(`Home leads to the agents it counts, at ${String(width)}`, count > 0);
+    await shot(`home-${String(width)}`, true);
+    for (let i = 0; i < count; i++) {
+      const link = several.nth(i);
+      const heading = link.locator("xpath=ancestor::li[1]//h3");
+      const entry = await (
+        (await heading.count()) > 0 ? heading : link
+      ).innerText();
+      await link.click();
+      await page.waitForURL("**/agents/needs**");
+      const title = await page.locator("h1").innerText();
+      check(
+        `"${entry}" opens a list by that name`,
+        title.includes(entry),
+        title,
+      );
+      await page.goto(base);
+    }
+  }
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }
