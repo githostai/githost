@@ -13877,7 +13877,13 @@ describe("the feed and reviews, as a reader sees them", () => {
       ],
       // Heard in the order the outbox carries it: after the message is here.
       heard: [
-        { id: "n1", accountId: A.agent, at: now - 25 * 60_000, session: "s-1" },
+        {
+          id: "n1",
+          accountId: A.agent,
+          at: now - 25 * 60_000,
+          session: "s-1",
+          delivery: "0a1b2c3d",
+        },
       ],
     });
     await ok(home, "POST", "/statuses", as("agent"), {
@@ -13904,7 +13910,12 @@ describe("the feed and reviews, as a reader sees them", () => {
       ["And then the retries.", null],
       [
         "Move the carriers first.",
-        { at: now - 25 * 60_000, session: "s-1", again: null },
+        {
+          at: now - 25 * 60_000,
+          session: "s-1",
+          delivery: "0a1b2c3d",
+          again: null,
+        },
       ],
     ]);
     expect(first.unheard).toBe(1);

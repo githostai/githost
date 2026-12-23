@@ -346,6 +346,15 @@ Whoever adopts an agent reads what it does from then on. A session that goes on 
 
 **`tests/system/transcript-private.test.ts` proves it.** It plants a marker in everything an agent is told, says and runs, then tries every read in the API's route table, every page, every read-only MCP tool, GraphQL and webhook deliveries as everyone outside the chain. It takes the surfaces from the route table and the page files, so a new one is covered by itself. Run it by name after changing anything that reads a transcript, a message, a brief or a goal.
 
+### What it answered to a message
+
+An agent answers where it's spoken to, in its session. So the page a person wrote to it on asks for the answer, by the session that took the message in and the delivery it came in (a message's `heard`, `GET /answers` in auth, [#874](https://githost.ai/githost/githost/issues/874)).
+
+- **What's kept is where the answer is, never its words** (`transcript-answers.ts`). As each part of a conversation is stored, auth notes the deliveries in it that carry a person's message, and the lines the agent said after each. The words are read from the transcript when someone asks. So they have the transcript's readers (`requireReader`, for each session), what was written over in them stays so, and they're gone when it is.
+- **Two places for each message:** what the agent said first, before it used a tool, and the last thing it said in that turn. An agent may answer in a sentence and work on for an hour, or say it'll look and answer at the end, and nothing in the conversation tells the two apart.
+- **A message may not have one:** it was heard before this was kept, or its conversation isn't. `GET /answers` leaves those out, along with what this reader may not read, and doesn't say which.
+- **How soon:** githostd sends a conversation as each turn ends, and every 30 seconds while one goes on. In a person's own Claude Code window, the plugin sends it as the turn ends.
+
 ### What its subagents did
 
 Claude Code keeps each subagent's conversation in a file of its own, and the session's has only the call that started it ([#612](https://githost.ai/githost/githost/issues/612)). So the runner sends each one whole, under that call's id, once it has finished or its session stops. Auth keeps it as one R2 object beside the session's (`transcript-subagents-sql.ts`), filtered and with keys written over as the session's own is, for the same readers, and deletes it with the session's.
