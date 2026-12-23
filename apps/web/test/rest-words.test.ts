@@ -331,9 +331,18 @@ void test("a question asked in a message is answered as its reader's Inbox says,
   const sent = [
     { id: "before", at: 2_000 },
     { id: "question", at: 9_990 },
-    { id: "a report since", at: 60_000 },
+    { id: "another since", at: 60_000 },
   ];
   assert.equal(askedMessage(waits, sent, 7), "question");
+  // Its time may be its turn's end, long after it asked: still the newest question by then.
+  const late = rest({
+    at: 50_000,
+    on: ["message"],
+    what: [
+      { on: "message", account: 7, repoId: null, thing: null, asks: true },
+    ],
+  });
+  assert.equal(askedMessage(late, sent, 7), "question");
   // Not this reader's, or none that it could be.
   assert.equal(askedMessage(waits, sent, 8), undefined);
   assert.equal(askedMessage(waits, sent.slice(2), 7), undefined);

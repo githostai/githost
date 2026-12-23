@@ -1324,9 +1324,10 @@ async function profileOf(
   // The message it asked the reader in, where it waits on one: their Inbox knows whether they've answered that.
   const question = askedMessage(
     goalView?.rest ?? null,
-    streamEvents.filter(
-      (e) =>
-        e.kind === "message" && e.direction === "sent" && e.toId === s.viewerId,
+    (streamRead?.events ?? []).flatMap((e) =>
+      e.kind === "message" && e.question !== null && e.toId === s.viewerId
+        ? [{ id: e.question, at: e.at }]
+        : [],
     ),
     s.viewerId,
   );

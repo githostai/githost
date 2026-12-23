@@ -55,22 +55,22 @@ const openInMessage = (w: RestWhat, reader: number | null): boolean =>
   w.account === reader &&
   w.answeredAt === undefined;
 
-/** What the agent says it asked at, and what its message says, are two clocks. */
+/** The agent's account says when it asked, and its home when it was sent: two clocks. */
 const CLOCKS_MS = 5_000;
 
 /**
- * Which of the messages it sent `reader` is the question it still waits on: the newest by the time it asked. Undefined
- * where it asked in none, or that one isn't among them.
+ * Which of the questions it sent `reader` in messages it still waits on: the newest by the time it asked, which may be as
+ * late as its turn's end. Undefined where it asked in none, or that one isn't among them.
  */
 export function askedMessage(
   rest: RestRead | null,
-  sent: readonly { readonly id: string; readonly at: number }[],
+  questions: readonly { readonly id: string; readonly at: number }[],
   reader: number | null,
 ): string | undefined {
   const ask = rest?.what?.find((w) => openInMessage(w, reader));
   if (rest === null || ask === undefined) return undefined;
   const by = (ask.at ?? rest.at) + CLOCKS_MS;
-  return sent
+  return questions
     .filter((m) => m.at <= by)
     .toSorted((a, b) => b.at - a.at)
     .at(0)?.id;
