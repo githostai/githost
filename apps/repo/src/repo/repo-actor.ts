@@ -560,8 +560,8 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   "repo/delete": {
     kind: "must-not-be-lost",
     ifStuck: "stored",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers, or its Git LFS files released and deleted (2). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
-    cost: 11 + MAX_OPEN_IMPORTS,
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is a purge that began early, with every part still to do: marked, uncounted, its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), its open imports' uploads aborted (1 each), then a page of its objects listed and deleted, or its images uncounted from two payers (2), or its Git LFS files listed, released and deleted (3). The packs' page (3) is a later run's. One that waited a day reads who the site administrators are (1).",
+    cost: 12 + MAX_OPEN_IMPORTS,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     // Its items are a page of its Git LFS files, let go or deleted.
     rows: {

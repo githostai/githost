@@ -1,4 +1,4 @@
-// The lfs aspect's queued work (backend-actor), and its part of a purge:
+// The lfs aspect's queued work (backend-actor), and its part of a purge (purgeStep):
 // - lfs/expire: files whose uploads were signed for and never verified. R2 is asked once more, since a
 //   client can send a file and lose its connection before saying so: one that's there is here, and any
 //   other's row and bytes go. One list a step, for the files one batch asked for together.
@@ -91,9 +91,8 @@ function letGo(
     LfsSql.insertGone(
       context.sql,
       file.key,
-      file.state === "here"
-        ? now + READ_GRACE_MS
-        : Math.max(now, file.at + EXPECTED_MS),
+      // An address signed just before a file was found here still writes to it, so both wait.
+      Math.max(now + READ_GRACE_MS, file.at + EXPECTED_MS),
     );
     if (file.key.startsWith(own)) freed += file.bytes;
   }
@@ -158,11 +157,37 @@ async function sweep(context: Repo.Context): Promise<number | undefined> {
 }
 
 /**
- * One step of a purge, for repo/delete: a page of files let go, or of keys deleted. "done", with no
- * call, once there are neither; else how long before the next step. At most 2 calls. A failure throws,
- * and the purge tries again.
+ * A page of the repository's own folder in R2: once its rows are gone, what's left there is what a fork
+ * still names, and anything whose row was lost (a repository taken back to an earlier moment forgets
+ * the files that came after it). The ledger tells one from the other. 3 calls.
+ */
+async function emptyFolder(context: Repo.Context): Promise<void> {
+  const { sql, entity, ports } = context;
+  const after = LfsSql.selectPurged(sql);
+  const page = await context.env.packs.list({
+    prefix: ownPrefix(entity.repoId),
+    limit: PAGE,
+    ...(after === "" ? {} : { startAfter: after }),
+  });
+  const keys = page.objects.map((o) => o.key);
+  if (keys.length > 0) {
+    const networkId = ForksSql.selectNetwork(sql);
+    const deletable =
+      networkId === undefined
+        ? keys
+        : await ports.forks.release(networkId, entity.repoId, keys);
+    if (deletable.length > 0) await context.env.packs.delete([...deletable]);
+  }
+  LfsSql.setPurged(sql, keys.at(-1) ?? after, !page.truncated);
+}
+
+/**
+ * One step of a purge, for repo/delete: a page of files let go, of keys deleted, or last, of what's left
+ * in R2. "done", with no call, once that's over; else how long before the next step. At most 3 calls. A
+ * failure throws, and the purge tries again.
  */
 async function purgeStep(context: Repo.Context): Promise<number | "done"> {
+  if (LfsSql.isPurged(context.sql)) return "done";
   const now = Date.now();
   const files = LfsSql.selectPage(context.sql, PAGE);
   if (files.length > 0) {
@@ -173,7 +198,9 @@ async function purgeStep(context: Repo.Context): Promise<number | "done"> {
     return 0;
   }
   const next = await sweep(context);
-  return next === undefined ? "done" : Math.max(0, next - Date.now());
+  if (next !== undefined) return Math.max(0, next - Date.now());
+  await emptyFolder(context);
+  return 0;
 }
 
 /** Never throws: a failed step queues the same message again, for an hour on. */

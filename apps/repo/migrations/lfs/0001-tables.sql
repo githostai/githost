@@ -34,3 +34,11 @@ CREATE TABLE lfs_gone (
   key TEXT NOT NULL,
   PRIMARY KEY (after, key)
 ) WITHOUT ROWID;
+
+-- How far a purge has emptied the repository's folder in R2: the last key it looked at. No row: it
+-- hasn't begun.
+CREATE TABLE lfs_purge (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  key TEXT NOT NULL,
+  done INTEGER NOT NULL CHECK (done IN (0, 1))
+);

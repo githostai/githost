@@ -289,6 +289,13 @@ async function later(w: World, ms: number): Promise<void> {
   );
 }
 
+/** The rest of a purge, once nothing it waits for is left. */
+async function purge(w: World): Promise<void> {
+  for (let step = 0; step < 5; step++)
+    if ((await inside(w, LfsActor.purgeStep)) === "done") return;
+  throw new Error("the purge didn't end");
+}
+
 const keysIn = async (w: World): Promise<string[]> =>
   (
     await env.packs.list({ prefix: "lfs/r" + String(w.repoId) + "/" })
@@ -476,12 +483,18 @@ describe("files kept in Git LFS", () => {
     await push(w, "first");
     await push(w, "second");
     expect(await keysIn(w)).toHaveLength(2);
-    // Let go of, and kept while an address signed for one may still be read.
+    // One whose row was lost, as in a repository taken back to before it came.
+    const stray = "lfs/r" + String(w.repoId) + "/stray/0";
+    await env.packs.put(stray, "nobody's");
+    // Let go of, and kept while an address signed to send one may still work.
     expect(await inside(w, LfsActor.purgeStep)).toBe(0);
-    expect(await inside(w, LfsActor.purgeStep)).toBeGreaterThan(0);
-    expect(await keysIn(w)).toHaveLength(2);
-    await later(w, 16 * 60_000);
-    expect(await inside(w, LfsActor.purgeStep)).toBe("done");
+    expect(await inside(w, LfsActor.purgeStep)).toBeGreaterThan(
+      EXPECTED_MS - 60_000,
+    );
+    expect(await keysIn(w)).toHaveLength(3);
+    await later(w, EXPECTED_MS);
+    expect(await keysIn(w)).toEqual([stray]);
+    await purge(w);
     expect(await keysIn(w)).toEqual([]);
     expect(await stored(w)).toBe(0);
   });
@@ -515,8 +528,8 @@ describe("files kept in Git LFS", () => {
     });
 
     await inside(original, LfsActor.purgeStep);
-    await later(original, 16 * 60_000);
-    expect(await inside(original, LfsActor.purgeStep)).toBe("done");
+    await later(original, EXPECTED_MS);
+    await purge(original);
     // The original is gone; its fork still reads the file, which never counted there.
     const got = await LfsClient.read(
       await as(READER, "fetch"),
@@ -527,8 +540,8 @@ describe("files kept in Git LFS", () => {
     expect(await new Response(got.body).text()).toBe("shared by a fork");
 
     await inside(fork, LfsActor.purgeStep);
-    await later(fork, 16 * 60_000);
-    expect(await inside(fork, LfsActor.purgeStep)).toBe("done");
+    await later(fork, EXPECTED_MS);
+    await purge(fork);
     expect(await keysIn(original)).toEqual([]);
     expect(await stored(fork)).toBe(0);
   });

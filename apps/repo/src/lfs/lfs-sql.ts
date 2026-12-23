@@ -188,12 +188,33 @@ function forgetGone(sql: SqlStorage, gone: readonly Gone[]): void {
     );
 }
 
+/** The last key a purge looked at in R2; "" before its first. */
+function selectPurged(sql: SqlStorage): string {
+  return (
+    sql.exec<{ key: string }>("SELECT key FROM lfs_purge").toArray()[0]?.key ??
+    ""
+  );
+}
+
+/** Whether a purge has emptied the repository's folder in R2. */
+const isPurged = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM lfs_purge WHERE done = 1").toArray().length > 0;
+
+function setPurged(sql: SqlStorage, key: string, done: boolean): void {
+  sql.exec(
+    "INSERT OR REPLACE INTO lfs_purge (id, key, done) VALUES (1, ?, ?)",
+    key,
+    done ? 1 : 0,
+  );
+}
+
 export {
   lfsMigrations as migrations,
   countMissing,
   expect,
   forgetGone,
   insertGone,
+  isPurged,
   markHere,
   noteMissing,
   remove,
@@ -202,4 +223,6 @@ export {
   selectOldest,
   selectOverdue,
   selectPage,
+  selectPurged,
+  setPurged,
 };
