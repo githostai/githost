@@ -13,6 +13,7 @@ import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
 import migration0005 from "../../../migrations/listing/0005-stopped-top.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingIncident0002 from "../../../migrations/listing-incident/0002-asleep.sql";
+import listingIncident0003 from "../../../migrations/listing-incident/0003-whose.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
@@ -61,6 +62,13 @@ const listingMigrations: readonly Migration[] = [
     version: 2,
     name: "asleep",
     sql: listingIncident0002,
+  },
+  // Whose the computer is that a stop is about: one more column of agent_listing.
+  {
+    aspect: "listing-incident",
+    version: 3,
+    name: "whose",
+    sql: listingIncident0003,
   },
   {
     aspect: "listing-spend",
@@ -256,7 +264,7 @@ const COLUMNS =
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
-  "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, " +
+  "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, incident_of AS incidentOf, " +
   "incident_since AS incidentSince, incident_until AS incidentUntil, " +
   "spend_own AS spendOwn, spend_pending AS spendPending, spend_pending_on AS spendPendingOn, " +
   "goal_state AS goalState, goal_sentence AS goalSentence, " +
@@ -312,6 +320,7 @@ type Row = {
   readonly effortMax: string | null;
   readonly incidentCause: string | null;
   readonly incidentAbout: string | null;
+  readonly incidentOf: number | null;
   readonly incidentSince: number | null;
   readonly incidentUntil: number | null;
   readonly spendOwn: number | null;
@@ -358,6 +367,7 @@ interface Needing extends Needs.Facts {
   readonly headId: number | null;
   readonly creatorId: number | null;
   readonly incidentAbout: string | null;
+  readonly incidentOf: number | null;
   readonly incidentSince: number | null;
   readonly runAsksAt: number | null;
   readonly runAsksRepo: number | null;
@@ -378,6 +388,7 @@ const toldOf = (r: Needing): string =>
         r.creatorId,
         r.incidentCause,
         r.incidentAbout,
+        r.incidentOf,
         r.incidentSince,
         r.incidentUntil,
         r.runAsksAt,
@@ -1058,6 +1069,7 @@ function setRun(
         incident_cause: stopped?.cause ?? null,
         incident_about:
           stopped === null ? null : stopped.about.kind + ":" + stopped.about.id,
+        incident_of: stopped?.about.kind === "runner" ? stopped.about.of : null,
         incident_since: stopped?.since ?? null,
         incident_until: stopped?.until ?? null,
         // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last

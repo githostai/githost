@@ -50,7 +50,7 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "write" ? { text: `Write to ${nameOf(t.act.agent)}`, verb: "Write", href: `${agentPath(t.act.agent)}#write-text` }
   : t.act.kind === "key" ? { text: "Save a new key or sign-in", verb: "Save a new one", href: codespaceSecretsPath(t.act.org) }
   : t.act.kind === "sign-in" ? { text: "Save a new sign-in", verb: "Save a new one", href: codespaceSecretsPath(null) }
-  : t.act.kind === "computer" ? { text: "See the computer", verb: "See", href: runnersPath(null, t.act.id) }
+  : t.act.kind === "computer" ? { text: "See the computer", verb: "See", href: runnersPath(t.act.org, t.act.id) }
   : t.agent !== null ? { text: `See ${nameOf(t.agent)}`, verb: "See", href: agentPath(t.agent) }
   : { text: t.incident.agents_count === 1 ? "See it on Agents" : "See them on Agents", verb: "See", href: "/agents" };
 /**

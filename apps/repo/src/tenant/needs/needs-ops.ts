@@ -109,15 +109,22 @@ function aboutOf(row: NeedsSql.Row, person: number): number | null {
     : null;
 }
 
-/** The computer that has to be put right, where it's `person`'s own: an organization's Tenant doesn't say whose one is. */
+/**
+ * The computer that has to be put right, where it's `person`'s own or the organization's here: the ones whose page
+ * they can open. That it's anybody else's isn't theirs to be told.
+ */
 function runnerOf(
   entity: Tenant.Context["entity"],
   row: NeedsSql.Row,
   person: number,
-): string | null {
+): Needs.Group["runner"] {
   const [kind, id = ""] = (row.about ?? "").split(/:(.*)/s);
-  return kind === "runner" && id !== "" && entity.tenantId === person
-    ? id
+  const of = row.aboutOf;
+  return kind === "runner" &&
+    id !== "" &&
+    of !== null &&
+    (of === person || of === entity.tenantId)
+    ? { id, of }
     : null;
 }
 

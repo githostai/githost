@@ -126,12 +126,13 @@ const stoppedBy = (
   cause: string,
   about = "account:1",
   until: number | null = null,
+  of: number | null = null,
 ): Said => {
-  const [kind, id] = about.split(":");
+  const [kind, id = ""] = about.split(":");
   return run({
     stopped: {
       cause,
-      about: { kind: kind === "runner" ? "runner" : "account", id: id! },
+      about: kind === "runner" ? { kind, id, of } : { kind: "account", id },
       since: 7,
       until,
     },
@@ -695,23 +696,31 @@ describe("how a person's agents stand", () => {
     const [one, two] = [WORKER, WORKER + 1];
     await made(ADA, one, ADA);
     await made(ADA, two, ADA);
-    await say(ADA, one, stoppedBy("credential", "runner:r1"));
-    await say(ADA, two, stoppedBy("credential", "runner:r1"));
+    const on = (id: string) =>
+      stoppedBy("credential", `runner:${id}`, null, ADA);
+    await say(ADA, one, on("r1"));
+    await say(ADA, two, on("r1"));
     const groups = async () =>
       (await told(ADA)).standings.flatMap((s) => s.groups);
-    expect(await groups()).toMatchObject([{ count: 2, runner: "r1" }]);
+    expect(await groups()).toMatchObject([
+      { count: 2, runner: { id: "r1", of: ADA } },
+    ]);
     // On two computers, neither is said.
-    await say(ADA, two, stoppedBy("credential", "runner:r2"));
+    await say(ADA, two, on("r2"));
     expect(await groups()).toMatchObject([{ count: 2, runner: null }]);
   });
 
-  it("doesn't say which computer an organization's agent is on, which may be anybody's", async () => {
+  it("says an organization's computer or their own of its agents, never somebody else's", async () => {
     await made(ORG, WORKER, ADA);
-    await say(ORG, WORKER, stoppedBy("credential", "runner:r1"));
-    const { standings } = await told(ADA);
-    expect(standings[0]?.groups).toMatchObject([
-      { cause: "credential", runner: null },
-    ]);
+    const runner = async (of: number | null) => {
+      await say(ORG, WORKER, stoppedBy("credential", "runner:r1", null, of));
+      return (await told(ADA)).standings[0]?.groups[0]?.runner;
+    };
+    expect(await runner(ORG)).toEqual({ id: "r1", of: ORG });
+    expect(await runner(ADA)).toEqual({ id: "r1", of: ADA });
+    expect(await runner(BO)).toBeNull();
+    // As it's said by an Account that doesn't tell whose yet.
+    expect(await runner(null)).toBeNull();
   });
 
   it("doesn't say who else funds an agent, only that its budget is spent", async () => {

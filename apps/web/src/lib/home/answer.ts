@@ -22,8 +22,11 @@ export interface Incident {
     readonly type: "Bot" | "User";
     readonly login: string | null;
   };
-  /** The reader's own computer that has to be put right, by id, where it's one for all of them. */
-  readonly machine: string | null;
+  /** The computer that has to be put right, by id, where it's one for all of them: the reader's own (`owner` null), or an organization's. */
+  readonly machine: {
+    readonly id: string;
+    readonly owner: string | null;
+  } | null;
   /** Whom they belong to, where it's one person or organization. */
   readonly owner: string | null;
   readonly since: string;
@@ -61,8 +64,12 @@ export interface Trouble {
     | { readonly kind: "key"; readonly org: string | null }
     /** Where the reader's own sign-in for Remote Control is saved. */
     | { readonly kind: "sign-in" }
-    /** The reader's own computer, by id: its page names it and says what's wrong there. */
-    | { readonly kind: "computer"; readonly id: string }
+    /** A computer by id, the reader's own or `org`'s: its page names it and says what's wrong there. */
+    | {
+        readonly kind: "computer";
+        readonly id: string;
+        readonly org: string | null;
+      }
     | { readonly kind: "agents" }
     | null;
 }
@@ -143,7 +150,9 @@ function troubleOf(
   const many: Trouble["act"] = { kind: "agents" };
   // Of several on one computer, that's where somebody has to go. One agent's own page says which it's on.
   const there: Trouble["act"] =
-    n > 1 && i.machine !== null ? { kind: "computer", id: i.machine } : many;
+    n > 1 && i.machine !== null
+      ? { kind: "computer", id: i.machine.id, org: i.machine.owner }
+      : many;
   switch (i.cause) {
     case "budget":
       // `about` is the agent whose budget they spend, or whoever funds them: the read doesn't say
