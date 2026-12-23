@@ -3,6 +3,7 @@
 // default one is a read of its own (pages/-/read/where.ts), since a comparison can take a while.
 import type { GitEvent } from "../api";
 import { queueRef } from "../feed.ts";
+import { ZERO } from "../format.ts";
 import type { AgentPull } from "./agent-pulls.ts";
 
 /** The newest place its work went, and how many other repositories it lately pushed to. */
@@ -36,7 +37,7 @@ export function whereOf(
     if (e.type !== "ref.updated" || !e.ref.startsWith(HEADS) || queueRef(e.ref))
       continue;
     const key = `${e.repo} ${e.ref}`;
-    if (e.new === null) gone.add(key);
+    if (e.new === ZERO) gone.add(key);
     else if (e.reason === "push" && !gone.has(key))
       pushes.push({
         repo: e.repo,

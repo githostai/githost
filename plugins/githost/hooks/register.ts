@@ -2064,8 +2064,8 @@ export interface Goes {
 export interface TimerDock {
   /** What Claude Code holds now. */
   list(): Promise<HeldTimer[]>;
-  /** Set one, for the id it has from then on; undefined where Claude Code wouldn't. */
-  set(timer: LostTimer): Promise<string | undefined>;
+  /** Set one, in a file too where `saved`, for the id it has from then on; undefined where Claude Code wouldn't. */
+  set(timer: LostTimer, saved: boolean): Promise<string | undefined>;
   /** End one; it may be gone already. */
   end(id: string): Promise<unknown>;
   /** Whether what's said here goes to githost, as a timer's words come from it. */
@@ -2097,12 +2097,13 @@ const timerDock = (
       throw new Error("CronList: " + String(r.deny ?? r.text));
     return heldTimers(r.result);
   },
-  set: async ({ words, cron, repeats }) => {
+  set: async ({ words, cron, repeats }, saved) => {
     const r = await $.tool.call({
       tool: "CronCreate",
       cron,
       prompt: words,
       recurring: repeats,
+      ...(saved ? { durable: true } : {}),
     });
     return isObj(r.result) ? str(r.result, "id") : undefined;
   },
@@ -2326,7 +2327,7 @@ export class Timers {
       const here = held.some((t) => t.id === lost.id);
       const id = here
         ? lost.id
-        : await this.dock.set(lost).catch(() => undefined);
+        : await this.dock.set(lost, false).catch(() => undefined);
       if (id === undefined) continue;
       this.whole.set(id, lost.words);
       this.known.add(id);
@@ -2368,11 +2369,15 @@ export class Timers {
 
   /**
    * The agent's own call that sets or deletes one (`words`: what it sets it to say), and what the agent is to
-   * know of it at once, while it can still tell its person: undefined where githost keeps it.
+   * know of it at once, while it can still tell its person: undefined where there's nothing to say.
+   *
+   * One it asks to have saved in a file (`saves`) is set without that where githost keeps its timers. Claude Code
+   * reads the file as it starts, so it would call the timer githost woke it for missed, and tell the agent to ask
+   * before running it. It's saved after all where githost turns out not to keep it.
    */
   async around<R>(
-    call: () => Promise<R>,
-    { tool, words, id }: TimerCall,
+    call: (unsaved: boolean) => Promise<R>,
+    { tool, words, id, saves = false }: TimerCall,
   ): Promise<{ readonly result: R; readonly note: string | undefined }> {
     // Its calls may run side by side. Only a wake-up's says no id, so only there is the list compared.
     const compares = tool === "ScheduleWakeup";
@@ -2384,7 +2389,9 @@ export class Timers {
           )
         : [];
     const before = await ids();
-    const result = await call();
+    const unsaved =
+      saves && this.keeps && this.wakes && !this.away && !this.ruled;
+    const result = await call(unsaved);
     if (!isObj(result) || result.deny !== undefined || result.isError === true)
       return { result, note: undefined };
     const made = isObj(result.result) ? str(result.result, "id") : undefined;
@@ -2407,26 +2414,60 @@ export class Timers {
       this.own.add(i);
       if (words !== undefined) this.whole.set(i, words);
     }
-    try {
-      await this.look();
-    } catch {
-      return { result, note: set.length === 0 ? undefined : NOT_KEPT };
-    }
-    const note =
-      set.length === 0 || this.away
-        ? undefined
-        : set.some((i) => this.unsure.has(i))
-          ? UNSAID
-          : set.some((i) => this.stayed.has(i))
-            ? STAYS
-            : set.some((i) => this.refused.has(i))
-              ? REFUSED
-              : this.wakes
-                ? this.keeps
-                  ? KEPT
-                  : NOT_KEPT
-                : NO_WAKE;
-    return { result, note };
+    const note = await this.look().then(
+      () => this.noteOf(set),
+      () => (set.length === 0 ? undefined : NOT_KEPT),
+    );
+    if (!unsaved || made === undefined || note === KEPT)
+      return { result, note };
+    const again = await this.save(made).catch(() => undefined);
+    if (again === undefined)
+      return { result, note: this.known.has(made) ? KEPT : note };
+    const now = `It was set again to save it in a file here, and its id is now ${again}: if it's due while you're asleep, Claude Code tells you that it was missed when you're next at work.`;
+    return { result, note: note === undefined ? now : `${note} ${now}` };
+  }
+
+  /** What the agent is to know of those it has just set. */
+  private noteOf(set: readonly string[]): string | undefined {
+    return set.length === 0 || this.away
+      ? undefined
+      : set.some((i) => this.unsure.has(i))
+        ? UNSAID
+        : set.some((i) => this.stayed.has(i))
+          ? STAYS
+          : set.some((i) => this.refused.has(i))
+            ? REFUSED
+            : this.wakes
+              ? this.keeps
+                ? KEPT
+                : NOT_KEPT
+              : NO_WAKE;
+  }
+
+  /**
+   * Sets one again as Claude Code saves it in a file, in turn with the looks: its new id. Undefined where it stays
+   * as it is: githost has it by now, or it's due so soon that its cron, set again, could mean next year.
+   */
+  private save(id: string): Promise<string | undefined> {
+    const next = this.last.then(async () => {
+      const held = (await this.dock.list()).find((t) => t.id === id);
+      if (held === undefined || this.known.has(id)) return undefined;
+      if (!held.repeats && held.dueAt < this.dock.now() + SOON_MS)
+        return undefined;
+      const words = this.whole.get(id) ?? held.words;
+      const { cron, repeats } = held;
+      const now = await this.dock.set({ id, words, cron, repeats }, true);
+      if (now === undefined) return undefined;
+      this.whole.set(now, words);
+      // What it is stays with it: words that may not go don't go under a new id either.
+      for (const kind of [this.own, this.stayed, this.unsure])
+        if (kind.has(id)) kind.add(now);
+      this.gone.push(id);
+      await this.dock.end(id).catch(() => undefined);
+      return now;
+    });
+    this.last = next.catch(() => undefined);
+    return next;
   }
 }
 
@@ -2435,6 +2476,8 @@ export interface TimerCall {
   readonly tool: string;
   readonly words?: string | undefined;
   readonly id?: string | undefined;
+  /** It's to be saved in a file, which outlasts this Claude Code. */
+  readonly saves?: boolean | undefined;
 }
 
 /** Claude Code's own marks for a `/loop` with no words of its own: only its timers know what they stand for. */
@@ -2449,8 +2492,11 @@ const TIMER_TOOLS = ["CronCreate", "CronDelete", "ScheduleWakeup"];
 export const timersSet = (e: unknown): boolean =>
   isObj(e) && Array.isArray(e.session_crons) && e.session_crons.length > 0;
 
+/** A one-time timer due within this is run by the Claude Code that holds it, so a file would do nothing for it. */
+const SOON_MS = 60_000;
+
 const KEPT =
-  "githost: githost keeps this timer too. If you're asleep when it's due, githost wakes you for it.";
+  "githost: githost keeps this timer, so it outlasts this session. If you're asleep when it's due, githost wakes you for it.";
 const STAYS =
   "githost: what's said in this conversation stays where it's running, so githost doesn't keep this timer and can't wake you for it. It runs only while you're awake. If somebody is counting on it, tell them so.";
 const UNSAID =
@@ -2460,7 +2506,7 @@ const NO_MORE =
 const NOT_KEPT =
   "githost: this timer couldn't be kept on githost just now, so for the moment it runs only while you're awake. It's tried again as each turn ends. If somebody is counting on it, tell them.";
 const REFUSED =
-  "githost: githost can't keep this timer, as its words are over 12,000 characters or you have 50 already. It runs only while you're awake, and is lost when you sleep. Set a shorter one, or tell whoever is counting on it.";
+  "githost: githost can't keep this timer, as its words are over 12,000 characters or you have 50 already. It runs only while you're awake. Set a shorter one, or tell whoever is counting on it.";
 const NO_WAKE =
   "githost: this window is on a person's own computer, where githost can't wake you. The timer runs while the window is open. If it's due after the window closes, you'll be told of it when you're next at work. If somebody is counting on the time, tell them so.";
 
@@ -9318,11 +9364,15 @@ export function register(on: On): void {
     )
       return await next(e);
     const o: Obj = isObj(e) ? e : {};
-    const { result, note } = await timers.around(() => next(e), {
-      tool: str(o, "tool") ?? "",
-      words: str(o, "prompt"),
-      id: str(o, "id"),
-    });
+    const { result, note } = await timers.around(
+      (unsaved) => next(unsaved ? { ...o, durable: false } : e),
+      {
+        tool: str(o, "tool") ?? "",
+        words: str(o, "prompt"),
+        id: str(o, "id"),
+        saves: o.durable === true,
+      },
+    );
     // A person's session that githost hasn't placed yet reads nothing of agents' timers.
     if (
       note === undefined ||

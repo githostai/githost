@@ -39,6 +39,7 @@ function dockUnder(goes: () => Goes, ...answers: (object | Error)[]) {
   const held: HeldTimer[] = [];
   const kept: Kept[] = [];
   const set: LostTimer[] = [];
+  const saved: string[] = [];
   const told: string[] = [];
   const clock = { now: 0 };
   let n = 0;
@@ -48,11 +49,13 @@ function dockUnder(goes: () => Goes, ...answers: (object | Error)[]) {
     held,
     kept,
     set,
+    saved,
     timers: new Timers({
       list: () => Promise.resolve([...held]),
-      set: (lost) => {
+      set: (lost, inFile) => {
         set.push(lost);
         const id = "new" + String(++n);
+        if (inFile) saved.push(id);
         held.push(timer(id, { words: lost.words, repeats: lost.repeats }));
         return Promise.resolve(id);
       },
@@ -107,7 +110,7 @@ void describe("an agent's own timers", () => {
       return Promise.resolve(made("a"));
     }, sets(words));
     assert.deepEqual(result, made("a"));
-    assert.match(note ?? "", /githost keeps this timer too/);
+    assert.match(note ?? "", /githost keeps this timer/);
     assert.equal(d.kept[0]?.timers[0]?.words, words);
   });
 
@@ -265,7 +268,7 @@ void describe("an agent's own timers", () => {
   void test("once a rule has applied, no words go after it's lifted, and the agent hears that githost stopped", async () => {
     let goes = yes;
     const d = dockUnder(() => goes);
-    assert.match(await setIn(d, "a"), /githost keeps this timer too/);
+    assert.match(await setIn(d, "a"), /githost keeps this timer/);
     assert.equal(d.kept[0]?.no_data_rule, true);
     goes = { rule: "held", shared: true };
     await d.timers.look();
@@ -390,6 +393,96 @@ void describe("an agent's own timers", () => {
       d.kept.map((k) => k.timers.map((t) => t.words)),
       [["Check a"], [undefined, "Check b"], ["Check a", undefined]],
     );
+  });
+
+  /** The agent sets one that's to be saved in a file: what it hears, and whether Claude Code was to save it. */
+  const saves = async (
+    d: ReturnType<typeof dock>,
+    id: string,
+    repeats = true,
+  ) => {
+    let inFile = true;
+    const { note } = await d.timers.around(
+      (unsaved) => {
+        inFile = !unsaved;
+        d.held.push(timer(id, { repeats }));
+        return Promise.resolve(made(id));
+      },
+      { ...sets("Check " + id), saves: true },
+    );
+    return { inFile, note: note ?? "" };
+  };
+
+  void test("one githost keeps isn't saved in a file too, or it would be called missed as githost wakes the agent", async () => {
+    const d = dock();
+    await d.timers.look();
+    const { inFile, note } = await saves(d, "a");
+    assert.equal(inFile, false);
+    assert.match(note, /githost keeps this timer/);
+    assert.deepEqual([d.held.map((t) => t.id), d.saved], [["a"], []]);
+  });
+
+  void test("one githost refuses, or can't be told of, is saved in the file after all, and the agent hears its id", async () => {
+    const nothing = { restore: [], refused: [], wakes: true };
+    for (const second of [
+      { ...nothing, refused: ["a"] },
+      new Error("not now"),
+    ]) {
+      const d = dock(nothing, second);
+      await d.timers.look();
+      const { note } = await saves(d, "a");
+      assert.match(note, /its id is now new1/);
+      assert.deepEqual(d.saved, ["new1"]);
+      assert.deepEqual(
+        d.held.map((t) => t.id),
+        ["new1"],
+      );
+      assert.equal(d.set[0]?.words, "Check a");
+      await d.timers.look();
+      assert.deepEqual(d.kept.at(-1)?.gone, ["a"]);
+      assert.equal(d.kept.at(-1)?.timers[0]?.words, "Check a");
+    }
+  });
+
+  void test("one due within the minute isn't set again for the file, as its cron could mean next year by then", async () => {
+    const d = dock({ restore: [], refused: [], wakes: true }, new Error("no"));
+    await d.timers.look();
+    d.clock.now = timer("a").dueAt - 30_000;
+    const { note } = await saves(d, "a", false);
+    assert.match(note, /couldn't be kept/);
+    assert.deepEqual([d.held.map((t) => t.id), d.set], [["a"], []]);
+  });
+
+  void test("of two set side by side, one the other's look told githost of isn't saved in the file", async () => {
+    const d = dock({ restore: [], refused: [], wakes: true }, new Error("no"));
+    await d.timers.look();
+    const both = await Promise.all([saves(d, "a"), saves(d, "b")]);
+    for (const { note } of both) assert.match(note, /githost keeps this timer/);
+    assert.deepEqual([d.held.map((t) => t.id), d.set], [["a", "b"], []]);
+  });
+
+  void test("one is saved in the file as asked until githost has said it keeps them, and where a rule or a window means it won't", async () => {
+    const early = dock();
+    assert.equal((await saves(early, "a")).inFile, true);
+    const here = dock({ restore: [], refused: [], wakes: false });
+    await here.timers.look();
+    assert.equal((await saves(here, "a")).inFile, true);
+    const ruled = dockUnder(() => ({ rule: "held", shared: true }));
+    await ruled.timers.look();
+    assert.equal((await saves(ruled, "a")).inFile, true);
+    assert.deepEqual([early.set, here.set, ruled.set], [[], [], []]);
+  });
+
+  void test("words that may not go to githost don't go once they're saved in the file under a new id", async () => {
+    let rule: Goes["rule"] = "clear";
+    const d = dockUnder(() => ({ rule, shared: true }));
+    await d.timers.look();
+    rule = "held";
+    const { note } = await saves(d, "a");
+    assert.match(note, /stays where it's running.*its id is now new1/);
+    rule = "clear";
+    await d.timers.look();
+    assert.ok(!JSON.stringify(d.kept).includes("Check a"));
   });
 
   void test("one said from where the agent isn't live is never called kept", async () => {
