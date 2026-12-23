@@ -2578,7 +2578,46 @@ export interface Machine {
   started?: Started | undefined;
   /** When the session wakes itself, if it set a time. */
   wakeAt?: number | undefined;
+  /** Till when what runs there counts as something it waits for: commands alone do for a time. Absent: until it ends. */
+  countsUntil?: number | undefined;
 }
+
+/**
+ * How long a command left running counts as something the agent waits for (githost#984). Claude Code doesn't say
+ * whether one ever ends, and a server doesn't: its agent would never be asked about its goal.
+ */
+const COMMAND_COUNTS_MS = 2 * HOUR;
+
+/**
+ * How long after its turn an agent resting on a command is asked to look at its goal again. githost's own machines stop
+ * a command two hours after the turn (githostd's `COMMAND_SECS`) and wake the agent to say so. Asked before that, it
+ * would take a turn, and the machine's two hours would start over, which somebody pays for.
+ */
+const COMMAND_LOOK_MS = COMMAND_COUNTS_MS + 10 * MINUTE;
+
+/** Till when what `e` (Stop) lists as running counts, where it's commands alone: from when the last of them began. */
+export function countsUntilOf(
+  e: unknown,
+  beganAt: (task: unknown) => number | undefined,
+  now: number,
+): number | undefined {
+  const tasks = tasksOf(e);
+  return tasks.length > 0 && tasks.every((t) => t.type === "shell")
+    ? Math.max(...tasks.map((t) => beganAt(t.id) ?? now)) + COMMAND_COUNTS_MS
+    : undefined;
+}
+
+/** `machine` as it counts at `now`. githost says when to look again by its own clock, so a minute early is in time. */
+const countedAt = (machine: Machine, now: number): Machine => ({
+  ...machine,
+  background:
+    machine.background &&
+    (machine.countsUntil === undefined || now < machine.countsUntil - MINUTE),
+});
+
+/** A command it left running no longer counts. It may be waiting for it all the same. */
+const LONG_COMMAND =
+  "What you left running in the background has been going for two hours, so it no longer counts as something you're waiting for. If you are, say what it is with `status`, then stop.";
 
 /** What a turn's end is judged on: facts githost holds, and what only this machine knows. */
 export interface Ending extends TurnEnd, Machine {
@@ -2681,7 +2720,7 @@ const renderAsks = (asks: readonly string[]): string =>
 /** What a waiting agent waits on, for githost: each kind once, and whether people alone can move it. */
 function waitingOn(
   { goal, waiting }: TurnEnd,
-  { background, wakeAt }: Machine,
+  { background, wakeAt, countsUntil }: Machine,
 ): {
   on: string[];
   what?: Obj[];
@@ -2690,17 +2729,18 @@ function waitingOn(
   look_at?: string;
 } {
   const says = goal?.saysDone === true;
+  const commands = background ? countsUntil : undefined;
   const what = waiting.flatMap((w) => (w.what === undefined ? [] : [w.what]));
   // All it waits on has a time: past the last one's, nothing else would move it.
-  const times = waiting.flatMap((w) =>
-    w.until === undefined ? [] : [w.until],
-  );
+  const times = [
+    ...waiting.flatMap((w) => (w.until === undefined ? [] : [w.until])),
+    ...(commands === undefined ? [] : [Date.now() + COMMAND_LOOK_MS]),
+  ];
   const lookAt =
     !says &&
-    !background &&
     wakeAt === undefined &&
     times.length > 0 &&
-    times.length === waiting.length
+    times.length === waiting.length + (background ? 1 : 0)
       ? Math.max(...times)
       : undefined;
   return {
@@ -2812,10 +2852,11 @@ export class GoalCheck {
    * words that keep it going, or undefined to let it stop.
    */
   async stopping(
-    machine: Machine,
+    left: Machine,
     reopened: boolean,
   ): Promise<string | undefined> {
-    this.left = machine;
+    this.left = left;
+    const machine = countedAt(left, Date.now());
     // A prompt since the nudge starts over: the turn that ended wasn't the nudge's alone.
     const nudged = this.nudged && (reopened || this.prompted);
     const usedTool = this.usedTool;
@@ -2845,7 +2886,11 @@ export class GoalCheck {
     if (end.goal === undefined || verdict === "none") return undefined;
     if (verdict === "continue") {
       this.nudged = true;
-      return renderNudge(end.goal, undefined, this.unnamed(end));
+      return renderNudge(
+        end.goal,
+        left.background ? LONG_COMMAND : undefined,
+        this.unnamed(end),
+      );
     }
     // Said first even where it goes on for an ask: githost keeps that it's idle, so its next stop
     // brings no second nudge to its goal.
@@ -2947,7 +2992,7 @@ export class GoalCheck {
   async look(
     submit: (text: string) => Promise<string | undefined>,
   ): Promise<void> {
-    const machine = this.left;
+    const machine = countedAt(this.left, Date.now());
     // Work or a wake-up of its own brings its next turn, which asks at its end.
     const busy = () =>
       this.running || machine.background || machine.wakeAt !== undefined;
@@ -2971,7 +3016,9 @@ export class GoalCheck {
     const { to, at } = end.unanswered ?? {};
     const words =
       to === undefined || at === undefined
-        ? undefined
+        ? this.left.background
+          ? LONG_COMMAND
+          : undefined
         : renderUnanswered(to, at, Date.now());
     if ((await submit(renderNudge(end.goal, words))) !== undefined) {
       this.nudged = false;
@@ -10037,7 +10084,11 @@ export function register(on: On): void {
     // working beside the window it's in (githost#315).
     if (courier.moved) return below;
     const words = await goalCheck?.stopping(
-      { background: runsInBackground(e), wakeAt },
+      {
+        background: runsInBackground(e),
+        wakeAt,
+        countsUntil: countsUntilOf(e, (task) => now?.beganAt(task), Date.now()),
+      },
       e.stop_hook_active === true,
     );
     return words === undefined
