@@ -14,7 +14,17 @@ interface DeletionAgentsMessage {
   readonly type: "deletion/agents";
 }
 
-type DeletionMessage = DeletionToldMessage | DeletionAgentsMessage;
+/** Its owners reminded that nobody can restore it soon. */
+interface DeletionRemindMessage {
+  readonly type: "deletion/remind";
+  /** The mark it was queued with. */
+  readonly at: number;
+}
+
+type DeletionMessage =
+  | DeletionToldMessage
+  | DeletionAgentsMessage
+  | DeletionRemindMessage;
 
 const deletionPolicies: Queue.Policies<DeletionMessage> = {
   "deletion/told": {
@@ -33,6 +43,14 @@ const deletionPolicies: Queue.Policies<DeletionMessage> = {
     // Measured on a full page (deletion.test.ts): 20 read and 9 written at most, a restore's.
     rows: { read: 30, written: 15 },
   },
+  "deletion/remind": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Queued with the act, for a week before nobody can restore the organization: its owners were told the day once, 90 days before, and once it's past nothing brings it back.",
+    cost: 0,
+    // The mark, and the notice with its delivery.
+    rows: { read: 15, written: 10 },
+  },
 };
 
 async function receiveDeletionMessage(
@@ -45,6 +63,9 @@ async function receiveDeletionMessage(
       return;
     case "deletion/agents":
       await DeletionOps.step(access.context);
+      return;
+    case "deletion/remind":
+      DeletionOps.remind(access.context, message.at, Date.now());
       return;
     default:
       return Queue.unknownMessage(message);

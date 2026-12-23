@@ -7483,6 +7483,11 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // Others' private forks of what's private there go too.
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>Goes with it:<\/strong> other people's private forks of its private repositories\./,
+    );
     // And each of its computers, which a restore doesn't add back.
     assert.match(
       await get("/orgs/acceptance/settings?confirm=delete"),
