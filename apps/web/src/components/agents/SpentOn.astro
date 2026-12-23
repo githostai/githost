@@ -1,13 +1,13 @@
 ---
 /**
  * What some of the money went to, on pages/agents/spend.astro: an issue by its title, a goal's own words, or
- * that there was none. `full` keeps an issue's repository and number under its title; without it, a row's
- * second line, the number alone follows and it all stays on one line.
+ * that there was none. `full` keeps an issue's repository, number and state under its title, with what landed for it; without
+ * it, a row's second line, the number alone follows and it all stays on one line.
  *
  * @example <SpentOn on={goal.on} links={links} full />
  */
 import type { SpentOn } from "@githost/rest/spent";
-import { onWords } from "../../lib/account/spent-words.ts";
+import { landedWords, onWords } from "../../lib/account/spent-words.ts";
 import type { RefsNow } from "../../lib/status-refs.ts";
 interface Props {
   on: SpentOn;
@@ -16,10 +16,11 @@ interface Props {
 }
 const { on, links, full = false } = Astro.props;
 const w = onWords(on, links);
+const landed = landedWords(on, links);
 const number = w.short?.slice(w.short.indexOf("#"));
 ---
 <span class:list={["so", full && "full", w.href === undefined && w.quoted !== true && "muted"]} title={full ? undefined : [w.text, w.short].filter((t) => t !== undefined).join(", ")}>
-  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && <span class="so-ref">{full ? w.short : number}{full && w.state !== undefined && <> · {w.state}</>}</span>}
+  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && <span class="so-ref">{full ? w.short : number}{full && w.state !== undefined && <> · {w.state}</>}{full && landed !== undefined && <> · {landed}</>}</span>}
 </span>
 <style>
   .so { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

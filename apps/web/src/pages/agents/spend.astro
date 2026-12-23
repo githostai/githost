@@ -18,7 +18,7 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent } from "../../lib/account/spent";
-import { PERIODS, dateWords, landedWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { PERIODS, dateWords, ownerOf, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
 import { usd, usdRow } from "../../lib/money";
 
@@ -135,7 +135,6 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                         <SpentOn on={g.on} links={links} full />
                         <span class="sp-amt">{usdRow(g.usd)} <span>{shareWords(g.usd, s.total_usd)}</span></span>
                       </div>
-                      {landedWords(g.on, links) !== undefined && <p class="sp-by">{landedWords(g.on, links)}</p>}
                       {first !== undefined && (
                         <p class="sp-by">
                           {by.more === "most"
