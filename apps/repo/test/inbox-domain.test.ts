@@ -6839,7 +6839,7 @@ describe("taking without the channel, and a narrowed token", () => {
       const access = await accessOf(name);
       // A script of the agent's waits too, in the same window: it isn't told, and doesn't count as listening.
       const script = await openChannel(name, "/channel?live=7");
-      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
       expect(script.frames).toEqual([{ kind: "hello", pending: 0 }]);
       // The plugin's next wait ends at once, and the one after it waits.
       expect(
@@ -6924,9 +6924,9 @@ describe("taking without the channel, and a narrowed token", () => {
       // The object restarted: it isn't known, so it isn't said until the plugin has had time to come back.
       await take(7);
       await evictDurableObject(env.InboxDomain.getByName(name));
-      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
       fake.skew += 61_000;
-      expect(await answered(name, 7)).toEqual({ hears: "next" });
+      expect(await answered(name, 7)).toEqual({ hears: "unknown" });
       fake.skew += 15_000;
       expect(await answered(name, 7)).toEqual({ hears: "nobody" });
       await take(7);

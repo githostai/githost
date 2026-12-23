@@ -180,9 +180,11 @@ interface InboxKept {
   goneChecks?: number | undefined;
   /**
    * When the last wait that carries questions closed, and whose it was (word-ops.ts), in memory only. Where that isn't
-   * known, as after an eviction, when somebody first asked whether it's there.
+   * known, as after an eviction, when somebody first asked whether it's there, and `heard` is false.
    */
-  waited?: { readonly waiter: string; readonly at: number } | undefined;
+  waited?:
+    | { readonly waiter: string; readonly at: number; readonly heard: boolean }
+    | undefined;
   /** Word of an answer that a next wait still hears, in memory only: an answer nobody takes is withdrawn. */
   word?: { readonly waiter: string; readonly until: number } | undefined;
   /**
