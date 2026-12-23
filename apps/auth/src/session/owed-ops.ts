@@ -273,7 +273,7 @@ async function tell(
       await settle(owed.title, { incident: owed.shared });
     // Before the send: one that fails may have arrived.
     if (owed.line !== own || owed.shared !== shared)
-      put(context, to, { ...owed, line: owed.line || own, shared });
+      keep({ ...owed, line: owed.line || own, shared });
     await TellingOps.deliverAbout(
       access,
       agent,
