@@ -9002,6 +9002,29 @@ async function sessionMoved(
       (session.retiredWork === "later" && session.kept === null))
       ? TellingOps.leftLine(context.entity, body.kept)
       : undefined;
+  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
+  // it does that work again; and so does its person (githost#237).
+  const back =
+    moved?.state === "ended" && moved.stopCause === "moved"
+      ? TellingOps.movedOffComputer(session)
+      : undefined;
+  if (back !== undefined) {
+    await TellingOps.tellSaved(
+      context,
+      context.entity,
+      session,
+      left === undefined ? "saved" : "left",
+      body.kept,
+    );
+    if (left === undefined)
+      await TellingOps.tellMovedSaved(
+        context,
+        context.entity,
+        session,
+        back,
+        body.kept,
+      );
+  }
   if (left !== undefined)
     await TellingOps.tellAbout(
       access,
@@ -9010,6 +9033,7 @@ async function sessionMoved(
       left,
       "unsaved",
       now,
+      back === undefined ? undefined : TellingOps.movedFold(session),
     );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
@@ -9964,6 +9988,7 @@ async function startElsewhere(
         TellingOps.movedWords(context.entity.login, gone, started.on?.kind),
         "lost-moved",
         now,
+        TellingOps.movedFold(live),
       );
     return { wake: false, why: "started" };
   } catch (error) {

@@ -2295,6 +2295,82 @@ describe("starting", () => {
     });
   });
 
+  it("the computer an agent was moved off is back: the agent at work elsewhere, and its person, hear where its work there is", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    const about = async (
+      to: number,
+      kind: string,
+    ): Promise<{ readonly subject: unknown; readonly settled: unknown }[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(to)))
+        .filter((s) => String(field(s.body, "event")).startsWith(kind + ":"))
+        .map((s) => ({
+          subject: field(s.body, "subject"),
+          settled: field(s.body, "settled"),
+        }));
+    const [went] = await about(ACCOUNTS.person, "lost-moved");
+    const branch = "ended/mona/scout/20261223T170400Z in mona/site";
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [
+          {
+            repo: "site",
+            repository: "mona/site",
+            ref: "ended/mona/scout/20261223T170400Z",
+            sha: "0".repeat(40),
+            result: null,
+            notes: [],
+          },
+        ],
+      }),
+    );
+    expect(await about(AGENT, "left-work")).toMatchObject([
+      {
+        subject: {
+          title:
+            "What you hadn't pushed on laptop, where you worked before, is saved, and not merged anywhere: " +
+            branch,
+        },
+      },
+    ]);
+    // In place of the line that said it would be.
+    expect(await about(ACCOUNTS.person, "moved-saved")).toMatchObject([
+      {
+        subject: {
+          id: field(went, "subject", "id"),
+          title:
+            "laptop is back, and what mona/scout hadn't pushed there is saved, and not merged anywhere: " +
+            branch,
+          url: "/agents/mona/scout/sessions/" + lost,
+        },
+        settled: false,
+      },
+    ]);
+    expect(await newest()).toMatchObject({ runner: "r3" });
+  });
+
+  it("the computer an agent was moved off is back with nothing to save: its person's line about the move is done", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    await wakeCheck({});
+    await move(
+      moveOf(lost, 9, "ended", {
+        why: "stopped by githost",
+        cause: "stopped",
+        kept: [],
+      }),
+    );
+    const said = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((s) => s.body)
+      .filter((b) => String(field(b, "event")).startsWith("moved-saved:"));
+    expect(said).toMatchObject([{ settled: true }]);
+  });
+
   it("an agent asleep on a computer that's gone keeps its session when the start elsewhere fails after the pick", async () => {
     await world();
     const lost = await lostOnLaptop();
