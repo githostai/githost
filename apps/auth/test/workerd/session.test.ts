@@ -11206,6 +11206,107 @@ describe("the owner's list", () => {
     expect((await waitsTold()).at(-1)).toBeNull();
   });
 
+  it("is told that Claude refused its last turn while its session is still up, until another begins (githost#915)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const t0 = Date.now() - 60_000;
+    let turns = 0;
+    const turn = async (state: "working" | "idle", at: number) => {
+      turns += 1;
+      const said = await call(
+        AGENT,
+        await seal("agent"),
+        "POST",
+        "/session/usage",
+        {
+          session: id,
+          turns: [{ turn: "f" + String(turns), state, at, usage: [] }],
+        },
+      );
+      expect(said.status, JSON.stringify(said.body)).toBe(200);
+    };
+    const kept = async (): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal("person"), "GET", "/session", null)).body,
+        "failedTurn",
+      );
+    const failed = {
+      cause: "turn-refused",
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at: t0 + 1_000,
+    };
+    await turn("working", t0);
+    await turn("idle", t0 + 1_000);
+    await move(moveOf(id, 2, "running", { failedTurn: failed }));
+    expect(await kept()).toEqual(failed);
+    // Its person's Home hears why, and since when, though it's still running.
+    expect(await lastRun()).toMatchObject({
+      state: "running",
+      stopped: { cause: "turn-refused", since: failed.at },
+    });
+    // What's sent to it begins its next turn, so nothing says a message waits.
+    expect((await waitsTold()).at(-1) ?? null).toBeNull();
+    // The next turn begins, and it's past it; the same failure, said late, doesn't bring it back.
+    await turn("working", t0 + 5_000);
+    expect(await kept()).toBeNull();
+    expect(await lastRun()).toMatchObject({ stopped: null });
+    await move(moveOf(id, 3, "running", { failedTurn: failed }));
+    expect(await kept()).toBeNull();
+    // That one is refused too. Told as asleep, it's the sleep that says why.
+    const again = { ...failed, at: t0 + 6_000 };
+    await move(moveOf(id, 4, "running", { failedTurn: again }));
+    expect(await kept()).toEqual(again);
+    await move(moveOf(id, 5, "asleep"));
+    expect(await kept()).toBeNull();
+  });
+
+  it("begins its next turn where it is as Wake is pressed, once for each failure (githost#915)", async () => {
+    await world();
+    const id = await started();
+    const at = Date.now() - 60_000;
+    const failed = {
+      cause: "turn-refused" as const,
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at,
+    };
+    await move(moveOf(id, 1, "running", { failedTurn: failed }));
+    const waiting = (type: string): Promise<unknown[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = ? ORDER BY messageId",
+            type,
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      );
+    const wake = async () =>
+      (await call(AGENT, await seal("person"), "POST", "/session/wake", null))
+        .status;
+    const wakes = (await waiting("session/wake")).length;
+    expect(await wake()).toBe(204);
+    const [told, ...others] = await waiting("goal/message");
+    expect(others).toEqual([]);
+    expect(told).toMatchObject({
+      to: ACCOUNTS.agent,
+      from: ACCOUNTS.agent,
+      text: expect.stringContaining("Claude refused it") as string,
+    });
+    // Its computer is asked for nothing, so whoever is at it keeps their window.
+    expect(await waiting("session/wake")).toHaveLength(wakes);
+    expect(await wake()).toBe(204);
+    const ids = (await waiting("goal/message")).map((m) => field(m, "id"));
+    expect(new Set(ids).size).toBe(1);
+    // Its next turn failed as well: a press is heard again.
+    await move(
+      moveOf(id, 2, "running", { failedTurn: { ...failed, at: at + 1_000 } }),
+    );
+    expect(await wake()).toBe(204);
+    const now = (await waiting("goal/message")).map((m) => field(m, "id"));
+    expect(new Set(now).size).toBe(2);
+  });
+
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
     await world();
     const id = await started();

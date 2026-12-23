@@ -175,6 +175,8 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
 // its history nobody asked for (githost#470). What's sent to it starts it, and so does Wake, for whoever may steer it.
 // One out of budget waits to be funded, and nothing here starts one on a person's own machine.
+// Up with its last turn refused by Claude, Wake begins another; one that takes no messages is started again instead.
+const retries = state.refused?.deaf === false;
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.limited !== true && state.trying !== true && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = state.label === "Working" && live !== undefined && !waitsOnGoal && heldHere === null && !reviewBadge ? live.goal : null;
@@ -303,7 +305,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           {answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
           {/* On a phone the box can start below the first screen: one press is there. */}
           {answerAt !== null && !answers && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
-          {steer && !halted && asleep && !answers && (
+          {steer && !halted && (asleep || retries) && !answers && live !== undefined && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
           {/* Its computer offline, there's nothing there to wake: the press starts it somewhere else. */}
@@ -315,7 +317,7 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
         </form>
       )}
           {/* Taking nothing in: it ends, and goes on with the same conversation (githost#888). A window is its person's to restart. */}
-          {steer && !halted && state.unheard !== undefined && !inWindow && (
+          {steer && !halted && (state.unheard !== undefined || state.refused?.deaf === true) && !inWindow && (
         <form method="post" action={here} class="ah-wake" data-live-key="restart">
           <Button type="submit" name="action" value="restart" icon="sync">Restart</Button>
         </form>

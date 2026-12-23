@@ -751,8 +751,11 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
+  // Its last turn failed and it's still up: what's sent to it begins another (githost#915).
+  const up = live !== undefined && live.failedTurn !== null;
   if (
     cause !== undefined &&
+    !(up && cause === live.failedTurn?.cause) &&
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };
@@ -940,6 +943,7 @@ function stoppedOf(
           exhausted: spentAt !== null,
           by: null,
           cause: session.stopCause,
+          failedTurn: session.failedTurn,
         });
   if (ending === null && budgetId === accountId && spentAt !== null)
     return {
@@ -958,7 +962,7 @@ function stoppedOf(
     since:
       ending.cause === "budget" && spentAt !== null
         ? spentAt
-        : (session.endedAt ?? session.since),
+        : (session.endedAt ?? session.failedTurn?.at ?? session.since),
     until: ending.until,
   };
 }
@@ -1397,7 +1401,9 @@ function activityMoved(
   if (row === undefined) return;
   // A question is told as it's asked, before the rest it leads to is: its home hears that this turn is past it.
   const asked = asksOf(GoalSql.selectRest(context.sql, ref)) !== null;
-  if (row.restingSince === null && !asked) return;
+  // So is the turn before it that Claude refused.
+  const failed = SessionSql.setFailedTurn(context.sql, ref, null);
+  if (row.restingSince === null && !asked && !failed) return;
   if (row.restingSince !== null)
     SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
@@ -6203,6 +6209,16 @@ async function setRole(
   };
 }
 
+/** What an agent is told whose last turn Claude refused, as somebody presses Wake while its session is up. */
+const tryAgain = (login: string, cause: Cause): string =>
+  "Your last turn ended on an error before you were done: " +
+  (cause === "no-model"
+    ? "there was no model by the name you run on"
+    : "Claude refused it") +
+  ". " +
+  login +
+  " pressed Wake, so try again, in the same conversation. If something you sent caused it, such as a file or a picture that's too large, go on without it. Say what went wrong to whoever you answer to if it matters to them, and carry on from where you stopped. If you had finished, end your turn.";
+
 /**
  * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
  * budget. One asleep on a computer that has been offline for LOST_WAIT_MS starts elsewhere instead, where it
@@ -6231,6 +6247,27 @@ async function wakeSession(
       now,
     );
     if (moved !== undefined) return;
+  }
+  // Claude refused its last turn and it's still up: the press begins its next turn where it is, as a message
+  // does, so whoever is at its computer keeps their window (githost#915). Its own word to itself, as a timer's is.
+  // One that takes no messages can't hear it there: its page offers to start it again (restart).
+  const failed = live.failedTurn;
+  if (failed !== null) {
+    context.storage.transactionSync(() => {
+      const told: GoalMessage = {
+        type: "goal/message",
+        // One for each failure, however often it's pressed.
+        id: live.id + failed.at.toString(16).padStart(12, "0"),
+        to: agent.accountId,
+        from: agent.accountId,
+        at: now,
+        text: tryAgain(by.login, failed.cause),
+      };
+      QueueSql.enqueue(context.sql, told, {
+        priority: Queue.PRIORITY_FOREGROUND,
+      });
+    });
+    return;
   }
   try {
     await enqueueWake(access, live, by, { asked: true, pressed: true });
@@ -8872,6 +8909,7 @@ async function sessionMoved(
     )
       recordNow(context);
     noteSetup(context, session, body.setup ?? null, now);
+    noteFailedTurn(context, session, body, now, after === undefined);
     // Its link, which only the login's person reads (withLink), likewise.
     if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -10274,6 +10312,32 @@ function lookAtLink(
     { type: "session/link", since },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
+}
+
+/**
+ * In sessionMoved's transaction: whether Claude refused the last turn of a session that's still up, as its runner
+ * says it (githost#915). Its home hears as it changes, so its page and its person's Home say so while whoever is at
+ * its computer keeps the session. A turn begun since is past it, whichever of the two githost hears of first: both
+ * times are of the clock of the computer it's on.
+ */
+function noteFailedTurn(
+  context: Account.Context,
+  session: Session.Val,
+  body: Session.MovedBody,
+  now: number,
+  /** The move changed nothing else, so nothing else tells its home. */
+  alone: boolean,
+): void {
+  const { doing } = session;
+  const said = body.state === "running" ? (body.failedTurn ?? null) : null;
+  const past =
+    said !== null &&
+    doing?.activity === "working" &&
+    doing.activityAt > said.at;
+  const failed =
+    said === null || past ? null : { ...said, at: Math.min(said.at, now) };
+  if (SessionSql.setFailedTurn(context.sql, session, failed) && alone)
+    recordNow(context);
 }
 
 /**

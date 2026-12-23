@@ -1674,6 +1674,7 @@ describe("the outbox", () => {
             remoteControlLink: null,
             asking: null,
             setup: null,
+            failedTurn: null,
             incident: null,
             kept: kept(n),
             until: null,
@@ -1866,6 +1867,54 @@ describe("how the setup its repository asks for went", () => {
       ["running", failed],
       ["asleep", failed],
       ["running", undefined],
+    ]);
+  });
+});
+
+describe("Claude refusing the last turn of a session that's still up (githost#915)", () => {
+  it("is told once for each failure a report says, and that it's over", async () => {
+    const f = await fresh(RN1);
+    await register(RN1, 2);
+    await ok(
+      RN1,
+      "POST",
+      "/jobs",
+      session("session"),
+      start("a-1", 901, "ann"),
+    );
+    const job = await take();
+    await ok(RN1, "POST", "/jobs/" + (job?.id ?? "") + "/ack", runnerSeal, {
+      ok: true,
+      native_id: "n-a",
+    });
+    const report = (state: string, failed_turn?: unknown): Promise<unknown> =>
+      ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [{ session: "a-1", agent: "ann", state, failed_turn }],
+        folders: [],
+      });
+    const failed = {
+      cause: "turn-refused",
+      why: "its last turn failed: The model refused its last turn, and would refuse it again.",
+      at: 5_000,
+    };
+    await report("running");
+    await report("running", failed);
+    await report("running", failed);
+    // The next turn failed the same way: a later time makes it another.
+    await report("running", { ...failed, at: 6_000 });
+    await report("running");
+    // What isn't one is no news, and doesn't lose the report.
+    await report("running", { cause: "made-up", why: "", at: 7_000 });
+    await report("running", failed);
+    await report("asleep");
+    await drain();
+    expect(f.sent.map((m) => [m.state, m.failedTurn ?? null])).toEqual([
+      ["running", null],
+      ["running", failed],
+      ["running", { ...failed, at: 6_000 }],
+      ["running", null],
+      ["running", failed],
+      ["asleep", null],
     ]);
   });
 });

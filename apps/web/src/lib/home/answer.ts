@@ -52,7 +52,7 @@ export interface Trouble {
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | {
-        readonly kind: "fund" | "restart" | "renew" | "write";
+        readonly kind: "fund" | "restart" | "renew" | "wake" | "write";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -270,6 +270,14 @@ function troubleOf(
           title: `${who} ${n === 1 ? "waits" : "wait"} for room on a machine`,
           detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
+        };
+      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915).
+      if (i.cause === "turn-refused")
+        return {
+          ...base,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+          detail: `Wake ${n === 1 ? "it" : "them"}, or write to ${n === 1 ? "it" : "them"}, and ${n === 1 ? "it tries" : "they try"} again in the same conversation.`,
+          act: one !== null ? { kind: "wake", agent: one } : many,
         };
       return {
         ...base,

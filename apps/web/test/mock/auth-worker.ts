@@ -327,6 +327,7 @@ function sessions(
       cause: "disconnected",
     },
     setup: { failed: "postCreateCommand failed", size: "standard-4" },
+    failedTurn: null,
     usage: {
       activity: "working",
       activitySince: at - 60_000,
@@ -358,6 +359,7 @@ function sessions(
     remoteControlLink: null,
     asking: null,
     setup: null,
+    failedTurn: null,
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
