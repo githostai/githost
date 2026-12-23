@@ -1452,15 +1452,28 @@ function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   };
 }
 
-/** Whether the session is in a turn, as far as its plugin has said: not once it isn't up, nor before it said. */
-function isWorking(context: Account.Context, ref: Session.Ref): boolean {
+/** How long after a turn the last of its conversation may still be on its way from where it ran. */
+const TURN_ARRIVES_MS = 30_000;
+
+/**
+ * Where the session's turn is, as far as its plugin has said. `arriving`: it has ended, and githostd may not have
+ * sent the last of it yet. A session that isn't up has sent it: that comes before it's put to sleep or ended.
+ */
+function turnOf(
+  context: Account.Context,
+  ref: Session.Ref,
+  now: number,
+): "working" | "arriving" | "over" {
   const session = SessionSql.select(context.sql, ref);
-  return (
-    session !== undefined &&
-    (session.state === "running" || session.state === "starting") &&
-    // Nothing heard: its turn is what its conversation says it is.
-    session.doing?.activity !== "idle"
-  );
+  if (
+    session === undefined ||
+    (session.state !== "running" && session.state !== "starting")
+  )
+    return "over";
+  const { doing } = session;
+  // Nothing heard: its turn is what its conversation says it is.
+  if (doing?.activity !== "idle") return "working";
+  return now - doing.activitySince < TURN_ARRIVES_MS ? "arriving" : "over";
 }
 
 /** The agent's compact state, read from its sessions. */
@@ -10685,7 +10698,7 @@ export {
   turnUnheard,
   pluginHeard,
   heardSinceUp,
-  isWorking,
+  turnOf,
   tellListed,
   tellListing,
   undoStart,

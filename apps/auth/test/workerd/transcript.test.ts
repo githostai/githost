@@ -2249,13 +2249,13 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       a.last?.text,
       a.over,
     ]);
-  const doing = (activity: "working" | "idle"): Promise<void> =>
+  const doing = (activity: "working" | "idle", since = AT): Promise<void> =>
     inAgent((c) => {
       c.sql.exec(
         "UPDATE Session SET activity = ?, activitySince = ?, activityAt = ?",
         activity,
-        AT,
-        AT,
+        since,
+        since,
       );
     });
   /** Appends in turn, each where the one before ended. */
@@ -2266,6 +2266,26 @@ describe("what an agent answered to a person's message (githost#874)", () => {
       to += new TextEncoder().encode(text).length;
     };
   };
+
+  it("isn't over as the agent rests, but once its last lines have had time to come", async () => {
+    await world();
+    await doing("working");
+    const write = writer();
+    await write(woke(0, words(1, "Say goodbye")) + uses(1));
+    // The turn has just ended, and githostd hasn't sent the end of it: nobody may say it said nothing.
+    await doing("idle", Date.now());
+    expect(await brief([1])).toEqual([[1, undefined, undefined, false]]);
+    await write(says(8, "Goodbye."));
+    expect(await brief([1])).toEqual([[1, undefined, "Goodbye.", false]]);
+    await doing("idle", Date.now() - 31_000);
+    expect(await brief([1])).toEqual([[1, undefined, "Goodbye.", true]]);
+    // One asleep sent all of it first, however lately it rested.
+    await doing("idle", Date.now());
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Session SET state = 'asleep'");
+    });
+    expect(await brief([1])).toEqual([[1, undefined, "Goodbye.", true]]);
+  });
 
   it("is what it said first, before a tool, and last, once its turn is over", async () => {
     await world();

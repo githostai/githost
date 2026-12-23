@@ -356,6 +356,7 @@ An agent answers where it's spoken to, in its session. So the page a person wrot
 - **Two places for each message:** what the agent said first, before it used a tool, and the last thing it said in that turn. An agent may answer in a sentence and work on for an hour, or say it'll look and answer at the end, and nothing in the conversation tells the two apart.
 - **A message may not have one:** it was heard before this was kept, or its conversation isn't. `GET /answers` leaves those out, along with what this reader may not read, and doesn't say which.
 - **How soon:** githostd sends a conversation as each turn ends, and every 30 seconds while one goes on. In a person's own Claude Code window, the plugin sends it as the turn ends.
+- **A turn is `over` once what it said has had time to arrive,** 30 seconds after the agent rests (`turnOf`). The plugin says that the agent rests before githostd has sent the end of the conversation, so until then a page can't say that the agent said nothing.
 
 ### What its subagents did
 
