@@ -304,7 +304,7 @@ const pullsRoute = (path: string): boolean =>
 
 /** A write of the accounts and repositories area: its key is `METHOD path`. */
 const accountRoute = (key: string): boolean =>
-  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/(received_events|events(\/public)?)|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
+  /^(POST \/api\/v3\/(user|orgs\/:org)\/repos|(PATCH|DELETE) \/api\/v3\/repos\/:owner\/:repo|PATCH \/api\/v3\/user|\w+ \/api\/v3\/users\/:username\/site_admin|GET \/api\/v3\/users\/:username\/(received_events|events(\/public)?)|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/collaborators\/:username|GET \/api\/v3\/repos\/:owner\/:repo\/collaborators|\w+ \/api\/v3\/user\/repository_invitations(\/:invitation_id)?|GET \/api\/v3\/repos\/:owner\/:repo\/(activity|events)|\w+ \/api\/v3\/repos\/:owner\/:repo\/(forks|merge-upstream|transfer)|\w+ \/api\/v3\/repos\/:owner\/:repo\/archived-refs(\/(restore|removed|removals|removals\/:id|removals\/:id\/confirm))?|DELETE \/api\/v3\/repos\/:owner\/:repo\/lfs\/files\/:oid|DELETE \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|POST \/api\/v3\/repos\/:owner\/:repo\/provenance\/sessions|GET \/api\/v3\/repos\/:owner\/:repo\/push-hooks|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|provenance)\/:ref|POST \/api\/v3\/repos\/:owner\/:repo\/files|GET \/api\/v3\/repos\/:owner\/:repo\/(commits|compare\/\*basehead|blame\/\*path|tarball\/\*ref|zipball\/\*ref|contents\/\*path|readme|readme\/\*dir|git\/trees\/:sha|git\/blobs\/:sha|tags|git\/refs|git\/(refs|matching-refs|ref)\/\*ref|git\/(tags|commits)\/:sha)|POST \/api\/v3\/repos\/:owner\/:repo\/git\/\w+|PATCH \/api\/v3\/repos\/:owner\/:repo\/git\/refs\/\*ref|(PUT|DELETE) \/api\/v3\/repos\/:owner\/:repo\/contents\/\*path)$/.test(
     key,
   );
 
@@ -830,6 +830,12 @@ const ACCOUNT_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     R_ + "/archived-refs",
     PIN_ +
       "/archived-refs?archive=refs/archive/heads/topic/19700101T000000Z-41",
+    undefined,
+  ],
+  [
+    "DELETE",
+    R_ + "/lfs/files/:oid",
+    PIN_ + "/lfs/files/" + "a1".repeat(32),
     undefined,
   ],
   ["DELETE", R_ + "/git/refs/*ref", PIN_ + "/git/refs/heads/topic", undefined],
@@ -6561,6 +6567,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Archived.BOUNDS.removeArchived,
       "POST /api/v3/repos/:owner/:repo/archived-refs/restore":
         CALLER + Archived.BOUNDS.restoreArchived,
+      "DELETE /api/v3/repos/:owner/:repo/lfs/files/:oid":
+        CALLER + Archived.BOUNDS.removeLfsFile,
       "DELETE /api/v3/repos/:owner/:repo/git/refs/*ref":
         CALLER + Archived.BOUNDS.deleteGitRef,
       "POST /api/v3/repos/:owner/:repo/provenance/sessions":

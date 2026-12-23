@@ -96,7 +96,7 @@ What **Copy from GitHub** does ([Coming from GitHub](../start/github.md#its-issu
   faster. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
   `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that GitHub's limit is used
   up (`github-limit`) or it can't be reached (`github-down`).
-- `GET …/github-import` (whoever may read the issues) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}`,
+- `GET …/github-import` (whoever may read the issues and pull requests) → `{repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}`,
   or `null` when nothing was copied. `state` is `running`, `stopped` or `done`; `came` and `missed` count
   things by kind; `waitUntil` is when it asks GitHub again. `pulls` is false for a copy made before pull
   requests came, which posting again has go on for them; `reviewed` counts the pull requests whose reviews

@@ -1,8 +1,9 @@
 ---
 /**
  * Why an agent waits whose computer went offline under it (githost#237): which computer, since when, and what
- * happens next. It starts somewhere else once it has waited, if something woke it and it may; else it goes on when
- * the computer is back. Text for a line of its own.
+ * happens next. It starts somewhere else once it has waited, if something woke it and there's somewhere it may;
+ * else it goes on when the computer is back. This can't tell whether there is, so it promises neither, and once the
+ * wait is over with the agent still here, there wasn't. Text for a line of its own.
  *
  * @example <p><LostComputer computer="studio" since={at} movesAt={at + 900000} /></p>
  */
@@ -17,12 +18,14 @@ interface Props {
 }
 const { computer, since, movesAt } = Astro.props;
 const now = Date.now();
+/** The move is asked for right at `movesAt`, and takes seconds. */
+const nowhere = movesAt !== null && now > movesAt + 60_000;
 // The time of day while it's recent; the day too once that could be another one.
 const format = now - since < 12 * 3600_000 ? "clock" : "moment";
 ---
 Its computer, {computer}, has been offline since <Time at={since} format={format} />.{" "}
 {movesAt === null
   ? <>It goes on when {computer} is back.</>
-  : movesAt <= now
-    ? <>It starts somewhere else any moment now, if it may.</>
-    : <>It starts somewhere else <Time at={movesAt} />, unless {computer} is back first.</>}{movesAt !== null && <> {goesAlong(computer, "There")}</>}
+  : nowhere
+    ? <>It goes on when {computer} is back: nowhere else it may run is on.</>
+    : <>It goes on when {computer} is back, or {movesAt <= now ? "any moment now" : <Time at={movesAt} />} somewhere else it may run.</>}{movesAt !== null && !nowhere && <> {goesAlong(computer, "There")}</>}

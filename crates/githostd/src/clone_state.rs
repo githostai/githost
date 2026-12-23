@@ -107,6 +107,10 @@ fn of(workdir: &Path, clone: &Path, until: Instant, most: Most) -> Option<String
                 continue;
             }
             let git = dir.git || name == ".git";
+            // The runner's own, written as it saves: it says nothing of what the clone holds.
+            if git && name == crate::parts::HALFWAY {
+                continue;
+            }
             let mut only_tracked = dir.only_tracked;
             if !git && !only_tracked && made_again(&name) && !tracked.contains(&rel) {
                 let mode = md.is_dir().then_some(Mode::DIR);

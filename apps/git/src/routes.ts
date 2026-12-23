@@ -1,4 +1,4 @@
-// The git Worker's route table (lib's route-table.ts): smart HTTP's three paths, which git clients
+// The git Worker's route table (lib's route-table.ts): smart HTTP's three paths and git-lfs's, which their clients
 // reach signed out or with a raw credential in Basic auth. Each makes at most SUBREQUESTS
 // subrequests, by construction (serve.ts):
 //   1 a limiter (at most): GitStartLimiter or GitLimiter for none, VerifyLimiter for a credential not yet verified,
@@ -44,6 +44,56 @@ const ROUTES: readonly Route[] = [
     subrequests: SUBREQUESTS,
     summary: "A push, as one call to repo; a signed-out one is challenged",
   },
+  {
+    aspect: "lfs",
+    method: "POST",
+    path: "/:owner/:repo/info/lfs/objects/batch",
+    accepts: [anonymous, raw],
+    subrequests: SUBREQUESTS,
+    summary:
+      "git-lfs's batch: where each file is sent or read from, as one call to repo",
+  },
+  {
+    aspect: "lfs",
+    method: "POST",
+    path: "/:owner/:repo/info/lfs/objects/verify",
+    accepts: [raw],
+    subrequests: SUBREQUESTS,
+    summary:
+      "git-lfs says it sent a file, as one call to repo; on a cached seal CredentialLimiter (≤3, held between) in place of auth's charge",
+  },
+  {
+    aspect: "lfs",
+    method: "GET",
+    path: "/:owner/:repo/info/lfs/objects/:oid",
+    accepts: [anonymous, raw],
+    subrequests: SUBREQUESTS,
+    summary:
+      "A file's bytes, where this instance can't sign an address in R2, as one call to repo",
+  },
+  {
+    aspect: "lfs",
+    method: "PUT",
+    path: "/:owner/:repo/info/lfs/objects/:oid",
+    accepts: [raw],
+    subrequests: SUBREQUESTS,
+    summary:
+      "A file's bytes sent, where this instance can't sign an address in R2, as one call to repo",
+  },
+  ...(
+    [
+      ["GET", "locks"],
+      ["POST", "locks"],
+      ["POST", "locks/verify"],
+    ] as const
+  ).map(([method, path]): Route => ({
+    aspect: "lfs",
+    method,
+    path: "/:owner/:repo/info/lfs/" + path,
+    accepts: [anonymous, raw],
+    subrequests: 0,
+    summary: "git-lfs's locks, which githost doesn't keep: 404, for anybody",
+  })),
 ];
 
 /** git consumes no queue. */

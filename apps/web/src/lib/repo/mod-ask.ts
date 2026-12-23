@@ -23,6 +23,7 @@ export function askForMod(
   const body = [
     said,
     `Please write this as a mod, and keep the mods that are here already. How mods work, and where one goes: ${origin}/docs/using/mods`,
+    "If it needs something this repository doesn't have yet, such as a label, make that too.",
     "Open a pull request, and say in it what the mod will write or start, when it won't, and that whoever merges it answers for what the mod does.",
   ].join("\n\n");
   return `${newIssuePath(repo)}?${new URLSearchParams({ title: titleOf(said), body, assignees: agent })}`;

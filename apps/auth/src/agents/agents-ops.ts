@@ -2269,7 +2269,7 @@ function resolveAgent(access: Account.ContextAccess, name: string): Agents.Key {
 
 /**
  * GET /tree's cascade (TreeState): a retirement's hand-back while it runs (its work too), else a revocation running
- * through this account's children.
+ * through this account's children. One with no children has nobody to go through (githost#916).
  */
 function cascadeOf(
   sql: SqlStorage,
@@ -2285,7 +2285,7 @@ function cascadeOf(
       // Its repositories, then its issues and pull requests.
       itemsHanded: state.handed + state.workHanded,
     };
-  return state.cascadeAt === null
+  return state.cascadeAt === null || !TreeSql.hasChildren(sql)
     ? null
     : { kind: "revoke", startedAt: state.cascadeAt, revoked: state.reached };
 }

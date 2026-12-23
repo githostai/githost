@@ -168,6 +168,11 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
           const at = landing.getBoundingClientRect();
           if (made === null || made.contains(landing) || (at.top >= 0 && at.bottom <= innerHeight)) {
             landing.focus({ preventScroll: true });
+            // The fragment put the section's top in view. In a long section on a phone, a refused box and what it says
+            // beside it are further down: bring them in.
+            const said = landing.closest(".field") ?? landing;
+            const to = said.getBoundingClientRect();
+            if (made?.contains(landing) === true && (to.top < 0 || to.bottom > innerHeight)) said.scrollIntoView({ block: "center" });
             return;
           }
           if (landing.id === "") landing.id = "outcome";

@@ -2664,6 +2664,7 @@ export interface EngineServiceClient {
 export const JOB_LOST = {
   stopped: "the engine stopped: the job was lost",
   restarted: "the engine doesn't know the job: it restarted",
+  start: "the engine never got the job: its start was lost",
 } as const;
 
 /** Whether a job's `error` (or a message quoting it) says its engine lost it: JOB_LOST's words. */

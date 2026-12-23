@@ -8,6 +8,10 @@ import {
   sessionAskingOfRow,
 } from "@githost/lib/session-asking";
 import {
+  type SessionFailedTurn,
+  sessionFailedTurnOfRow,
+} from "@githost/lib/session-failed-turn";
+import {
   type SessionSetup,
   sessionSetupOfRow,
 } from "@githost/lib/session-setup";
@@ -301,6 +305,11 @@ interface SessionView {
   readonly asking: SessionAskingSeen | null;
   /** How the setup its repository asks for went on its machine (devcontainer.json); null for nothing to say. */
   readonly setup: SessionSetup | null;
+  /**
+   * Running, and Claude refused its last turn (githost#915): it does nothing until another begins. Null for no such
+   * thing, or where its runner doesn't say.
+   */
+  readonly failedTurn: SessionFailedTurn | null;
   /**
    * The model it runs on and its effort, as it was started, and where each came from. Null until its
    * start is prepared, and for an ended session githost didn't record them for, which can't be known now.
@@ -1503,6 +1512,7 @@ type SessionRow = {
   readonly remoteControlLink: string | null;
   readonly asking: string | null;
   readonly setup: string | null;
+  readonly failedTurn: string | null;
   readonly questionSince: number | null;
   readonly activity: string | null;
   readonly activitySince: number | null;
@@ -1761,6 +1771,8 @@ function fromSessionRow(row: SessionRow): SessionVal {
     link: row.remoteControlUrl,
     asking: row.state === "ended" ? null : askingOfRow(row),
     setup: row.state === "ended" ? null : sessionSetupOfRow(row.setup),
+    failedTurn:
+      row.state === "running" ? sessionFailedTurnOfRow(row.failedTurn) : null,
     model: row.model,
     effort: row.effort,
     // The table's CHECK keeps these to RunsOnFrom.
@@ -1871,6 +1883,7 @@ function viewOfSession(session: SessionVal): SessionView {
         ? null
         : { for: null, since: session.asking.since },
     setup: session.setup,
+    failedTurn: session.failedTurn,
     model: session.model,
     effort: session.effort,
     modelFrom: session.modelFrom,

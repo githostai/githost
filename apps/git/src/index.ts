@@ -8,9 +8,11 @@
 // RepoService (the refs, the fetch or the push); then at most two more calls (grant-pending's
 // waits) and one more verify (grant-stale, or repo refusing a cached seal): 7 (routes.ts).
 import type { ExportedHandler } from "@cloudflare/workers-types";
+import * as LfsClient from "@githost/repo/lfs-client";
 import { packsClient } from "@githost/repo/packs-client";
 import { gitDeps } from "./deps.ts";
 import type { GitEnv } from "./env.ts";
+import { isLfsPath, serveLfs } from "./lfs.ts";
 import { failedResponse, loggedCaller, serveGit } from "./serve.ts";
 
 /**
@@ -37,7 +39,10 @@ export default {
     const rid = req.headers.get("cf-ray") ?? crypto.randomUUID();
     const where = `${req.method} ${new URL(req.url).pathname} (${rid})`;
     try {
-      const res = await serveGit(req, gitDeps(env, packsClient), rid);
+      const deps = gitDeps(env, packsClient);
+      const res = isLfsPath(new URL(req.url))
+        ? await serveLfs(req, deps, LfsClient, rid)
+        : await serveGit(req, deps, rid);
       // Every 5xx leaves a line: the cause, if one was answered, is in the body.
       if (res.status >= 500)
         console.error(`git: ${String(res.status)} for ${where}`);

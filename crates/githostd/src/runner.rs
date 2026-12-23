@@ -51,6 +51,18 @@ pub struct Asking {
     pub since: i64,
 }
 
+/// How a running session's last turn ended, where Claude refused it: the session is up and does nothing until
+/// something begins another turn, and nothing else here says so (githost#915).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FailedTurn {
+    /// Why, in githost's causes (`Cause::name`).
+    pub cause: String,
+    /// The cause's sentence, as a session asleep for it says it.
+    pub why: String,
+    /// When it ended, in milliseconds.
+    pub at: i64,
+}
+
 /// An app an agent left listening when its turn ended, for somebody to look at.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LeftUp {
@@ -151,6 +163,9 @@ pub struct Session {
     /// while it's asleep, where that ended with nobody having answered: until it's woken.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asking: Option<Asking>,
+    /// Its last turn, where Claude refused it: until another begins, or it sleeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_turn: Option<FailedTurn>,
     /// The apps its agent left listening, as last looked at before it would sleep. Until it sleeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<LeftUp>,
@@ -1029,11 +1044,27 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
             k.notes.join("; ")
         }
     };
+    // They go with the disk, which their person is told, by name.
+    let left_beside = |v: &mut serde_json::Value| {
+        if !k.left_out.is_empty() {
+            let named: Vec<String> = k
+                .left_out
+                .iter()
+                .take(ended::NAMED)
+                .map(|n| n.chars().take(200).collect())
+                .collect();
+            v["left"] = json!({ "files": k.left_out.len(), "named": named });
+        }
+    };
     match (k.result, &k.ref_name, &k.sha) {
         ("kept", Some(r), Some(sha)) => {
             v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
+            left_beside(&mut v);
         }
-        ("nothing", _, _) => v["nothing"] = json!(true),
+        ("nothing", _, _) => {
+            v["nothing"] = json!(true);
+            left_beside(&mut v);
+        }
         _ if k.elsewhere => {
             v["unkept"] = json!(why());
             if repository.is_none()
@@ -1042,7 +1073,12 @@ fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> s
                 v["url"] = json!(u);
             }
         }
-        _ => v["failed"] = json!(why()),
+        _ => {
+            v["failed"] = json!(why());
+            if let Some(because) = k.because {
+                v["because"] = json!(because);
+            }
+        }
     }
     v
 }
@@ -2033,7 +2069,7 @@ pub fn sandbox_network(host: &str, helper: &str) -> serde_json::Value {
 }
 
 /// Claude Code's folder for this person.
-fn claude_dir() -> PathBuf {
+pub(crate) fn claude_dir() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
@@ -4332,11 +4368,12 @@ impl Runner {
         }] }] });
         if let Some(c) = &self.cfg.container {
             if !c.codespace {
-                // Everything that works on this machine or reads the web, and githost's own tools. Not
+                // Everything that works on this machine or reads the web, skills (one that names its own
+                // `allowed-tools` is refused otherwise, #918), and githost's own tools. Not
                 // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
                 // githost's to accept for them.
                 settings["permissions"] = json!({ "allow": [
-                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
+                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "Skill", "WebFetch", "WebSearch",
                     "mcp__githost"
                 ] });
             }
@@ -6576,6 +6613,38 @@ impl Runner {
         });
     }
 
+    /// That the session's last turn failed for good while it's up, or that it didn't or another has begun: githost
+    /// hears each once, as `note_asking`'s. Not what passes: githost hears of that as the session sleeps for it, and a
+    /// message goes through once it has.
+    fn note_failed(&self, s: &Session, ended: Option<crate::harness::TurnEnd>) {
+        let was = s.failed_turn.as_ref();
+        let failed = ended.filter(|t| !t.passing()).map(|t| {
+            let cause = t.cause.name().to_string();
+            // A record with no time keeps the one it was first seen at.
+            let seen = was.filter(|w| w.cause == cause).map(|w| w.at);
+            FailedTurn {
+                why: format!(
+                    "its last turn failed: {}",
+                    t.cause.sentence_on(s.agent.model.as_deref())
+                ),
+                at: t.at.or(seen).unwrap_or_else(|| now() * 1000),
+                cause,
+            }
+        });
+        if failed.as_ref() == was {
+            return;
+        }
+        // Whoever is at the computer is likely looking here.
+        if let Some(f) = &failed {
+            self.tell_person(&format!("{}: {}", s.agent.login, f.why));
+        }
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                x.failed_turn = failed;
+            }
+        });
+    }
+
     /// Whether the session, up on a person's own computer, can do nothing until somebody signs in to Claude there:
     /// Claude refused its last turn for that, and Claude Code doesn't say anybody has signed in since. It's left
     /// up (`tick`), as they may be signing in in this very session, so githost hears what it waits for.
@@ -6909,6 +6978,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -7910,6 +7980,7 @@ impl Runner {
             went_back: false,
             crashed: false,
             asking: None,
+            failed_turn: None,
             apps: Vec::new(),
             apps_stopped: Vec::new(),
             commands_stopped: Vec::new(),
@@ -8182,6 +8253,7 @@ impl Runner {
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
                 x.crashed = false;
+                x.failed_turn = None;
                 x.went_back = false;
                 x.commands_stopped.clear();
                 x.agent = s.agent.clone();
@@ -8436,8 +8508,11 @@ impl Runner {
                     .unwrap_or_default()
                     .to_string(),
             };
+            // One in a commit is in the bundle of the whole, with the files as they are now (`ended::keep`).
+            let bundled = k["bundle"].is_string();
             if let Ok(files) = found
                 && !files.is_empty()
+                && !bundled
             {
                 beyond.push(kept_zip::Beyond {
                     repo,
@@ -8445,8 +8520,13 @@ impl Runner {
                     files,
                 });
             }
-            let left_out =
+            let mut left_out =
                 json!({ "repo": k["repo"], "url": k["url"], "result": "failed", "notes": [why] });
+            if bundled {
+                for of in ["bundle", "bundle_bytes", "ref"] {
+                    left_out[of] = k[of].clone();
+                }
+            }
             if k["result"] == "kept" {
                 beside.push(left_out);
             } else {
@@ -9731,6 +9811,9 @@ impl Runner {
                 {
                     let sign_in = !in_turn && !beginning && self.wants_sign_in(&s);
                     self.note_asking(&s, r.asks().or(sign_in.then_some(SIGN_IN)));
+                    // Nobody signed in there is said as that.
+                    let over = !in_turn && !beginning && !sign_in;
+                    self.note_failed(&s, over.then(|| self.ended_without_answer(&s)).flatten());
                     if in_turn {
                         self.up_since
                             .lock()
@@ -10258,6 +10341,12 @@ impl Runner {
                     && (st == "running" || a.kind != SIGN_IN)
                 {
                     v["asking"] = json!(a);
+                }
+                // Asleep, its sleep says it (`tell_asleep`).
+                if let Some(f) = &s.failed_turn
+                    && st == "running"
+                {
+                    v["failed_turn"] = json!(f);
                 }
                 if self.cfg.container.is_some()
                     && let Some(cs) = self.codespace(&s.agent.login)
@@ -11310,6 +11399,7 @@ impl Runner {
                 went_back: false,
                 crashed: false,
                 asking: None,
+                failed_turn: None,
                 apps: Vec::new(),
                 apps_stopped: Vec::new(),
                 commands_stopped: Vec::new(),
@@ -12108,6 +12198,10 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
     match job.kind.as_str() {
         "start" | "resume" | "fresh" => Some(format!("{agent} started{by}{}", what_for(job))),
         "wake" => Some(format!("{agent} woke{}", what_for(job))),
+        "stop" if job.moved => Some(format!(
+            "{agent} went on somewhere else while this computer was offline, so it stopped here.{}",
+            saved_here(v)
+        )),
         "stop" => Some(format!("{agent} stopped{by}")),
         "retire" => Some(format!(
             "{agent} stopped, retired{}",
@@ -12115,6 +12209,34 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// Where what an agent hadn't pushed here went as it ended, from the end's answer: said with a space before it, and
+/// nothing where there was nothing to save.
+fn saved_here(v: &serde_json::Value) -> String {
+    let kept = v["kept"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut said = String::new();
+    let saved: Vec<String> = kept
+        .iter()
+        .filter(|k| k["result"] == "kept")
+        .filter_map(|k| {
+            Some(format!(
+                "{} in {}",
+                plain(k["ref"].as_str()?, 200),
+                plain(k["repo"].as_str()?, 100)
+            ))
+        })
+        .collect();
+    if !saved.is_empty() {
+        said += &format!(
+            " What it hadn't pushed here is saved on {}.",
+            saved.join(", ")
+        );
+    }
+    if kept.iter().any(|k| k["result"] == "failed") {
+        said += " Some of its work couldn't be pushed, and is still in its folder here.";
+    }
+    said
 }
 
 /// What an agent is here for, shortened for one line: its goal's issue and the start of its words,
@@ -12211,6 +12333,22 @@ fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
         )
     } else if let Some(saves) = saves_line(from) {
         format!("{saves} See what's already pushed before you do anything again.")
+    } else if !from.saved.is_empty() {
+        let on: Vec<String> = from
+            .saved
+            .iter()
+            .map(|s| format!("`{}` in {}", s.branch, s.repo))
+            .collect();
+        format!(
+            "Work you hadn't pushed was saved as you were stopped, and isn't merged anywhere: {}.{} Look there, \
+             and at what else is pushed, before you do anything again.",
+            on.join(", "),
+            if from.unsaved {
+                " Some of it couldn't be saved, and is only in your folder on that machine."
+            } else {
+                ""
+            }
+        )
     } else {
         format!(
             "What you hadn't pushed was pushed to a branch named `ended/{login}/<time>` in each repository, \
@@ -12774,6 +12912,34 @@ mod tests {
             stopped.contains("pushed to a branch named `ended/ada/wren/<time>` in each repository"),
             "{stopped}"
         );
+        let named = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+                { "repo": "ada/docs", "ref": "ended/ada/wren/2" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            named.contains(
+                "isn't merged anywhere: `ended/ada/wren/1` in ada/site, `ended/ada/wren/2` in ada/docs. Look"
+            ),
+            "{named}"
+        );
+        let partly = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "unsaved": true, "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            partly.contains(
+                "Some of it couldn't be saved, and is only in your folder on that machine."
+            ),
+            "{partly}"
+        );
+        assert!(!named.contains("<time>"), "{named}");
         // What its machine still has is on no branch yet, so it isn't sent to look for one.
         for (saves, says) in [
             ("now", "being saved to a branch now"),
@@ -15004,6 +15170,48 @@ mod tests {
     }
 
     #[test]
+    fn githost_hears_that_claude_refused_a_turn_while_the_session_is_still_up() {
+        let h = holding("failed-turn", "http://127.0.0.1:9", json!({}), "");
+        let said = || h.r.said()["sessions"][0]["failed_turn"].clone();
+        let end = |cause, at| crate::harness::TurnEnd {
+            cause,
+            text: "API Error: 400 a customer's words".into(),
+            until: None,
+            at,
+        };
+        let (tell, heard) = std::sync::mpsc::channel();
+        h.r.told.lock().unwrap().push(tell);
+        h.r.note_failed(&h.session(), None);
+        assert_eq!(said(), json!(null));
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(5_000))));
+        assert_eq!(
+            said(),
+            json!({ "cause": "turn-refused", "at": 5_000,
+                "why": format!("its last turn failed: {}", Cause::TurnRefused.sentence()) })
+        );
+        // Another turn refused the same way is news: githost took the first as over when that turn began.
+        h.r.note_failed(&h.session(), Some(end(Cause::TurnRefused, Some(9_000))));
+        assert_eq!(said()["at"], 9_000);
+        // A record with no time says the same thing at every look.
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        let first = said();
+        assert!(first["at"].as_i64().unwrap() > 1_700_000_000_000);
+        h.r.note_failed(&h.session(), Some(end(Cause::NoModel, None)));
+        assert_eq!(said(), first);
+        // Whoever is at the computer reads each once, in githost's own words.
+        let lines: Vec<String> = heard.try_iter().collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[0].contains(": its last turn failed: "), "{lines:?}");
+        assert!(!lines.concat().contains("customer"), "{lines:?}");
+        // What passes is said as the session sleeps for it, and an asleep one says why itself.
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "asleep".into());
+        assert_eq!(said(), json!(null));
+        h.r.with_state(|st| st.sessions.get_mut("s1").unwrap().state = "running".into());
+        h.r.note_failed(&h.session(), Some(end(Cause::ProviderAway, Some(9_500))));
+        assert_eq!(said(), json!(null));
+    }
+
+    #[test]
     fn stopping_names_the_agents_it_couldnt_stop() {
         let state = |up: &[&str]| -> State {
             let mut st = State::default();
@@ -16684,6 +16892,25 @@ mod tests {
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),
             "harbor/scout stopped by lead"
+        );
+        let moved = Job {
+            moved: true,
+            by: None,
+            ..job("stop", json!(null), None)
+        };
+        let gone = "harbor/scout went on somewhere else while this computer was offline, so it stopped here.";
+        assert_eq!(said_of(&moved, &ok).unwrap(), gone);
+        let ended = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1" },
+            { "repo": "wide", "result": "failed" },
+            { "repo": "same", "result": "nothing" },
+        ] });
+        assert_eq!(
+            said_of(&moved, &ended).unwrap(),
+            format!(
+                "{gone} What it hadn't pushed here is saved on ended/harbor/scout/1 in atlas. Some of its work \
+                 couldn't be pushed, and is still in its folder here."
+            )
         );
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(
