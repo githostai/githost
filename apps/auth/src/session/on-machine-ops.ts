@@ -236,6 +236,8 @@ async function beginOrLeave(
     // The agent goes on in this window: wherever it was, it was in another.
     if (live !== undefined)
       endMachineSession(context, live, MOVED_THERE, now, "moved");
+    // At work now, by its person's own hand: nothing waits to start it.
+    WaitingStartQueue.end(context, null);
     const back = SessionSql.selectNewestEndedAs(
       sql,
       accountId,
@@ -255,8 +257,6 @@ async function beginOrLeave(
       };
     }
     const ref = { accountId, id: SessionOps.newSessionId() };
-    // At work now, by its person's own hand: nothing waits to start it.
-    WaitingStartQueue.end(context, null);
     SessionSql.insert(
       sql,
       {
