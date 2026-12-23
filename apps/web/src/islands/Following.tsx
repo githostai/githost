@@ -14,6 +14,7 @@ import {
 } from "react";
 import { sessionPath, sessionsPath } from "../lib/format";
 import {
+  type AgentDoing,
   isPersons,
   machineUrl,
   shutFor,
@@ -26,6 +27,7 @@ import {
   inFolder,
   type Said,
 } from "../lib/workspace/follow";
+import { howHere } from "../lib/workspace/doing";
 import { Pace, type Sight } from "../lib/workspace/pace";
 import { safeMarkdown } from "../lib/workspace/safe-markdown";
 import { placeOf, travel } from "../lib/workspace/travel";
@@ -89,8 +91,10 @@ export interface Following {
   readonly following: boolean;
   /** What it said, and what was written to it. */
   readonly words: ReactNode;
-  /** How it is, in a word, as its machine says it: "awake", "asleep". Undefined until the machine has said. */
+  /** How it is, as its machine says it: "working", "asleep". Undefined until the machine has said. */
   readonly how: string | undefined;
+  /** It has asked its person something, and goes on once they've answered. */
+  readonly waitsForYou: boolean;
   /** It has a question open for its person, in its session. */
   readonly asking: boolean;
   /** What it's doing, for the page to draw by: `thinking` makes its face breathe. */
@@ -105,6 +109,7 @@ export function useFollowing({
   whose,
   atSession,
   trouble,
+  about,
   short,
   to,
   mark,
@@ -116,6 +121,8 @@ export function useFollowing({
   atSession: boolean;
   /** Something keeps it from working or hearing, which the page says: "has finished its turn" beside it would mislead. */
   trouble: boolean;
+  /** What it's about, as githost has it. */
+  about: AgentDoing | null | undefined;
   short: string;
   /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
   to: string | undefined;
@@ -389,11 +396,19 @@ export function useFollowing({
     void travel(el, face.at === "run" ? RUN_FACE : FILE_FACE, from.current);
   }, [face, root]);
 
+  const its = howHere(
+    doing.kind === "waiting"
+      ? false
+      : doing.kind === "idle" || doing.kind === "ran"
+        ? undefined
+        : true,
+    doing.kind === "asking" ? "asks" : about,
+  );
   const how = !heardIt
     ? undefined
     : doing.kind === "away"
       ? stateOf(doing.why)
-      : "awake";
+      : its.words;
   const latest = said.findLast((w) => w.by === "agent");
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
@@ -498,6 +513,7 @@ export function useFollowing({
       ),
     doing: doing.kind,
     how,
+    waitsForYou: heardIt && doing.kind !== "away" && its.yours,
     asking: doing.kind === "asking",
     theirOwn: () => setFollowing(false),
     propose: (text) => {

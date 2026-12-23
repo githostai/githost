@@ -907,7 +907,9 @@ function sentenceOf(
     case "shut-out":
       return made
         ? `${by} shut ${who} out of ${r.on}`
-        : `${by} let ${who} back into ${r.on}`;
+        : !gone
+          ? `${by} shut ${who} out of ${r.on}, whose own side had taken it off already`
+          : `${by} let ${who} back into ${r.on}`;
     case "github-import": {
       const from = after?.["from"];
       return `${by} copied issues to ${r.on} from ${typeof from === "string" ? from + " on GitHub" : "GitHub"}`;

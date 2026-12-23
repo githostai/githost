@@ -115,7 +115,7 @@ async function postForks(
         "name: a repository's name is 1 to 100 letters, digits, '.', '-' or '_'",
     });
 
-  const making = makingUnder(acting.claims, fork.owner.id);
+  const making = makingUnder(acting.claims, fork.owner.id, "fork");
   const claim = await claimAndReserve(directory, ports.tenant, {
     ownerId: fork.owner.id,
     name: fork.name,
