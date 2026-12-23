@@ -94,6 +94,7 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
                   {p.targetDate !== undefined && <span>Target {dayWords(p.targetDate)}</span>}
                   {owners && <span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span>}
                   <span>#{p.number}</span>
+                  {p.makerLogin !== undefined && <span>made by <Who name={p.makerLogin} kind="agent" size={16} /></span>}
                   {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
                 </Fragment>
               </ListRow>

@@ -9,6 +9,7 @@
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
+import Who from "../Who.astro";
 import { profilePath } from "../../lib/format";
 import { DELETED_PROJECTS, deletedProjectPath, type DeletedProjectRow } from "../../lib/projects/deleted-projects";
 
@@ -40,6 +41,7 @@ const { owner, kind, rows, more } = Astro.props;
                     <p class="set-row-h"><a class="set-name" href={page}>{r.title}</a></p>
                     <dl class="set-facts">
                       <div><dt>Deleted</dt><dd><Time at={r.deletedAt} />{r.deletedBy !== null && <> by <a href={profilePath(r.deletedBy)}>{r.deletedBy}</a></>}</dd></div>
+                      {r.madeBy !== undefined && <div><dt>Made by</dt><dd><Who name={r.madeBy} kind="agent" size={16} /></dd></div>}
                       <div><dt>Restorable until</dt><dd><Time at={r.until} format="long" /></dd></div>
                     </dl>
                   </div>

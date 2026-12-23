@@ -9,7 +9,7 @@
 //   A drop in another person's lane assigns the issue in the same PATCH; the Project asks its
 //   repository as the viewer.
 // - `op=set`: N field values in one PATCH with one `expect`, each read by its field's kind, so the
-//   Project's fields are read first.
+//   Project's fields are read first. One field's Undo is an `op=paste` of what the cell held.
 // - `op=add`: an issue or pull request it names (`owner/repo#12`, or its address; the directory finds
 //   the repository first), else a draft by its title; then its column's and lane's values (a second PATCH, without
 //   `expect`: nobody else has seen it yet).
@@ -456,7 +456,7 @@ async function set(
   const now = w.changed;
   const cleared = form.values.every((x) => x.raw === null);
   const names = ids.map((id) => byId.get(id)?.name ?? "a field").join(" and ");
-  return {
+  const outcome: Outcome = {
     kind: "set",
     item: form.item,
     said: cleared
@@ -465,6 +465,35 @@ async function set(
         closeSaid(now),
     undo: undefined,
   };
+  // One field's Undo is a paste's of one cell: what it held goes back while the cell still holds this,
+  // and an issue it closed opens again. A roadmap's two dates in one go have none.
+  const [only, ...more] = now.before.values;
+  if (only === undefined || more.length > 0) return outcome;
+  const holding = now.item.values.find((v) => v.fieldId === only.fieldId);
+  const cell = {
+    item: form.item,
+    raw: rawOf(only.value),
+    was: holding === undefined ? null : rawOfItem(holding),
+    reopen:
+      now.autoClose === "closed"
+        ? (contentFacts(now.item.content)?.closedAt ?? null)
+        : null,
+    after: undefined,
+  };
+  return cell.raw === cell.was && cell.reopen === null
+    ? outcome
+    : withUndo(outcome, { fieldId: only.fieldId, sets: [cell] });
+}
+
+/** The outcome with an Undo that puts cells back, or the words that there's none where it's too long to carry. */
+function withUndo(
+  outcome: Outcome,
+  cells: Pick<PasteForm, "fieldId" | "sets">,
+): Outcome {
+  const undoable: Outcome = { ...outcome, pasted: { op: "paste", ...cells } };
+  return encodeURIComponent(outcomeParam(undoable)).length > MAX_UNDO_ADDRESS
+    ? { ...outcome, said: `${outcome.said} Too much text to undo from here.` }
+    : undoable;
 }
 
 /** A value as `op=set` and `op=paste` post it: an option's or iteration's id, several options' with commas between, a date, a number, text; null for none. */
@@ -623,29 +652,22 @@ async function paste(
     undo: undefined,
   };
   if (form.undo || n === 0) return outcome;
-  const undoable: Outcome = {
-    ...outcome,
-    pasted: {
-      op: "paste",
-      fieldId: form.fieldId,
-      // The last one placed goes back first, so each finds the item it came after where it was.
-      sets: w.before.toReversed().map((b) => {
-        const now = after
-          .get(b.itemId)
-          ?.values.find((v) => v.fieldId === form.fieldId);
-        return {
-          item: b.itemId,
-          raw: rawOf(b.value),
-          was: now === undefined ? null : rawOfItem(now),
-          reopen: b.closedAt,
-          after: b.after,
-        };
-      }),
-    },
-  };
-  return encodeURIComponent(outcomeParam(undoable)).length > MAX_UNDO_ADDRESS
-    ? { ...outcome, said: `${outcome.said} Too much text to undo from here.` }
-    : undoable;
+  return withUndo(outcome, {
+    fieldId: form.fieldId,
+    // The last one placed goes back first, so each finds the item it came after where it was.
+    sets: w.before.toReversed().map((b) => {
+      const now = after
+        .get(b.itemId)
+        ?.values.find((v) => v.fieldId === form.fieldId);
+      return {
+        item: b.itemId,
+        raw: rawOf(b.value),
+        was: now === undefined ? null : rawOfItem(now),
+        reopen: b.closedAt,
+        after: b.after,
+      };
+    }),
+  });
 }
 
 async function add(
