@@ -130,6 +130,22 @@ function versionOf(
   }
 }
 
+/**
+ * Whether the words of `event`'s comment or review, as they stand, were put there by somebody other than
+ * `author`: whoever made the last change kept of them, an edit or a restore (anybody with triage may). What
+ * a restore brings back may be the author's own, but somebody else chose it. One row by key.
+ */
+function changedByAnother(
+  sql: SqlStorage,
+  event: Pick<Events.Def, "subject">,
+  author: Repo.AccountId,
+): boolean {
+  const at = versionOf(event.subject);
+  if (at === undefined) return false;
+  const last = listVersions(sql, at.table, at.thing, { limit: 1 })[0];
+  return last !== undefined && last.actor !== author;
+}
+
 const fieldOf = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
 
@@ -217,6 +233,7 @@ const TEAMS_MAX = 10;
 
 export type { Written };
 export {
+  changedByAnother,
   currentBody,
   mentionedBy,
   priorBody,

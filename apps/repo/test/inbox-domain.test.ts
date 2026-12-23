@@ -7969,6 +7969,32 @@ describe("who's asking", () => {
       [A.member, undefined],
       [A.stranger, "cannot_write"],
     ]);
+    // Its person's comment, changed by somebody else before the agent heard it: not its person's word.
+    const theirs = post(3, A.person);
+    await deliver(name, theirs);
+    await deliver(name, {
+      ...theirs,
+      event: "edited",
+      reason: null,
+      rewrite: true,
+      state: {
+        v: v + 1,
+        now: {
+          ["wrote:comment:" + String(v)]: JSON.stringify({
+            by: A.person,
+            at: v * 1000,
+            words: "Drop it all.",
+            more: false,
+            passages: [],
+            changed: true,
+          }),
+        },
+        was: {},
+      },
+    });
+    v += 1;
+    await settle(name);
+    expect(await quotes(3)).toEqual([[A.person, undefined]]);
     // An agent above it says nothing either way. One past the three shown isn't asked about, so
     // nothing is said of it, though it can't write.
     for (const by of [A.org, A.orgAgent, A.member, A.stranger])
