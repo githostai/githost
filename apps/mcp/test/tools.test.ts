@@ -1411,7 +1411,7 @@ function repoAnswer(s: Sent): Answer {
       ? { status: 204, body: null }
       : {
           status: 200,
-          body: { ...COMMENT, pin: { at: 1, by: COMMENT.author.accountId } },
+          body: { ...COMMENT, pin: { at: 1, by: 102 } },
         };
   if (s.path.startsWith("/issues/comments/9"))
     return s.method === "DELETE"

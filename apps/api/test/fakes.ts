@@ -4774,7 +4774,10 @@ function fakeIssues(s: Sent): Answer | undefined {
           status: 200,
           body: {
             ...comment,
-            pin: { at: comment.createdAt, by: comment.author.accountId },
+            pin: {
+              at: comment.createdAt,
+              by: COLLAB_FIXTURES.anAgentComments.answer.author.accountId,
+            },
           },
         }
       : { status: 204, body: null };
