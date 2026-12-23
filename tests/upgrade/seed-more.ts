@@ -23,8 +23,9 @@ type State = (typeof STATES)[number];
 
 /** A repository whose mod keeps `kept/` as it is. */
 export const MODDED = "uporg/modded";
-/** Where a mod is before githost#573, and still answers from until it's moved. */
-const MOD_FILE = ".githost/register.ts";
+/** Where a mod is before githost#573, and still runs from until it's moved; and where a new one goes since. */
+const OLDER_MOD = ".githost/register.ts";
+const NEWER_MOD = ".githost/mods/register.ts";
 const MOD = `export function register(on) {
   on("pre-receive", { paths: ["kept/**"] }, function keep() {
     return { refuse: "kept/ stays as it is" };
@@ -460,7 +461,9 @@ export async function seedMore({
       body: { name: "modded", auto_init: true },
       ok: [201],
     });
-    await asHal.json("PUT", `${modded}/contents/${MOD_FILE}`, {
+    const lists = await asHal.json("GET", `${modded}/push-hooks?per_page=1`);
+    const file = field(lists, "mods") === undefined ? OLDER_MOD : NEWER_MOD;
+    await asHal.json("PUT", `${modded}/contents/${file}`, {
       body: {
         message: "A mod",
         content: Buffer.from(MOD).toString("base64"),
