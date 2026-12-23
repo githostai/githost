@@ -483,6 +483,7 @@ describe("files kept in Git LFS", () => {
         tip,
       );
     });
+    const blob = await pointerBlob(file);
     const asked: unknown[] = [];
     let answer: { readonly paths: readonly string[]; readonly whole: boolean };
     await runInDurableObject(w.stub, (instance: RepoDomain) => {
@@ -497,7 +498,15 @@ describe("files kept in Git LFS", () => {
             return {
               ok: true,
               value: {
-                entries: answer.paths.map((path) => ({ path, type: "blob" })),
+                entries: [
+                  // What an engine that doesn't know `blob` would list too.
+                  { path: "README.md", type: "blob", oid: tip },
+                  ...answer.paths.map((path) => ({
+                    path,
+                    type: "blob",
+                    oid: blob,
+                  })),
+                ],
                 truncated: !answer.whole,
               } as T,
             };
@@ -521,7 +530,7 @@ describe("files kept in Git LFS", () => {
           commit: tip,
           path: "",
           recursive: true,
-          blob: await pointerBlob(file),
+          blob,
         },
       ],
     ]);

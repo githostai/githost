@@ -40,6 +40,7 @@ async function useOf(context: Repo.Context, file: Lfs.Asked): Promise<Lfs.Use> {
   if (head === undefined || commit === undefined)
     return { branch: undefined, files: 0, paths: [] };
   const branch = head.slice("refs/heads/".length);
+  const blob = await pointerBlob(file);
   const said = await context.ports.engine.code<{
     readonly entries: readonly CodeTreeEntry[];
     readonly truncated: boolean;
@@ -47,10 +48,13 @@ async function useOf(context: Repo.Context, file: Lfs.Asked): Promise<Lfs.Use> {
     commit,
     path: "",
     recursive: true,
-    blob: await pointerBlob(file),
+    blob,
   });
   // Found is found, however far the walk got; not found is an answer only from a whole one.
-  const paths = said.ok ? said.value.entries.map((e) => e.path) : [];
+  // An engine deployed before `blob` lists every file, so each one's id is looked at here too.
+  const paths = said.ok
+    ? said.value.entries.filter((e) => e.oid === blob).map((e) => e.path)
+    : [];
   return {
     branch,
     files:
