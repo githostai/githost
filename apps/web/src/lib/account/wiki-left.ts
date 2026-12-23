@@ -45,6 +45,13 @@ export interface WikiLeft {
   readonly pages: readonly LeftPage[];
   /** How many files it changes in all, where `pages` is only the first. */
   readonly total: number;
+  /** The agent's commits: publishing makes each of them part of the wiki's history. */
+  readonly commits: number;
+  /**
+   * What a Publish found changed on the wiki since, in the same lines, of the files the branch changes; none where the
+   * address names no such file. Null: the address says nothing of one.
+   */
+  readonly clash: readonly string[] | null;
   readonly mayPublish: boolean;
   readonly mayDiscard: boolean;
 }
@@ -95,11 +102,19 @@ export function changeWords(
   return lines === "" ? from : `${from}, ${lines}`;
 }
 
-/** What `cmp`, the wiki's default branch against what was left, says there is to publish. Pure. */
+/**
+ * What `cmp`, the wiki's default branch against what was left, says there is to publish. `asked` is the files the page's
+ * address says clash. Anyone can write an address, and these go into words the viewer sends the agent (askToMerge), so
+ * only files the branch really changes are kept. Pure.
+ */
 export function leftPagesOf(
-  cmp: Pick<Compare, "status" | "files" | "totalFiles">,
-): Pick<WikiLeft, "published" | "pages" | "total"> {
+  cmp: Pick<Compare, "status" | "files" | "totalFiles" | "totalCommits">,
+  asked: readonly string[],
+): Pick<WikiLeft, "published" | "pages" | "total" | "commits" | "clash"> {
   const files = cmp.files ?? [];
+  const changed = new Set(
+    files.flatMap((f) => (f.oldPath === null ? [f.path] : [f.path, f.oldPath])),
+  );
   return {
     published: cmp.status === "identical" || cmp.status === "behind",
     pages: files.slice(0, PAGES_SHOWN).map((f) => ({
@@ -108,6 +123,13 @@ export function leftPagesOf(
       change: changeWords(f),
     })),
     total: cmp.totalFiles ?? files.length,
+    commits: cmp.totalCommits,
+    clash:
+      asked.length === 0
+        ? null
+        : [...new Set(asked)]
+            .filter((path) => changed.has(path))
+            .slice(0, CLASHES_SHOWN),
   };
 }
 
@@ -118,6 +140,7 @@ export function leftPagesOf(
 export async function readWikiLeft(
   s: Services,
   kept: { readonly wiki: string; readonly branch: string },
+  asked: readonly string[],
 ): Promise<WikiLeft | null> {
   try {
     const found = await readRepo(s, kept.wiki);
@@ -135,7 +158,7 @@ export async function readWikiLeft(
       branch: kept.branch,
       tip: cmp.head,
       into,
-      ...leftPagesOf(cmp),
+      ...leftPagesOf(cmp, asked),
       mayPublish: viewerCan(detail, "contents:write"),
       mayDiscard: viewerCan(detail, "administration:write"),
     };
@@ -212,9 +235,9 @@ export async function pressWikiLeft(
   }
 }
 
-/** What's asked of the agent when the wiki has moved on in the same lines. */
+/** What's asked of the agent when the wiki has moved on in the same lines: `clash` as leftPagesOf checked it. */
 export const askToMerge = (
   left: Pick<WikiLeft, "wiki" | "branch" | "into">,
   clash: readonly string[],
 ): string =>
-  `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: ${new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;
+  `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: ${clash.length === 0 ? "some of them" : new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;

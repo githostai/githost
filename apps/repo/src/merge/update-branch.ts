@@ -150,6 +150,8 @@ interface Take {
   readonly judges: readonly ("branch" | "base")[];
   /** The merge's message; absent: "Merge branch …", as git's. */
   readonly message?: string | undefined;
+  /** What to do instead where the branch takes no merge commit; absent: a rebase, which this can do too. */
+  readonly linear?: string | undefined;
   /** Whose limits the new head is held to beside the caller's; null: nobody's. */
   readonly under: Acts.Def | null;
 }
@@ -295,7 +297,9 @@ async function takeIn(
         ref,
         ours,
         write,
-        linear: linear ? "update it with a rebase instead" : null,
+        linear: linear
+          ? (take.linear ?? "update it with a rebase instead")
+          : null,
         verdict: judged.verdict,
         forced: rebase,
         skipped: allowed.skipped,

@@ -4,7 +4,7 @@
  * would change, with Publish and Discard… for whoever may. Pages that changed on the wiki since, in the same lines,
  * are shown both ways, with asking the agent to bring its own up to date.
  *
- * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" clash={[]} discarding={false} canAsk />
+ * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk />
  */
 import { askToMerge, type WikiLeft } from "../../lib/account/wiki-left";
 import { blobPath, comparePath, counted } from "../../lib/format";
@@ -18,14 +18,13 @@ interface Props {
   short: string;
   /** The session's page. */
   here: string;
-  /** The files a Publish found changed on the wiki since, in the same lines. */
-  clash: readonly string[];
   /** Discard… was pressed: it asks. */
   discarding: boolean;
   /** The agent can be written to. */
   canAsk: boolean;
 }
-const { left, short, here, clash, discarding, canAsk } = Astro.props;
+const { left, short, here, discarding, canAsk } = Astro.props;
+const { clash } = left;
 const changes = comparePath(left.wiki, left.into, left.branch);
 const pages = counted(left.total, "wiki page");
 const titleOfFile = (path: string) => (isPageFile(path) ? titleOf(bareName(path)) : path);
@@ -42,12 +41,13 @@ const them = left.total === 1 ? "it" : "them";
         {left.pages.map((p) => <li><a href={`${changes}&${new URLSearchParams({ file: p.path })}`}>{p.title}</a> <span class="muted">{p.change}</span></li>)}
         {left.total > left.pages.length && <li><a href={changes}>And {(left.total - left.pages.length).toLocaleString("en-US")} more</a></li>}
       </ul>
-      {clash.length > 0 && (
+      <p class="wl-line muted">Publishing makes <a href={changes}>{short}'s {counted(left.commits, "commit")}</a> part of the wiki's history, along with one of yours.</p>
+      {clash !== null && (
         <Flash variant="attention" title="Not published." focus>
-          <p class="wl-line">{clash.length === 1 ? "A page has" : "Pages have"} changed on the wiki since {short} left {them}, in the same lines:</p>
-          <ul class="wl-both">
+          <p class="wl-line">{clash.length === 1 ? "A page has" : "Pages have"} changed on the wiki since {short} left {them}, in the same lines{clash.length > 0 ? ":" : "."}</p>
+          {clash.length > 0 && <ul class="wl-both">
             {clash.map((path) => <li>{titleOfFile(path)}: <a href={blobPath(left.wiki, left.branch, path)}>what {short} left</a>, <a href={isPageFile(path) ? wikiPath(left.repo, bareName(path)) : blobPath(left.wiki, left.into, path)}>the wiki now</a></li>)}
-          </ul>
+          </ul>}
           {canAsk ? (
             <form method="post" action={here}>
               <input type="hidden" name="text" value={askToMerge(left, clash)} />

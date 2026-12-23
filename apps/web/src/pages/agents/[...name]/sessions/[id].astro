@@ -155,7 +155,7 @@ const repo = await goalRepo(services, goalFull);
 const deleted = read.transcriptDeleted;
 // The wiki pages it left unpublished, with what publishing would change.
 const keptWiki = wikiKept(s.kept);
-const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki);
+const wikiLeft = keptWiki === null ? null : await readWikiLeft(services, keptWiki, asked.getAll("clash"));
 const first = read.transcript === null ? null : rowsOf(read.transcript, 1, goalFull);
 const issueTitle = repo !== null && s.goal !== null && "number" in s.goal ? await goalTitle(services, repo, s.goal.number) : null;
 // Words to it go on its goal, where this session's work is: a comment that mentions it there, or,
@@ -300,7 +300,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             );
           })}
         </ul>}
-        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} clash={asked.getAll("clash")} discarding={asked.get("confirm") === "discard-wiki"} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
       </section>
     )}
     <details class="ss-details">

@@ -54,6 +54,10 @@ async function publish(
     borrowed: [],
     judges: ["base"],
     message: `Publish ${ask.branch}\n`,
+    linear:
+      "rebase the branch onto " +
+      branch +
+      " with git, and push it there instead",
     under: RefsSql.selectPushAct(context.sql, from, theirs) ?? Acts.nobody,
   });
   if ("conflicts" in taken)
