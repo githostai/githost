@@ -2172,7 +2172,8 @@ const renewAgent: Tool = {
       effort: EFFORT,
       keep_conversation: {
         type: "boolean",
-        description: "Go on with the same conversation, rather than begin a fresh one.",
+        description:
+          "Go on with the same conversation, rather than begin a fresh one.",
       },
     },
     ["agent"],
