@@ -779,6 +779,8 @@ void test("its computer offline, it waits: never waking or failed, and an open p
     waitsFor(head),
     "scout reads this when studio is back, or when it starts somewhere else.",
   );
+  // One computer, and nothing on githost: it only waits for that (githost#944).
+  assert.equal(waitsFor(head, false), "scout reads this when studio is back.");
 });
 
 void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {

@@ -858,7 +858,9 @@ const wrote = (() => {
   return last?.kind === "said" && last.at > back ? { id: last.id, at: last.at, text: last.text } : null;
 })();
 // Its state, said once in the header; the "On" card says why it isn't working (lib/account/agent-state.ts).
-const st: AgentState = (noWay && head !== null ? { ...head.state, noWay } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+const stands: AgentState = (noWay && head !== null ? { ...head.state, noWay } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
+// Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
+const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
 const keyMine = tab === "overview" && st.keyRefused === true && canAct && asPerson && startOwner?.org === true && (await readOrg(s, startOwner.login))?.viewerRole === "owner";
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
@@ -872,7 +874,7 @@ const waitingFor = st.waiting === true && a !== null && halt === null && confirm
 // Its budget is spent, and nothing else stands in its way: the card that says so, with Fund.
 const spentOut = !gone && halt === null && budget !== null && budget.exhausted && st.state === "exhausted";
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
-const waits = head === null ? null : waitsFor({ ...head, state: st });
+const waits = head === null ? null : waitsFor({ ...head, state: st }, canMove);
 // What it asks to run, or the question the address names (1): one that's settled is still read there.
 const asked = a !== null && tab === "overview" && !gone && !isSelf && ((st.question?.mine === true && st.question.permission && !st.question.asleep) || Astro.url.searchParams.has("question")) ? await askedOf(s, a.agent.id, Astro.url, runners.some((r) => r.id === live?.runner && r.kind === "local" && !r.online), now) : null;
 const askedOn = live === undefined ? null : live.place === "githost" ? "its machine at githost" : (liveOn ?? null);
