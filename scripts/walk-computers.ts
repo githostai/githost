@@ -99,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "the log shows that agent alone, and the way back to everything",
-    /harbor\/release-notes-old did.*Show everything/,
+    /Only what harbor\/release-notes-old changed.*Show everything/,
   );
   await four("what-it-did");
 
