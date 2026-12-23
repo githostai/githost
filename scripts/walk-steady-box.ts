@@ -71,6 +71,8 @@ export default async function walk(w: Walk): Promise<void> {
     // Folded for somebody who has reviewed it already.
     const again = page.getByText("Review again", { exact: true });
     if ((await again.count()) > 0) await again.first().click();
+    // The box for words comes once somebody says what kind of review it is.
+    await page.locator('.review-form input[name="event"]').first().check();
     const box = page.locator("textarea[data-keep=review]").first();
     await box.scrollIntoViewIfNeeded();
     await box.fill("");
