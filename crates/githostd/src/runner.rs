@@ -8903,6 +8903,7 @@ impl Runner {
             folders: &folders,
             saved: &saved,
             apart: &self.sign_ins(),
+            reach: crate::last_zips::REACH,
             now,
             stamp: &stamp(now),
         };
@@ -8913,20 +8914,8 @@ impl Runner {
     /// Where its person is signed in, in their home, and githost-runner's own: what no save of theirs reads, even
     /// where their whole home is a clone.
     fn sign_ins(&self) -> Vec<PathBuf> {
-        let home = person_home();
-        let named = [
-            ".claude",
-            // Where `.claude` is a clone itself.
-            ".claude/.credentials.json",
-            ".claude.json",
-            ".config/gh",
-            ".git-credentials",
-            ".netrc",
-            ".ssh",
-        ];
-        named
-            .iter()
-            .map(|n| home.join(n))
+        ended::sign_ins(&person_home())
+            .into_iter()
             .chain([
                 claude_dir(),
                 claude_dir().join(".credentials.json"),

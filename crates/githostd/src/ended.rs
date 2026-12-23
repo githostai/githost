@@ -1702,6 +1702,27 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
         .collect()
 }
 
+/// Where a person is signed in, in their `home`: what no save of a codespace reads (`Ctx::apart`).
+pub fn sign_ins(home: &Path) -> Vec<PathBuf> {
+    [
+        ".aws/credentials",
+        ".aws/sso",
+        ".claude",
+        // Where `.claude` is a clone itself.
+        ".claude/.credentials.json",
+        ".claude.json",
+        ".config/gcloud",
+        ".config/gh",
+        ".docker/config.json",
+        ".git-credentials",
+        ".netrc",
+        ".npmrc",
+        ".ssh",
+    ]
+    .map(|at| home.join(at))
+    .into()
+}
+
 /// Whether `rel` is one of `apart`, or in one that's a folder.
 fn is_apart(apart: &[String], rel: &str) -> bool {
     apart.iter().any(|a| {

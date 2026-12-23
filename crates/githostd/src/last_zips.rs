@@ -29,7 +29,7 @@ const MISSING: &str = "Not here.txt";
 /// The most downloads (auth's codespace.ts MAX_DOWNLOADS).
 pub const MOST: usize = 100;
 /// Everywhere, with nobody waiting for it.
-const REACH: Reach = Reach {
+pub const REACH: Reach = Reach {
     folders: 2_000_000,
     time: Duration::from_secs(5 * 60),
     ..Reach::FAR
@@ -60,6 +60,8 @@ pub struct From<'a> {
     pub saved: &'a [PathBuf],
     /// Files and folders nothing here reads (`ended::Ctx::apart`).
     pub apart: &'a [PathBuf],
+    /// How far each folder is looked in ([`REACH`]).
+    pub reach: Reach,
     /// Seconds since the epoch.
     pub now: i64,
     /// `<yyyymmddThhmmssZ>`, for the bundles' names.
@@ -94,7 +96,7 @@ pub struct Sent {
 pub fn send(from: &From, http: &ureq::Agent, out: &dyn Out) -> (Vec<Sent>, Vec<String>) {
     let (mut sent, mut failed) = (Vec::new(), Vec::new());
     for (i, folder) in from.folders.iter().enumerate() {
-        let found = ended::search(folder.path, folder.except, REACH);
+        let found = ended::search(folder.path, folder.except, from.reach);
         let clones = found.repos.iter().filter(|r| !from.saved.contains(r));
         for (n, repo) in clones.enumerate() {
             if sent.len() == MOST {
@@ -106,6 +108,10 @@ pub fn send(from: &From, http: &ureq::Agent, out: &dyn Out) -> (Vec<Sent>, Vec<S
                 Ok(one) => sent.extend(one),
                 Err(why) => failed.push(format!("{}: {why}", repo.display())),
             }
+        }
+        // One in a folder it never got to would be deleted with no word of it.
+        if !found.whole {
+            failed.push(format!("{}: {}", folder.path.display(), ended::TOO_MANY));
         }
         match loose(from, folder, &format!("left-{}files.zip", i + 1), out) {
             Ok(one) => sent.extend(one),
@@ -340,7 +346,7 @@ fn loose(from: &From, folder: &Folder, name: &str, out: &dyn Out) -> Res<Option<
     };
     let whole = ended::each_loose_but(
         folder.path,
-        Instant::now() + REACH.time,
+        Instant::now() + from.reach.time,
         |at| {
             hidden(at)
                 || folder.except.iter().any(|x| x == at)

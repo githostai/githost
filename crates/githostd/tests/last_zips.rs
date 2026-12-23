@@ -1,5 +1,6 @@
 //! What only a codespace has, as downloads, before githost deletes it (last_zips.rs, githost#925): real git, and no
 //! githost to ask, since nothing is pushed.
+use githostd::ended::{Reach, sign_ins};
 use githostd::kept_zip::Out;
 use githostd::last_zips::{self, Folder, From, Sent};
 use std::cell::RefCell;
@@ -118,12 +119,22 @@ fn commit(at: &Path, file: &str, text: &str) {
 }
 
 fn send(folders: &[Folder], apart: &[PathBuf], out: &Stored) -> (Vec<Sent>, Vec<String>) {
+    send_as_far(last_zips::REACH, folders, apart, out)
+}
+
+fn send_as_far(
+    reach: Reach,
+    folders: &[Folder],
+    apart: &[PathBuf],
+    out: &Stored,
+) -> (Vec<Sent>, Vec<String>) {
     let from = From {
         codespace: "Quiet harbor",
         host: HOST,
         folders,
         saved: &[],
         apart,
+        reach,
         now: 1_766_000_000,
         stamp: "20261223T000000Z",
     };
@@ -259,7 +270,7 @@ fn a_home_that_is_a_clone_gives_no_sign_in() {
     put(d.0.join(".netrc"), "a newer one");
     put(d.0.join(".git-credentials"), "a newer one");
     let out = Stored::default();
-    let apart = [".claude", ".claude.json", ".netrc", ".git-credentials"].map(|n| d.0.join(n));
+    let apart = sign_ins(&d.0);
     let (sent, failed) = send(&[home(&d.0)], &apart, &out);
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(sent.len(), 1);
@@ -292,6 +303,31 @@ fn a_home_that_is_a_clone_gives_no_sign_in() {
         let is = git(&d.0, &["show", &format!("FETCH_HEAD:{name}")]);
         assert_eq!(is, "as committed", "{name}");
     }
+}
+
+#[test]
+fn a_claude_folder_that_is_a_clone_gives_no_sign_in() {
+    let d = dir("claude");
+    let at = d.0.join(".claude");
+    clone(&at, "claude");
+    put(at.join("agents/scout.md"), "a helper of theirs");
+    put(at.join(".credentials.json"), "a sign-in");
+    let out = Stored::default();
+    let (sent, failed) = send(&[home(&d.0)], &sign_ins(&d.0), &out);
+    assert!(failed.is_empty(), "{failed:?}");
+    let zip = out.read(&sent[0].name);
+    assert_eq!(
+        zip.keys().collect::<Vec<_>>(),
+        [NOTE, "commits.bundle", "files/agents/scout.md"]
+    );
+    let bundle = d.0.join("b.bundle");
+    std::fs::write(&bundle, &zip["commits.bundle"]).unwrap();
+    let name = "refs/heads/ended/mara/20261223T000000Z";
+    git(&at, &["fetch", "-q", bundle.to_str().unwrap(), name]);
+    assert_eq!(
+        git(&at, &["ls-tree", "-r", "--name-only", "FETCH_HEAD"]),
+        ".gitignore\nREADME.md\nagents/scout.md"
+    );
 }
 
 /// Unreadable by whoever runs this, or None: root reads everything.
@@ -393,6 +429,24 @@ fn a_clone_git_cannot_read_gives_its_files() {
     let zip = out.read(&sent[0].name);
     assert!(zip.contains_key("files/work.txt"));
     assert!(!zip.keys().any(|k| k.contains(".git/")), "{:?}", zip.keys());
+}
+
+#[test]
+fn a_search_that_stops_short_is_said_with_what_it_found() {
+    let d = dir("short");
+    for name in ["a", "b/deep"] {
+        clone(&d.0.join(name), "harbor");
+        commit(&d.0.join(name), "one.txt", "1");
+    }
+    let out = Stored::default();
+    let reach = Reach {
+        folders: 2,
+        ..last_zips::REACH
+    };
+    let (sent, failed) = send_as_far(reach, &[home(&d.0)], &[], &out);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].contains("too many folders"), "{failed:?}");
 }
 
 #[test]
