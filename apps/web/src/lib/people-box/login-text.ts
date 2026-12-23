@@ -39,19 +39,19 @@ export const agentsQuery = (from: AgentsFrom): string =>
       : { repo: from.in, ...(from.readers === true ? { readers: "1" } : {}) },
   ).toString();
 
-/** What the box says for `typed`, where none of `from` is called that (`starting`: has a name starting so). */
+/** What the box says for `typed`, where none of `from` is called that (`part`: has that in its name). */
 export function noAgent(
   from: AgentsFrom,
   typed: string,
-  starting: boolean,
+  part: boolean,
 ): string {
   if ("of" in from)
-    return starting
-      ? `No agent of ${from.of}'s has a name starting “${typed}”.`
+    return part
+      ? `No agent of ${from.of}'s has “${typed}” in its name.`
       : `${from.of} has no agent called ${typed}.`;
   const does = from.readers === true ? "has access to" : "can work in";
-  return starting
-    ? `No agent that ${does} ${from.in} has a name starting “${typed}”.`
+  return part
+    ? `No agent that ${does} ${from.in} has “${typed}” in its name.`
     : `No agent called ${typed} ${does} ${from.in}.`;
 }
 
