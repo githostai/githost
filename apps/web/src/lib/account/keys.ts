@@ -40,7 +40,7 @@ import {
   repoChoices,
 } from "../secrets/secrets";
 import type { Services } from "../services/request";
-import { claudeKeyPath } from "./start";
+import { claudeKeyPath } from "../ways";
 
 /** Whose keys: the viewer's own, or those of an organization they own. */
 export interface KeysPlace {

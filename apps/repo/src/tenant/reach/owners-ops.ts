@@ -50,14 +50,14 @@ function requireAnother(
 }
 
 /** Queue telling the directory, when the owners have changed since it was told. */
-function queueAt(context: Tenant.Kept, at: number): void {
+function queueAt(context: Tenant.Kept, at: number, failing?: true): void {
   if (context.entity.kind !== "Organization") return;
   const { changed, told } = OwnersSql.selectTold(context.sql);
   if (changed === told) return;
   QueueSql.ensure(
     context.sql,
     { type: "reach/owners" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 
@@ -92,7 +92,7 @@ async function tellQueued(context: Tenant.Context, now: number): Promise<void> {
     await tell(context, now);
   } catch (error) {
     console.error("reach/owners: the directory write failed", error);
-    queueAt(context, now + RETRY_MS);
+    queueAt(context, now + RETRY_MS, true);
   }
 }
 

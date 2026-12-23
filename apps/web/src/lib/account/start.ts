@@ -66,29 +66,6 @@ export async function claudeHere(
   }
 }
 
-/**
- * Where an account's Claude API key is set: its Codespaces secret ANTHROPIC_API_KEY, the form filled in but for the key.
- * githost holds it back to Anthropic, so no agent sees it. `elsewhere`: the secret already kept for other hosts or
- * calls, if any. When that's the key itself, a key for Claude goes in its place, on its own page.
- */
-export function claudeKeyPath(
-  owner: { readonly login: string; readonly org: boolean },
-  elsewhere?: string,
-): string {
-  if (elsewhere === "ANTHROPIC_API_KEY")
-    return owner.org
-      ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/${elsewhere}`
-      : secretPath(elsewhere);
-  const at = owner.org
-    ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/new`
-    : "/settings/codespaces/secrets/new";
-  return `${at}?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com`;
-}
-
-/** One secret's page, where which agents use it is chosen. */
-export const secretPath = (name: string): string =>
-  `/settings/codespaces/secrets/${encodeURIComponent(name)}/edit`;
-
 /** What the form was sent with, as it's shown again after a refusal. */
 export interface StartValues {
   readonly what: string;
@@ -259,14 +236,14 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
-  // The money goes first, so whatever refuses after it says that it went.
+  // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
   const didnt = (why: string): StartOutcome =>
     refuse({
       why:
         added === null
           ? `${to.agent} didn't start: ${why}.`
-          : `${amountWords(added)} was added to ${to.agent}'s budget, but it didn't start: ${why}.`,
+          : `${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
       at: "form",
     });
   try {

@@ -166,18 +166,18 @@ const LOOK_AGAIN_MS = 10 * 60_000;
 
 /**
  * Whether one that's to be deleted since its person's access ended still goes: asked once more (2 calls), so what
- * nobody told this object costs them nothing. One that can't be asked about is left for LOOK_AGAIN_MS.
+ * nobody told this object costs them nothing. One that can't be asked about is left for LOOK_AGAIN_MS: undefined.
  */
 async function goesStill(
   context: Account.Context,
   c: Codespace.Val,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   try {
     return !(await askAccess(context, c, crypto.randomUUID()));
   } catch (error) {
     console.error("codespace/expire: asking", c.id, error);
     CodespaceSql.postpone(context.sql, c, Date.now() + LOOK_AGAIN_MS);
-    return false;
+    return undefined;
   }
 }
 

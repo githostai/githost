@@ -9,6 +9,7 @@
 import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
+import LiftedBy from "../../../../components/LiftedBy.astro";
 import Button from "../../../../components/Button.astro";
 import Label from "../../../../components/Label.astro";
 import InvitedRow from "../../../../components/InvitedRow.astro";
@@ -77,7 +78,7 @@ if (Astro.request.method === "POST" && manage) {
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
         const how = await grantAccess(services, found, login, permission, limits, action === "change", seen);
-        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
+        if (how !== "granted") return Astro.redirect(withQ({ done: login.includes("/") ? `${login} is invited as ${permissionLabel(permission)}. ${how.heldTo ?? `An owner of ${login.slice(0, login.indexOf("/"))}`} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? ` Their pushes are limited from then${repo.ownerIsOrg === true ? ", while nothing else lets them write here" : ""}.` : ""}` }), 303);
         return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
     } else if (action === "cancel-invite") {
@@ -155,6 +156,8 @@ const editing = !manage
 const editingBrought = typeof editing === "object" && editing !== null && "broughtBy" in editing ? editing.broughtBy : null;
 // An agent here only through its maker has no access of its own yet for the form to start from.
 const given = collaborators.some((c) => c.login === editing?.login);
+/** What lets the person being changed write here anyway, whatever limits the form gives them. */
+const editingLifted = collaborators.find((c) => c.login === editing?.login)?.lifted;
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
 const removing = manage && q.get("confirm") === "remove" ? collaborators.find((c) => c.login === q.get("login")) : undefined;
 // What they saved and gave here stays when they go, so the question lists it, a page at a time.
@@ -213,6 +216,8 @@ const writes = (p: Permission) => order[p] <= order.push;
             <details class="ac-limits" open={values.patterns !== "" || values.paths !== ""}>
             <summary>Limit what they can push</summary>
             <div class="ac-limits-in">
+            {org !== null && editingLifted !== undefined && <p class="set-row-d ink-links">These limits do nothing for {editing?.login} now: <LiftedBy by={editingLifted} org={org} link={ownsOrg} /> also {editingLifted.kind === "org" && editingLifted.owns !== true ? "let" : "lets"} them write here. A <a href={repoSettingsPath(name, "branches")}>branch rule</a> holds for everyone.</p>}
+            {org !== null && editingLifted === undefined && !editing?.login.includes("/") && <p class="set-row-d ink-links">For a person, these limits stop holding if a team or {org}'s base permissions let them write here too. A <a href={repoSettingsPath(name, "branches")}>branch rule</a> holds for everyone.</p>}
             <div class="field">
               <label for="grant-patterns">Limit pushes to refs</label>
               <textarea id="grant-patterns" name="patterns" class="mono" rows="2" placeholder="refs/heads/agent/*" aria-describedby="grant-patterns-hint">{values.patterns}</textarea>
@@ -261,10 +266,16 @@ const writes = (p: Permission) => order[p] <= order.push;
                           <p class="set-row-d">
                             <span class="ac-perm">{permissionLabel(may)}</span>
                             {" · "}
-                            {!writes(may) ? PERMISSIONS.find((p) => p.key === may)?.hint : c.refPatterns?.length ? (
+                            {!writes(may) ? PERMISSIONS.find((p) => p.key === may)?.hint : c.refPatterns?.length && c.lifted === undefined ? (
                               <>limited to {c.refPatterns.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}</>
                             ) : "pushes to any branch"}
-                            {c.paths?.length && writes(may) ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
+                            {c.paths?.length && writes(may) && c.lifted === undefined ? <>, changing only {c.paths.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)}</> : null}
+                          </p>
+                        )}
+                        {/* Roles add up: a limit does nothing while a team or the base permission lets them write. */}
+                        {c.lifted !== undefined && writes(c.permission) && (c.refPatterns?.length || c.paths?.length) && (
+                          <p class="set-row-d ink-links">
+                            {c.login}'s limit to {c.refPatterns?.map((p, i) => <>{i > 0 && ", "}<span title={p}>{refLimitWords(p)}</span></>)}{c.refPatterns?.length && c.paths?.length ? " and to " : null}{c.paths?.map((p, i) => <>{i > 0 && ", "}<code>{p}</code></>)} does nothing now: <LiftedBy by={c.lifted} org={owner} link={ownsOrg} /> also {c.lifted.kind === "org" && c.lifted.owns !== true ? "let" : "lets"} them write here.
                           </p>
                         )}
                         {/* Who answers for an agent, and what that leaves it, in one sentence. */}

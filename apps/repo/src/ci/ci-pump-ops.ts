@@ -181,7 +181,12 @@ async function pump(context: Repo.Context, now: number): Promise<void> {
     if (next.cancelAt !== null) at.push(next.cancelAt + STUBBORN_MS);
     if (!asked) at.push(now + ASK_AGAIN_MS);
     // At once when there's more than one pump does, but never for a time that has passed.
-    if (at.length > 0) CiPlansSql.armPump(sql, Math.max(now, Math.min(...at)));
+    if (at.length > 0)
+      CiPlansSql.armPump(
+        sql,
+        Math.max(now, Math.min(...at)),
+        asked ? undefined : true,
+      );
   });
 }
 

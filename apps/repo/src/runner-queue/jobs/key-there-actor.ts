@@ -59,6 +59,7 @@ async function receiveKeyThereMessage(
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled:
           Date.now() + Math.min(MAX_MS, FIRST_MS * 2 ** message.attempt),
+        failing: true,
       },
     );
   }

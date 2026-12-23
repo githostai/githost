@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AGENT_IDS } from "@githost/directory/read";
 import {
+  timerOf,
   headerOf,
   askedOf,
   heldOf,
@@ -43,6 +44,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   retired: null,
   resting: null,
   machineHeld: null,
+  timer: null,
   lost: null,
   neverRan: false,
   unbegun: false,
@@ -700,6 +702,22 @@ void test("writing to an agent that has never been at work starts it, and the bo
       ),
     );
   assert.equal(said({}), "scout hasn't started yet. Sending this starts it.");
+  // With nothing to run on, sending starts nothing, and what's sent is kept (githost#870).
+  const head = headerOf(
+    facts({ neverRan: true, unbegun: true, may: mine, sessions }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  const state = { ...head.state, noWay: true as const };
+  assert.equal(
+    waitsFor({ ...head, state }),
+    "scout needs a way to use Claude before it can start. What you write is kept. Once that's set up, press Start.",
+  );
+  assert.equal(
+    notHeard(state, 5),
+    "Not read yet. It needs a way to use Claude before it can start.",
+  );
   // Who may not start it, and an administrator, whose message starts nothing.
   const waits = "scout hasn't started yet. It reads this once it's started.";
   assert.equal(said({ may: { ...mine, start: false } }), waits);
@@ -727,4 +745,37 @@ void test("writing to an agent that has never been at work starts it, and the bo
     said({ halt: { at: 5, by: "ada" } }),
     "scout reads it when it's started again.",
   );
+});
+
+void test("its next timer: when it wakes while it rests, and only that it's set while it works (githost#861)", () => {
+  const timer = {
+    dueAt: 900,
+    words: "Check the build.",
+    repeats: true,
+    every: "Every hour",
+    wakes: true,
+    more: 2,
+  };
+  assert.deepEqual(timerOf(timer, { live: true, state: "asleep" }), {
+    at: 900,
+    wakes: true,
+    every: "every hour",
+    words: "Check the build.",
+    more: 2,
+  });
+  assert.equal(timerOf(timer, { live: true, state: "running" })?.wakes, false);
+  // In a window on somebody's own computer, githost wakes nothing.
+  assert.equal(
+    timerOf({ ...timer, wakes: false }, { live: true, state: "asleep" })?.wakes,
+    false,
+  );
+  // Its words are its conversation's, which this reader may not read; and it comes once.
+  assert.deepEqual(
+    timerOf(
+      { ...timer, words: null, repeats: false, more: 0 },
+      { live: true, state: "asleep" },
+    ),
+    { at: 900, wakes: true, every: null, words: null, more: 0 },
+  );
+  assert.equal(timerOf(timer, { live: false, state: "ended" }), null);
 });

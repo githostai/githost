@@ -149,6 +149,7 @@ async function commitsStep(
         {
           priority: Queue.PRIORITY_BACKGROUND,
           scheduled: Date.now() + COMMITS_RETRY_MS * 4 ** walk.tries,
+          failing: true,
         },
       );
       return;

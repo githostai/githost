@@ -3254,7 +3254,14 @@ jobs:
     ],
     [
       `/acceptance/atlas/actions/jobs/${ci.live.jobIds.build}`,
-      ["compiling 3 of 12", "Still running.", "astro-island"],
+      [
+        "compiling 3 of 12",
+        "Still running.",
+        "astro-island",
+        // Its clock counts, and its top is read again when the job ends (lib/live-once.ts).
+        'data-f="running"',
+        'data-live-part="job"',
+      ],
     ],
     [
       `/acceptance/atlas/commit/${ci.main}`,
@@ -10663,6 +10670,7 @@ jobs:
         "/settings/instance/sign-in",
         "/settings/instance/organizations",
         "/settings/instance/version",
+        "/settings/instance/stuck",
       ]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);

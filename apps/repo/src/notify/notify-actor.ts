@@ -155,6 +155,7 @@ async function readPage(
         sql,
         { ...at, tries },
         Date.now() + Math.min(RETRY_MS * 2 ** message.tries, RETRY_CAP_MS),
+        true,
       );
     return undefined;
   }

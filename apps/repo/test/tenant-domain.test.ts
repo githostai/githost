@@ -23852,6 +23852,105 @@ describe("blocks (githost/githost#363)", () => {
     expect(await blockedIn(org(), REPOS.orgRepo, A.stranger)).toBe(true);
   });
 
+  it("takes away their roles on deleted repositories, which stand in no block's way, and a restore brings none back", async () => {
+    const repoId = REPOS.personRepo;
+    await grantByInvitation(mine(), repoId, "member", { role: "write" });
+    const now = async <T>(
+      f: (context: Tenant.Context, sql: SqlStorage) => T,
+    ): Promise<T> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(mine()),
+        (instance: TenantDomain, state: DurableObjectState) => {
+          const context = instance.initContext(directoryReads(env.directory));
+          if (context === undefined) throw new Error("no context");
+          return f(context, state.storage.sql);
+        },
+      );
+    const roles = () =>
+      now((_c, sql) =>
+        sql
+          .exec<{ id: number }>(
+            "SELECT repo_id AS id FROM access WHERE account_id = ? ORDER BY repo_id",
+            A.member,
+          )
+          .toArray()
+          .map((r) => r.id),
+      );
+    // A role on a listed repository is still refused, by name, however many deleted ones they have.
+    await now((context, sql) => {
+      AuditActs.following(context, 1, "restored", () => {
+        for (let i = 0; i < 25; i++)
+          sql.exec(
+            "INSERT INTO access (repo_id, account_id, role, given_at) VALUES (?, ?, 'read', 1)",
+            90_000 + i,
+            A.member,
+          );
+      });
+    });
+    expect(
+      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
+    ).toEqual([422, "has-standing"]);
+    expect(await roles()).toHaveLength(26);
+    // Then that one is deleted too: its row waits for a restore, and the block goes through.
+    const listed = await now((_c, sql) => DirectorySql.selectRepo(sql, repoId));
+    if (listed === undefined) throw new Error("no repository");
+    await now((_c, sql) => {
+      DirectorySql.unlistRepo(sql, repoId);
+    });
+    expect(await roles()).toHaveLength(26);
+    expect(
+      await said(await call(mine(), "PUT", blocks(A.member), as("person"))),
+    ).toEqual([204, "ok"]);
+    expect(await roles()).toHaveLength(6);
+    const queued = () =>
+      now((context, sql) => {
+        const rows = sql
+          .exec<{ payload: string }>(
+            "DELETE FROM actor_queue WHERE type = 'reach/blocked-roles' RETURNING payload",
+          )
+          .toArray();
+        for (const r of rows)
+          ReachOps.blockedRoles(
+            context,
+            JSON.parse(r.payload) as ReachOps.BlockedRolesMessage,
+            Date.now(),
+          );
+        return rows.length;
+      });
+    expect(await queued()).toBe(1);
+    expect(await roles()).toEqual([]);
+    expect(await queued()).toBe(0);
+    // Each is in the audit log: the block's own act for the first page, and following from it for the rest.
+    const log = (await ok(
+      mine(),
+      "GET",
+      "/audit?limit=100",
+      as("person"),
+    )) as Audit.Page;
+    const taken = log.entries.filter(
+      (e) =>
+        e.entry.what === "role" &&
+        e.entry.who?.id === A.member &&
+        e.entry.after === null,
+    );
+    expect(taken).toHaveLength(26);
+    expect(taken.filter((e) => e.entry.from?.why === "blocked")).toHaveLength(
+      6,
+    );
+    // Restored, and unblocked: nothing comes back.
+    await now((_c, sql) => {
+      DirectorySql.putRepo(sql, {
+        repoId,
+        name: listed.name,
+        ownerId: A.person,
+        visibility: "private",
+        createdAt: 1,
+      });
+    });
+    await ok(mine(), "DELETE", blocks(A.member), as("person"));
+    expect(await roles()).toEqual([]);
+  });
+
   it("reaches an agent through whoever it acts for", async () => {
     await ok(mine(), "PUT", blocks(A.stranger), as("person"));
     const role = await ok(

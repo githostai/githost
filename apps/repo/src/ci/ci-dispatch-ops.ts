@@ -535,12 +535,16 @@ function groupIsGone(sql: Repo.Context["sql"], d: Dispatch.Val): boolean {
 }
 
 /** Queue ci/dispatch for `due`, in place of any waiting, unless one is queued for no later. */
-function armDispatch(sql: Repo.Context["sql"], due: number): void {
+function armDispatch(
+  sql: Repo.Context["sql"],
+  due: number,
+  failing?: true | "still",
+): void {
   if (CiDispatchSql.arm(sql, due))
     QueueSql.replace(
       sql,
       { type: "ci/dispatch" },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: due, failing },
     );
 }
 
@@ -585,6 +589,9 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
     else if (d.actorId === null) fail(access, d, now, "No one to run it as");
     else live.push(d);
   }
+  // A step that tried none says nothing of whether the ones that failed would go now.
+  let failing: true | "still" | undefined =
+    live.length > 0 ? undefined : "still";
   if (live.length > 0) {
     const repo = context.entity;
     const ids = new Set([repo.ownerId]);
@@ -593,6 +600,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
     try {
       logins = await ports.directory.logins([...ids]);
     } catch (error) {
+      failing = true;
       for (const d of live) retry(sql, d, now, "logins: " + messageOf(error));
     }
     if (logins !== undefined)
@@ -626,6 +634,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
           );
           if (!all) break;
         } catch (error) {
+          failing = true;
           retry(sql, d, now, messageOf(error));
         }
       }
@@ -643,7 +652,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
           now,
         );
     const next = CiDispatchSql.selectNextDue(sql);
-    if (next !== null) armDispatch(sql, Math.max(next, now));
+    if (next !== null) armDispatch(sql, Math.max(next, now), failing);
   });
 }
 

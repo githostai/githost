@@ -88,14 +88,14 @@ const limitWords = (refused: HttpError): string =>
   limitCause(refused) === "machine-limit" ? LIMITED : refused.message;
 
 /** Queue an ask unless one is queued already (the mark), in the caller's transaction. */
-function queueAsk(context: Ctx.Context, at: number): void {
+function queueAsk(context: Ctx.Context, at: number, failing?: true): void {
   if (!RunnerQueue.isCloud(context.entity.kind)) return;
   BootSql.markAsk(context.sql);
   // One waiting for later (a lease's end, a backoff) comes forward: there's a job now.
   QueueSql.ensure<BootMessage>(
     context.sql,
     { type: "boot/ask" },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at, failing },
   );
 }
 
@@ -315,7 +315,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     if (!JobsSql.anyOpen(sql) && !wanted(context) && !keeping(context)) return;
     BootSql.recordAnswer(sql, answer.error);
     const wait = Math.min(ASK_MAX_MS, ASK_FIRST_MS * 2 ** (asked.asks - 1));
-    queueAsk(context, after + wait);
+    queueAsk(context, after + wait, answer.error === null ? undefined : true);
   });
 }
 
@@ -355,6 +355,7 @@ async function placed(
             " of its owner's " +
             String(answer.places) +
             " agents at once are running",
+      answer === undefined ? true : undefined,
     );
     // What its session says it waits for: told once, however long it waits (1 send).
     if (answer !== undefined) await MachineOps.noteQueued(context, Date.now());
@@ -375,6 +376,7 @@ async function placed(
     waitForPlace(
       context,
       "waiting for a place: githost couldn't ask about its account's machine time",
+      true,
     );
   else await hold(context, refused, Date.now());
   return false;
@@ -398,14 +400,14 @@ function limitOf(
 }
 
 /** What waits for the container waits for a place: the wait starts again, and asks in ASK_MAX_MS. */
-function waitForPlace(context: Ctx.Context, why: string): void {
+function waitForPlace(context: Ctx.Context, why: string, failing?: true): void {
   const { sql, storage } = context;
   const now = Date.now();
   storage.transactionSync(() => {
     if (!JobsSql.anyOpen(sql) && !wanted(context)) return;
     BootSql.restartWait(sql, now);
     BootSql.recordAnswer(sql, why);
-    queueAsk(context, now + ASK_MAX_MS);
+    queueAsk(context, now + ASK_MAX_MS, failing);
   });
 }
 

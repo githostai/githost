@@ -90,6 +90,7 @@ function again(
       scheduled:
         Date.now() +
         Math.min(AGAIN_MOST_MS, AGAIN_MS * 2 ** Math.min(tries - 1, 12)),
+      failing: true,
     },
   );
 }
@@ -281,6 +282,7 @@ function receiveMergeSweep(
     QueueSql.enqueue(access.context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + SWEEP_RETRY_MS,
+      failing: true,
     });
   }
 }

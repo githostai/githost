@@ -26,11 +26,16 @@ interface PumpMessage {
 // ---- the messages ----
 
 /** Queue run `runId`'s next step, in place of one waiting: it reads the run as it stands when it runs. */
-function armStep(sql: SqlStorage, runId: number, due: number): void {
+function armStep(
+  sql: SqlStorage,
+  runId: number,
+  due: number,
+  failing?: true,
+): void {
   QueueSql.replace<StepMessage>(
     sql,
     { type: "ci/step", runId },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due, failing },
   );
 }
 
@@ -47,14 +52,14 @@ function ensureStep(sql: SqlStorage, runId: number, due: number): void {
 }
 
 /** Queue the pump for `due`, unless it's queued for no later. */
-function armPump(sql: SqlStorage, due: number): void {
+function armPump(sql: SqlStorage, due: number, failing?: true): void {
   const armed = selectPumpDue(sql);
   if (armed !== null && armed <= due) return;
   sql.exec("UPDATE ci_pump SET due = ? WHERE id = 1", due);
   QueueSql.replace<PumpMessage>(
     sql,
     { type: "ci/pump" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: due, failing },
   );
 }
 

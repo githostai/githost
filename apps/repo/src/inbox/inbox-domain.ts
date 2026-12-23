@@ -102,6 +102,7 @@ import * as SubscriptionsSql from "./subscriptions/subscriptions-sql.ts";
 import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
+import { noteSlowWrites } from "@githost/lib/slow-writes";
 import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 
@@ -682,6 +683,7 @@ class InboxDomain extends DurableObject<Env> {
     const context = this.context;
     if (context !== undefined)
       await QueueOps.scheduleNextAlarm(context, context.ports.now());
+    void noteSlowWrites("Inbox", this.ctx);
   }
 
   /**
