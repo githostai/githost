@@ -48,6 +48,7 @@ import {
   repositoryChoices,
   saveAccountKey,
   takeFromAgent,
+  takeFromEveryone,
   takeFromRepository,
   type KeyChoices,
   type KeysPlace,
@@ -99,6 +100,7 @@ export interface NewView {
 
 type Asking =
   | "remove"
+  | "everyone"
   | { readonly agent: number }
   | { readonly repository: number }
   | undefined;
@@ -374,6 +376,11 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
         ? undefined
         : gave("Done.", agents.map(nameOf), repositories.map(placeOf));
     }
+    case "took-all":
+      return {
+        title: "Taken from everyone.",
+        text: "The next use of it fails, wherever it is.",
+      };
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };
     case "moved":
@@ -392,6 +399,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
 
 function askingOf(q: URLSearchParams): Asking {
   if (q.get("confirm") === "remove") return "remove";
+  if (q.get("confirm") === "take-all") return "everyone";
   if (q.get("confirm") !== "take") return undefined;
   const agent = Number(q.get("agent"));
   if (agent > 0) return { agent };
@@ -443,6 +451,10 @@ async function keyView(
         `${list}?${new URLSearchParams({ did: "removed", key: held.name }).toString()}`,
         303,
       );
+    }
+    if (action === "take-all") {
+      await takeFromEveryone(services, p, number);
+      return done("took-all", {}, "#who");
     }
     if (action === "take") {
       const [agent] = idsIn(posted, "agent");

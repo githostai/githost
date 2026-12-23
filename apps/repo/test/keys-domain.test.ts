@@ -356,7 +356,8 @@ describe("the next use is refused once", () => {
     expect((await take({ uses })).status).toBe(204);
     for (const body of [
       {},
-      { uses: [{ number: key.number, user: "everyone" }] },
+      { uses: [{ number: key.number, user: "anyone" }] },
+      { uses: [...uses, { number: key.number, user: "everyone" }] },
       { uses: Array.from({ length: Keys.MAX_TAKEN + 1 }, () => uses[0]) },
     ])
       expect([400, 422]).toContain((await take(body)).status);
@@ -1241,6 +1242,7 @@ describe("every key an agent has", () => {
     const all = {
       status: 200,
       body: {
+        accounts: [],
         repos: [
           {
             repoId: here,
@@ -1272,7 +1274,11 @@ describe("every key an agent has", () => {
     // Revoked and restored, it has none.
     await stands(agent, "ended");
     await stands(agent, "live");
-    expect((await usesOf(agent)).body).toEqual({ repos: [], next: null });
+    expect((await usesOf(agent)).body).toEqual({
+      accounts: [],
+      repos: [],
+      next: null,
+    });
   });
 
   it("is read by those who may read the agent's pages, on a full credential", async () => {

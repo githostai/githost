@@ -20,6 +20,7 @@ const given = (name: string, number: number, lastUsedAt: number | null) => ({
 void test("each key is a row with its repository, who gave it, when it was last used, and its own page", () => {
   const shown = shownOf(
     {
+      accounts: [],
       repos: [
         {
           repoId: 12,
@@ -61,6 +62,54 @@ void test("each key is a row with its repository, who gave it, when it was last 
   );
   strictEqual(shown.next, 13);
   strictEqual(shown.claudeLogin, null);
+});
+
+void test("a key given by name is first, and its page is linked for whoever may open it", () => {
+  const shown = shownOf(
+    {
+      accounts: [
+        {
+          accountId: 5,
+          login: "rhea",
+          type: "User",
+          mayTakeAway: true,
+          keys: [given("MINE", 2, null)],
+        },
+        {
+          accountId: 9,
+          login: "harbor",
+          type: "Organization",
+          mayTakeAway: false,
+          keys: [given("SHARED", 4, 3_000)],
+        },
+      ],
+      repos: [
+        {
+          repoId: 12,
+          fullName: "rhea/ledger",
+          mayTakeAway: true,
+          keys: [given("A_TOKEN", 7, null)],
+        },
+      ],
+      next: null,
+    },
+    null,
+    AGENT,
+  );
+  deepStrictEqual(
+    shown.keys?.map((k) => [k.name, k.account, k.at, k.href, k.mayTakeAway]),
+    [
+      ["MINE", "rhea", { accountId: 5 }, "/settings/keys/2", true],
+      ["SHARED", "harbor", { accountId: 9 }, null, false],
+      [
+        "A_TOKEN",
+        undefined,
+        { repoId: 12 },
+        "/rhea/ledger/settings/keys/7",
+        true,
+      ],
+    ],
+  );
 });
 
 void test("the sign-in is shown where it's kept: held by this agent until when, or not held by it", () => {

@@ -1346,24 +1346,21 @@ void describe("server rendering", () => {
     assert.ok(page.indexOf('class="ah-name"') < page.indexOf('id="on-h"'));
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /<dt[^>]*>Session<\/dt><dd[^>]*>started by/);
-    // What it may use: a row under its goal, then under More each key with Change (its own page),
-    // and Remote Control with Turn off, which asks first.
+    // What it may use: a row under its goal, then under What it may do each key, with its own page and
+    // Take away…; and under More, Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas</,
+      /<dt[^>]*>Keys<\/dt><dd[^>]*><span class="mono"[^>]*>TILE_CDN_TOKEN<\/span> in acceptance\/atlas\. <a href="\/agents\/ada\/builder-1#may-keys"/,
     );
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/2" aria-label="Change TILE_CDN_TOKEN in acceptance\/atlas"[^>]*>Change<\/a>/,
+      /href="\/acceptance\/atlas\/settings\/keys\/2\?confirm=take&(?:amp;|#38;)?agent=\d+#take"[^>]*aria-label="Take away… TILE_CDN_TOKEN, in acceptance\/atlas, from builder-1"/,
     );
-    assert.match(
-      page,
-      /given by you<span class="ah-key-when"[^>]*> · last used/,
-    );
+    assert.match(page, /Given by you ·\s+Last used/);
     // And a way to give it another, in the repository its goal is in: Save a key, for this agent.
     assert.match(
       page,
-      /<a class="ah-key-act" href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…<\/a><span class="ah-key-when"[^>]*> in acceptance\/atlas</,
+      /href="\/acceptance\/atlas\/settings\/keys\/new\?agent=ada%2Fbuilder-1"[^>]*>Give it a key…/,
     );
     assert.match(
       page,

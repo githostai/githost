@@ -3,10 +3,10 @@
 // them all back, so it lists them first, ticked, and takes away any left unticked before the start. An agent
 // with none starts from its own page. Its own page, because the agent's is at web's whole budget already.
 //
-// A page is at most eight repositories' keys (Tenant.agentKeyUses). With more to come, the button takes away
+// A page is at most eight repositories' keys, and the first has the accounts' too (Tenant.agentKeyUses). With more to come, the button takes away
 // what's unticked here and goes on; the last page's starts the agent. Taking a key away that fails starts nothing.
 //
-// Calls: the agent and its keys (2); a post, a call for each repository a key is taken from (at most 8), then the
+// Calls: the agent and its keys (2); a post, a call for each repository or account a key is taken from (at most 12), then the
 // stop taken off and the start (4, lib/account/start-again.ts); plus the shell's 2.
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../components/Button.astro";
@@ -57,7 +57,7 @@ if (held !== null && held.keys === null) return Astro.redirect(back, 303);
 const keys = held?.keys ?? [];
 const next = held?.next ?? null;
 // Null where the repository is another owner's, which nobody asked: offered, since the repository settles it on the post.
-const rows = keys.map((k) => ({ use: { repoId: k.repoId, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, mayTake: k.mayTakeAway !== false }));
+const rows = keys.map((k) => ({ use: { at: k.at, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, account: k.account, mayTake: k.mayTakeAway !== false }));
 const some = rows.some((r) => r.mayTake);
 ---
 <Layout title={`Start ${short} again`} section="agents" narrow>
