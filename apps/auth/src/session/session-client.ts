@@ -13,16 +13,29 @@ import * as Credential from "../credential/credential.ts";
 import * as Runner from "../runner/runner.ts";
 import type * as Session from "./session.ts";
 
-/** `POST /session`: start the agent's session. */
+/**
+ * `POST /session`: start the agent's session. A person's start with nowhere for the agent to run waits, and
+ * answers that (`id` null); a renewal never does.
+ */
+async function startSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.StartBody & { readonly fresh: true },
+): Promise<Session.Started>;
 async function startSession(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Session.StartBody,
-): Promise<Session.Started> {
+): Promise<Session.Started | Session.WaitingStart>;
+async function startSession(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.StartBody,
+): Promise<Session.Started | Session.WaitingStart> {
   const response = await Client.callAccount(access, ref, "POST", "/session", {
     json: body,
   });
-  return response.json<Session.Started>();
+  return response.json<Session.Started | Session.WaitingStart>();
 }
 
 /** `DELETE /session`: stop it; answers once its home Tenant has the new grant version. */
@@ -476,6 +489,22 @@ async function startByMessage(
     ref,
     "POST",
     "/session/first",
+    { json: body },
+  );
+  return response.json<Session.ModStart>();
+}
+
+/** `POST /session/asked`: a start by hand that waited, tried again (auth `asked-start`). */
+async function startAsked(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.AskedStartMessage,
+): Promise<Session.ModStart> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/asked",
     { json: body },
   );
   return response.json<Session.ModStart>();
@@ -1057,6 +1086,7 @@ export {
   runnerKey,
   runnerBack,
   sessionMoved,
+  startAsked,
   startByAssign,
   startByMessage,
   startByMod,

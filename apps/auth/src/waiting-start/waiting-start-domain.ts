@@ -12,7 +12,7 @@ async function getList(access: Account.ContextAccess): Promise<Response> {
 }
 
 /**
- * DELETE /waiting-starts/:agentId?key=: the agent itself says its wait is over. An assignment that's over may leave
+ * DELETE /waiting-starts/:agentId?until=&key=: the agent itself says its wait is over. An assignment that's over may leave
  * a message of its waiting, which is tried in its place.
  */
 function remove(
@@ -33,9 +33,16 @@ function remove(
       type: "forbidden",
       message: "An agent ends only its own waits",
     });
+  const until = Number(params.get("until") ?? "x");
+  if (!Number.isFinite(until))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "until: when it was over",
+    });
   const { sql } = context;
   context.storage.transactionSync(() => {
-    WaitingStartSql.end(sql, agentId, params.get("key"));
+    WaitingStartSql.end(sql, agentId, params.get("key"), until);
     if (WaitingStartSql.waitsFor(sql, agentId)) WaitingStartQueue.look(sql);
   });
   return new Response(null, { status: 204 });

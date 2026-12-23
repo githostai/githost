@@ -75,7 +75,7 @@ async function purgeRepo(
 async function goWithOrg(
   access: CollabAccess,
   repoId: number,
-  removed: Repo.OrgRemoved,
+  removed: { readonly org: number; readonly at: number },
 ): Promise<Repo.OrgRemovedAnswer> {
   return (
     await callRepo(access, repoId, "POST", "/org-removed", removed)

@@ -487,7 +487,7 @@ const waitingStartOver = {
   name: "an agent tells its owner that what waited to start it is over",
   method: "DELETE",
   route: "/waiting-starts/:agentId",
-  path: "/waiting-starts/" + String(ACCOUNTS.agent) + "?key=m1",
+  path: "/waiting-starts/" + String(ACCOUNTS.agent) + "?until=5&key=m1",
   account: "person",
   caller: { kind: "service", iss: "auth", purpose: "session", for: "agent" },
   body: null,

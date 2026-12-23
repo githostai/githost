@@ -35,8 +35,8 @@ void test("an agent with nowhere to start another is told whom to ask, and for w
 void test("a person with nowhere to start one is told what to set up", () => {
   assert.equal(
     refused(none, "mona/child", "mona", null).message,
-    "mona/child needs a way to use Claude before it can start. That can be your own computer, a codespace where you sign in to " +
-      "Claude, or an Anthropic API key. Start, on mona/child's page, opens each",
+    "mona/child needs a way to use Claude before it can start. That can be a codespace where you sign in to Claude, your own " +
+      "computer, or an Anthropic API key. Start, on mona/child's page, opens each",
   );
   // An organization's agent works in nobody's own codespace.
   assert.equal(

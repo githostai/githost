@@ -102,10 +102,11 @@ function parsePickBody(body: unknown): Runner.PickBody {
     start !== undefined &&
     !(
       Inbound.isMessageStartMessage(start) ||
-      Inbound.isAssignStartMessage(start)
+      Inbound.isAssignStartMessage(start) ||
+      Inbound.isAskedStartMessage(start)
     )
   )
-    throw invalid("start: the message or assignment that asked for it");
+    throw invalid("start: the message, assignment or press that asked for it");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -1414,7 +1415,9 @@ const mayUseContainer = (
   Claude.containersOn(context.env.AGENT_CONTAINERS) &&
   (contained ||
     (body.runner === null &&
-      goesToGithost(nextPlace(context, body.agentId, body.ran ?? null).next)));
+      goesToGithost(
+        nextPlace(context, body.agentId, body.ran ?? null, body.by).next,
+      )));
 
 /**
  * What pickRunner answers, once the credential is known. Synchronous. What it does on the way is `acts`'s: the
@@ -1437,7 +1440,7 @@ function decide(
     holds,
     next: to,
     ran,
-  } = nextPlace(context, body.agentId, body.ran ?? null);
+  } = nextPlace(context, body.agentId, body.ran ?? null, body.by);
   const container = credential?.has === true;
   const { every, loads, shut } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
@@ -1692,7 +1695,7 @@ function stillAllowed(
   context: Account.Context,
   body: Runner.PickBody,
 ): boolean {
-  const { holds } = nextPlace(context, body.agentId, body.ran ?? null);
+  const { holds } = nextPlace(context, body.agentId, body.ran ?? null, body.by);
   if (isContained(context, body))
     return holds === null || Place.onGithost(holds.place);
   const at = startLoads(context).every.find(
@@ -1736,11 +1739,11 @@ async function pickRunner(
     if (start === undefined) return pick;
     if (Runner.isNowhere(pick) && context.entity.revokedAt === null)
       return { ...pick, startWaits: true };
-    WaitingStartSql.end(sql, body.agentId, start.key);
+    WaitingStartSql.end(sql, body.agentId, start.key, start.at);
     return pick;
   }
   // It starts, whatever asked: everything written to it is in its Inbox.
-  WaitingStartSql.end(sql, body.agentId, null);
+  WaitingStartSql.end(sql, body.agentId, null, null);
   const codespace =
     pick.kind === "codespace"
       ? CodespaceSql.selectById(sql, pick.id)
@@ -1899,6 +1902,17 @@ function ranOn(
     : "computer";
 }
 
+/** Whether the agent's live session runs in its container here. */
+function worksOnGithost(context: Account.Context, agentId: number): boolean {
+  const { sql, entity } = context;
+  const { accountId } = entity;
+  const at = RunnerSql.selectPlacement(sql, accountId, agentId)?.runnerId;
+  return (
+    at !== undefined &&
+    RunnerSql.selectByAgent(sql, accountId, agentId)?.id === at
+  );
+}
+
 /**
  * Where an agent's next start goes, at its owner: what's chosen, where it last ran, and whether there's a
  * computer (Place.nextOf). A start's pick and GET /places/:agentId both ask here.
@@ -1907,6 +1921,8 @@ function nextPlace(
   context: Account.Context,
   agentId: number,
   last: Runner.LastRan | null,
+  /** Who starts it; null where nobody is about to, as on its page. */
+  by: number | null,
 ): {
   readonly holds: Place.Choice | null;
   readonly ran: Place.Ran | null;
@@ -1930,7 +1946,17 @@ function nextPlace(
     chosen === null
       ? loads.length > 0
       : every.some((load) => load.runner.id === chosen);
-  return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
+  return {
+    holds,
+    ran,
+    next: Place.nextOf({
+      holds,
+      ran,
+      besideGithost:
+        by !== null && isAgentId(by) && worksOnGithost(context, by),
+      computers,
+    }),
+  };
 }
 
 /**

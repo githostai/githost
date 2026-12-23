@@ -891,6 +891,7 @@ const CALLS = {
       refOf(f),
       Number(arg(f, 0).split("?")[0]),
       "m1",
+      5,
     ),
   "GET /proposals": (f: AnyFixture, sent: Sent[]) =>
     ProposalClient.unfinishedProposals(account(f, sent), refOf(f)),
@@ -1287,6 +1288,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.startByAssign(access, ref, f.body);
   },
+  "POST /session/asked": (
+    f: Fixture<Inbound.AskedStartMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.startAsked(account(f, sent), refOf(f), f.body),
   "POST /session/first": (
     f: Fixture<Inbound.MessageStartMessage, unknown>,
     sent: Sent[],
