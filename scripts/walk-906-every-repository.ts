@@ -70,6 +70,40 @@ export default async function walk(w: Walk): Promise<void> {
   await give("sweeper", "tide-log");
   await give("helper", "tide-log");
 
+  // A lead of thirty: the question names a few, and the button stays in reach on a phone.
+  const lead = await send("POST", "/api/v3/user/agents", {
+    name: "harbormaster",
+    repositories: "all",
+    role: "write",
+  });
+  const leads =
+    typeof lead === "object" && lead !== null && "token" in lead
+      ? String(lead.token)
+      : "";
+  for (let i = 1; i <= 30; i += 1)
+    await send(
+      "POST",
+      "/api/v3/user/agents",
+      {
+        name: `deckhand-${String(i)}`,
+        repositories: ["mara/tide-map"],
+        role: "write",
+      },
+      leads,
+    );
+  await page.goto(`${base}/agents/mara/harbormaster?confirm=take-all#take-all`);
+  const many = await main();
+  check(
+    "thirty are counted, and five named",
+    /These 30 agents below it lose a role too:.*25 more/.test(many),
+    many.slice(0, 1500),
+  );
+  await four("many");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByText("25 more", { exact: true }).click();
+  await shot("many-open-390");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await page.goto(`${base}/agents/mara/sweeper`);
   const away = page.getByRole("link", {
     name: "Take away… sweeper's role on every repository",

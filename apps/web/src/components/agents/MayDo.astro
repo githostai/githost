@@ -63,6 +63,10 @@ const took = asked.get("took");
 /** Each its own row; past MAY_REPOS, its Repositories tab has the rest. */
 const shown = rows.slice(0, MAY_REPOS);
 const { every, works, starts } = may;
+/** The agents below that lose something: the first few in view, so a phone shows the button with them, and the rest behind a press. */
+const losers = taking?.agents ?? [];
+const first = losers.length > 6 ? 5 : losers.length;
+const UNNAMED = "An agent githost has no name for yet";
 const form = switches && open && starts !== null;
 const addForm = manages && adding !== null;
 const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length === 0 ? [{ typed: "", why: null }] : adding.sent;
@@ -80,9 +84,17 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {manages && taking !== null && taking.role !== null && (
     <li>
       <Confirm id="take-all" title={`Take away ${short}'s role on every repository?`} action={page} value="take-all" confirm="Take its role on every repository away" cancel={`${page}#may-h`}>
-        This isn't about one repository: from its next request, {short} has a role only where it was added by name.{taking.agents.length > 0 && " These agents below it lose a role too:"}
+        This isn't about one repository: from its next request, {short} has a role only where it was added by name.{losers.length > 0 && ` ${losers.length === 1 ? "This agent below it loses" : `${taking.next === null ? "These" : "More than"} ${String(losers.length)} agents below it lose`} a role too:`}
         <Fragment slot="facts">
-          {taking.agents.map((l) => <li><strong>{l.login ?? "An agent githost has no name for yet"}</strong> loses {losesWords(l)}.</li>)}
+          {losers.slice(0, first).map((l) => <li><strong>{l.login ?? UNNAMED}</strong> loses {losesWords(l)}.</li>)}
+          {losers.length > first && (
+            <li>
+              <details class="may-rest">
+                <summary>{String(losers.length - first)} more</summary>
+                <ul>{losers.slice(first).map((l) => <li><strong>{l.login ?? UNNAMED}</strong> loses {losesWords(l)}.</li>)}</ul>
+              </details>
+            </li>
+          )}
           {(taking.next !== null || !taking.known) && <li>{taking.next !== null ? "There are more below it than fit here." : "There may be others below it: githost is still working out who made some agents."}</li>}
         </Fragment>
       </Confirm>
@@ -166,6 +178,8 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
 </ul>
 <style>
   .may-row { align-items: flex-start; }
+  .may-rest > summary { cursor: pointer; }
+  .may-rest > ul { display: grid; gap: var(--space-pair); margin: var(--space-inline) 0 0; padding: 0; list-style: none; }
   .may-works { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
   .may-says { margin: 0; overflow-wrap: anywhere; }
   .set-row-d { overflow-wrap: anywhere; }

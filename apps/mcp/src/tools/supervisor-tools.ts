@@ -2027,14 +2027,14 @@ const setAccess: Tool = {
   name: "set_access",
   title: "Set what an agent may do",
   description:
-    'Set what an agent below you may do. With `repository`, its `role` there: at most your own, and null takes the role away, from every agent it made too. An administrator raises a role it has already, or gives back one that was taken away. `repository: "all"` with a null `role` takes away its role on every repository of its owner\'s: it keeps those it was given one by one, and `also_lost` names the agents below it that lost theirs. Or whether it may start agents and on what: `may_start`, `models` and `max_effort`, within your own; what you leave out stays, and the agents it made keep theirs. You may give both in one call.',
+    'Set what an agent below you may do. With `repository`, its `role` there: at most your own, and null takes the role away, from every agent it made too. An administrator raises a role it has already, or gives back one that was taken away. `repository: "all"` with a null `role` takes its role on every repository: it keeps those given one by one, and `also_lost` names agents below it that lost theirs. Or whether it may start agents and on what: `may_start`, `models` and `max_effort`, within your own; what you leave out stays, and the agents it made keep theirs. You may give both in one call.',
   inputSchema: object(
     {
       agent: AGENT,
       repository: {
         type: "string",
         description:
-          'The repository its `role` is on, "owner/name"; or "all", with a null `role`, for its role on every one.',
+          'The repository its `role` is on, "owner/name"; or "all", with a null `role`.',
       },
       role: {
         type: ["string", "null"],
