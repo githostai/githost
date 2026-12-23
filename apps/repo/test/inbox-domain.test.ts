@@ -803,8 +803,20 @@ describe("an Inbox started without its name", () => {
   });
 });
 
+/** The directory names the agent, so that a message may reach it. */
+async function listAgent(): Promise<void> {
+  await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+  await env.directory
+    .prepare(
+      "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+    )
+    .bind(A.agent, A.person)
+    .run();
+}
+
 describe("the Inbox against its contract fixtures", () => {
   beforeEach(buildWorld);
+  beforeEach(listAgent);
   for (const [key, f] of Object.entries(INBOX_FIXTURES))
     it(key + ": " + f.name, async () => {
       await replayAgainstDomain(f);
@@ -937,13 +949,7 @@ describe("the Inbox's edge", () => {
 
   it("takes what its person pressed as their message, once, and only from auth (githost#918)", async () => {
     const name = await fresh("agent");
-    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
-    await env.directory
-      .prepare(
-        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
-      )
-      .bind(A.agent, A.person)
-      .run();
+    await listAgent();
     const body = {
       id: "5c8d15a04e8d25ff3c7aa",
       by: { id: A.person, login: LOGINS.person },

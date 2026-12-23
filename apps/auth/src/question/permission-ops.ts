@@ -166,9 +166,10 @@ function overBy(
   )
     return "left";
   if (q.answer === null) return undefined;
-  if (stopped()) return "left";
+  // Its step has it already: how that went is the plugin's to say.
   if (q.usedAt !== null)
     return now >= q.usedAt + Question.ENDS_WITHIN_MS ? "unknown" : undefined;
+  if (stopped()) return "suspended";
   return now >= (Permission.goodUntil(q) ?? 0) ? "expired" : undefined;
 }
 
@@ -353,22 +354,25 @@ function atWork(
     : undefined;
 }
 
-/** Whether whoever gave this yes may still give it, on what they gave it with. At most 2 calls; throws where one fails. */
-async function stillTheirs(
+/**
+ * Why whoever gave this yes couldn't give it now, on what they gave it with; undefined where they still could. At most
+ * 2 calls; throws where one fails.
+ */
+async function goneFrom(
   access: Account.ContextAccess,
   q: Permission.Val,
-): Promise<boolean> {
-  if (q.answeredBy === null || q.openedWith === null) return false;
+): Promise<"signed_out" | "no_access" | undefined> {
+  if (q.answeredBy === null || q.openedWith === null) return "no_access";
   try {
     await SessionOps.requireMachineOpenerFor(access, q.answeredBy, false);
   } catch (error) {
-    if (SessionOps.refusedIt(error)) return false;
+    if (SessionOps.refusedIt(error)) return "no_access";
     throw error;
   }
   const on = await SessionOps.standingId(access, q.answeredBy, {
     token: q.openedWith,
   });
-  return on !== undefined;
+  return on === undefined ? "signed_out" : undefined;
 }
 
 /**
@@ -394,13 +398,14 @@ async function use(
       all.find((p) => p.usedStep === null);
     return q?.answer === "yes" &&
       now < (Permission.goodUntil(q) ?? 0) &&
-      overBy(context, q, () => isStopped(context), now) === undefined
+      !isStopped(context) &&
+      overBy(context, q, () => false, now) === undefined
       ? q
       : undefined;
   };
   const found = stands(Date.now());
   if (found === undefined) return NONE;
-  const theirs = await stillTheirs(access, found);
+  const gone = await goneFrom(access, found);
   const now = Date.now();
   return context.storage.transactionSync(() => {
     const q = stands(now);
@@ -410,12 +415,13 @@ async function use(
       atWork(context, session) === undefined
     )
       return NONE;
-    if (
-      !theirs ||
-      q.answeredBy === null ||
-      !SessionOps.mayStillOpen(context, q.answeredBy)
-    ) {
-      PermissionSql.end(sql, q.id, "left", now);
+    const why =
+      gone ??
+      (q.answeredBy !== null && SessionOps.mayStillOpen(context, q.answeredBy)
+        ? undefined
+        : "no_access");
+    if (why !== undefined) {
+      PermissionSql.end(sql, q.id, why, now);
       QuestionOps.wrote(context, now);
       return NONE;
     }
