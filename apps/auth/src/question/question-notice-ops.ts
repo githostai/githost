@@ -16,8 +16,16 @@ import * as MachineSql from "../machine/machine-sql.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as Session from "../session/session.ts";
 import * as TellingOps from "../session/telling-ops.ts";
+import type * as Permission from "./permission.ts";
 import * as Question from "./question.ts";
 import * as QuestionSql from "./question-sql.ts";
+
+/** The person it answers to, where they may be let into its machine as things stand here. */
+function itsPerson(context: Account.Context): number | undefined {
+  if (context.entity.type !== "Bot") return undefined;
+  const person = SessionOps.personOf(context, context.entity);
+  return SessionOps.mayStillOpen(context, person) ? person : undefined;
+}
 
 /**
  * Who hears of what it asks in `live`: the person it answers to, where they may answer it as things stand here
@@ -28,9 +36,8 @@ function hearerOf(
   live: Session.Val,
 ): number | undefined {
   const { entity, sql } = context;
-  if (entity.type !== "Bot") return undefined;
-  const person = SessionOps.personOf(context, entity);
-  if (!SessionOps.mayStillOpen(context, person)) return undefined;
+  const person = itsPerson(context);
+  if (person === undefined) return undefined;
   if (live.place === "githost") return person;
   if (Machine.onMachine(live.runner))
     return MachineSql.selectSessionMachine(sql, live.accountId, live.id)
@@ -59,19 +66,25 @@ function askTitle(asks: readonly AskedQuestion[]): string | undefined {
   );
 }
 
+/** One that waits for its answer: one Claude Code stands still for, or one nothing holds (permission.ts). */
+type Waiting = Pick<Question.Val, "tool" | "input" | "askedAt"> & {
+  readonly held: boolean;
+};
+
 /** What it wants, for a locked screen: "It wants to run a command on studio". */
 function titleOf(
   context: Account.Context,
-  live: Session.Val,
-  q: Question.Val,
+  live: Session.Val | undefined,
+  q: Waiting,
 ): string {
   const asks = askTitle(askedTool(q.tool, q.input).asks);
   if (asks !== undefined) return asks;
   const { kind, wants } = askedTool(q.tool, null);
-  const on = Machine.onMachine(live.runner)
-    ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
-        ?.name
-    : undefined;
+  const on =
+    q.held && live !== undefined && Machine.onMachine(live.runner)
+      ? MachineSql.selectSessionMachine(context.sql, live.accountId, live.id)
+          ?.name
+      : undefined;
   return (
     "It wants to " +
     (kind === "other" ? "use a tool" : wants) +
@@ -80,7 +93,8 @@ function titleOf(
 }
 
 /** When a question nobody has answered is to be told of, if it still stands. */
-const tellAt = (q: Question.Val): number => q.askedAt + Question.TELL_AFTER_MS;
+const tellAt = (q: Pick<Question.Val, "askedAt">): number =>
+  q.askedAt + Question.TELL_AFTER_MS;
 
 /** Whom to tell. */
 interface Tell {
@@ -110,22 +124,33 @@ function sayAnew(
 }
 
 /**
- * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, the oldest
- * first. In the caller's transaction (QuestionOps.settle).
+ * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, and `unheld`
+ * those nothing holds that nobody has answered, each the oldest first. In the caller's transaction (QuestionOps.settle).
  */
 function look(
   context: Account.Context,
   live: Session.Val | undefined,
   waiting: readonly Question.Val[],
+  unheld: readonly Permission.Val[],
   now: number,
 ): void {
   const { sql } = context;
-  const person =
+  const here =
     live === undefined || waiting.length === 0
       ? undefined
       : hearerOf(context, live);
+  // One nothing holds was asked on githost's machine, wherever the agent is now.
+  const person = here ?? (unheld.length === 0 ? undefined : itsPerson(context));
   // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const theirs = waiting.filter((q) => Question.stateOf(q, now) !== "sending");
+  const standing: readonly (Waiting & { readonly sending: boolean })[] = [
+    ...(here === undefined ? [] : waiting).map((q) => ({
+      ...q,
+      held: true,
+      sending: Question.stateOf(q, now) === "sending",
+    })),
+    ...unheld.map((q) => ({ ...q, held: false, sending: false })),
+  ].toSorted((a, b) => a.askedAt - b.askedAt);
+  const theirs = standing.filter((q) => !q.sending);
   let told = false;
   for (const n of QuestionSql.selectNotices(sql)) {
     if (n.over) continue;
@@ -133,9 +158,8 @@ function look(
       told = true;
       const [oldest] = theirs;
       if (
-        live === undefined ||
         oldest === undefined ||
-        waiting.some((q) => titleOf(context, live, q) === n.title)
+        standing.some((q) => titleOf(context, live, q) === n.title)
       )
         continue;
       const title = titleOf(context, live, oldest);
@@ -147,7 +171,7 @@ function look(
     QuestionSql.setNotice(sql, { ...n, over: true });
     queueTell(context, { person: n.person });
   }
-  if (told || live === undefined || person === undefined) return;
+  if (told || person === undefined) return;
   const due = theirs.find((q) => now >= tellAt(q));
   if (due === undefined) return;
   QuestionSql.setNotice(sql, {

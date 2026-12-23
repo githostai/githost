@@ -2,6 +2,7 @@
 import * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as QuestionNoticeOps from "./question-notice-ops.ts";
+import * as PermissionOps from "./permission-ops.ts";
 import * as QuestionOps from "./question-ops.ts";
 import * as QuestionReplyOps from "./question-reply-ops.ts";
 
@@ -18,17 +19,19 @@ interface QuestionTell extends QuestionNoticeOps.Tell {
 type QuestionMessage =
   | QuestionLook
   | QuestionTell
-  | QuestionReplyOps.KeepMessage;
+  | QuestionReplyOps.KeepMessage
+  | PermissionOps.SaidMessage;
 
 const questionPolicies: Queue.Policies<QuestionMessage> = {
   "question/keep": QuestionReplyOps.keepPolicy,
+  "question/said": PermissionOps.saidPolicy,
   "question/look": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
     why: "Scheduled for when an answer nobody took is withdrawn, or a question its plugin never ended is over: if this is lost, what was asked and what a person wrote with their answer are kept after both have done their work, and the agent shows as waiting for somebody when it isn't. Whether an answer may be taken never rests on it.",
     cost: 0,
-    // Question.MAX_OPEN at most, each written; whoever was told; and its home told once that none waits.
-    rows: { read: 130, written: 90 },
+    // Question.MAX_OPEN and Permission.MAX_OPEN at most, each written; whoever was told; and its home told once that none waits.
+    rows: { read: 230, written: 190 },
   },
   "question/tell": {
     kind: "must-not-be-lost",
@@ -46,6 +49,8 @@ async function receiveQuestionMessage(
   switch (message.type) {
     case "question/keep":
       return await QuestionReplyOps.send(access.context, message);
+    case "question/said":
+      return await PermissionOps.send(access.context, message);
     case "question/look":
       return QuestionOps.lookNow(access.context, Date.now());
     case "question/tell":
