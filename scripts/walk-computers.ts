@@ -48,14 +48,14 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/computers\//);
   await says(
     "its page says what to do",
-    /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*See its tokens.*harbor\/reviewer.*See its tokens/,
+    /Is DESKTOP-7F2KQ1L yours\?.*the tokens of the 2 agents used on it.*harbor\/release-notes-old.*Revoke….*harbor\/reviewer.*Revoke…/,
   );
   await four("computer");
   await main.getByRole("link", { name: "Remove computer…" }).click();
   await page.waitForURL(/confirm=remove/);
   await says(
-    "removing it names whose tokens to end first",
-    /first end the tokens of harbor\/release-notes-old and harbor\/reviewer, listed above/,
+    "removing it names whom to revoke first",
+    /first revoke harbor\/release-notes-old and harbor\/reviewer, listed above/,
   );
   await four("remove");
   await main
@@ -64,6 +64,29 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/settings\/tokens\?for=/);
   await says("the link lands on that agent's tokens", /release-notes-old/);
   await four("tokens");
+
+  // Each is revoked from there, and whoever comes back sees what's done.
+  const computer = "/settings/runners/computers/nobody-knows-it";
+  const revoke = async (agent: string) => {
+    await open(computer);
+    await main.getByRole("link", { name: `Revoke… (harbor/${agent})` }).click();
+    await page.waitForURL(/confirm=revoke/);
+    await main.locator('#revoke button[value="revoke"]').click();
+    await page.waitForURL(/[?&]done=/);
+    await open(computer);
+  };
+  await revoke("release-notes-old");
+  await says(
+    "one revoked says so, and the other is still to do",
+    /the one agent below that still has access.*harbor\/release-notes-old .{0,40}Revoked.*harbor\/reviewer.*Revoke…/,
+  );
+  await four("one-revoked");
+  await revoke("reviewer");
+  await says(
+    "both revoked, it says nobody there can do anything",
+    /None of the 2 agents used on it can do anything anymore/,
+  );
+  await four("both-revoked");
 
   await open("/orgs/harbor/settings/runners");
   await says("the organization's says who added it", /Added .{3,30} by you/);

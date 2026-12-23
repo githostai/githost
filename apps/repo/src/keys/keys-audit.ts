@@ -62,10 +62,11 @@ async function sendCopies(
       { tenantId: home },
       {
         origin,
-        copies: copies.map(({ seq, entry, names, reason }) => ({
+        copies: copies.map(({ seq, entry, names, key, reason }) => ({
           seq,
           entry,
           names,
+          key,
           reason,
         })),
       },
