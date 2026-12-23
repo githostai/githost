@@ -30,6 +30,7 @@ import {
   readmeLinks,
   repoName,
   type CodeJoins,
+  type CodeReadDeps,
 } from "../src/lib/code/reads.ts";
 import { INLINE, intParam, parseRanges } from "../src/lib/code/shape.ts";
 import type { Person } from "../src/lib/directory/people.ts";
@@ -146,10 +147,17 @@ const commit = (oid: string, email = "a@example.com"): CodeCommit => ({
   provenance: { pushed_by: null, chain: [], chain_ids: [], sessions: [] },
 });
 
+/** For a read that has nothing to do with Git LFS: asking after a file fails the test. */
+const NO_FILES: CodeReadDeps["files"] = {
+  batch: () => Promise.reject(new Error("asked for a file in Git LFS")),
+  read: () => Promise.reject(new Error("asked for a file in Git LFS")),
+};
+
 function reads(
   answer: (req: Sent) => Answer,
   joins = fakeJoins(),
   session = false,
+  files: CodeReadDeps["files"] = NO_FILES,
 ) {
   const c = fakeClient(answer);
   return {
@@ -157,6 +165,7 @@ function reads(
     calls: joins.calls,
     code: codeReads({
       client: c.client,
+      files,
       access: ACCESS,
       joins: joins.joins,
       session,
@@ -523,6 +532,77 @@ void describe("blobs and raw bytes", () => {
   });
 });
 
+void describe("a file kept in Git LFS (githost#601)", () => {
+  const POINTER = `version https://git-lfs.github.com/spec/v1\noid sha256:${"ab".repeat(32)}\nsize 5\n`;
+  const enc = new TextEncoder();
+  const repo = { owner: "a", name: "b" };
+  const raw = (
+    path: string,
+    read: () => ReturnType<CodeReadDeps["files"]["read"]>,
+    more: { text?: string; pointer?: boolean } = {},
+  ) => {
+    const bytes = enc.encode(more.text ?? POINTER);
+    const asked: unknown[] = [];
+    const answer = reads(
+      () => streamed(bytesStream(bytes), { size: bytes.length }),
+      fakeJoins(),
+      true,
+      {
+        ...NO_FILES,
+        read: (_access, name, file) => {
+          asked.push([name, file]);
+          return read();
+        },
+      },
+    ).code.raw("a/b", { path, pointer: more.pointer });
+    return { answer, asked };
+  };
+  const here = () =>
+    Promise.resolve({ body: bytesStream(enc.encode("bytes")), length: "5" });
+
+  void test("its raw bytes are the file's own: an image as one, anything else a download by its name", async () => {
+    const png = raw("art/logo.png", here);
+    const image = await png.answer;
+    assert.deepEqual(png.asked, [[repo, { oid: "ab".repeat(32) }]]);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.equal(image.headers.get("content-disposition"), null);
+    assert.equal(image.headers.get("cache-control"), "private");
+    assert.match(image.headers.get("content-security-policy") ?? "", /sandbox/);
+    assert.equal(await image.text(), "bytes");
+    const page = await raw("art/évil's.html", here).answer;
+    assert.equal(page.headers.get("content-type"), "application/octet-stream");
+    assert.equal(
+      page.headers.get("content-disposition"),
+      "attachment; filename*=UTF-8''%C3%A9vil%27s.html",
+    );
+    assert.equal(page.headers.get("content-length"), "5");
+  });
+
+  void test("its pointer is served only when that's asked for, and a small file that isn't one is itself", async () => {
+    const pointer = raw("logo.bin", here, { pointer: true });
+    assert.equal(await (await pointer.answer).text(), POINTER);
+    const small = raw("a.txt", here, { text: "hello\n" });
+    assert.equal(await (await small.answer).text(), "hello\n");
+    assert.deepEqual([...pointer.asked, ...small.asked], []);
+  });
+
+  void test("one that isn't on githost is a 404 that says so, and a refusal stays a refusal", async () => {
+    const gone = await raw("a.bin", () =>
+      Promise.reject(
+        new HttpError({ status: 404, type: "lfs-no-file", message: "no" }),
+      ),
+    ).answer;
+    assert.equal(gone.status, 404);
+    assert.match(await gone.text(), /kept in Git LFS/);
+    await assert.rejects(
+      raw("a.bin", () =>
+        Promise.resolve({ refused: "forbidden", message: "no" }),
+      ).answer,
+      (e) => e instanceof ApiError && e.status === 403,
+    );
+  });
+});
+
 void describe("raw bytes can't run on the page host", () => {
   const enc = new TextEncoder();
   const OID = "f".repeat(40);
@@ -578,7 +658,7 @@ void describe("raw bytes can't run on the page host", () => {
     assert.deepEqual(await raw("tool.exe", new Uint8Array([77, 90, 0, 0])), {
       ...common,
       "content-type": "application/octet-stream",
-      "content-disposition": "attachment",
+      "content-disposition": "attachment; filename*=UTF-8''tool.exe",
     });
   });
 

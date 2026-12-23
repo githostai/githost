@@ -857,6 +857,7 @@ void test("writing to an agent that has never been at work starts it, and the bo
           exhaustedAt: 5,
           unpriced: [],
           low: null,
+          spentBelow: 0,
         },
       },
     }),

@@ -488,9 +488,15 @@ async function fresh(name: string): Promise<ReturnType<typeof fakes>> {
     stub,
     async (instance: RunnerQueueDomain, state: DurableObjectState) => {
       await state.storage.deleteAll();
-      // A socket a test left open would be handed the next test's jobs.
+      // A socket a test left open would be handed the next test's jobs. Marked gone as githost's own closes are
+      // (link-ops.ts shut): one nobody holds is heard to close seconds later, and a later test's computer would
+      // have left then, with the job it took back in line.
       for (const ws of state.getWebSockets())
         try {
+          ws.serializeAttachment({
+            ...Object(ws.deserializeAttachment()),
+            gone: true,
+          });
           ws.close(1000, "test over");
         } catch {
           // Closing already.

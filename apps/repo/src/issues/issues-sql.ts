@@ -726,6 +726,61 @@ function selectTitles(
     }));
 }
 
+/**
+ * What landed for issue `number` since `since`: the pull requests here that name it and merged since, and the
+ * commits on the default branch that name it or closed it. At most `look` of each are looked at, by the indexes
+ * issue_events_xref, _referenced and _closed_by, whose expressions these repeat.
+ */
+function selectLanded(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  since: number,
+  look: number,
+): {
+  readonly pulls: number;
+  readonly commits: number;
+  readonly more: boolean;
+} {
+  type Count = { readonly n: number; readonly looked: number };
+  const pulls = sql
+    .exec<Count>(
+      "SELECT count(DISTINCT p.number) AS n, count(*) AS looked FROM (" +
+        "SELECT json_extract(data, '$.sourceNumber') AS source FROM issue_events INDEXED BY issue_events_xref " +
+        "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? LIMIT ?" +
+        ") x LEFT JOIN issues p ON p.number = x.source AND p.is_pull = 1 AND p.merged_at >= ?",
+      number,
+      repoId,
+      look,
+      since,
+    )
+    .one();
+  const named = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_referenced WHERE event = 'referenced' AND number = ? LIMIT ?)",
+      since,
+      number,
+      look,
+    )
+    .one();
+  // It may have been closed, and opened again, more than once.
+  const closed = sql
+    .exec<Count>(
+      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
+        "INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
+        "AND json_extract(data, '$.commitOid') IS NOT NULL LIMIT 10)",
+      since,
+      number,
+    )
+    .one();
+  return {
+    pulls: pulls.n,
+    commits: named.n + closed.n,
+    more: pulls.looked === look || named.looked === look,
+  };
+}
+
 /** The whole issue: its row, labels, assignees, milestone and reactions. */
 function selectIssue(
   sql: SqlStorage,
@@ -5254,6 +5309,7 @@ export {
   selectMentionsHeard,
   selectRepoComments,
   selectHeadlines,
+  selectLanded,
   selectTitles,
   selectOpenTitles,
   insertClosing,

@@ -1451,6 +1451,8 @@ export interface CodeActions {
         key: string;
         objects: number;
         bytes: number;
+        /** The files its Git LFS pointers stand for; absent: none. */
+        lfs?: LfsTold | undefined;
       };
       /**
        * Rebase: each commit it wrote, as [original, new], in order (a commit dropped as already
@@ -2099,6 +2101,8 @@ export interface AdoptResult extends Forgotten {
   fastForward: boolean;
   tooLarge: boolean;
   headMissing: boolean;
+  /** The files the pack's Git LFS pointers stand for; absent: none. */
+  lfs?: LfsTold | undefined;
 }
 
 /**
