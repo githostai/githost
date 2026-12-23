@@ -325,6 +325,21 @@ const SUITES: Suite[] = [
     prebuilt: true,
     after: "system",
   },
+  // githost-runner with a githost it's connected to: joining, sessions, what a computer loses and gets back, leaving. A
+  // stand-in for Claude Code runs the turns. They ran only for a release and by hand, so five checks failed on main and
+  // in two deploys with every suite passing (2026-12-22). Each builds a debug githostd, and its waits are timed.
+  {
+    name: "runner",
+    cmd: [node, "tests/runner/githostd.ts", "--serve"],
+    prebuilt: true,
+    after: "system",
+  },
+  {
+    name: "runner-edge",
+    cmd: [node, "tests/runner/githostd-edge.ts", "--serve"],
+    prebuilt: true,
+    after: "runner",
+  },
   ...apiSuites,
   // With its real-browser pass (axe, in the platform Chrome).
   {
@@ -549,6 +564,8 @@ if (args.includes("--plan")) {
     ["api/1", "api"],
     ["web", "battery", "gh"],
     ["codespace"],
+    ["runner"],
+    ["runner-edge"],
     ["serve"],
     ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];
