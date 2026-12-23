@@ -440,6 +440,12 @@ export default async function walk(w: Walk): Promise<void> {
       "the latest is GitHub's, not the one published last",
       await latest.getByRole("link", { name: /^2\.0/ }).isVisible(),
     );
+    check(
+      "an @name in its notes leads to GitHub",
+      (await latest
+        .getByRole("link", { name: "@mara", exact: true })
+        .getAttribute("href")) === "https://github.com/mara",
+    );
     await both("18-releases");
     await page.goto(`${base}${repo}/releases/tag/v2.0.0`);
     check(
