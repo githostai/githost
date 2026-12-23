@@ -3,7 +3,7 @@
 // are and lay out the page; this owns the reads, the POST and what it comes to. A refused save shows the form again
 // as it was typed, but for the key, which is never sent back.
 //
-// Calls, past the route's own, with each function's in keys.ts: the list 8, its asks among them; an ask 3, and 1 to answer it; the form 2, a save 1 (and 2 for the form
+// Calls, past the route's own, with each function's in keys.ts: the list 8, its asks among them, and a person's own 2 more (myOrgs); an ask 3, and 1 to answer it; the form 2, a save 1 (and 2 for the form
 // again, 1 when the name is taken); a key 3, with the form that gives it 2 more and 7 for who can have an agent use it,
 // or with the record 3 more; a change 2, then a redirect, or the page again.
 import type { AstroGlobal } from "astro";
@@ -53,6 +53,7 @@ import {
   type KeyChoices,
   type KeysPlace,
 } from "./keys";
+import { myOrgs } from "./orgs";
 import { ownedBy } from "../people-box/login-text";
 import { whoSteers, type Steerer } from "./who-steers";
 
@@ -79,6 +80,8 @@ export interface ListView {
   readonly keys: readonly AccountKeyRow[];
   readonly canSave: boolean;
   readonly claude: Awaited<ReturnType<typeof claudeKept>>;
+  /** The organizations whose keys the viewer keeps too, by login: on their own list alone. */
+  readonly owns: readonly string[];
   readonly did:
     | {
         readonly what: "removed" | "gone" | "ask-gone";
@@ -173,10 +176,11 @@ export async function keysPage(
 
 async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
   const { services, me } = Astro.locals;
-  const [{ keys, canSave }, asks, claude] = await Promise.all([
+  const [{ keys, canSave }, asks, claude, orgs] = await Promise.all([
     accountKeys(services, p),
     accountAsks(services, p),
     claudeKept(services, p, me?.admin === true),
+    p.kind === "user" ? myOrgs(services) : [],
   ]);
   const q = Astro.url.searchParams;
   const what = q.get("did");
@@ -186,6 +190,7 @@ async function listView(Astro: AstroGlobal, p: KeysPlace): Promise<ListView> {
     keys,
     canSave,
     claude,
+    owns: orgs.filter((o) => o.role === "owner").map((o) => o.org),
     did:
       what === "removed" || what === "gone" || what === "ask-gone"
         ? { what, key: q.get("key") ?? undefined }
