@@ -24,6 +24,7 @@ import migration0018 from "../../migrations/codespace/0018-unused.sql";
 import migration0019 from "../../migrations/codespace/0019-look.sql";
 import migration0020 from "../../migrations/codespace/0020-kept-stop.sql";
 import migration0021 from "../../migrations/codespace/0021-unsaved.sql";
+import migration0022 from "../../migrations/codespace/0022-last.sql";
 import type * as Inbound from "@githost/lib/inbound";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import type { MachineUnsaved } from "@githost/lib/machine-unsaved";
@@ -76,6 +77,7 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 19, name: "look", sql: migration0019 },
   { aspect: "codespace", version: 20, name: "kept-stop", sql: migration0020 },
   { aspect: "codespace", version: 21, name: "unsaved", sql: migration0021 },
+  { aspect: "codespace", version: 22, name: "last", sql: migration0022 },
 ];
 
 // Its agents are those whose live session is placed there: Account has this object's one row, so each count goes
@@ -92,7 +94,9 @@ const COLUMNS =
   "AND r.id = Codespace.id) AS working, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
-  "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
+  "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones, " +
+  "(SELECT l.askedUntil FROM CodespaceLast l WHERE l.codespaceId = Codespace.id) AS lastAskedUntil, " +
+  "(SELECT l.closingUntil FROM CodespaceLast l WHERE l.codespaceId = Codespace.id) AS lastClosingUntil";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -881,12 +885,14 @@ function heard(sql: SqlStorage, id: string, asked: Codespace.Ask): boolean {
   return selectAsk(sql, id) === undefined;
 }
 
-/** When the next is deleted for age, or its person told it's soon, ms; null: none is asleep. */
+/** When the next is deleted for age, or its person told it's soon, ms; null: none is asleep. One whose files are still to be saved waits (codespace-last-ops.ts). */
 function nextExpiry(sql: SqlStorage): number | null {
   return sql
     .exec<{ readonly at: number | null }>(
-      "SELECT min(at) AS at FROM (SELECT min(expiresAt) + ? AS at FROM Codespace WHERE expiresAt IS NOT NULL " +
+      "SELECT min(at) AS at FROM (SELECT min(max(c.expiresAt, coalesce(l.dueAt + ?, 0))) + ? AS at FROM Codespace c " +
+        "LEFT JOIN CodespaceLast l ON l.codespaceId = c.id AND l.doneAt IS NULL WHERE c.expiresAt IS NOT NULL " +
         "UNION ALL SELECT min(warnAt) FROM Codespace WHERE warnAt IS NOT NULL)",
+      Codespace.LAST_MOST_MS,
       Codespace.EXPIRE_GRACE_MS,
     )
     .one().at;
@@ -929,7 +935,10 @@ function postpone(sql: SqlStorage, c: Codespace.Val, at: number): void {
   sql.exec("UPDATE Codespace SET warnAt = NULL WHERE id = ?", c.id);
 }
 
-/** Those asleep past the time they're kept, and the grace after it, the longest past first. */
+/**
+ * Those asleep past the time they're kept, and the grace after it, the longest past first; but not one whose files are
+ * still to be saved, for LAST_MOST_MS at most.
+ */
 function listExpired(
   sql: SqlStorage,
   now: number,
@@ -939,8 +948,10 @@ function listExpired(
     .exec<Codespace.Row>(
       "SELECT " +
         COLUMNS +
-        " FROM Codespace WHERE expiresAt IS NOT NULL AND expiresAt <= ? ORDER BY expiresAt LIMIT ?",
+        " FROM Codespace WHERE expiresAt IS NOT NULL AND expiresAt <= ? AND lastAt IS NULL AND NOT EXISTS (SELECT 1 " +
+        "FROM CodespaceLast l WHERE l.codespaceId = Codespace.id AND l.doneAt IS NULL AND l.dueAt > ?) ORDER BY expiresAt LIMIT ?",
       now - Codespace.EXPIRE_GRACE_MS,
+      now - Codespace.EXPIRE_GRACE_MS - Codespace.LAST_MOST_MS,
       limit,
     )
     .toArray()

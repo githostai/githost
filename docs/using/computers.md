@@ -307,7 +307,7 @@ want. When the disk is nearly full, githost-runner starts no agent, and names th
 of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
 is and what was found there that's saved nowhere else, for you and nobody else.
 
-Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux, or
+Then take the program itself off, which `leave` ends by telling you how to do: `brew uninstall githost-runner` on a Mac or Linux, or
 delete `~/.local/bin/githost-runner` if you installed it with `curl`. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
 

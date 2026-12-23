@@ -707,6 +707,8 @@ export interface Answer {
   readonly rest: string;
   /** The sentence in either that says who waits for the reader, which the page makes a link to them; "" for none. */
   readonly waits: string;
+  /** The words in either that say how much is ready to try, which the page makes a link to those; "" for none. */
+  readonly tries: string;
   /** The sentence in either that says spend is far past usual, which the page makes a link to who spent it; "" for none. */
   readonly spends: string;
   /** It's about something gone wrong. */
@@ -726,11 +728,11 @@ function notBegun(names: readonly string[]): string | undefined {
 function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
   const n = w?.names.length ?? 0;
   if (w === undefined || n === 0) return "";
-  if (n === 1) return `${w.names[0] ?? "One thing"} is waiting for you.`;
+  if (n === 1) return `${w.names[0] ?? "One thing"} is waiting for you`;
   if (w.agents)
-    return `${String(n)} ${w.yours ? "of your agents" : "agents"} are waiting for you.`;
+    return `${String(n)} ${w.yours ? "of your agents" : "agents"} are waiting for you`;
   // More may wait than were read.
-  return `${w.whole ? "" : "At least "}${String(n)} things are waiting for you.`;
+  return `${w.whole ? "" : "At least "}${String(n)} things are waiting for you`;
 }
 
 /**
@@ -762,6 +764,8 @@ export function answerOf(i: {
         readonly whole: boolean;
       }
     | undefined;
+  /** How many things their agents finished stand under Ready to try. */
+  readonly tries?: number | undefined;
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
@@ -772,10 +776,23 @@ export function answerOf(i: {
       lead: "Home couldn't read how your agents are doing just now.",
       rest: spends,
       waits: "",
+      tries: "",
       spends,
       bad: true,
     };
   const waits = waitsWords(i.waiting);
+  // On a phone, what waits can take the whole first screen: that something is ready to try is said up here too (githost#157).
+  const n = i.tries ?? 0;
+  const things = i.waiting?.agents === false && i.waiting.names.length > 1;
+  const tries =
+    n === 0
+      ? ""
+      : `${String(n)} ${waits !== "" && things ? "" : n === 1 ? "thing " : "things "}${n === 1 ? "is" : "are"} ready to try`;
+  /** What's the reader's: who waits for them, then what they can try. */
+  const theirs =
+    waits === "" && tries === ""
+      ? ""
+      : `${[waits, tries].filter((x) => x !== "").join(", and ")}.`;
   const goesOn = troubles
     .filter((t) => t.kind === "waits")
     .map(
@@ -787,7 +804,9 @@ export function answerOf(i: {
     .filter((t) => t.kind === "unheard")
     .map((t) => `${t.title}.`)
     .join(" ");
-  const news = [waits, unheard, goesOn].filter((x) => x !== "");
+  const news = [waits === "" ? "" : theirs, unheard, goesOn].filter(
+    (x) => x !== "",
+  );
   const failing = i.failing ?? [];
   const stuck = troubles.filter(isWrong);
   if (stuck.length > 0 || failing.length > 0) {
@@ -803,21 +822,21 @@ export function answerOf(i: {
     return {
       lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
-      rest: waits,
+      rest: theirs,
       waits,
+      tries,
       spends,
       bad: true,
     };
   }
-  // More than are counted, or not everything asked of the viewer was read: it speaks only for those counted.
+  // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
   const past = needs.more || i.waiting?.whole === false;
   const others =
-    // Beside agents that wait for a limit, it would seem to say they aren't waiting.
-    i.waiting?.others !== true || goesOn !== ""
+    // Beside agents that wait for a limit, it would seem to say they aren't waiting. And beside what's ready to try, the
+    // line is long enough for a phone: anything stuck has its own entry.
+    i.waiting?.others !== true || goesOn !== "" || past || tries !== ""
       ? ""
-      : past
-        ? "None of the others counted here is stuck."
-        : "None of the others is stuck.";
+      : "Nothing else is stuck.";
   // One that waits isn't at work, and nobody can say it of one that isn't getting messages, so with one it's never said that none is stuck.
   const fine =
     news.length > 0
@@ -831,7 +850,8 @@ export function answerOf(i: {
     spends,
     ...news,
     fine,
-    ...(spends === "" && anyAgents && usual !== null
+    ...(waits === "" ? [theirs] : []),
+    ...(spends === "" && tries === "" && anyAgents && usual !== null
       ? ["Spend is within the usual."]
       : []),
   ].filter((x) => x !== "");
@@ -839,6 +859,7 @@ export function answerOf(i: {
     lead: said[0] ?? "",
     rest: said.slice(1).join(" "),
     waits,
+    tries,
     spends,
     bad: spends !== "" || unheard !== "",
   };

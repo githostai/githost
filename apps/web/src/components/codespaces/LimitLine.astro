@@ -10,9 +10,9 @@ import type { LimitWords } from "../../lib/limit-words";
 
 interface Props {
   words: LimitWords;
-  until: number;
+  until: number | null;
 }
 const { words, until } = Astro.props;
-const [before = "", ...rest] = words.line.split(words.lift);
+const [before = "", ...rest] = words.lift === null ? [words.line] : words.line.split(words.lift);
 ---
-{before}{rest.map((after) => <><Time at={until} format="day-time" />{after}</>)}{words.who !== null && <>{" "}{words.who}</>}
+{before}{rest.map((after) => <>{until !== null && <Time at={until} format="day-time" />}{after}</>)}{words.who !== null && <>{" "}{words.who}</>}

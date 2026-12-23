@@ -282,19 +282,18 @@ function keepJobOf(value: unknown): RunnerQueue.KeepJob | undefined {
   const id: unknown = Reflect.get(value, "id");
   const ref: unknown = Reflect.get(value, "ref");
   const token: unknown = Reflect.get(value, "token");
+  const downloads: unknown = Reflect.get(value, "downloads");
   const author: unknown = Reflect.get(value, "author");
-  if (
-    typeof id !== "string" ||
-    typeof ref !== "string" ||
-    typeof token !== "string" ||
-    typeof author !== "object" ||
-    author === null
-  )
+  if (typeof id !== "string" || typeof author !== "object" || author === null)
     return undefined;
   const name: unknown = Reflect.get(author, "name");
   const email: unknown = Reflect.get(author, "email");
   if (typeof name !== "string" || typeof email !== "string") return undefined;
-  return { id, kind: "keep", ref, token, author: { name, email } };
+  const whose = { id, kind: "keep" as const, author: { name, email } };
+  if (typeof downloads === "string") return { ...whose, downloads };
+  return typeof ref === "string" && typeof token === "string"
+    ? { ...whose, ref, token }
+    : undefined;
 }
 
 /** What to keep now, replacing what was; null once it's handed (1 W). */

@@ -8777,12 +8777,19 @@ describe("carry_question", () => {
       ["POST", "/questions/" + ID + "/take", { live: 7 }],
       ["POST", "/questions/" + ID + "/over", { live: null, how: "refused" }],
     ]);
+    // Under a data rule, that something is asked and no more.
+    expect(
+      await send({
+        open: { ...question, tool: "", input: "", hidden: "rule" },
+      }),
+    ).toMatchObject({ structuredContent: { id: ID } });
     for (const bad of [
       {},
       { take: ID, over: ID, how: "refused" },
       { over: ID, how: "started" },
       { open: { ...question, digest: "ab" } },
       { open: { ...question, hidden: "some" } },
+      { open: { ...question, tool: "" } },
     ])
       expect(await send(bad)).toMatchObject({ isError: true });
   });

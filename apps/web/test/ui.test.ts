@@ -499,6 +499,11 @@ void describe("server rendering", () => {
       section("agents-h"),
       /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    assert.match(
+      section("agents-h"),
+      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+    );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
@@ -560,8 +565,19 @@ void describe("server rendering", () => {
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
     assert.match(
       html,
-      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+      /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
+    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    assert.match(
+      html,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+    );
+    const week = await (
+      await fetch(`${base}/?since=week`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(week, /In the last 7 days, 2 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -666,7 +682,7 @@ void describe("server rendering", () => {
     // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
     await failRead("t1", "GET", "/agents/home", 503);
     try {
-      assert.match(await heading(), /2 agents are out of budget\./);
+      assert.match(await heading(), /2\sagents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }

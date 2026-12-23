@@ -216,6 +216,11 @@ export function shots(s: Seed): Shot[] {
       path: "/agents/needs?need=unheard",
     },
     {
+      id: "agents-restarted",
+      title: "Those one press restarted, while they come back",
+      path: "/agents/restarted?agent=ada/ada-bot",
+    },
+    {
       id: "agents-stopped",
       title: "Your agents that aren't running, why, and Restart",
       path: "/agents/stopped",
