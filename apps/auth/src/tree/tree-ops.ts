@@ -2488,6 +2488,7 @@ async function step(context: Account.Context): Promise<void> {
         scheduled: failed
           ? now + Math.min(RETRY_BASE_MS * 2 ** next.attempt, RETRY_CAP_MS)
           : Math.max(now, from),
+        failing: failed ? true : undefined,
       },
     );
   });

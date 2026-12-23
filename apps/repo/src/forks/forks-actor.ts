@@ -52,6 +52,7 @@ async function receiveForksMessage(
 const forksPolicies: Queue.Policies<ForksMessage> = {
   "forks/copy-refs": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A fork whose copy stops has only some of its parent's branches and tags, and nothing would finish it. One page from the parent, and the ledger's borrow when the page met a newer pack.",
     cost: 2,
     // Its items are the page's refs and packs: a ref is written with its log; a pack new here is
@@ -65,6 +66,7 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/sync-outgoing": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A fork's push to a branch that heads pulls elsewhere: lost, those pulls keep the old head (their diff, checks and mergeability) until the branch moves again. One call to each of ≤ 3 bases; the rest go to the next step.",
     cost: 3,
     // Three bases a step, whatever their number: 9 read and 5 written, measured.
@@ -72,6 +74,7 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/adopt": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A deleted fork's pulls here: lost, they lose their heads at its purge, and the ledger holds its packs for this repository for good. The first step is the ledger's borrow; then one pull a step: the payer's reserve, the engine's adopt; the last, the ledger's release, its borrow of any needed again, and the engine's delete.",
     cost: 3,
     // One pull a step. It grows with what this repository lists, which storing a head reads about
@@ -81,6 +84,7 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/copy-head": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A fork pull's head, stored in its base: lost, the pull is gone once its author loses the fork, and its row's due time would keep the next copy from being queued. Queued so a fork's push never waits on it. The fork's loan, the payer's reserve, the engine's adopt; a failure schedules its own retry.",
     cost: 3,
     // One head. It grows with what this repository lists, which storing it reads about seven times:
@@ -89,6 +93,7 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/follow": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A head repository's push that pulls here follow: lost, they keep the old head (their diff, checks and mergeability) until the branch moves again. The head's answer of which authors still read it, ≤ 2 calls (MAX_TRACKING authors, 64 a call), and the Tenant's of whom a required review counts the pusher as, 1.",
     cost: 3,
     // Its items are the pulls that follow: each a head move (revision, compute, queue). 9,603 read
@@ -103,6 +108,7 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/head-gone": {
     kind: "must-not-be-lost",
+    ifStuck: "unfinished",
     why: "A deleted or restored repository's pulls into other repositories: lost, those pulls go on asking a deleted one for their head's objects, and lose them at its purge, or show a restored one as deleted. One base a step: its call; a base with more pulls to mark is asked again.",
     cost: 1,
     // One base a step, and nothing written but the next. It reads the packs it lends (the whole list,
@@ -112,12 +118,14 @@ const forksPolicies: Queue.Policies<ForksMessage> = {
   },
   "forks/tell-forks": {
     kind: "must-not-be-lost",
+    ifStuck: "access",
     why: "A private repository deleted, restored or purged, told to its forks: lost, a private fork is left readable after its parent is gone, or stays deleted when its parent is back. Four forks a step, one call each; the rest go to the next step.",
     cost: 4,
     rows: { read: 30, written: 15 },
   },
   "forks/with-parent": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "What a private fork's parent told it: lost, the fork stays deleted though its parent is back, or keeps its storage for good, and its people never hear why it went. The logins and its administrators, then its payer's slot when it comes back.",
     cost: 3,
     // Its items are the people who hear it, each an outbox row and its destination's.

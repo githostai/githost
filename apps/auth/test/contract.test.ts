@@ -2,6 +2,7 @@
 // table's bounds are fixed numbers, and the inbound validators accept exactly what their fixtures say.
 
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as Inbound from "@githost/lib/inbound";
@@ -68,9 +69,9 @@ void describe("the route table", () => {
       ...Routes.SERVICE_ROUTES,
     ])
       assert.ok(r.subrequests <= 17, r.path);
-    // An alarm's step of a whole transcript is the most of all: 41, its last looking for the finished one, and
-    // found()'s one retry (d1.ts).
-    assert.equal(Routes.maxSubrequests(), 41 + FOUND_RETRIES);
+    // An alarm's step of a whole transcript is the most of all: 41, its last looking for the finished one,
+    // found()'s one retry (d1.ts), and what the object has stuck, told once its drain is over.
+    assert.equal(Routes.maxSubrequests(), 41 + FOUND_RETRIES + TELL_STUCK_COST);
   });
 });
 

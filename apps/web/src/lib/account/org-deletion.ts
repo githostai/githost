@@ -3,28 +3,33 @@
 // copy makes its login resolve to nothing, so a deleted organization's page is found here, by its
 // own lookup, for its members alone.
 //
-// Calls: deletionFacts 2 (its Tenant's counts, its computers), deleteOrg 1, restoreOrg 1, stopOrgAgents 1,
+// Calls: deletionFacts 2 (its Tenant's counts, its computers), and 1 where the host takes payments (its plan), deleteOrg 1, restoreOrg 1, stopOrgAgents 1,
 // deletedOrg 3 (the directory's primary, auth's mark as the viewer may read it, who deleted it).
 import * as DeletionClient from "@githost/auth/deletion-client";
 import { deletedOrgByLogin, accountsByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
+import { planEndsWords } from "../billing";
 import type { Services } from "../services/request";
+import { billingOf, switches } from "./billing";
 import { listRunners } from "./runners";
 
 /** What the confirmation says deleting stops: every number exact (its Tenant's own counts). */
 export interface DeletionFacts extends Tenant.Usage.DeletionFacts {
   /** Its computers: the organization's own runners. */
   readonly computers: number;
+  /** What becomes of the plan it pays for; null where it pays for none. */
+  readonly plan: string | null;
 }
 
-/** What an owner is told before deleting `org`: its Tenant's counts and its computers (2). */
+/** What an owner is told before deleting `org`: its Tenant's counts, its computers (2) and its plan (1). */
 export async function deletionFacts(
   s: Services,
   org: { readonly id: number; readonly login: string },
 ): Promise<DeletionFacts> {
   const e = await s.env();
-  const [facts, runners] = await Promise.all([
+  const { billing } = await switches(s);
+  const [facts, runners, paid] = await Promise.all([
     s.withSeal((on) => {
       s.budget.spend("tenant deletion facts");
       return Tenant.deletionFacts(
@@ -33,8 +38,9 @@ export async function deletionFacts(
       );
     }),
     listRunners(s, org),
+    billing ? billingOf(s, org.id) : null,
   ]);
-  return { ...facts, computers: runners.length };
+  return { ...facts, computers: runners.length, plan: planEndsWords(paid) };
 }
 
 /** An owner, signed in, deletes `org` (1). */

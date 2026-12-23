@@ -436,6 +436,7 @@ async function tell(
 const steppedInPolicies: Queue.Policies<SteppedInMessage> = {
   "told/stepped-in": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "Queued in the transaction that wrote the entry: the only way the person, or an organization's owners, hear in their Inbox that a site administrator stepped in (githost#766); the entry itself stays in their log if it's lost. A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
     cost: 1 + OWNERS_EACH,
     // The act's entries, read by its index up to four times, the owners (at most 100, by role), the reason, a team

@@ -148,6 +148,7 @@ async function receiveToldMessage(
 const toldPolicies: Queue.Policies<ToldMessage> = {
   "link/told": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "An owner's list would go on showing a computer that's gone as online, and starts be picked for it.",
     cost: 1,
     rows: { read: 30, written: 9 },

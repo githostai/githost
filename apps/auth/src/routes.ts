@@ -22,6 +22,7 @@ import {
   type Route,
 } from "@githost/lib/route-table";
 import { FOUND_RETRIES } from "@githost/directory/d1";
+import { TELL_STUCK_COST } from "@githost/directory/stuck";
 
 /** The Account Domain's routes. */
 const ACCOUNT_ROUTES: readonly Route[] = [
@@ -3702,9 +3703,9 @@ const ALARM_BUDGETS = {
   /**
    * Its costliest message, a step of a whole transcript's assembly (transcript.ts WHOLE_COST, 41), and the one
    * found() retry each message is also charged. The tests hold it to every message's cost: one that costs more
-   * would never run.
+   * would never run. And what it has stuck, told to the directory once the drain is over.
    */
-  AccountDomain: 41 + FOUND_RETRIES,
+  AccountDomain: 41 + FOUND_RETRIES + TELL_STUCK_COST,
   /** It only deletes its own storage. */
   LimitDomain: 0,
 } as const satisfies Readonly<Record<string, number>>;

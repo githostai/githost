@@ -518,6 +518,7 @@ function parseAnswer(body: unknown): StartAnswer | null {
 const startPolicies: Queue.Policies<StartMessage> = {
   "pushhooks/start": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A hook's start, off the transaction that recorded its run: the agent's and the owner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry, and marks the run after the last; never throws.",
     // The directory 2, the queue 1.
     cost: 3,

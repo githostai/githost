@@ -135,13 +135,13 @@ function pressed(
 }
 
 /** Queue the next step for when the next agent is due; nothing when none waits. In a transaction. */
-function queueStep(context: Account.Context): void {
+function queueStep(context: Account.Context, failing?: true | "still"): void {
   const at = WalkSql.nextDue(context.sql, context.entity.accountId);
   if (at === undefined) return;
   QueueSql.ensure(
     context.sql,
     { type: "stop/step" },
-    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: at, failing },
   );
 }
 
@@ -337,6 +337,7 @@ async function step(context: Account.Context): Promise<void> {
   const { accountId } = entity;
   const walk = WalkSql.select(sql, accountId);
   if (walk === undefined) return;
+  let failed = false;
   const due = WalkSql.due(sql, accountId, Date.now(), Walk.STEP_PAGE);
   if (due.length > 0) {
     const access = {
@@ -392,6 +393,7 @@ async function step(context: Account.Context): Promise<void> {
           WalkSql.drop(sql, accountId, m.memberId);
         else {
           console.error("stop/step:", m.memberId, ask.reason);
+          failed = true;
           WalkSql.failed(
             sql,
             accountId,
@@ -406,7 +408,8 @@ async function step(context: Account.Context): Promise<void> {
     });
   }
   context.storage.transactionSync(() => {
-    queueStep(context);
+    // One that didn't answer is come back to, so the walk is failing until it's through.
+    queueStep(context, failed ? true : "still");
   });
 }
 
