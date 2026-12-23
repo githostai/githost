@@ -263,6 +263,11 @@ export interface Budget {
   low: { perHour: number } | null;
   /** What of `spent` was other agents', which spent it from this budget; 0: none, or the page didn't ask. */
   spentBelow: number;
+  /**
+   * What every agent below it spent in the days Its team counts, whichever budget it came from; `since`: when counting
+   * began, where that's later. Null: the page didn't ask, or its owner's home couldn't say.
+   */
+  below: { spent: number; since: number | null } | null;
 }
 
 /**

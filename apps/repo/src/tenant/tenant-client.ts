@@ -1961,13 +1961,18 @@ async function getTenantAgentTime(
   ref: Tenant.Ref,
   agentId: number,
   over: AgentTime.Over,
+  spentSince: number | null,
 ): Promise<AgentTime.Val> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/usage/agents/" + String(agentId) + "/time?over=" + over,
+      "/usage/agents/" +
+        String(agentId) +
+        "/time?over=" +
+        over +
+        (spentSince === null ? "" : "&spent_since=" + String(spentSince)),
     )
   ).json<AgentTime.Val>();
 }

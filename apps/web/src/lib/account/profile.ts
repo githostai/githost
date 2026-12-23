@@ -82,6 +82,7 @@ import {
 } from "./page-parts";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
+import { spentFrom } from "./team";
 import { workingIn } from "./stopped-together";
 import { timeUsedOf, type TimeUsed } from "./time-used";
 import type * as SessionApps from "@githost/auth/session-apps";
@@ -1081,6 +1082,7 @@ async function profileOf(
         sessions: SESSIONS_LISTED,
         ledger: tab === "sessions" ? LEDGER_LISTED : 1,
         tokens: tab === "overview",
+        spentSince: spentFrom(),
       }),
     ),
     listPlaces(s, { id: agent.ownerId, login: agent.owner }).catch(

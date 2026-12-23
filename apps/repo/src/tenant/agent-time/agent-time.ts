@@ -1,6 +1,8 @@
 // What an owner's agents used besides model calls (githost#456): how long their machines were up on
 // githost, waiting included, and the CI of the runs they set going. Hours and minutes, not money.
 
+import type * as Spent from "../spent/spent.ts";
+
 /** `POST /usage/agents/:agentId/ci`: a finished run attempt's CI, for the agent that set it going. */
 interface AgentCiBody {
   /** The attempt's, as its payer's charge has it: applied once here too, apart from that charge. */
@@ -21,6 +23,8 @@ interface AgentTime extends AgentTimeAmount {
   readonly own: AgentTimeAmount;
   /** When counting began, where agents were at work before it; null: nothing is left out. */
   readonly countedSince: number | null;
+  /** With `spent_since`: what the agents below it spent since then, as the page that lists them counts it (githost#388). */
+  readonly below?: Spent.Below | undefined;
 }
 
 /** Which of an agent's totals: its budget's, or its own out of the budget it spends from. */

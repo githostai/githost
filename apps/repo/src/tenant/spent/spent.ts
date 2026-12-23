@@ -53,11 +53,15 @@ interface Spent {
 }
 
 /** What some agents spent since an instant, and since when that's counted: later than asked, or null, where less is kept. */
-interface SpentSince {
+interface SpentBelow {
   readonly microUsd: number;
+  readonly since: number | null;
+}
+
+/** That, with what each agent listed spent of it. */
+interface SpentSince extends SpentBelow {
   /** What each agent listed spent of it itself, in the list's order: the rest is by those it doesn't list. */
   readonly own: readonly number[];
-  readonly since: number | null;
 }
 
 /** A row's goals as it keeps them. */
@@ -93,6 +97,7 @@ export type {
   On,
   Spent as Val,
   SpentAgent as Agent,
+  SpentBelow as Below,
   SpentGoal as Goal,
   SpentSince as Since,
   Sum,

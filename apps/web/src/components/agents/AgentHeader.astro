@@ -26,6 +26,9 @@ import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import { agentPath, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
+import { shows } from "../../lib/account/spent-words";
+import { SPENT_DAYS } from "../../lib/account/team";
+import { usdRow } from "../../lib/money";
 import { closedThere, goalHref, goalWords, linkDown, usd, type AgentSession, type Budget } from "../../lib/sessions";
 import LimitLine from "../codespaces/LimitLine.astro";
 import { limitWords, type LimitSeen } from "../../lib/limit-words";
@@ -276,8 +279,8 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {budget !== null && (budget.spent > 0 || limited) && (
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
-          {/* What Spend shows beside its own amount, so somebody coming from there can add the two up (githost#388). */}
-          {usd(budget.spentBelow) !== usd(0) && <p class="ah-below ink-links">{usd(budget.spentBelow)} of it by <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>agents below it</a></p>}
+          {/* The number Its team opens with, over the same days: the budget's own amount counts since it began (githost#388). */}
+          {budget.below !== null && shows(budget.below.spent) && <p class="ah-below ink-links"><a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>{usdRow(budget.below.spent)} by the agents below it</a> {budget.below.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={budget.below.since} format="date" /></>}</p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
