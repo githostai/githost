@@ -511,6 +511,15 @@ export interface KeyChoices {
 
 const CHOICES = 100;
 
+/** The repositories a key can be given to: an organization's; null for a person's key. */
+export const repositoryChoices = async (
+  s: Services,
+  p: KeysPlace,
+): Promise<KeyChoices["repositories"]> =>
+  p.kind === "organization"
+    ? repoChoices(s, { kind: "organization", id: p.id, login: p.login })
+    : null;
+
 export async function keyChoices(
   s: Services,
   p: KeysPlace,
@@ -525,9 +534,7 @@ export async function keyChoices(
         { after: null, limit: CHOICES, creator: null },
       );
     }),
-    p.kind === "organization"
-      ? repoChoices(s, { kind: "organization", id: p.id, login: p.login })
-      : null,
+    repositoryChoices(s, p),
   ]);
   return {
     agents: page.agents

@@ -258,7 +258,8 @@ function rewritePushes(sql: SqlStorage, p: Push): void {
 
 /**
  * The drain's own guards: muted since queued (by any path), read or done since it settled, or past its
- * expiry. None of them is sent.
+ * expiry; or an account notice whose line has said something newer, which had its own push if it asked for one.
+ * None of them is sent.
  */
 function dropStale(sql: SqlStorage, now: number): void {
   sql
@@ -266,7 +267,8 @@ function dropStale(sql: SqlStorage, now: number): void {
       "DELETE FROM push_queue WHERE expires_at <= ? OR EXISTS (SELECT 1 FROM mutes m WHERE " +
         "(m.until IS NULL OR m.until > ?) AND ((m.kind = 'repo' AND m.target = CAST(push_queue.repo_id AS TEXT)) " +
         "OR (m.kind IN ('thread', 'subject') AND m.target = push_queue.key))) " +
-        "OR EXISTS (SELECT 1 FROM threads t WHERE t.thread_id = push_queue.thread_id AND (t.unread = 0 OR t.done = 1)) " +
+        "OR EXISTS (SELECT 1 FROM threads t WHERE t.thread_id = push_queue.thread_id AND (t.unread = 0 OR t.done = 1 " +
+        "OR (t.repo_id IS NULL AND t.key LIKE 'account|%' AND t.updated_at > push_queue.at))) " +
         "RETURNING key",
       now,
       now,
