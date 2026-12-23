@@ -2059,6 +2059,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/lfs/files/:oid",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Remove the contents of a file kept in Git LFS, named by its SHA-256, for good, by the repository's administrator, recorded with who: rest removeLfsFile (≤2). 204; 404 for one that isn't here; 409 naming where the default branch uses it, unless ?in_use=true.",
+  },
+  {
+    aspect: "rest",
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/archived-refs/removals/:id/confirm",
     accepts: [raw],
@@ -4883,7 +4892,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
+      "The copy of a GitHub repository's issues and pull requests made here (whoever may read its issues and pull requests): GithubImport.View ({repository, state, by, startedAt, endedAt, list, waitUntil, stopped, came, missed, pulls, reviewed, elsewhere}), or null. Directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

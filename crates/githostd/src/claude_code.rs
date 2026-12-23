@@ -72,20 +72,72 @@ pub const WONT_START: &str = "Claude Code won't start on this computer";
 /// started, and keeps no reason, so nobody would hear why (githost#930). Asked for an answer to nothing, it
 /// looks at the same thing first and asks no model. Only that refusal counts: any other error is a Claude
 /// Code that would have started.
-pub fn wont_start(claude: &str, env: &[(String, String)]) -> Option<String> {
+///
+/// Never with the person's sign-in: Claude Code uses it before it ends, and empties its file when Anthropic refuses it.
+/// One due to be renewed could be lost too, with Claude Code gone before the new one is written. So it's asked in an
+/// empty folder of its own, and given only what the person's settings say of the sandbox: the rest may hold a key.
+///
+/// `agents`: what the person set for agents alone, which may be what asks for the sandbox. It's laid over their own as a
+/// session's is (`agents_settings::under`).
+pub fn wont_start(
+    claude: &str,
+    env: &[(String, String)],
+    agents: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<String> {
+    let theirs = env
+        .iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map_or_else(crate::runner::claude_dir, |(_, v)| v.into());
+    let settings = std::fs::read(theirs.join("settings.json")).unwrap_or_default();
+    wont_start_with(claude, env, &settings, agents)
+}
+
+/// What signs Claude Code in from its environment.
+const SIGNS_IN: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+];
+
+fn wont_start_with(
+    claude: &str,
+    env: &[(String, String)],
+    theirs: &[u8],
+    agents: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<String> {
+    let folder = std::env::temp_dir().join(format!("githost-runner-asks-{}", crate::util::uuid()));
+    let mut new = std::fs::DirBuilder::new();
+    // Fails if it's there: never somebody else's.
+    new.recursive(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        new.mode(0o700);
+    }
+    new.create(&folder).ok()?;
     // Without the person's own hooks and MCP servers, which would run each time it's asked.
-    let args = [
-        "-p",
-        "",
-        "--strict-mcp-config",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
-    ]
-    .map(str::to_string);
+    let mut settings = serde_json::json!({ "disableAllHooks": true });
+    let theirs: serde_json::Value = serde_json::from_slice(theirs).unwrap_or_default();
+    let mut sandbox = agents
+        .and_then(|a| a.get("sandbox"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    crate::kit::add(
+        &mut sandbox,
+        theirs.get("sandbox").cloned().unwrap_or_default(),
+    );
+    settings["sandbox"] = sandbox;
+    let settings = settings.to_string();
+    let args = ["-p", "", "--strict-mcp-config", "--settings", &settings].map(str::to_string);
+    let mut env = env.to_vec();
+    env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR" && !SIGNS_IN.contains(&k.as_str()));
+    env.push(("CLAUDE_CONFIG_DIR".into(), folder.display().to_string()));
     let wait = std::time::Duration::from_secs(20);
-    let home = crate::util::person_home();
-    let (_, _, said) = crate::harness::run_as(claude, &args, Some(&home), env, wait).ok()?;
-    refusal(&said)
+    // In that folder: from the person's home, Claude Code reads their settings there as a project's.
+    let said = crate::harness::run_as(claude, &args, Some(&folder), &env, wait);
+    let _ = std::fs::remove_dir_all(&folder);
+    refusal(&said.ok()?.2)
 }
 
 fn refusal(said: &str) -> Option<String> {
@@ -191,25 +243,35 @@ pub fn project(workdir: &Path) -> String {
 ///   lets a repository ask for, so it isn't passed on.
 /// - for `bypassPermissions` where they haven't accepted Claude Code's warning about it (it keeps that they did in
 ///   their settings), and any mode not known here: with either, the session would end as it starts.
-pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
+///
+/// `agents`: their settings for agents alone, whose mode wins over the repository's too.
+pub fn mode_now(claude: &Path, workdir: &Path, agents: Option<&Path>) -> Option<String> {
     let read = |file: PathBuf| -> Option<serde_json::Value> {
         serde_json::from_slice(&std::fs::read(file).ok()?).ok()
     };
     let set = |settings: &serde_json::Value| -> Option<String> {
         Some(settings["permissions"]["defaultMode"].as_str()?.to_string())
     };
+    let agents = agents
+        .and_then(|f| read(f.to_path_buf()))
+        .unwrap_or_default();
     let theirs = workdir.join(".claude");
-    if ["settings.local.json", "settings.json"]
-        .iter()
-        .any(|f| read(theirs.join(f)).is_some_and(|s| set(&s).is_some()))
+    if set(&agents).is_none()
+        && ["settings.local.json", "settings.json"]
+            .iter()
+            .any(|f| read(theirs.join(f)).is_some_and(|s| set(&s).is_some()))
     {
         return None;
     }
     let settings = read(claude.join("settings.json")).unwrap_or_default();
-    let mode = set(&settings).unwrap_or_else(|| "auto".into());
+    let mode = set(&agents)
+        .or_else(|| set(&settings))
+        .unwrap_or_else(|| "auto".into());
     let goes = match mode.as_str() {
         "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" => true,
-        "bypassPermissions" => settings["skipDangerousModePermissionPrompt"] == true,
+        "bypassPermissions" => [&agents, &settings]
+            .iter()
+            .any(|s| s["skipDangerousModePermissionPrompt"] == true),
         _ => false,
     };
     goes.then_some(mode)
@@ -217,6 +279,64 @@ pub fn mode_now(claude: &Path, workdir: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn whether_it_would_start_is_asked_without_the_sign_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::util::TestDir::new("claude-asked-apart");
+        let (claude, heard) = (d.join("claude"), d.join("heard"));
+        let script = format!(
+            "#!/bin/sh\n{{ echo \"$CLAUDE_CONFIG_DIR\"; pwd; ls -A \"$CLAUDE_CONFIG_DIR\"; echo \"$@\"; env; }} > '{}'\n\
+             case \"$*\" in *failIfUnavailable*) echo 'Error: sandbox required but unavailable: no bwrap' >&2 ;; esac\n\
+             exit 1\n",
+            heard.display()
+        );
+        std::fs::write(&claude, script).unwrap();
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let env: Vec<_> = [
+            ("PATH", "/usr/bin:/bin"),
+            ("CLAUDE_CONFIG_DIR", "/somewhere/theirs"),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "made-up-1"),
+            ("ANTHROPIC_API_KEY", "made-up-2"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        let with = |settings: &str, agents: Option<&str>| {
+            let agents = agents.map(|a| serde_json::from_str(a).unwrap());
+            let claude = claude.display().to_string();
+            wont_start_with(&claude, &env, settings.as_bytes(), agents.as_ref())
+        };
+        let ask = |settings: &str| with(settings, None);
+        assert_eq!(ask(""), None);
+        assert_eq!(ask(r#"{"env":{"ANTHROPIC_API_KEY":"made-up-3"}}"#), None);
+        let said = ask(
+            r#"{"env":{"ANTHROPIC_API_KEY":"made-up-3"},"sandbox":{"failIfUnavailable":true}}"#,
+        );
+        assert!(said.is_some_and(|w| w.contains("no bwrap")));
+        // Asked for by what they set for agents alone, which is laid over their own.
+        let said = with(
+            r#"{"sandbox":{"enabled":false,"network":{"allowedDomains":["a.example"]}}}"#,
+            Some(
+                r#"{"env":{"K":"made-up-4"},"sandbox":{"enabled":true,"failIfUnavailable":true,"network":{"allowedDomains":["b.example"]}}}"#,
+            ),
+        );
+        assert!(said.is_some_and(|w| w.contains("no bwrap")));
+        let asked = std::fs::read_to_string(&heard).unwrap();
+        for has in [r#""enabled":true"#, r#"["b.example","a.example"]"#] {
+            assert!(asked.contains(has), "{asked}");
+        }
+        // Nothing of theirs but the sandbox: an empty folder, which Claude Code works in, and which goes after.
+        let heard = std::fs::read_to_string(heard).unwrap();
+        assert!(!heard.contains("made-up"), "{heard}");
+        assert!(!heard.contains("theirs"), "{heard}");
+        let mut lines = heard.lines();
+        let folder = Path::new(lines.next().unwrap());
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        assert!(lines.next().unwrap().ends_with(name), "{heard}");
+        assert!(lines.next().unwrap().starts_with("-p "), "{heard}");
+        assert!(!folder.exists());
+    }
+
     #[test]
     fn a_claude_code_that_refuses_to_start_is_told_from_one_asked_nothing() {
         // Both as 2.1.354 says them.
@@ -306,7 +426,8 @@ mod tests {
             let text = format!(r#"{{"permissions":{{"defaultMode":"{mode}"}}}}"#);
             std::fs::write(file, text).unwrap();
         };
-        let now = || mode_now(&claude, &work);
+        let agents = at.join("agents.json");
+        let now = || mode_now(&claude, &work, Some(&agents));
         assert_eq!(now().as_deref(), Some("auto"));
         sets(claude.join("settings.json"), "acceptEdits");
         assert_eq!(now().as_deref(), Some("acceptEdits"));
@@ -322,6 +443,9 @@ mod tests {
         sets(claude.join("settings.json"), "auto");
         sets(work.join(".claude/settings.json"), "plan");
         assert_eq!(now(), None);
+        // Theirs for agents alone is over both.
+        sets(agents.clone(), "acceptEdits");
+        assert_eq!(now().as_deref(), Some("acceptEdits"));
         std::fs::remove_dir_all(&at).unwrap();
     }
 }

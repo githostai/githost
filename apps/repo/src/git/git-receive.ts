@@ -68,6 +68,7 @@ import * as PushHooksOps from "../pushhooks/pushhooks-ops.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
 import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
 import type { Registration } from "@githost/hooks/types";
+import * as ForksSql from "../forks/forks-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
@@ -90,6 +91,7 @@ import {
   skippedRules,
   bypassLines,
   unmetChecks,
+  growRefusal,
   updateRefusal,
   type PushFacts,
 } from "./git-push-checks.ts";
@@ -108,6 +110,7 @@ import {
   refusalOf,
 } from "./git.ts";
 import * as LfsBorrow from "../lfs/lfs-borrow.ts";
+import type * as LfsSql from "../lfs/lfs-sql.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
@@ -219,6 +222,14 @@ function roleOnce(access: Repo.ContextAccess): Repo.ContextAccess {
   };
 }
 
+/** Whether `c` moves a branch of saved work that's there already: a save too big for one push, going on (githost#904). */
+const addsTo = (c: Command): boolean =>
+  isEnded(c.ref) && c.old !== ZERO_OID && c.new !== ZERO_OID;
+
+/** Whether adding to saved work is all these do. */
+const onlyAdds = (cs: readonly Command[]): boolean =>
+  cs.length > 0 && cs.every(addsTo);
+
 /** can()'s refusal of one ref, in the client's words; null: allowed (with its bypass). */
 async function refCheck(
   access: Repo.ContextAccess,
@@ -226,6 +237,8 @@ async function refCheck(
   rules: readonly Protection.Summary[],
   /** One of a fork's, for someone with no write there (CanParams.maintainers). */
   maintainers: boolean,
+  /** One of git's own push, which may add to a save it's making (CanParams.grows). */
+  grows = false,
 ): Promise<
   | { error: string; code?: RefusalCode | undefined }
   | { bypass: boolean; bypasser: boolean; act: Acts.Def }
@@ -235,6 +248,7 @@ async function refCheck(
       ref: c.ref,
       delete: c.new === ZERO_OID,
       create: c.old === ZERO_OID,
+      grows: grows && addsTo(c),
       rules,
       maintainers,
     });
@@ -496,7 +510,7 @@ async function openReceive(
             ? { error: BAD_PROPOSAL }
             : c.ref.startsWith(FOR) && c.new === ZERO_OID
               ? { error: NOTHING_TO_DELETE }
-              : await refCheck(once, c, rules, maintainers);
+              : await refCheck(once, c, rules, maintainers, !stored);
     seen.add(c.ref);
     if ("error" in checked) refused.push({ ref: c.ref, ...checked });
     else {
@@ -536,7 +550,7 @@ async function openReceive(
   const exp = now + windowMs;
   const id = PacksSql.receiveId(exp);
   const packs = context.storage.transactionSync((): PacksSql.Val[] => {
-    const listed = checkedAgainst(context.sql, stored);
+    const listed = checkedAgainst(context.sql, stored || onlyAdds(allowed));
     hold({
       id,
       packKey: key,
@@ -612,15 +626,16 @@ async function openReceive(
  * a pack a clone is given, so no push makes a ref reach into one. A marked one, because a ref may
  * reach into it already (a branch made at a save, a kept tip restored, a merge of either), and git
  * sends nothing it's been told the repository has: refused, that branch would take no push until a
- * rewrite. And any, for a ref pointed at an object stored already (`stored`), which has nothing to
- * send. What relies on one marks them (applyRefs). They're last, so what a visible pack holds too is
+ * rewrite. And any (`every`), for a ref pointed at an object stored already, which has nothing to
+ * send, and for a push that only adds to saved work: in a public repository what it adds to is in a
+ * hidden pack, as its own then is (applyIn). What relies on one marks them (applyRefs). They're last, so what a visible pack holds too is
  * found in that one, and marks nothing.
  */
-function checkedAgainst(sql: SqlStorage, stored = false): PacksSql.Val[] {
+function checkedAgainst(sql: SqlStorage, every: boolean): PacksSql.Val[] {
   const all = PacksSql.select(sql);
   return [
     ...all.filter((p) => !p.hidden),
-    ...all.filter((p) => p.hidden && (stored || isStray(p))),
+    ...all.filter((p) => p.hidden && (every || isStray(p))),
   ];
 }
 
@@ -725,7 +740,7 @@ async function checkAgain(
   const packs = context.storage.transactionSync(
     (): PacksSql.Val[] | undefined => {
       PacksSql.dropForgotten(sql, o.forgotten);
-      const listed = checkedAgainst(sql);
+      const listed = checkedAgainst(sql, onlyAdds(req.commands));
       return PacksSql.relistReceive(
         sql,
         req.id,
@@ -825,6 +840,31 @@ async function withStarts(
   return lines.length === 0
     ? report
     : { ...report, messages: [...(report.messages ?? []), ...lines] };
+}
+
+/**
+ * When the branch of saved work `ref` was made, if `mover` made every move of it and no pull request was
+ * opened from it, or null. By this repository's own log, never by the time in its name. A fork forgets
+ * which bases have pulls from a branch only as somebody moves it (forks/sync-outgoing), and `mover` can't
+ * once it's known, so the last move being theirs answers for a pull closed since. A repository that went
+ * back to an earlier moment since (pitr-ops.ts startOver, whose epoch is when) can't say: its log went back
+ * too, and its forks' news with it. Between its storage going back and startOver, this doesn't know that yet.
+ */
+function savedAt(
+  { sql, entity }: Repo.Context,
+  ref: string,
+  mover: Repo.AccountId | null,
+): number | null {
+  const branch = ref.slice(HEADS.length);
+  if (
+    mover === null ||
+    RefsSql.lastMove(sql, ref)?.agentId !== mover ||
+    PullsSql.selectNewestFrom(sql, entity.repoId, branch) !== undefined ||
+    ForksSql.hasOutgoing(sql, branch)
+  )
+    return null;
+  const made = RefsSql.made(sql, ref);
+  return made?.agentId === mover && made.at > entity.epoch ? made.at : null;
 }
 
 /**
@@ -1062,6 +1102,13 @@ function applyReceive(
         now,
       );
 
+    const claims = decidingClaims(access.claims);
+    const stopped =
+      claims !== undefined &&
+      (claims.kind === "agent" || claims.kind === "user") &&
+      claims.stopped !== undefined
+        ? claims.stopped
+        : undefined;
     const facts: PushFacts = {
       tips: new Map(o.tips.map((t) => [t.oid, t])),
       protect: new Map(o.protect.map((p) => [p.ref, p])),
@@ -1100,14 +1147,30 @@ function applyReceive(
         else refusals.push({ ref: c.ref, error: NOT_A_COMMIT });
         continue;
       }
-      const own = updateRefusal(
-        c,
-        facts,
-        rules,
-        req.scopes,
-        (oid) => RefsSql.wasTip(sql, oid),
-        req.admin,
-      );
+      const grow = addsTo(c)
+        ? growRefusal(
+            facts.protect.get(c.ref),
+            savedAt(context, c.ref, subject.accountId),
+            now,
+          )
+        : null;
+      // What anyone may add to a save of their own. can() let an administrator past what holds ended work, which
+      // is past nothing here, unless a rule on the branch asks for a pull request.
+      const ownSave = addsTo(c) && grow === null;
+      const bypassed =
+        bypass.has(c.ref) &&
+        !(ownSave && mostSpecific(normalizePattern(c.ref), rules)?.pr !== true);
+      const own =
+        updateRefusal(
+          c,
+          facts,
+          rules,
+          req.scopes,
+          (oid) => RefsSql.wasTip(sql, oid),
+          req.admin,
+        ) ??
+        // An administrator moves saved work as any branch, unless they're stopped (can.ts endedByAdmin).
+        (req.admin && stopped === undefined ? null : grow);
       // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
       // commit has passed each, or the pusher may go past the rule and is told so. A new branch
       // isn't held (creating one is the rule's block_creations), nor is a deletion. One probe per
@@ -1145,11 +1208,9 @@ function applyReceive(
           new: c.new,
           peeled: facts.tips.get(c.new)?.peeled ?? null,
           forced: facts.protect.get(c.ref)?.forced,
-          ...(bypass.has(c.ref) || pastChecks
-            ? { reason: "bypass" as const }
-            : {}),
+          ...(bypassed || pastChecks ? { reason: "bypass" as const } : {}),
           skipped: [
-            ...skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
+            ...skippedRules(c, facts, rules, bypassed, req.admin, ownSave),
             ...(pastChecks ? ["required_status_checks"] : []),
           ],
           changed: changed.get(c.ref) ?? null,
@@ -1169,7 +1230,6 @@ function applyReceive(
         hookLines,
       );
 
-    const claims = decidingClaims(access.claims);
     const session = recordedSession(
       context.env.PUBLIC_ORIGIN,
       req.session,
@@ -1201,14 +1261,8 @@ function applyReceive(
         ? []
         : RefsOps.apply(access, going, write, now, req.atomic);
     const applied = going.filter((_, i) => results[i]?.ok === true);
-    // A stopped agent's save (can.ts checkStopped: only new ended/ refs reach here) is audited by
+    // A stopped agent's save (can.ts checkStopped: only its own ended/ refs reach here) is audited by
     // itself, beside the ref log's row: who saved what where, and whose stop it was saved under.
-    const stopped =
-      claims !== undefined &&
-      (claims.kind === "agent" || claims.kind === "user") &&
-      claims.stopped !== undefined
-        ? claims.stopped
-        : undefined;
     if (stopped !== undefined)
       for (const u of applied)
         console.log(
@@ -1435,11 +1489,11 @@ function applyReceive(
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
     const took = applied.length + proposed.heads.length > 0;
+    let lfs: string[] = [];
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
-      LfsBorrow.noteOwn(sql, o.lfs.named);
+      lfs = lfsLines(o.lfs, LfsBorrow.noteOwn(sql, o.lfs.named));
     }
-    const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);
@@ -1483,22 +1537,28 @@ function applyReceive(
   }
 }
 
-/** The files the push keeps in Git LFS, whose contents git never sends, said to whoever `took` pushed them. */
-function lfsLines(lfs: LfsTold | null, took: boolean): string[] {
-  if (lfs === null || !took) return [];
-  const one = lfs.files === 1;
+/** The files the push names in Git LFS, less those `here`: git-lfs sends one's contents, never git. */
+function lfsLines(lfs: LfsTold, here: LfsSql.Named): string[] {
+  const files = lfs.files - here.length;
+  if (files <= 0) return [];
+  const one = files === 1;
   return [
-    (one ? "1 file is" : String(lfs.files) + " files are") +
+    (one ? "1 file is" : String(files) + " files are") +
       " kept in Git LFS, and " +
       (one ? "its contents" : "their contents") +
       " didn't come (" +
-      formatBytes(lfs.bytes) +
+      formatBytes(
+        Math.max(
+          0,
+          here.reduce((left, [, size]) => left - size, lfs.bytes),
+        ),
+      ) +
       ").",
-    "githost doesn't store files kept in Git LFS. " +
-      (one ? "It's" : "They're") +
-      " still wherever " +
-      (one ? "it was" : "they were") +
-      " stored before.",
+    "From a clone that has " +
+      (one ? "it" : "them") +
+      ", git lfs push --all <remote> sends " +
+      (one ? "it" : "them") +
+      " here.",
   ];
 }
 

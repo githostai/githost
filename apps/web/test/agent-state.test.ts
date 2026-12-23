@@ -12,7 +12,9 @@ import {
   restingSince,
   stateWords,
   UNHEARD,
+  beganFresh,
   notHeard,
+  restartWords,
   TRYING_READS,
   questionWords,
 } from "../src/lib/account/agent-state.ts";
@@ -28,6 +30,7 @@ const session = (asleepWhy: AsleepWhy | null, runner = "r1") =>
     asleepWhy,
     wokeUnread: null,
     asking: null,
+    refused: null,
   }) as AgentSession;
 
 const asleep = (why: AsleepWhy | null) =>
@@ -71,6 +74,7 @@ void test("waiting for a place among its owner's agents, it says so, and that it
       unpriced: [],
       low: null,
       spentBelow: 0,
+      below: null,
     },
     gone: null,
   });
@@ -457,6 +461,17 @@ void test("what it waits for is said by kind and count, and since when for one (
     "It's waiting for a helper it started",
     undefined,
   ]);
+  assert.equal(
+    stateOf(
+      up("idle", 160, "running", {
+        waits: "started",
+        started: { count: 2, kind: "helper" },
+        wakeAt: null,
+      }),
+      "running",
+    ).waitsFor,
+    "for 2 helpers it started",
+  );
   assert.deepEqual(said({ count: 1, kind: "watch" }), [
     "It's watching for something to change",
     undefined,
@@ -657,6 +672,51 @@ void test("a question open in its session is waited on, never work (githost#760)
   assert.equal(on("asleep", null).state, "done");
 });
 
+void test("up with its last turn refused by Claude, it says so and why, never resting, working or deaf (githost#915)", () => {
+  const why = {
+    cause: "turn-refused",
+    why: "Claude refused its last turn: too large",
+    until: null,
+    next: "restart",
+    detail: "too large",
+    at: 9,
+  } as const;
+  const on = (
+    state: "running" | "unheard" | "asleep",
+    over: Partial<AgentSession> = {},
+  ) =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: Object.assign(session(null), {
+        state: state === "asleep" ? "asleep" : "running",
+        refused: why,
+        ...over,
+      }),
+      budget: null,
+      gone: null,
+    });
+  const up = on("running");
+  assert.deepEqual([up.label, up.at, up.live], ["Failed", 9, true]);
+  assert.match(up.why ?? "", /Claude refused its last turn: too large/);
+  assert.equal(up.refused, "wake");
+  // Taking no messages either: why it does nothing comes first, and only starting it again helps.
+  const deaf = on("unheard");
+  assert.equal(deaf.label, "Failed");
+  assert.equal(deaf.unheard, undefined);
+  assert.equal(deaf.refused, "restart");
+  // Asked again, a model that isn't there still isn't.
+  const lacks = { ...why, cause: "no-model" } as const;
+  assert.equal(on("running", { refused: lacks }).refused, "model");
+  assert.equal(on("unheard", { refused: lacks }).refused, "model");
+  // A question open there comes before it.
+  assert.equal(
+    on("running", { asking: { for: "input needed", since: 7 } }).label,
+    "Waiting for you",
+  );
+  // Another session's says nothing of this one.
+  assert.equal(on("running", { id: "s0" }).refused, undefined);
+});
+
 void test("a refused key is told from its other failures, asleep or ended, so its page can say where a new one goes", () => {
   const why = {
     cause: "key-refused",
@@ -669,4 +729,30 @@ void test("a refused key is told from its other failures, asleep or ended, so it
   assert.equal(asleep({ ...why, cause: "turn-refused" }).keyRefused, undefined);
   const saved = asleep({ ...why, cause: "sign-in-refused" });
   assert.deepEqual([saved.keyRefused, saved.signInRefused], [undefined, true]);
+});
+
+void test("Restart says what it keeps, and a session that couldn't go on with its conversation says so for a day", () => {
+  assert.equal(
+    restartWords("tern", false),
+    "Restart stops the step tern is on and anything it left running. Its files stay, and it goes on with the same conversation.",
+  );
+  assert.match(restartWords("tern", true), /begins a fresh conversation/);
+  const s = { resumes: "s1", resumed: false, freshWhy: null, startedAt: 1_000 };
+  assert.equal(
+    beganFresh("tern", s, 2_000),
+    "tern couldn't go on with its last conversation, so it began a fresh one, on the same goal.",
+  );
+  assert.match(
+    beganFresh(
+      "tern",
+      { ...s, freshWhy: "its folder had been cleared away" },
+      2_000,
+    ) ?? "",
+    /conversation \(its folder had been cleared away\), so/,
+  );
+  assert.equal(beganFresh("tern", s, 86_401_000), null);
+  // Going on with it, or not yet known, or a start that never meant to.
+  assert.equal(beganFresh("tern", { ...s, resumed: true }, 2_000), null);
+  assert.equal(beganFresh("tern", { ...s, resumed: null }, 2_000), null);
+  assert.equal(beganFresh("tern", { ...s, resumes: null }, 2_000), null);
 });

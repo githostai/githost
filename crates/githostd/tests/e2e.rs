@@ -3778,38 +3778,77 @@ fn a_wake_given_its_flags_again_goes_on_in_the_copy_claude_code_makes() {
     );
 }
 
-/// On a person's own computer a session runs in the mode its person set, as their own Claude Code
-/// does, with Claude Code's own tools and nothing of githost's on its first prompt about them.
+/// On a person's own computer a session is their own Claude Code, with what they set for agents alone on top,
+/// which the agent can't edit. githost names no mode of its own, and says nothing of theirs on its first prompt.
 #[test]
-fn a_session_on_a_persons_computer_runs_in_the_mode_its_person_set() {
+fn a_session_on_a_persons_computer_has_what_its_person_set_for_agents() {
     let fake = Fake::start();
     fake.agent("pm", "x");
-    let r = start_runner(
-        &fake,
-        json!({ "permission_mode": "bypassPermissions" }),
-        json!({}),
-    );
-    fake.push_job(
-        json!({ "id": "p1", "kind": "start", "agent": { "login": "pm" }, "session": "s-pm-1", "transcripts": false }),
-    );
-    let a = ack_of(&fake, "p1", 60);
+    let home = home();
+    let theirs = json!({
+        "permissions": { "defaultMode": "bypassPermissions", "deny": ["Read(~/Documents/**)"] },
+        "sandbox": { "enabled": true }
+    });
+    let file = home.join("settings.json");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(&file, theirs.to_string()).unwrap();
+    let r = start_runner_in(home, &fake, json!({}), json!({}));
+    let start = |job: &str, session: &str| {
+        fake.push_job(
+            json!({ "id": job, "kind": "start", "agent": { "login": "pm" }, "session": session, "transcripts": false }),
+        );
+        ack_of(&fake, job, 60)
+    };
+    let a = start("p1", "s-pm-1");
     assert_eq!(a["ok"], true, "{a}");
     let roster: serde_json::Value =
         serde_json::from_slice(&std::fs::read(r.home.join("claude/fake/roster.json")).unwrap())
             .unwrap();
     let row = &roster[0];
-    assert_eq!(row["flags"]["permissionMode"], "bypassPermissions", "{row}");
+    assert!(row["flags"].get("permissionMode").is_none(), "{row}");
     let settings: serde_json::Value = serde_json::from_slice(
         &std::fs::read(r.home.join("sessions/s-pm-1/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(
-        settings["permissions"],
-        json!({ "allow": ["mcp__githost"] }),
+    let has = &settings["permissions"];
+    assert_eq!(has["defaultMode"], "bypassPermissions", "{settings}");
+    assert_eq!(has["allow"], json!(["mcp__githost"]), "{settings}");
+    let deny: Vec<&str> = (has["deny"].as_array().unwrap().iter())
+        .map(|r| r.as_str().unwrap())
+        .collect();
+    assert_eq!(deny[0], "Read(~/Documents/**)");
+    let own = githostd::agents_settings::no_edit(&r.home.join("settings.json"));
+    assert!(deny.contains(&own.as_str()), "{own}: {settings}");
+    assert_eq!(settings["sandbox"]["enabled"], true, "{settings}");
+    assert!(
+        settings["sandbox"]["filesystem"]["allowWrite"].is_array(),
         "{settings}"
     );
     let prompt = row["prompt"].as_str().unwrap();
     assert!(!prompt.contains("turned off"), "{prompt}");
+    // One that can't be read holds agents back, rather than letting one run without its limits.
+    std::fs::write(r.home.join("settings.json"), "{ half").unwrap();
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["cannot_start"] == "claude-missing"
+            && (c.2["conditions"].as_array().into_iter().flatten()).any(|w| {
+                w.as_str()
+                    .is_some_and(|w| w.contains("your settings for agents"))
+            })
+    });
+    fake.agent("pm2", "x");
+    fake.push_job(
+        json!({ "id": "p2", "kind": "start", "agent": { "login": "pm2" }, "session": "s-pm-2", "transcripts": false }),
+    );
+    let a = ack_of(&fake, "p2", 60);
+    assert_eq!(a["ok"], false, "{a}");
+    assert!(
+        a["error"]
+            .as_str()
+            .unwrap()
+            .contains("your settings for agents"),
+        "{a}"
+    );
 }
 
 /// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is
@@ -5498,14 +5537,24 @@ fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
 /// person downloads it, whether anything else was saved there, and whether its session was stopped there first.
 #[test]
 fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired() {
-    for (stopped, clean) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (stopped, clean, committed) in [
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
         let fake = Fake::start();
         let mut script = if clean {
             json!({ "waitFor": ["work"], "idleMs": 500 })
         } else {
             unpushed()
         };
-        script["sh"] = json!(["dd if=/dev/zero of=work/video.raw bs=1000000 count=60"]);
+        // Past what a push takes of one file.
+        let mut sh = String::from("dd if=/dev/urandom of=work/video.raw bs=1000000 count=95");
+        if committed {
+            sh += " && git -C work add video.raw && git -C work -c user.name=ivy -c user.email=i@t commit -qm Film";
+        }
+        script["sh"] = json!([sh]);
         let person = asleep_with_its_home_saved(&fake, "ivy", once(script));
         let agent = json!({ "login": "ivy", "name": "ivy" });
         if stopped {
@@ -5517,7 +5566,10 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
         }
         fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
         let a = ack_of(&fake, "j3", 60);
-        assert_eq!(a["ok"], false, "stopped {stopped}, clean {clean}: {a}");
+        assert_eq!(
+            a["ok"], false,
+            "stopped {stopped}, clean {clean}, committed {committed}: {a}"
+        );
         let k = &a["kept"][0];
         assert_eq!(
             (&k["repo"], &k["result"]),
@@ -5525,20 +5577,26 @@ fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired
             "{a}"
         );
         assert!(k["notes"][0].as_str().unwrap().contains("video.raw"), "{a}");
-        assert_eq!(k["download"]["files"], 1, "{a}");
-        let name = k["download"]["name"].as_str().unwrap();
-        assert!(
-            fake.state.0.lock().unwrap().disk.contains_key(name),
-            "{name} is in its saved folder"
-        );
+        let name = k["download"]["name"].as_str().unwrap_or_default();
+        let zip = fake.state.0.lock().unwrap().disk.get(name).cloned();
+        let (zip, _) = zip.unwrap_or_else(|| panic!("{name:?} isn't there to download: {a}"));
+        let has = |what: &str| zip.windows(what.len()).any(|w| w == what.as_bytes());
+        assert!(has("video.raw"), "{a}");
+        // Where it was committed, with the commit it was in.
+        assert_eq!(has("commits.bundle"), committed, "{a}");
+        if !committed {
+            assert_eq!(k["download"]["files"], 1, "{a}");
+        }
         // The rest of it is on githost all the same, and the answer still names its branch.
         let branch = a["kept"]
             .as_array()
             .unwrap()
             .iter()
             .find(|k| k["result"] == "kept");
-        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
-        assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
+        // A commit goes without the file.
+        let some = !clean || committed;
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), some, "{a}");
+        assert_eq!(ended_in(&fake, "work").is_empty(), !some, "{a}");
         drop(c);
     }
 }

@@ -206,6 +206,17 @@ describe("where the money went", () => {
       spent: { microUsd: 6_865, own: [1_000] },
     });
     expect(await team("", A.stranger)).toBe(404);
+    // Its maker's own page says the number that list opens with, from the read of what it used.
+    const used = async (since: number) =>
+      send(
+        { kind: "service", purpose: "usage", anonymous: true },
+        "GET",
+        `/usage/agents/${String(LEAD)}/time?over=budget&spent_since=${String(since)}`,
+      );
+    expect(await (await used(daysTo(now, 1)[0] ?? 0)).json()).toMatchObject({
+      below: { microUsd: 5_865 },
+    });
+    expect((await used(now - 400 * DAY)).status).toBe(422);
     // Home's day, and its maker's with everyone below it, say the same.
     const home = await read<Listing.Spending>("/agents/spend");
     expect(home.days).toEqual([6_865]);
