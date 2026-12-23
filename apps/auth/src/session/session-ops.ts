@@ -1631,6 +1631,32 @@ function refusalOf(error: unknown): unknown {
   }
 }
 
+/**
+ * The goal a start begins with: the one it was given (`given`), else the one its last session had: a renew's, a resumed
+ * conversation's, or a stopped or failed one's started again (a restart from the Agents page or a person's connector
+ * names none). Saying it once is enough. The agent's own goal says it, so one called done or cleared isn't taken up
+ * again; an agent whose goal was set before goals were the agent's has it only on those sessions. A session on a
+ * person's own machine starts with none, so it's passed over unless it was given one.
+ */
+function goalOfStart(
+  sql: SqlStorage,
+  accountId: number,
+  given: Session.Goal | null,
+  renewed: Session.Val | undefined,
+  last: Session.Val | undefined,
+): Session.Goal | null {
+  if (given !== null) return given;
+  const own = GoalSql.select(sql, accountId);
+  if (own !== undefined)
+    return Goal.isHeld(own.state) ? Goal.toSession(own) : null;
+  return (
+    renewed?.goal ??
+    last?.goal ??
+    SessionSql.selectLastGoal(sql, accountId) ??
+    null
+  );
+}
+
 /** The repositories a job clones, as this instance serves them: those named, else the goal's. */
 function reposOf(
   named: readonly string[] | undefined,
@@ -2447,6 +2473,7 @@ async function startAs(
             waited: was.waited,
           },
     waits: was.waits,
+    goal: goalOfStart(sql, accountId, body.goal, renewed, resumes),
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2545,23 +2572,8 @@ async function startAs(
     body.role === undefined
       ? (recast ?? (renewedNow ?? current)?.guide ?? null)
       : body.role;
-  // Given none, a start goes on with the goal its last session had: a renew's, a resumed
-  // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
-  // person's connector names none). Saying it once is enough. A role likewise, for a renew.
-  // The agent's own goal says it, so one called done or cleared isn't taken up again; an agent whose
-  // goal was set before goals were the agent's has it only on those sessions. A session on a
-  // person's own machine starts with none, so it's passed over unless it was given one.
   const agentGoal = GoalSql.select(sql, accountId);
-  const goal =
-    body.goal ??
-    (agentGoal !== undefined
-      ? Goal.isHeld(agentGoal.state)
-        ? Goal.toSession(agentGoal)
-        : null
-      : (renewed?.goal ??
-        last?.goal ??
-        SessionSql.selectLastGoal(sql, accountId) ??
-        null));
+  const goal = goalOfStart(sql, accountId, body.goal, renewed, last);
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
@@ -4458,6 +4470,7 @@ async function goOnThere(
     resumes: live.runner,
     asked: was.asked,
     stays: pressed && body.runner === null,
+    goal: body.goal ?? live.goal,
   });
   requireAsleepStill(access.context, live);
   return await goOn(access, live, by, body, was, now);
@@ -4805,6 +4818,8 @@ async function pickRunner(
     readonly start?: WaitingStart.Start | undefined;
     /** What a start by hand asked, kept here while it waits. */
     readonly waits?: WaitingStart.Asked | undefined;
+    /** The goal it starts on, whose repository may decide which Claude credential it has. */
+    readonly goal: Session.Goal | null;
   },
 ): Promise<{
   readonly id: string;
@@ -4817,7 +4832,7 @@ async function pickRunner(
   /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
   readonly stoppedIn: string | undefined;
 }> {
-  const { waits: asked, ...pick } = ask;
+  const { waits: asked, goal, ...pick } = ask;
   const { runner } = ask;
   const { context } = access;
   const token = await signService({
@@ -4828,6 +4843,10 @@ async function pickRunner(
     rid: access.rid,
   });
   const owner = { AccountDomain: context.env.AccountDomain, token };
+  const works: Runner.Works = {
+    goal: goal === null ? null : (Session.goalRepo(goal) ?? null),
+    chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
+  };
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
@@ -4836,6 +4855,7 @@ async function pickRunner(
       by: by.id,
       ...pick,
       ran: lastRan(access).ran,
+      works,
     },
   );
   if (!picked.picked) {
@@ -4900,7 +4920,12 @@ async function pickRunner(
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
-      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+      {
+        agentId: agent.accountId,
+        by: by.id,
+        runner: Runner.CONTAINER_RUNNER,
+        works,
+      },
     );
     // No credential kept for it: it waits for the computer.
     if (!there.picked) return { ...at, waits: short, on };
@@ -7817,6 +7842,7 @@ async function claudeSaved(
       renews: true,
       resumes: null,
       asked: false,
+      goal: asleep.goal,
     });
     if (container === null) return;
   } catch (error) {

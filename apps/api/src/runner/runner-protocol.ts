@@ -84,7 +84,10 @@ import type * as Claude from "@githost/auth/claude";
 import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
+import type * as CodespacesClaude from "@githost/repo/codespaces-claude";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
+import * as WorksIn from "@githost/repo/works-in";
+import type * as Runner from "@githost/auth/runner";
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionAppsClient from "@githost/auth/session-apps-client";
 import * as SessionClient from "@githost/auth/session-client";
@@ -107,7 +110,11 @@ import {
   isDevcontainerPath,
 } from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
-import { notForAgent, notForClaude } from "@githost/lib/secret-names";
+import {
+  notForAgent,
+  notForClaude,
+  notForRepo,
+} from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import { remoteControlLinkOf } from "@githost/lib/remote-control";
@@ -264,6 +271,11 @@ async function keysAccess(
  * the owner (1), then the owner's own codespace secret, CLAUDE_CODE_OAUTH_TOKEN else ANTHROPIC_API_KEY, from the
  * owner's keys object (1), for the agent auth's answer names: asked on every call, so a rotation, or taking the agent
  * off the secret, applies at its next call. None, or one that isn't for this agent, is a refusal saying which.
+ *
+ * An organization's is for the repositories chosen for it. Where that isn't all of them, where the agent works is worked
+ * out (workedAt, at most 10) and the keys object asked again (1): each call too, so a goal that moves, or a choice of
+ * repositories that changes, applies at the next. At most 13. A container's start calls no Claude, and may be only to
+ * save the work of an agent that was stopped, so it isn't held to that: its start's pick was, and each call is.
  */
 async function claude(call: ProtocolCall): Promise<Response> {
   const container = containerOf(call, credentialOf(call));
@@ -278,12 +290,19 @@ async function claude(call: ProtocolCall): Promise<Response> {
     if (!spend.may) return answer(spend);
     if (spend.ownerId !== container.ref.accountId)
       throw refuse(404, "Not Found");
-    const { noKey, agentId, ...may } = spend;
-    const secret = await CodespacesClaudeClient.runtime(
-      await keysAccess(call),
-      container.ref,
-      { agentId },
+    const { noKey, agentId, ownerType: _type, ...may } = spend;
+    const keys = await keysAccess(call);
+    const runtime = (at: CodespacesClaude.RuntimeAt) =>
+      CodespacesClaudeClient.runtime(keys, container.ref, { agentId, at });
+    const starts = asked !== null && "start" in asked;
+    let secret = await runtime(
+      spend.ownerType === "Organization" && !starts ? "unsaid" : "anywhere",
     );
+    let at: WorksIn.WorksIn = { repo: null };
+    if (secret.byRepo !== undefined) {
+      at = await workedAt(call, container);
+      secret = await runtime(WorksIn.toldTo(at, container.ref.accountId));
+    }
     if (secret.runtime !== null)
       return answer({
         ...may,
@@ -291,21 +310,67 @@ async function claude(call: ProtocolCall): Promise<Response> {
         name: secret.runtime.name,
         place: secret.runtime.place,
       });
-    const { notChosen, elsewhere } = secret;
+    const { notHere, notChosen, elsewhere } = secret;
     return answer({
       may: false,
       why: "no-key",
       message:
-        notChosen !== undefined
-          ? notForAgent(notChosen)
-          : elsewhere !== undefined
-            ? notForClaude(elsewhere)
-            : noKey,
+        notHere !== undefined
+          ? notForRepo(notHere, {
+              repo:
+                at.repo !== null && at.byGoal
+                  ? at.repo.owner + "/" + at.repo.name
+                  : null,
+              nowhere: at.repo === null,
+            })
+          : notChosen !== undefined
+            ? notForAgent(notChosen)
+            : elsewhere !== undefined
+              ? notForClaude(elsewhere)
+              : noKey,
     });
   } catch (error) {
     if (isRefusedCredential(error)) throw await badCredential(call);
     throw error;
   }
+}
+
+/**
+ * Where a container's agent works, as its goal and those above it are now: auth's word at the owner (1, which reads the
+ * agent), then works-in.ts (at most 9). None for one that was stopped or has no session.
+ */
+async function workedAt(
+  call: ProtocolCall,
+  { access, ref }: NonNullable<ReturnType<typeof containerOf>>,
+): Promise<WorksIn.WorksIn> {
+  let start: Runner.StartSecrets;
+  try {
+    start = await RunnerClient.startSecrets(access, ref);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404)
+      return { repo: null };
+    throw error;
+  }
+  const { env, directory } = call;
+  const token = await serviceClaim(
+    env.SERVICE_KEYS,
+    {
+      callee: "repo",
+      purpose: "codespaces-start",
+      acting: { kind: "for", id: start.agentId },
+      rid: crypto.randomUUID(),
+    },
+    Date.now(),
+  );
+  return await WorksIn.worksIn(
+    {
+      RepoDomain: env.RepoDomain,
+      TenantDomain: env.TenantDomain,
+      directory,
+      token,
+    },
+    { homeId: ref.accountId, chain: start.chain, goal: start.repo },
+  );
 }
 
 /** A container start's id, as the engine made it. */

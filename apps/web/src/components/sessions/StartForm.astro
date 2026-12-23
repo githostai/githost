@@ -106,7 +106,7 @@ const asks = canStart && (choices.length > 1 || chosen === null);
 /** Where it can run now, and on whose Claude: said when a way is found while the page is open. */
 const can = ways !== null || choices.length === 0 ? undefined
   : choices.length > 1 ? `${short} can run now. Choose where, below.`
-  : `${short} can run ${choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())} now${choices[0]!.value !== ON_GITHOST ? ", with the Claude Code signed in there" : claude?.credential?.state === "kept" && claude.credential.secret === "ANTHROPIC_API_KEY" ? `, with ${whose} API key` : ""}.`;
+  : `${short} can run ${choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())} now${choices[0]!.value !== ON_GITHOST ? ", with the Claude Code signed in there" : claude?.credential?.state === "kept" && claude.credential.secret === "ANTHROPIC_API_KEY" ? `, with ${whose} API key${claude.credential.byRepo === true ? ", if it works in a repository the key is for" : ""}` : ""}.`;
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;

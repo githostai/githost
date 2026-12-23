@@ -663,6 +663,8 @@ const noWay = mayLack && waitsForAWay({ runners, codespaces, inCodespaces, claud
 const signIn = noWay && startOwner?.mine === true ? signInAt(codespaces) : undefined;
 // Whether this reader may set one up for it: an organization's owner may (3, and only where it's asked).
 const maySet = (sessionForm !== null || noWay) && startOwner !== null && asPerson && startClaude !== null && startClaude.credential?.state !== "kept" && startClaude.credential?.state !== "unsure" && (startOwner.org ? (await readOrg(s, startOwner.login))?.viewerRole === "owner" : startOwner.mine);
+// Its organization's Claude credential is for some repositories, and its start waits: it works in none of them.
+const notHere = mayLack && sess !== null && sess.waitsToStart !== null && startClaude?.credential?.state === "kept" && startClaude.credential.byRepo === true ? (startClaude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 const whose = startOwner?.mine === true ? "your" : `${owner}'s`;
 const whereShown = whereChoices({ runners, codespaces, inCodespaces, claude: startClaude, maySet, whose, starting: false });
 // Where its next start goes, marked, and said when nobody has chosen.
@@ -1049,7 +1051,13 @@ const haltRunner = live === undefined ? null : (() => {
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>{startOwner?.org === true && !maySet ? "What should it do?" : "Set one up"}</Button>
     </Flash>
   )}
-  {idleNew && !noWay && (
+  {notHere !== null && startOwner !== null && (
+    <Flash title={`${short} can't use ${startOwner.login}'s Claude credential yet.`} class="profile-flash">
+      {notHere} is only for agents that work in the repositories it's chosen for. Give {short} a goal in one of them, or ask an <a href={orgPeoplePath(startOwner.login)}>owner of {startOwner.login}</a> to choose more. Then it starts on what it was asked.
+      <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>What should it do?</Button>
+    </Flash>
+  )}
+  {idleNew && !noWay && notHere === null && (
     <Flash title={`${short} has nothing to do yet.`} class="profile-flash">
       Say what it should do, and githost starts it.
       <Button slot="actions" size="sm" variant="primary" href={sessionsPath(name, { start: "1" })}>What should it do?</Button>

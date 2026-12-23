@@ -1032,3 +1032,118 @@ describe("the engine's claim for a container", () => {
     ).toBe(401);
   });
 });
+
+describe("an organization's credential that's for one repository", () => {
+  const HERE = 911;
+  const ELSEWHERE = 912;
+
+  /** An agent of the organization's, whose key is for HERE alone, and how its owner starts it. */
+  async function theirs() {
+    await world();
+    for (const [id, name] of [
+      [HERE, "here"],
+      [ELSEWHERE, "elsewhere"],
+    ] as const)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+            "VALUES (?1, ?2, ?3, ?3, 0, 'ready', 0)",
+        )
+        .bind(id, ACCOUNTS.org, name)
+        .run();
+    const row = await env.directory
+      .prepare("SELECT login FROM accounts WHERE id = ?")
+      .bind(ACCOUNTS.org)
+      .first<{ login: string }>();
+    await runInDurableObject(
+      env.KeysDomain.getByName("a" + String(ACCOUNTS.org)),
+      async (_instance, state) => state.storage.put("keptIn", HERE),
+    );
+    const may = { status: 200, body: { may: true, private: false } };
+    for (const id of [HERE, ELSEWHERE])
+      await runInDurableObject(
+        env.RepoDomain.getByName("r" + String(id)),
+        async (_instance, state) =>
+          state.storage.put(
+            "answers:POST /codespaces/may-write",
+            Array.from({ length: 9 }, () => may),
+          ),
+      );
+    const made = await call("org", await seal("person"), "POST", "/agents", {
+      name: "tide",
+      displayName: null,
+      budget: null,
+      given: { role: "write", repos: [HERE] },
+    });
+    expect(made.status, made.text).toBe(201);
+    const id = Number(field(field(made.body, "agent"), "accountId"));
+    const start = async (
+      repo: string | null,
+      writes: { first: number[]; several: boolean },
+      runner: string | null = "githost",
+    ) => {
+      await runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.org)),
+        async (_instance, state) => state.storage.put("writes", writes),
+      );
+      const response = await env.AccountDomain.getByName(
+        "a" + String(id),
+      ).fetch("https://auth/session", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + (await seal("person")) },
+        body: JSON.stringify({
+          goal:
+            repo === null
+              ? { text: "Say who you are" }
+              : { repo: `${String(row?.login)}/${repo}`, number: 1 },
+          message: null,
+          runner,
+          fresh: false,
+          resume: false,
+        }),
+      });
+      const text = await response.text();
+      return { body: JSON.parse(text) as unknown, text };
+    };
+    return { start, login: String(row?.login) };
+  }
+  const none = { first: [], several: false };
+
+  it("starts an agent whose goal is there, and says which repository to choose for one whose goal isn't", async () => {
+    const { start, login } = await theirs();
+    const refused = await start("elsewhere", none);
+    expect(field(refused.body, "id"), refused.text).toBe(null);
+    expect(refused.text).toContain(
+      `ANTHROPIC_API_KEY isn't for ${login}/elsewhere`,
+    );
+    const begun = await start("here", none);
+    expect(field(begun.body, "id"), begun.text).toEqual(expect.any(String));
+  });
+
+  it("starts one with no goal in a repository where that's the only one it may write in", async () => {
+    const { start } = await theirs();
+    const several = await start(null, {
+      first: [HERE, ELSEWHERE],
+      several: true,
+    });
+    expect(field(several.body, "id"), several.text).toBe(null);
+    expect(several.text).toContain("this agent has no goal in a repository");
+    const only = await start(null, { first: [HERE], several: false });
+    expect(field(only.body, "id"), only.text).toEqual(expect.any(String));
+  });
+
+  it("is said to be for some repositories, before a start finds out which", async () => {
+    await theirs();
+    const here = await call(
+      "org",
+      await seal("person"),
+      "GET",
+      "/claude?agent=new",
+    );
+    expect(field(here.body, "credential")).toEqual({
+      state: "kept",
+      secret: "ANTHROPIC_API_KEY",
+      byRepo: true,
+    });
+  });
+});

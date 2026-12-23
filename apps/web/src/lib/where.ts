@@ -34,7 +34,12 @@ export interface WhereRunner {
 export interface ClaudeHere {
   readonly containers: boolean;
   readonly credential:
-    | { readonly state: "kept"; readonly secret?: string | undefined }
+    | {
+        readonly state: "kept";
+        readonly secret?: string | undefined;
+        /** An organization's, for some of its repositories only: an agent has it when it works in one. */
+        readonly byRepo?: true | undefined;
+      }
     | { readonly state: "none"; readonly elsewhere?: string | undefined }
     | { readonly state: "unsure" }
     | { readonly state: "not-chosen"; readonly secret: string }
@@ -273,7 +278,7 @@ export function whereChoices(of: {
             label: "On githost",
             detail:
               missing === null
-                ? `With ${whose} saved Claude credential. No computer to keep on.`
+                ? `With ${whose} saved Claude credential${state.state === "kept" && state.byRepo === true ? ", if the agent works in a repository it's for" : ""}. No computer to keep on.`
                 : `Once ${missing}${below}. No computer to keep on.`,
             link: null,
             spend: credit,

@@ -9,6 +9,9 @@ import { call } from "./http.ts";
 const CLAIM = "Bearer v2.engine-claim.signature";
 const OWNER = 9;
 
+/** What auth says of the agent a container runs, when a test gives it one: its goal's repository among it. */
+let startOf: object | undefined;
+
 /** auth at an owner: one container's claim, taken. */
 function account(s: Sent): Answer | undefined {
   if (s.path === "/usage/claude")
@@ -16,16 +19,25 @@ function account(s: Sent): Answer | undefined {
       ? { status: 200, body: { reports: 1, budget: null } }
       : { status: 401, body: { type: "claims-invalid", message: "No" } };
   const path = s.path.split("?")[0];
-  if (path !== "/runner/container" && path !== "/claude/spend")
+  if (
+    path !== "/runner/container" &&
+    path !== "/claude/spend" &&
+    path !== "/runner/start-secrets"
+  )
     return undefined;
   if (s.authorization !== CLAIM)
     return { status: 401, body: { type: "claims-invalid", message: "No" } };
+  if (path === "/runner/start-secrets")
+    return startOf === undefined
+      ? { status: 404, body: { message: "None" } }
+      : { status: 200, body: startOf };
   return path === "/claude/spend"
     ? {
         status: 200,
         body: {
           may: true,
           ownerId: OWNER,
+          ownerType: "User",
           agentId: 77,
           noKey: "None for mona",
         },
@@ -137,7 +149,9 @@ describe("the engine's call for a container", () => {
         w.sent
           .filter((s) => s.to === "keys")
           .map((s) => [s.name, s.path, s.body]),
-      ).toEqual([["a9", "/codespaces/claude/runtime", { agentId: 77 }]]);
+      ).toEqual([
+        ["a9", "/codespaces/claude/runtime", { agentId: 77, at: "anywhere" }],
+      ]);
     } finally {
       runtime = null;
     }
@@ -155,6 +169,94 @@ describe("the engine's call for a container", () => {
       expect(JSON.stringify(r.body)).toContain("ANTHROPIC_API_KEY");
     } finally {
       notChosen = undefined;
+    }
+  });
+
+  it("is answered an organization's for the repository the agent's goal is in now, and refused in any other", async () => {
+    const KEY = "ANTHROPIC_API_KEY";
+    const place = { hosts: ["api.anthropic.com"], headers: [], calls: null };
+    /** The organization acceptance (1), whose key is for repository 501 alone. */
+    const asked = async (o: {
+      readonly goal: string | null;
+      readonly writes?: readonly number[];
+      readonly several?: boolean;
+      readonly body?: object;
+    }) => {
+      startOf = { agentId: 77, ownerId: 1, chain: [101], repo: o.goal };
+      const w = fakeWorld({
+        account: (s) => {
+          const said = account(s);
+          return s.path.startsWith("/claude/spend")
+            ? {
+                status: 200,
+                body: {
+                  ...Object(said?.body),
+                  ownerId: 1,
+                  ownerType: "Organization",
+                },
+              }
+            : said;
+        },
+        keys: (s) => {
+          const at: unknown = Reflect.get(Object(s.body), "at");
+          const repo: unknown = Reflect.get(Object(at), "repo");
+          return {
+            status: 200,
+            body:
+              at === "unsaid"
+                ? { runtime: null, byRepo: KEY }
+                : at === "anywhere" || Reflect.get(Object(repo), "id") === 501
+                  ? { runtime: { name: KEY, box: "b1.org", place } }
+                  : { runtime: null, notHere: KEY },
+          };
+        },
+        tenant: (s) =>
+          s.path.startsWith("/views/writes")
+            ? {
+                status: 200,
+                body: {
+                  among: [],
+                  first: o.writes ?? [],
+                  several: o.several ?? false,
+                },
+              }
+            : undefined,
+        repo: (s) =>
+          s.path === "/codespaces/may-write"
+            ? { status: 200, body: { may: true, private: false } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/claude", {
+        auth: CLAIM,
+        headers: { "x-githost-owner": "1" },
+        ...(o.body === undefined ? {} : { body: o.body }),
+      });
+      expect(w.subrequests()).toBeLessThanOrEqual(13);
+      return { body: r.body, calls: w.subrequests() };
+    };
+    try {
+      const may = { may: true, name: KEY, box: "b1.org" };
+      expect((await asked({ goal: "acceptance/pin" })).body).toMatchObject(may);
+      // No goal in one: the only repository it may write in.
+      const only = await asked({ goal: null, writes: [501] });
+      expect(only.body).toMatchObject(may);
+      // Several, or none: nothing says where it works, and what to do is said.
+      for (const o of [
+        { goal: null, writes: [501, 502], several: true },
+        { goal: null },
+      ]) {
+        const { body } = await asked(o);
+        expect(body).toMatchObject({ may: false, why: "no-key" });
+        expect(JSON.stringify(body)).toContain(
+          "this agent has no goal in a repository",
+        );
+      }
+      // A container's start may be only to save an agent's work, and calls no Claude.
+      const start = await asked({ goal: null, body: { start: true } });
+      expect(start.body).toMatchObject(may);
+      expect(start.calls).toBe(2);
+    } finally {
+      startOf = undefined;
     }
   });
 

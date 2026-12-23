@@ -22,13 +22,13 @@ const isClaudes = (state: Audit.Entry["after"]): boolean => {
 };
 
 /**
- * Who saved a Claude secret, or gave an agent one, by this entry: which agent (null: any of the account's), and
- * who did it. Undefined for anything else: one narrowed or deleted, one brought back from a backup, or a change
+ * Who saved a Claude secret, gave an agent one, or had an organization's reach more repositories, by this entry: which
+ * agent (null: any of the account's), and who did it. Undefined for anything else: one narrowed or deleted, one brought back from a backup, or a change
  * no person made.
  */
 function savedBy(
   { entry: text, names }: Copy,
-  accountId: number,
+  { tenantId: accountId, kind }: Pick<Tenant.Val, "tenantId" | "kind">,
 ): Omit<ClaudeSavedActor.Message, "type" | "after"> | undefined {
   // Written by the audit_entry trigger in the keys object, and kept as sent.
   const entry = JSON.parse(text) as Audit.Entry;
@@ -46,13 +46,20 @@ function savedBy(
   const person = { id: by.id, login };
   if (what === "secret") {
     const fresh = before?.["version"] !== after["version"];
-    const wider = before?.["agents"] !== "all" && after["agents"] === "all";
+    const wider =
+      (before?.["agents"] !== "all" && after["agents"] === "all") ||
+      // An organization's is for the repositories chosen; a person's goes wherever their agents work.
+      (kind === "Organization" &&
+        before?.["visibility"] !== after["visibility"] &&
+        after["visibility"] !== "selected");
     return after["restoredFrom"] === undefined && (fresh || wider)
       ? { by: person, agent: null, at }
       : undefined;
   }
-  return what === "secret-use" && who?.kind === "account" && before === null
-    ? { by: person, agent: Number(who.id), at }
+  if (what !== "secret-use" || before !== null) return undefined;
+  if (who?.kind === "account") return { by: person, agent: Number(who.id), at };
+  return who?.kind === "repository" && kind === "Organization"
+    ? { by: person, agent: null, at }
     : undefined;
 }
 
@@ -78,7 +85,7 @@ function hear(
   const { sql, entity } = context;
   if (origin !== "s" + String(entity.tenantId)) return;
   const heard = copies.flatMap((copy) => {
-    const saved = savedBy(copy, entity.tenantId);
+    const saved = savedBy(copy, entity);
     return saved === undefined || isHere(sql, origin, copy.seq) ? [] : [saved];
   });
   const all = heard.findLast((h) => h.agent === null);

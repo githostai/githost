@@ -442,6 +442,17 @@ interface RunnerPickBody {
   readonly stays?: boolean;
   /** What asked for this start, which waits here when there's nowhere for it to go (githost#870). Absent: it doesn't. */
   readonly start?: WaitingStart.Start | undefined;
+  /** What says where the agent works, as its own record has it. Absent: not known, as for one that isn't made yet. */
+  readonly works?: RunnerWorks | undefined;
+}
+
+/**
+ * What decides which repository an agent works in (repo's works-in.ts), which an organization's Claude credential may be
+ * kept for: the repository of the goal it starts on, `owner/name`, null for none, and the accounts above it, nearest first.
+ */
+interface RunnerWorks {
+  readonly goal: string | null;
+  readonly chain: readonly number[];
 }
 
 /**
@@ -582,6 +593,7 @@ type RunnerPick =
       | { readonly because: "not-chosen"; readonly secret: string }
       /** The owner's secret, limited to other hosts or calls than messages to Claude. */
       | { readonly because: "elsewhere"; readonly secret: string }
+      | ({ readonly because: "not-here" } & RunnerNotHere)
     ))
   | {
       readonly picked: false;
@@ -603,6 +615,15 @@ type RunnerPick =
       readonly name: string;
       readonly owner: string | null;
     };
+
+/** An organization's Claude credential for other repositories than the one the agent works in. */
+interface RunnerNotHere {
+  readonly secret: string;
+  /** Its goal's, `owner/name`; null: another, which isn't named, or none. */
+  readonly repo: string | null;
+  /** It works in none: its goal is in none, and it may write in none or in several. */
+  readonly nowhere: boolean;
+}
 
 /** Where a start would go, apart from whether the session it leaves may be left (`live`). */
 /** What POST /runners/pick answers: `startWaits`, refused, with what asked for the start waiting here (githost#870). */
@@ -706,6 +727,8 @@ export type {
   RunnerVerified as Verified,
   RunnerContainer as Container,
   RunnerPickBody as PickBody,
+  RunnerWorks as Works,
+  RunnerNotHere as NotHere,
   RunnerAdderGoneBody as AdderGoneBody,
   LastRan,
   RunnerOther as Other,
