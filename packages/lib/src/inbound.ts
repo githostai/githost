@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import type { DiskFolder } from "./disk-largest.ts";
 import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
@@ -405,6 +406,8 @@ interface InboundRunnerDiskMessage {
   readonly free: number;
   /** Bytes of the container's disk. */
   readonly total: number;
+  /** What takes the most of it, where githostd has counted that; absent where it hasn't. */
+  readonly largest?: readonly DiskFolder[] | undefined;
   /** When it reported, ms. */
   readonly at: number;
 }

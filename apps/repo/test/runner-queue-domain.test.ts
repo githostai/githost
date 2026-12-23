@@ -9497,11 +9497,17 @@ describe("a container runner", () => {
     const f = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await answered();
-    const report = (body: Record<string, number>) =>
+    const report = (body: Record<string, unknown>) =>
       ok(CN, "POST", "/report", seal, { sessions: [], folders: [], ...body });
     // 2 GB free is 25% of standard-1's nominal 8 GB, but 10% of the 20 GB disk it really has.
     await report({ disk_free: 2e9, disk_total: 20e9 });
     expect(f.disks).toMatchObject([{ free: 2e9, total: 20e9 }]);
+    // What takes the most of it goes along, where githostd has counted that.
+    const largest = [{ path: "~/harbor/target", bytes: 5e9 }];
+    await report({ disk_free: 1e8, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks.splice(1)).toMatchObject([{ says: "full", largest }]);
+    await report({ disk_free: 19e9, disk_total: 20e9, disk_largest: largest });
+    expect(f.disks[1]).not.toHaveProperty("largest");
     // A total of 0 (unread) or under what's free isn't the disk's: the nominal one stands in.
     const g = await fresh(CN);
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));

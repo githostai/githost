@@ -7603,6 +7603,7 @@ describe("a container's disk filling", () => {
   const disk = async (
     says: Inbound.RunnerDiskMessage["says"],
     free: number,
+    largest?: Inbound.RunnerDiskMessage["largest"],
   ): Promise<void> => {
     const answer = await call(
       AGENT,
@@ -7616,6 +7617,7 @@ describe("a container's disk filling", () => {
         runner: "r1",
         free,
         total: 8_000_000_000,
+        largest,
         at: Date.now(),
       },
     );
@@ -7647,6 +7649,27 @@ describe("a container's disk filling", () => {
     // The next time is news again.
     await disk("still-low", 900_000_000);
     expect(await told(ACCOUNTS.person)).toHaveLength(3);
+  });
+
+  it("names the largest folders to both, where they were counted", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    const target = { path: "~/harbor/target", bytes: 5_400_000_000 };
+    await disk("low", 300_000_000, [target]);
+    expect(await told(AGENT)).toEqual([
+      expect.stringContaining(
+        "(3%). Its largest folder is ~/harbor/target (5.4 GB). Free space now: ",
+      ),
+    ]);
+    await disk("still-low", 300_000_000, [
+      target,
+      { path: "~/.cache", bytes: 1_200_000_000 },
+    ]);
+    expect(await told(ACCOUNTS.person)).toEqual([
+      expect.stringContaining(
+        "hasn't freed enough. Its largest folders are ~/harbor/target (5.4 GB) and ~/.cache (1.2 GB). To give it more, ",
+      ),
+    ]);
   });
 
   it("is never told to whoever made it when the agent made room by itself", async () => {
