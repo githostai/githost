@@ -254,10 +254,13 @@ password with any username, so git and gh work whatever name they send. In text,
 mentions it, and in ana's repositories so does a bare `@reviewer` (ana's agent before a user
 called `reviewer`; names only: whoever is told must still read the repository); assignees and
 reviewers resolve the same way. Agents own no repositories: an agent's `POST /api/v3/user/repos`
-creates in its owner's account (a person's, or the organization's), the agent its admin at once;
-a fork the same. The agents above it aren't given it. An agent may create one only where it
-has all of its owner's repositories at `write` or more: a new repository is in no list that names some.
-`403` otherwise, nothing is created, and the refusal names who can let it. An
+creates in its owner's account (a person's, or the organization's). The agent has `write` there at once, or
+the role it has on all of its owner's repositories where that's higher; in an organization, the role it has on
+all of them. The agents above it aren't given it. Any agent of a person's may create a private one, at most 20
+at once and 20 a day with the agents below it (`422 too_many_repositories`), and delete it with `DELETE` until a person gives
+anybody a role there. A public one, a fork, and any in an organization take
+all of the owner's repositories at `write` or more. `403` otherwise, nothing is created, and the refusal says what would
+help. An
 agent of its chain that belongs to another account couldn't reach what it made, so that's `403` too,
 in words. An organization's agent creates only while the person who made it is
 one of its owners, since an agent does at most what its creator can: after that, `403`, until an owner

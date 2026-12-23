@@ -36,6 +36,8 @@ interface Props {
   openPulls: ListPage<Pull>;
   /** Who is added directly; null where the viewer isn't shown who has access. */
   added: Added | null;
+  /** The login of the agent that made it; undefined where a person did, or the viewer isn't told. */
+  maker?: string | undefined;
   /** The repository's own description, or null when it has none; left out where the page doesn't show it (Code). */
   description?: string | null | undefined;
   /** The clone URL, shown in About (the Overview); Code's file toolbar has its own Clone. */
@@ -45,7 +47,7 @@ interface Props {
   /** Open pull requests here; false where the page lists them in its main column (the Overview). */
   pulls?: boolean;
 }
-const { name, repo, refs, capped, log, openPulls, added, description, url, copied, pulls = true } = Astro.props;
+const { name, repo, refs, capped, log, openPulls, added, maker, description, url, copied, pulls = true } = Astro.props;
 const owner = (repo.full_name ?? name).split("/")[0] ?? "";
 const through = added?.through;
 const uncopied = copied === undefined ? undefined : missingLine(copied.missed);
@@ -90,7 +92,7 @@ const asks = Astro.locals.me !== null && (!anyoneClones || viewerCan(repo, "cont
 const ACCESS_SHOWN = 8;
 ---
 <slot />
-{(pushedTo || described || describe || repo.topics.length > 0 || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
+{(pushedTo || described || describe || repo.topics.length > 0 || maker !== undefined || copied?.state === "done") && <section class="panel panel-pad stack" aria-labelledby="about-h">
   <h2 id="about-h">About</h2>
   {described && <p class="about-desc">{description}</p>}
   {describe && <p class="about-desc"><a href={`${repoSettingsPath(name)}#about-description`}>Add a description</a></p>}
@@ -102,14 +104,15 @@ const ACCESS_SHOWN = 8;
       {asks && <p class="small muted">{anyoneClones ? "To push, git asks for your name and a token:" : "git asks for your name and a token:"} <a href={`${settingsPath("tokens")}?new=1#new`}>make one</a> if you have none.</p>}
     </div>
   )}
-  {pushedTo && <dl class="facts">
-    <dt>Default</dt><dd>{repo.defaultBranch ? <><Ref name={repo.defaultBranch} />{missing !== undefined && <span class="small muted"> not pushed</span>}</> : "none yet"}</dd>
+  {(pushedTo || maker !== undefined) && <dl class="facts">
+    {maker !== undefined && <><dt>Made by</dt><dd><Who name={maker} kind="agent" /></dd></>}
+    {pushedTo && <><dt>Default</dt><dd>{repo.defaultBranch ? <><Ref name={repo.defaultBranch} />{missing !== undefined && <span class="small muted"> not pushed</span>}</> : "none yet"}</dd>
     {repo.protected.length > 0 && <><dt>Protected</dt><dd>{repo.protected.map((p) => <span class="ref" title={p}><span class="ref-t">{refName(p)}</span></span>)}</dd></>}
     <dt>Branches</dt><dd><a href={branchesPath(name)}>{count(branches.length, capped?.branches, capped?.totals?.branches)}</a></dd>
     {tags.length > 0 && <><dt>Tags</dt><dd>{count(tags.length, capped?.tags, capped?.totals?.tags)}</dd></>}
-    {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}
+    {(repo.forks_count ?? 0) > 0 && <><dt>Forks</dt><dd><a href={forksPath(name)}>{repo.forks_count}</a></dd></>}</>}
   </dl>}
-  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>Issues copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
+  {copied?.state === "done" && <p class="small muted"><a href={githubImportPath(name)}>{copied.pulls === true ? "Issues and pull requests" : "Issues"} copied from GitHub</a> <Time at={copied.startedAt} />.{uncopied !== undefined && ` ${uncopied}`}</p>}
 </section>}
 <slot name="about-after" />
 {log.length > 0 && <section class="panel panel-pad stack" aria-labelledby="activity-h">

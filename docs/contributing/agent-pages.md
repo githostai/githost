@@ -77,6 +77,25 @@ have open; a part with a form they're filling in waits. A list's rows and a cont
 `data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
 to what the page drew listens for `githost:page-written` and adds to it again.
 
+## What it asks to run is answered on its page
+
+`AskToRun.astro` draws the question Claude Code has open in the agent's session, and `lib/account/asked-to-run.ts` decides
+which one and what to say became of it. auth has the question, says what may be answered to it now (`can`), and judges the
+answer again when it's sent, so the page never offers what would be refused. What keeps a press from meaning something its reader didn't:
+
+- **All of it is read first.** Everything the step was given comes before the buttons, each field nobody drew by its name
+  and value, and each character nobody sees as its code (`@githost/lib/unseen`). The answer carries the digest of what was shown.
+- **A question stays where it is.** `AskedHere.astro` puts its id in the address, and the open page keeps asking for that
+  one. The next one comes by a press of its own, where neither answer was.
+- **A tap on its way lands on nothing.** Presses are held back for 0.7 seconds after a page with a question on it has opened, and
+  each time one appears, changes or moves by itself, and the card keeps its height.
+- **No buttons where nobody would hear.** With the agent's computer not connected, or nothing on it listening, the card says so
+  in place of them, and looks again every 15 seconds.
+- **Nothing is said before it's known.** An answer is "sending" until the agent's side takes it, and "Allowed" once the step has
+  started. While it's on its way the page looks again after 2 seconds, and then less and less often.
+
+`ASK=run node apps/web/test/review-serve.ts` serves a page with one open. The file says what else `ASK` takes.
+
 ## An answer goes under the message it answers
 
 An agent answers in its session, where it read the message, so the page asks auth what it said there (`GET /answers`, one call for

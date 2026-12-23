@@ -36,6 +36,7 @@ async function ask(
   repos: Given["repos"],
   agentId: number | null,
   making: boolean,
+  checkFor?: number,
 ): ReturnType<typeof TenantClient.giveNamed> {
   const { env } = access.context;
   const token = await signService({
@@ -48,7 +49,7 @@ async function ask(
   return await TenantClient.giveNamed(
     { TenantDomain: env.TenantDomain, token },
     { tenantId: ownerId },
-    { repos, role: named.role, agentId, making },
+    { repos, role: named.role, agentId, making, checkFor },
   );
 }
 
@@ -102,6 +103,11 @@ function said(
       "An administrator of " +
       name +
       " took this agent off it, so only they can give it a role again. Ask " +
+      admin,
+    "admin-set":
+      "An administrator of " +
+      name +
+      " set this agent's role there, so only they can change it. Ask " +
       admin,
     "too-many":
       "You've brought as many agents to " +
@@ -226,7 +232,8 @@ async function requireOrgs(
 /**
  * `given` checked on its owners' side, on the caller's own seal: 422 naming every repository that can't be. "all"
  * is every one of `ownerId`'s, and an organization's agent (`org`) is given the organization's alone. The
- * directory once (1), and each owner's Tenant once.
+ * directory once (1), and each owner's Tenant once. `agentId`: the agent they're for, where it's made already, so
+ * one it's kept out of is refused here with why (githost#898).
  */
 async function checkNamed(
   access: Account.ContextAccess,
@@ -234,6 +241,7 @@ async function checkNamed(
   ownerId: number,
   org: OfOrg | null,
   owners: OwnersAsked,
+  agentId?: number,
 ): Promise<Named> {
   const { context, caller } = access;
   const { role } = given;
@@ -252,7 +260,7 @@ async function checkNamed(
   );
   const answers = await Promise.all(
     [...byOwner].map(([owner, theirs]) =>
-      ask(access, { seal, role }, owner, theirs, null, false),
+      ask(access, { seal, role }, owner, theirs, null, false, agentId),
     ),
   );
   const why = new Map(

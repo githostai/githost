@@ -22,6 +22,7 @@ describe("a Tenant on the version before", () => {
     expect(await home(answer)).toEqual({
       ...answer,
       toTry: { offers: [], more: false },
+      machines: { period: "", usedMicros: 0 },
     });
   });
 
@@ -57,7 +58,12 @@ describe("a Tenant on the version before", () => {
   });
 
   it("keeps what this version sends", async () => {
-    const answer = { spend: {}, done: {}, toTry: { offers: [], more: true } };
+    const answer = {
+      spend: {},
+      done: {},
+      toTry: { offers: [], more: true },
+      machines: { period: "2026-12", usedMicros: 5 },
+    };
     expect(await home(answer)).toEqual(answer);
   });
 });

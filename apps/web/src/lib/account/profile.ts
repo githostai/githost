@@ -93,6 +93,7 @@ import {
   leftByRevoked,
   leftElsewhere,
   leftWorkOf,
+  savedOn,
   type LeftWork,
 } from "./left-work";
 import { restIds, restRepos, restShown, type RestShown } from "./rest-words";
@@ -1346,9 +1347,7 @@ async function profileOf(
     (newestOne?.state === "stopping" && newestOne.place === "codespace")
       ? newestOne
       : undefined;
-  const keptRefs = (ended?.kept ?? []).flatMap((k) =>
-    k.result === null && k.ref !== null ? [{ repo: k.repo, ref: k.ref }] : [],
-  );
+  const keptRefs = savedOn(ended?.kept ?? null);
   const named = <T extends { readonly repoId: number }>(xs: readonly T[]) =>
     xs.flatMap((x) => {
       const name = repo(x.repoId);

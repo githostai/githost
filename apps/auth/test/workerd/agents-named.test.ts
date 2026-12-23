@@ -331,7 +331,13 @@ describe("the repositories a person names for an agent that's made", () => {
         body: { notGiven: [] },
       });
     expect((await named(ACCOUNTS.org)).slice(before, before + 2)).toEqual([
-      { repos: [601, 602], role: "triage", agentId: null, making: false },
+      {
+        repos: [601, 602],
+        role: "triage",
+        agentId: null,
+        making: false,
+        checkFor: agentId,
+      },
       { repos: [601, 602], role: "triage", agentId, making: false },
     ]);
     // All is every one of its owner's, at the owner's own Tenant.
@@ -369,7 +375,17 @@ describe("the repositories a person names for an agent that's made", () => {
       role: "triage",
       agentId: null,
       making: false,
+      checkFor: agentId,
     });
+    // Each its own reason, asked of this agent, not of a new one (#898).
+    for (const [why, words] of [
+      ["removed", "took this agent off it"],
+      ["admin-set", "set this agent's role there"],
+    ] as const) {
+      await set(ACCOUNTS.org, "refusedNamed", [{ repoId: 602, why }]);
+      const said = await nameFor(agentId, [602]);
+      expect(JSON.stringify(field(said.body, "errors"))).toContain(words);
+    }
   });
 });
 
