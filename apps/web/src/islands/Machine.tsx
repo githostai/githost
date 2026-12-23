@@ -1472,6 +1472,8 @@ function Open({
     to: whose.agent ?? itself?.login,
     trouble: trouble !== null || up.kind === "offline",
     about: itself?.doing,
+    question: itself?.question ?? undefined,
+    onTold: here.look,
     mark: (
       <span
         className="mark critter square"

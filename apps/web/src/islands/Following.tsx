@@ -15,6 +15,7 @@ import {
 import { sessionPath, sessionsPath } from "../lib/format";
 import {
   type AgentDoing,
+  type AskedHere,
   isPersons,
   machineUrl,
   shutFor,
@@ -110,6 +111,8 @@ export function useFollowing({
   atSession,
   trouble,
   about,
+  question,
+  onTold,
   short,
   to,
   mark,
@@ -123,6 +126,10 @@ export function useFollowing({
   trouble: boolean;
   /** What it's about, as githost has it. */
   about: AgentDoing | null | undefined;
+  /** What it asked its person and they haven't answered, as githost has it. */
+  question: AskedHere | undefined;
+  /** Something was written to it from here. */
+  onTold: () => void;
   short: string;
   /** The agent, `owner/name`: undefined in one's own files, and for one that has left. */
   to: string | undefined;
@@ -396,8 +403,13 @@ export function useFollowing({
     void travel(el, face.at === "run" ? RUN_FACE : FILE_FACE, from.current);
   }, [face, root]);
 
+  /** What it asked holds it asleep as much as awake, and is its person's to answer either way. */
+  const asksAsleep =
+    doing.kind === "away" &&
+    stateOf(doing.why) === "asleep" &&
+    about === "asks";
   const its = howHere(
-    doing.kind === "waiting"
+    doing.kind === "waiting" || asksAsleep
       ? false
       : doing.kind === "idle" || doing.kind === "ran"
         ? undefined
@@ -406,10 +418,11 @@ export function useFollowing({
   );
   const how = !heardIt
     ? undefined
-    : doing.kind === "away"
+    : doing.kind === "away" && !asksAsleep
       ? stateOf(doing.why)
       : its.words;
-  const latest = said.findLast((w) => w.by === "agent");
+  const latest =
+    question ?? said.findLast((w) => w.by === "agent" && w.text.trim() !== "");
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
       {/* In its place in a codespace, whether it's asleep is said beside its name. */}
@@ -506,6 +519,8 @@ export function useFollowing({
                 ? `This is kept, and ${short} reads it once it can work again.`
                 : undefined
           }
+          question={question}
+          onTold={onTold}
           proposed={proposed}
           open={talk}
           onClose={() => setTalk(false)}
@@ -513,7 +528,7 @@ export function useFollowing({
       ),
     doing: doing.kind,
     how,
-    waitsForYou: heardIt && doing.kind !== "away" && its.yours,
+    waitsForYou: heardIt && (doing.kind !== "away" || asksAsleep) && its.yours,
     asking: doing.kind === "asking",
     theirOwn: () => setFollowing(false),
     propose: (text) => {
@@ -662,6 +677,8 @@ function WordsSaid({
   short,
   state,
   later,
+  question,
+  onTold,
   proposed,
   open,
   onClose,
@@ -676,6 +693,8 @@ function WordsSaid({
   state: string;
   /** What keeps it from reading a message now, and when it will. */
   later: string | undefined;
+  question: AskedHere | undefined;
+  onTold: () => void;
   /** Words for the box, put there from elsewhere on the page. */
   proposed: { readonly text: string } | undefined;
   /** Over the view, on a phone. */
@@ -761,19 +780,38 @@ function WordsSaid({
             </p>
           </li>
         ))}
-        {said.length === 0 && waiting.length === 0 && (
-          <li className="fw-who">
-            What {short} says while you're here shows here.
-          </li>
-        )}
+        {said.length === 0 &&
+          waiting.length === 0 &&
+          question === undefined && (
+            <li className="fw-who">
+              What {short} says while you're here shows here.
+            </li>
+          )}
       </ol>
+      {question !== undefined && (
+        // Beside the box, and not among its words, which scroll on: it's what the reader is here for.
+        <section className="fw-ask" aria-label={`What ${short} asked you`}>
+          <p className="fw-who">{short} asked you</p>
+          {question.text !== "" && <Its text={question.text} />}
+          {question.on !== null && (
+            <a href={question.on.href}>
+              {question.on.name === "its page"
+                ? "Read the rest on its page"
+                : `Answer on ${question.on.name}`}
+            </a>
+          )}
+        </section>
+      )}
       {to !== undefined && (
         <WriteToIt
           to={to}
           short={short}
           later={later}
           proposed={proposed}
-          onSent={(text, words) => setSent((had) => [...had, { text, words }])}
+          onSent={(text, words) => {
+            setSent((had) => [...had, { text, words }]);
+            onTold();
+          }}
         />
       )}
     </aside>

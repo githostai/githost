@@ -90,6 +90,10 @@
   list-style: none;
   font-size: var(--text-sm);
 }
+/* Agents that don't fit beside its name take a row of their own, whole: squeezed in, both broke mid-name. */
+.mc-strip:has(> .mc-who:not(.mc-others)) {
+  flex-wrap: wrap;
+}
 .mc-who a {
   display: inline-flex;
   align-items: center;
@@ -1430,6 +1434,15 @@ tr.ch-del {
 }
 .fw p {
   margin: 0;
+}
+.fw-ask {
+  display: grid;
+  gap: var(--space-inline);
+  max-block-size: 50%;
+  overflow: auto;
+  padding: var(--space-parts);
+  border-block-start: 1px solid var(--border-default);
+  background: var(--bg-attention-subtle);
 }
 .fw-write {
   display: grid;
