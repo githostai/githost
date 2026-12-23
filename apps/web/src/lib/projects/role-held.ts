@@ -27,19 +27,38 @@ export function moreByBase(
     : `every member of ${org} can write to it`;
 }
 
-/** What a person's row adds when the organization gives them more than `role`; undefined when it doesn't. */
+/** A role as a sentence names it. */
+const LABEL: Record<ProjectRole, string> = {
+  read: "Read",
+  write: "Write",
+  admin: "Admin",
+};
+
+/** What a team's row says when its role holds nobody back; undefined when it counts. */
+export function teamMoreThanGiven(
+  role: ProjectRole,
+  base: ProjectRole | "none",
+  org: string,
+): string | undefined {
+  const more = moreByBase(role, base, org);
+  return more === undefined
+    ? undefined
+    : `Its members are given ${LABEL[role]}, but ${more}.`;
+}
+
+/** What a person's row says when the organization gives them more than `role`; undefined when it doesn't. */
 export function moreThanGiven(
-  person: { readonly id: number; readonly login: string },
+  personId: number,
   role: ProjectRole,
   base: ProjectRole | "none",
   org: string,
   inside: Inside | undefined,
 ): string | undefined {
   if (inside === undefined || role === "admin") return undefined;
-  if (inside.owners.includes(person.id))
-    return `Still an admin here: ${person.login} is an owner of ${org}.`;
-  const more = inside.members.includes(person.id)
+  if (inside.owners.includes(personId))
+    return `Given ${LABEL[role]}, but still an admin, as an owner of ${org}.`;
+  const more = inside.members.includes(personId)
     ? moreByBase(role, base, org)
     : undefined;
-  return more === undefined ? undefined : `Can do more here: ${more}.`;
+  return more === undefined ? undefined : `Given ${LABEL[role]}, but ${more}.`;
 }

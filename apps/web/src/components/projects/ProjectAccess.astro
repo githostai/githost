@@ -15,7 +15,7 @@ import IdentityMark from "../IdentityMark.astro";
 import PageHeader from "../PageHeader.astro";
 import { ROLES, type AccessPage } from "../../lib/projects/project-access";
 import { accountPath, orgPath, profilePath } from "../../lib/format";
-import { moreByBase, moreThanGiven } from "../../lib/projects/role-held";
+import { moreThanGiven, teamMoreThanGiven } from "../../lib/projects/role-held";
 import { flash } from "../../lib/page";
 
 interface Props {
@@ -30,13 +30,11 @@ const project = read?.project;
 const org = project?.ownerType === "Organization";
 /** A person's own Project: its owner, and the agents they made, have every right here, whatever role is given. */
 const owns = (login: string): boolean => !org && login === project?.ownerLogin;
-/** What the organization gives beyond the role given here, which then holds nobody back. */
+/** What the organization gives them beyond the role given here, which then holds nobody back. */
 const more = (c: NonNullable<typeof read>["collaborators"][number]): string | undefined =>
-  project === undefined ? undefined : moreThanGiven(c.person, c.role, project.baseRole, project.ownerLogin, inside);
-const teamMore = (role: (typeof ROLES)[number]["key"]): string => {
-  const by = project === undefined ? undefined : moreByBase(role, project.baseRole, project.ownerLogin);
-  return by === undefined ? "" : ` They can do more here: ${by}.`;
-};
+  org && project !== undefined ? moreThanGiven(c.person.id, c.role, project.baseRole, project.ownerLogin, inside) : undefined;
+const teamMore = (role: (typeof ROLES)[number]["key"]): string | undefined =>
+  project === undefined ? undefined : teamMoreThanGiven(role, project.baseRole, project.ownerLogin);
 const removing = q.get("confirm") === "remove" ? read?.collaborators.find((c) => c.person.login === q.get("login") && !owns(c.person.login)) : undefined;
 const unteaming = q.get("confirm") === "team-remove" ? teams?.find((t) => t.slug === q.get("team")) : undefined;
 const crumbs = [
@@ -88,7 +86,7 @@ const crumbs = [
                         <IdentityMark name={c.person.login} kind={c.person.type} size={32} />
                         <div class="set-row-main">
                           <p class="set-row-h"><a href={accountPath(c.person.login, c.person.type)} class="set-name">{c.person.login}</a> <span class="set-kind">{c.person.type === "Bot" ? "agent" : "user"}</span></p>
-                          <p class="set-row-d">{owns(c.person.login) ? `Owns it, and can do everything here. So can ${c.person.login}'s own agents, whatever role one is given here.` : ROLES.find((r) => r.key === c.role)?.hint}{org && more(c) !== undefined && ` ${more(c)}`}</p>
+                          <p class="set-row-d">{owns(c.person.login) ? `Owns it, and can do everything here. So can ${c.person.login}'s own agents, whatever role one is given here.` : more(c) ?? ROLES.find((r) => r.key === c.role)?.hint}</p>
                         </div>
                       </div>
                       {removing !== c && !owns(c.person.login) && (
@@ -156,7 +154,7 @@ const crumbs = [
                           <IdentityMark name={t.slug} kind="Organization" size={32} />
                           <div class="set-row-main">
                             <p class="set-row-h"><a href={`${orgPath(project.ownerLogin)}/teams/${encodeURIComponent(t.slug)}`} class="set-name">{t.name}</a> <span class="set-kind">team</span></p>
-                            <p class="set-row-d">Its members {(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}{teamMore(t.role)}</p>
+                            <p class="set-row-d">{teamMore(t.role) ?? `Its members ${(ROLES.find((r) => r.key === t.role)?.hint ?? "").replace(/^Can (also )?/, "can ")}`}</p>
                           </div>
                         </div>
                         {unteaming !== t && (
@@ -217,6 +215,8 @@ const crumbs = [
   .pja { max-width: 48rem; }
   :global(.pja-flash) { margin-bottom: var(--gap-rows); }
   .pja-row { flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); }
+  /* A long line wraps beside its controls; on a phone they go under it. */
+  .pja-row .set-who { flex: 1 1 16rem; min-width: 0; }
   .pja-side, .pja-change { display: flex; align-items: center; gap: var(--space-inline); margin: 0; }
   .pja-side { flex-wrap: wrap; }
   .pja-change select { width: auto; min-width: 7rem; }
