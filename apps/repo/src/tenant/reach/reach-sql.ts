@@ -35,6 +35,7 @@ import migration0038 from "../../../migrations/reach/0038-agent-key-accounts.sql
 import migration0039 from "../../../migrations/reach/0039-left-members.sql";
 import migration0040 from "../../../migrations/reach/0040-agents-own-repositories.sql";
 import migration0041 from "../../../migrations/reach/0041-taken-off-by.sql";
+import migration0042 from "../../../migrations/reach/0042-repo-keys.sql";
 import accessSet0005 from "../../../migrations/access-set/0005-audit-taken-off.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Reach from "./reach.ts";
@@ -158,6 +159,7 @@ const reachMigrations: readonly Migration[] = [
     name: "taken-off-by",
     sql: migration0041,
   },
+  { aspect: "reach", version: 42, name: "repo-keys", sql: migration0042 },
   {
     aspect: "access-set",
     version: 5,
@@ -418,7 +420,9 @@ function pathPrefixes(column: string): string {
  * taken away leaves standing), or on every one here (0), at a prefix of the row's path and made since the row
  * was given, caps it at its role (null: nothing). One on every repository takes an "all of" row, so it
  * leaves the collaborator rows of the agent it names (its own path) and takes those below, unless that
- * agent left the organization (`excepts`), which takes its own too. NO_LIMIT where none does. Each prefix is a point
+ * agent left the organization (`excepts`), which takes its own too. Where the agent it names had a row of its own,
+ * "all of" gave it nothing, so it takes nothing from those below there either (githost#906;
+ * AccessSetSql.sparedByOwn is the same rule for the cascade). NO_LIMIT where none does. Each prefix is a point
  * read of the marks' key, and marks live only while their cascade runs.
  */
 function withdrawnCap(x: string, repoMarks: boolean): string {
@@ -427,9 +431,10 @@ function withdrawnCap(x: string, repoMarks: boolean): string {
     roleRank("w.role") +
     ") FROM withdrawals w WHERE " +
     (repoMarks
-      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND (w.excepts = 1 OR w.path <> " +
+      ? "(w.repo_id = r.repo_id OR (w.repo_id = 0 AND (w.excepts = 1 OR (w.path <> " +
         x +
-        ".creator_path)))"
+        ".creator_path AND NOT EXISTS (SELECT 1 FROM access wo WHERE wo.creator_path = w.path AND " +
+        "wo.repo_id = r.repo_id AND wo.given_at <= w.at)))))"
       : "(w.repo_id = 0 OR (w.repo_id = r.repo_id AND w.excepts = 1))") +
     " AND w.at >= " +
     x +
@@ -3265,6 +3270,44 @@ function deleteMadeRepo(sql: SqlStorage, repoId: number): void {
     .toArray();
 }
 
+/** How many keys are saved in a repository, as its keys object said; none, and it has no row. */
+function putRepoKeys(sql: SqlStorage, { repoId, keys }: Reach.RepoKeys): void {
+  if (keys === 0) deleteRepoKeys(sql, repoId);
+  else
+    sql
+      .exec(
+        "INSERT INTO repo_keys (repo_id, keys) VALUES (?, ?) ON CONFLICT (repo_id) DO UPDATE SET keys = excluded.keys " +
+          "RETURNING repo_id",
+        repoId,
+        keys,
+      )
+      .toArray();
+}
+
+/** `repoId` left this home (purged, or moved away): its keys went with it. */
+function deleteRepoKeys(sql: SqlStorage, repoId: number): void {
+  sql
+    .exec("DELETE FROM repo_keys WHERE repo_id = ? RETURNING repo_id", repoId)
+    .toArray();
+}
+
+/**
+ * The repositories listed here that keep keys of their own, by name; of `limit` of them, should there be more. A
+ * deleted one isn't listed, so isn't among them.
+ */
+function selectReposWithKeys(
+  sql: SqlStorage,
+  limit: number,
+): readonly Reach.RepoKeys[] {
+  return sql
+    .exec<{ readonly repoId: number; readonly keys: number }>(
+      "SELECT repoId, keys FROM (SELECT r.repo_id AS repoId, r.name_lc AS name, k.keys FROM repo_keys k " +
+        "CROSS JOIN repos r ON r.repo_id = k.repo_id LIMIT ?) ORDER BY name, repoId",
+      limit,
+    )
+    .toArray();
+}
+
 /** The agent is gone for good, so it's never given a key again: nobody is above it on its account. */
 function deleteAgentKeys(sql: SqlStorage, agentId: number): void {
   for (const table of ["agent_keys", "agent_key_accounts", "agent_key_names"])
@@ -3568,6 +3611,9 @@ export type {
 export {
   MAX_BROUGHT,
   deleteMadeRepo,
+  deleteRepoKeys,
+  putRepoKeys,
+  selectReposWithKeys,
   countMade,
   dropUnmade,
   endMadeRepos,
@@ -3959,3 +4005,56 @@ function selectMakers(
 }
 
 export { repoHere };
+
+/** An agent with a role on every repository here, as the owner's list has it. */
+type EverywhereRow = {
+  readonly accountId: number;
+  readonly login: string;
+  readonly rank: number;
+  readonly path: string | null;
+  readonly givenAt: number;
+};
+
+/** Where the next page of selectEverywhere starts: past this one. */
+type EverywhereKey = Pick<EverywhereRow, "rank" | "login" | "accountId">;
+
+// Every "all of" row here a mark leaves standing (allRank on no repository), under the name this Tenant has for it.
+const EVERYWHERE =
+  "(SELECT al.account_id AS accountId, ifnull(lower(ac.login), '') AS login, " +
+  allRank("al") +
+  " AS rank, al.creator_path AS path, al.given_at AS givenAt FROM agent_all al CROSS JOIN (SELECT 0 AS repo_id) r " +
+  "LEFT JOIN accounts ac ON ac.account_id = al.account_id)";
+
+/**
+ * The agents with a role on every repository here, the highest role first and then by login, after `after`. It
+ * reads each such row, since nothing keeps them in this order: as many as a person gave one.
+ */
+function selectEverywhere(
+  sql: SqlStorage,
+  after: EverywhereKey | null,
+  limit: number,
+): EverywhereRow[] {
+  return sql
+    .exec<EverywhereRow>(
+      "SELECT accountId, login, rank, path, givenAt FROM " +
+        EVERYWHERE +
+        " WHERE rank > 0" +
+        (after === null ? "" : " AND (-rank, login, accountId) > (?, ?, ?)") +
+        " ORDER BY -rank, login, accountId LIMIT ?",
+      ...(after === null ? [] : [-after.rank, after.login, after.accountId]),
+      limit,
+    )
+    .toArray();
+}
+
+/** How many there are. */
+function countEverywhere(sql: SqlStorage): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT COUNT(*) AS n FROM " + EVERYWHERE + " WHERE rank > 0",
+    )
+    .one().n;
+}
+
+export { countEverywhere, selectEverywhere };
+export type { EverywhereKey };

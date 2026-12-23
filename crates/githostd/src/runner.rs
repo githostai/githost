@@ -842,6 +842,7 @@ fn clone_watched(
         .env_clear()
         .env(crate::clones::PROTOCOLS.0, crate::clones::PROTOCOLS.1)
         .envs(env.iter().map(|(k, v)| (k, v)))
+        .env(crate::lfs::POINTERS.0, crate::lfs::POINTERS.1)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -887,6 +888,7 @@ fn clone_watched(
     };
     let said = said.join().unwrap_or_default();
     if status.success() {
+        crate::lfs::ready(into);
         Ok(())
     } else {
         Err(said.trim().to_string())
@@ -1464,6 +1466,8 @@ struct Behind {
     wake: bool,
     /// The clone it begins in has its newest commits alone: the rest is still to come (`history_behind`).
     history: Option<PathBuf>,
+    /// Its files kept in Git LFS are still to come (`large_behind`).
+    large: Option<PathBuf>,
     /// Of its job's repositories, those the memory was still putting back: cloned instead if what
     /// comes back never finished cloning.
     restoring: Vec<Coming>,
@@ -1496,6 +1500,11 @@ const HISTORY_TO_COME: &str = "githost-history";
 const HISTORY_COMING: &str = "\n\nThe clone has only its newest commits so far. githost-runner is bringing the rest of its history and its \
      other branches now, in the background, and .git/githost-history is gone once they're here. You can read, change and \
      commit files meanwhile. Wait for the history before you merge, rebase, revert, or go by what git log says.";
+
+/// What its agent is told while its large files are on their way.
+const LARGE_COMING: &str = "\n\nThis repository keeps large files in Git LFS. githost-runner is bringing them now, in the background. Until \
+     one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
+     .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
 /// How a codespace's setup went, for its agent's page: why its file wasn't applied, what it stopped at on this
 /// container (`boot`), and the container's `size` where the file asked for it. None: nothing to say.
@@ -4359,6 +4368,7 @@ impl Runner {
                 tmp: &tmp,
                 files: &dir,
                 workdir: &s.workdir,
+                runner: &exe,
             },
             &person,
             &self.cfg.blank_env,
@@ -5159,6 +5169,11 @@ impl Runner {
             ],
             cache: self.home.join("features"),
             clone: &|r, to| self.clone_own(r, to, session, &live),
+            large: &|r, work| {
+                if let Ok((_, env)) = self.own_origin(r, session) {
+                    self.large_files(work, &env, &live);
+                }
+            },
             history: &|r, work, by| self.history_own(r, work, by, session, &live),
             // With what a terminal of its person's has, or of `session`'s agent.
             place: &|w| {
@@ -7276,6 +7291,7 @@ impl Runner {
                 ("GIT_CONFIG_VALUE_0", String::new()),
                 ("GIT_CONFIG_KEY_1", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_1", helper),
+                (crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into()),
             ]
             .map(|(k, v)| (k.to_string(), v)),
         );
@@ -7484,7 +7500,8 @@ impl Runner {
             note += "\nEach folder appears only when its clone is complete (it's made elsewhere and \
                      moved into place), so one that's there is whole. A clone that fails is tried \
                      again; one that can't be made leaves why in <folder>.clone-failed beside it, and \
-                     you can clone it yourself.";
+                     you can clone it yourself. Where a clone's .git/githost-large-files exists, some of \
+                     its files are kept in Git LFS and aren't there: it says which, and how to bring them.";
         }
         let history = s
             .begins_in
@@ -7493,11 +7510,16 @@ impl Runner {
         if history.is_some() {
             note += HISTORY_COMING;
         }
+        let large = s.begins_in.clone().filter(|c| crate::lfs::to_come(c));
+        if large.is_some() {
+            note += LARGE_COMING;
+        }
         Ok((
             Behind {
                 clones,
                 wake,
                 history,
+                large,
                 restoring,
                 devcontainer,
             },
@@ -8187,6 +8209,39 @@ impl Runner {
         );
     }
 
+    /// The files kept in Git LFS of the clone a session began in, brought while its agent works (lfs.rs). A machine that
+    /// ends meanwhile leaves the note that they're to come, and the next wake brings them.
+    fn large_behind(&self, s: &Session, work: &Path, env: &[(String, String)]) {
+        let live = || {
+            !self.stopping.load(Ordering::Relaxed)
+                && self
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .sessions
+                    .contains_key(&s.session)
+        };
+        self.large_files(work, env, &live);
+    }
+
+    /// Whatever large files the clone at `work` is still to get, brought, and how it went on githostd's record. git-lfs's
+    /// own copies stay only where nothing saves the folder.
+    fn large_files(&self, work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) {
+        use crate::lfs::Came;
+        let began = Instant::now();
+        let said = match crate::lfs::bring(work, env, self.memory.is_none(), live) {
+            Ok(Came::Nothing) => return,
+            Ok(Came::All(bytes)) => {
+                json!({ "large_files_of": work, "bytes": bytes, "secs": began.elapsed().as_secs() })
+            }
+            Ok(Came::Not(files, bytes)) => {
+                json!({ "large_files_of": work, "not_brought": files, "bytes": bytes })
+            }
+            Err(e) => json!({ "large_files_of": work, "why": e }),
+        };
+        record(&self.home, said);
+    }
+
     /// After a job is answered: what its start, resume or wake left to do, done. Clones are made
     /// side by side, each out of the agent's folder until it's whole. A session that ends
     /// meanwhile stops its clones.
@@ -8214,7 +8269,8 @@ impl Runner {
                     .sessions
                     .contains_key(session)
         };
-        let env = if b.clones.is_empty() && b.restoring.is_empty() && b.history.is_none() {
+        let nothing = b.clones.is_empty() && b.restoring.is_empty();
+        let env = if nothing && b.history.is_none() && b.large.is_none() {
             Vec::new()
         } else {
             self.git_as(&s)
@@ -8227,6 +8283,9 @@ impl Runner {
             if !b.wake {
                 if let Some(work) = &b.history {
                     scope.spawn(move || self.history_behind(s, work, env));
+                }
+                if let Some(work) = &b.large {
+                    scope.spawn(move || self.large_behind(s, work, env));
                 }
                 return;
             }
@@ -8246,6 +8305,9 @@ impl Runner {
             // After its objects, which a wake brings whole: then there's little left to bring.
             if let Some(work) = b.history.as_ref().filter(|_| live()) {
                 self.history_behind(s, work, env);
+            }
+            if let Some(work) = b.large.as_ref().filter(|_| live()) {
+                self.large_behind(s, work, env);
             }
         });
         if b.devcontainer && live() {
@@ -8307,6 +8369,10 @@ impl Runner {
                 Err(e) => break Err(e),
             }
         };
+        if outcome.is_ok() {
+            // Before anybody can work there: an agent is told a clone that's there is whole.
+            self.large_files(&staging, env, &live);
+        }
         let outcome = outcome.and_then(|()| {
             if !live() {
                 return Err("its session ended first".into());
