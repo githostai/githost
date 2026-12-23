@@ -957,10 +957,16 @@ async function assignablePage(
   const [assignees, reviewers] = await DirectoryRead.assignableLists(
     directory,
     [
-      { ids, prefix: q.q },
+      { ids, prefix: q.q, first: q.first },
       ...(q.reviewersQ === undefined
         ? []
-        : [{ ids: [...ids, ...readers], prefix: q.reviewersQ }]),
+        : [
+            {
+              ids: [...ids, ...readers],
+              prefix: q.reviewersQ,
+              first: q.first,
+            },
+          ]),
     ],
     q.limit,
   );
@@ -2116,6 +2122,11 @@ async function routeReadsService(
           name,
           q: url.searchParams.get("q") ?? "",
           reviewersQ: url.searchParams.get("reviewers") ?? undefined,
+          first: (url.searchParams.get("first") ?? "")
+            .split(",")
+            .filter((x) => /^[1-9]\d{0,15}$/.test(x))
+            .slice(0, 100)
+            .map(Number),
           limit: limitOf(url),
         }),
       );

@@ -64,12 +64,19 @@ NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/new
 When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
 each, are in `<folder>/trail`.
 
+`SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
+them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
+
+The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
+of them can leave most out with `SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20`: about 30 agents, 15 pull requests and 15 issues.
+
 - **Give them something to get done, and never a page to look at.** "Your page says feet and should say meters. Put it right, so that the others have
   it." Say who they are and what they know, as a person would have it in mind.
 - **Don't say where anything is, or what it's called here.** A word from the page in what you ask is an answer. Don't say that it's a test of the
   site, either.
-- **Ask for notes in the moment:** what they expected, where they hesitated, what they looked for and couldn't find. Told afterward, it's tidier
-  than it was.
+- **Ask for a short report when they've finished:** what they did, what they found, and what on the page got in the way. Don't ask for their
+  thinking or a running account of it. Claude's safeguards can take that for a request for its internal reasoning, and stop the agent. The
+  trail has every step.
 - **Hold them to the window.** An agent will read the source or call the API if it can reach them.
 - **Then look at the pictures yourself.** They say what cost them time, and the picture says why.
 - **Take a new one after you've fixed it.** The last one knows now.

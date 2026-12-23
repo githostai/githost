@@ -138,7 +138,7 @@ const others = LICENSES.filter((l) => !l.featured);
         <label class="nr-choice">
           <input type="radio" name="visibility" value="public" checked={visibility === "public"} />
           <Icon name="repo" />
-          <span><span class="nr-choice-h">Public</span><span class="nr-choice-d">Anyone can read it; only those you add can push.</span></span>
+          <span><span class="nr-choice-h">Public</span><span class="nr-choice-d">Anyone can read it. Only those you add can push, and whoever already has a role that can push to every repository of its owner's.</span></span>
         </label>
       </fieldset>
       {template !== null ? (

@@ -258,12 +258,12 @@ const FEW = 10;
       </div>
       {!some && <p class="set-sub ink-links">Everyone who can reach it, whatever way they came by it, highest role first.</p>}
       {!some && (view.everywhere === null || view.everywhere > 0) && (
-        <p class="ac-every"><Icon name="alert" /> <span>{view.everywhere === null ? `Some agents may have a role on every repository of ${owner}'s, new ones included.` : view.everywhere === 1 ? `1 agent is here because it has a role on every repository of ${owner}'s, new ones included.` : `${String(view.everywhere)} agents are here because they have a role on every repository of ${owner}'s, new ones included.`} <a href={`${here}?everywhere=1#direct-h`}>{view.everywhere === 1 ? "See it" : "See them"}</a></span></p>
+        <p class="ac-every"><span class="ac-every-icon"><Icon name="alert" /></span> <span>{view.everywhere === null ? `Some agents may have a role on every repository of ${owner}'s, new ones included.` : view.everywhere === 1 ? `1 agent is here because it has a role on every repository of ${owner}'s, new ones included.` : `${String(view.everywhere)} agents are here because they have a role on every repository of ${owner}'s, new ones included.`} <a href={`${here}?everywhere=1#direct-h`}>{view.everywhere === 1 ? "See it" : "See them"}</a></span></p>
       )}
       {(some || total === undefined || total > FEW) && (
         <div class="ac-tools">
           <form method="get" action={here} class="ac-find" role="search" aria-label="People and agents">
-            <Icon name="search" />
+            <span class="ac-find-icon"><Icon name="search" /></span>
             <input type="search" name="find" value={finding} placeholder="Find by login…" aria-label="Find by login" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
             <button type="submit" class="btn btn-sm">Find</button>
           </form>
@@ -302,7 +302,7 @@ const FEW = 10;
                               </p>
                             )}
                             {/* Where it comes from, unless it was given here. */}
-                            {by !== undefined && by.kind !== "direct" && <p class="set-row-d ink-links">{by.kind === "all" ? `Has ${by.role === undefined ? "a role" : ROLE_NAME[by.role]} on every repository of ${owner}'s, new ones included` : by.kind === "team" && by.team !== undefined ? <>Through the <a href={teamPath(owner, by.team)}>{by.team}</a> team</> : by.kind === "owner" ? "Owns it" : by.owns === true ? `An owner of ${owner}` : <>Through {ownsOrg ? <a href={`${orgSettingsPath(owner)}/member-privileges`}>{owner}'s base permissions</a> : `${owner}'s base permissions`}</>}{c.given && `, and was given ${permissionLabel(c.permission)} here`}.</p>}
+                            {by !== undefined && by.kind !== "direct" && <p class="set-row-d ink-links">{by.kind === "all" ? <>Has <a href={`${accountPath(c.login, "Bot")}#may-h`}>{by.role === undefined ? "a role" : ROLE_NAME[by.role]} on every repository of {owner}'s</a>, new ones included</> : by.kind === "team" && by.team !== undefined ? <>Through the <a href={teamPath(owner, by.team)}>{by.team}</a> team</> : by.kind === "owner" ? "Owns it" : by.owns === true ? `An owner of ${owner}` : <>Through {ownsOrg ? <a href={`${orgSettingsPath(owner)}/member-privileges`}>{owner}'s base permissions</a> : `${owner}'s base permissions`}</>}{c.given && `, and was given ${permissionLabel(c.permission)} here`}.</p>}
                             {/* Roles add up: a limit does nothing while a team or the base permission lets them write. */}
                             {c.lifted !== undefined && writes(c.permission) && (c.refPatterns?.length || c.paths?.length) && (
                               <p class="set-row-d ink-links">
@@ -331,8 +331,8 @@ const FEW = 10;
                       {removing === c && (
                         <Confirm id="remove" title={every ? `Remove ${c.login} from ${name} only?` : `Remove ${c.login} from ${name}?`} action={back} value="remove" confirm={every ? "Remove from this repository" : `Remove ${c.login}`} cancel={back}>
                           {c.broughtBy !== null && <input slot="fields" type="hidden" name="brought" value="1" />}
-                          {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
-                          {every && <> It keeps its role on every other repository of {owner}'s, and on any made later. <a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}
+                          {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git, the API and the repository's saved keys alike.${isPublic ? " Like anyone, they can still read it, since it's public." : ""}${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team or the organization stays${isPublic ? ", and anyone can read a public repository" : ""}.`}
+                          {every && <> {c.login} keeps its role on every other repository of {owner}'s, and on any made later. <a href={`${accountPath(c.login, "Bot")}#may-h`}>What it may do</a> is on its page.</>}
                           <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                           <input slot="fields" type="hidden" name="login" value={c.login} />
                         </Confirm>
@@ -463,10 +463,10 @@ const FEW = 10;
 </SettingsLayout>
 <style>
   .ac-every { display: flex; align-items: flex-start; gap: var(--space-inline); margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); }
-  .ac-every > :global(svg) { flex: none; color: var(--fg-attention); } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .ac-every-icon { display: inline-flex; flex: none; color: var(--fg-attention); }
   .ac-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .ac-find { position: relative; display: flex; flex: 1 1 14rem; align-items: center; gap: var(--space-inline); max-inline-size: 28rem; }
-  .ac-find > :global(svg) { position: absolute; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
+  .ac-find-icon { position: absolute; display: inline-flex; inset-inline-start: var(--space-2); color: var(--fg-muted); pointer-events: none; }
   .ac-find > input { flex: 1; min-inline-size: 0; padding-inline-start: calc(var(--space-inline) * 2 + 16px); } /* spacing: room for the icon set over it */
   .ac-more { margin: 0; padding: var(--space-inline) var(--pad-inline) var(--space-parts); font-size: var(--text-sm); }
   .ac-perm {
