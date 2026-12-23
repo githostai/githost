@@ -94,21 +94,39 @@ export default async function walk(w: Walk): Promise<void> {
     // From memory, unless the page was read again: then the mark on it is gone.
     const kept = async () =>
       (await own.evaluate("window.wasHere === true")) === true;
-    const list = `${base}/harbor/host/settings/access?find=box-trial-9`;
-    await own.goto(list);
+    // By links, as a person goes: Chrome keeps a page they leave by one, even one that says no-store, and reads again
+    // one that a script opened.
+    const follow = async (name: string) => {
+      await own
+        .locator("main")
+        .getByRole("link", { name, exact: true })
+        .first()
+        .click();
+      await own.waitForURL(/\/agents\/harbor\/box-trial-9/);
+      await own.waitForLoadState("load");
+    };
+    await own.goto(`${base}/harbor/host/settings/access`);
+    await own.fill("input[name=find]", "box-trial-9");
+    await own.keyboard.press("Enter");
+    await own.waitForURL(/[?&]find=box-trial-9/);
+    await own.waitForLoadState("load");
+    const list = own.url();
     await own.evaluate("window.wasHere = true");
     check("the list has it", (await text()).includes("harbor/box-trial-9"));
-    await own.goto(`${base}/agents/harbor/box-trial-9`);
+    await follow("harbor/box-trial-9");
     await goBack(own);
     await own.waitForTimeout(1500);
-    // Said, not asked for: whether a browser keeps a page is its own choice, and some keep none that says no-store.
-    check("how Back brought the list back", true, {
-      fromMemory: await kept(),
-      why: await own.evaluate(
-        "JSON.stringify(performance.getEntriesByType('navigation')[0].notRestoredReasons ?? null)",
-      ),
-    });
-    await own.goto(`${base}/agents/harbor/box-trial-9`);
+    check(
+      "with nothing changed, Back shows the list from memory",
+      own.url() === list && (await kept()),
+      {
+        at: own.url(),
+        why: await own.evaluate(
+          "JSON.stringify(performance.getEntriesByType('navigation')[0].notRestoredReasons ?? null)",
+        ),
+      },
+    );
+    await follow("harbor/box-trial-9");
     await own
       .locator("main")
       .getByRole("link", { name: /^Take away… harbor\/host/ })
