@@ -37,6 +37,7 @@ export async function readSpent(
     links: await readStatusLinks(
       s,
       refsIn(spent).map((issue) => ({ text: "", issue })),
+      { landedSince: Date.now() - days * 86_400_000 },
     ),
   };
 }
