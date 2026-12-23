@@ -238,7 +238,7 @@ const COMMENT_ACTIONS = ["created", "edited", "deleted"] as const;
 /**
  * Every event githost tells of, under GitHub's name for it, with its actions (none for one GitHub
  * gives no action). The mapping below can send nothing else, so this is all a webhook can be sent;
- * and a register.ts hears by the same names (apps/hooks), so an event added here reaches both.
+ * and a mod hears by the same names (apps/hooks), so an event added here reaches both.
  */
 export const WEBHOOK_EVENTS = {
   push: [],

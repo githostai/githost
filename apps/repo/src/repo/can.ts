@@ -9,6 +9,7 @@
 // A credential never sees less than a visitor with none: where a token or a job's token
 // doesn't reach a public repository (or lacks the permission), or an agent has no role there, a read is decided again as the
 // anonymous visitor's, and a write is forbidden.
+import { fileOf } from "@githost/hooks/types";
 import {
   keepIdOf,
   stoppedRefusal,
@@ -223,7 +224,7 @@ type CanPerms = Readonly<Record<string, "read" | "write" | "none">>;
 
 /** A hook of this repository's, acting as its mods bot. */
 interface CanMods {
-  /** What register.ts declares its mods may do. */
+  /** What the mod declares it may do. */
   readonly perms: CanPerms;
   /** The act that landed it: who answers for the hook. */
   readonly landing: Acts.Val;
@@ -411,7 +412,7 @@ async function factsOf(
         ? { repo: principal.credential.repo }
         : null,
   };
-  // The repository's mods hold write here, within what register.ts declares (lacking).
+  // The repository's mods hold write here, within what each declares (lacking).
   if (mods !== null) return { ...base, ...UNASKED, role: "write" };
   // A job's token holds write here while its job runs (its run's current attempt, not completed),
   // and nothing once it ends or a re-run replaces it (mint.ts promises this check). One an agent set
@@ -900,10 +901,10 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
       hint: "the workflow's permissions grant it",
     };
   const mod = f.mods === null ? null : missingPermission(rule, f.mods.perms);
-  if (mod !== null)
+  if (f.mods !== null && mod !== null)
     return {
       code: "token_limit",
-      message: `register.ts's permissions don't include ${mod}`,
+      message: `${fileOf(f.mods.hook)}'s permissions don't include ${mod}`,
       hint: "its `export const permissions` grants it",
     };
   const arranged =
@@ -1625,7 +1626,7 @@ function insideOf(f: CanFacts, repo: Repo.Val): boolean {
 
 /**
  * can() for one of this repository's hooks, acting as its mods bot: write here, within what
- * register.ts declares. Protection and an archive hold it as they do anyone who can write. No
+ * its file declares. Protection and an archive hold it as they do anyone who can write. No
  * subrequest: its role is the repository's own to give.
  */
 function canMods(
@@ -1647,8 +1648,8 @@ function canMods(
 
 /**
  * can() for a mod's run calling in (the `mod` claims): on its own repository, as canMods, by the run's
- * row and the permissions register.ts declares now, so a run that ended does nothing and a permission
- * taken out holds at once. A register.ts that declares none lets its hooks call for nothing: the
+ * row and the permissions its file declares now, so a run that ended does nothing and a permission
+ * taken out holds at once. A mod that declares none may call for nothing: the
  * default is for what a hook returns, and whoever landed such a file never agreed to more. On any
  * other repository it's a visitor, who reads what's public. No call.
  *
@@ -1684,13 +1685,15 @@ async function canModCall(
     return refuse(
       403,
       "forbidden",
-      "githost doesn't know who put register.ts in place, so no one answers for what it does",
+      `githost doesn't know who put ${fileOf(run.hook)} in place, so no one answers for what it does`,
     );
   const answer = await canMods(
     access,
     {
       perms:
-        run.trial ?? PushHooksSql.selectRegistration(sql)?.permissions ?? {},
+        run.trial ??
+        PushHooksSql.selectMod(sql, fileOf(run.hook))?.permissions ??
+        {},
       landing,
       hook: run.hook,
       cause: run.cause,
@@ -1712,7 +1715,7 @@ async function canModCall(
  *   there, and that this caller may write all of it (forks/maintained, 1);
  * - and that author could push to the branch here now, whatever folder, as they let them (canStill, ≤2).
  * Only a person or an agent with its own seal, only a branch that's there, and never the default one,
- * whose workflows and register.ts run as the repository's own. A fork an organization owns takes none, as on GitHub. What
+ * whose workflows and mods run as the repository's own. A fork an organization owns takes none, as on GitHub. What
  * this repository says no to by name stays no: an agent kept out of it here, and a block, a stop, an
  * archive and a token's limits, which canAs refuses first.
  */
