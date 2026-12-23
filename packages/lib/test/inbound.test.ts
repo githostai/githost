@@ -41,17 +41,20 @@ void describe("githost-usage-notice", () => {
     plan: "",
     at: 1,
   };
-  void it("takes no limit, or a limit of nothing, only where a notice is over", () => {
+  void it("takes no limit, or a limit of nothing, only where a notice is over, or a machine limit of $0 refused a run", () => {
     for (const good of [
       ok,
       { ...ok, level: 0 },
       { ...ok, level: 0, included: 0 },
+      { ...ok, included: 0 },
       { ...ok, level: 0, included: null },
+      { ...ok, agents: [{ workflow: "push.yml", repo: null, micros: 1 }] },
     ])
       assert.equal(Inbound.isUsageNoticeMessage(good), true);
     for (const bad of [
       { ...ok, level: 50 },
-      { ...ok, included: 0 },
+      { ...ok, level: 80, included: 0 },
+      { ...ok, metric: "ci", included: 0 },
       { ...ok, included: null },
       { ...ok, level: 0, included: undefined },
     ])

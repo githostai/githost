@@ -449,6 +449,16 @@ interface RepoTagsReplacedEvent extends StreamEventBase {
   readonly repoId: number;
 }
 
+/**
+ * A commit of the repository was removed for good: what its pushes so far were titled goes from the feed and from
+ * agents' activity, since any may be that commit's words (feed-titles.ts). Received from release 59 on, and sent from
+ * the one after: an account stops at a kind of event it doesn't know.
+ */
+interface RepoTitlesClearedEvent extends StreamEventBase {
+  readonly type: "repo/titles-cleared";
+  readonly repoId: number;
+}
+
 /** Something that happened in a repository, for the feed: its kind and payload are the Repo's. */
 interface FeedEvent extends StreamEventBase {
   readonly type: "feed/event";
@@ -571,6 +581,7 @@ type RepoEvent =
   | RepoDeletedEvent
   | RepoRemovedEvent
   | RepoTagsReplacedEvent
+  | RepoTitlesClearedEvent
   | FeedEvent
   | FeedRewordedEvent
   | ReviewUpsertEvent
@@ -657,6 +668,7 @@ export type {
   RepoDeletedEvent,
   RepoRemovedEvent,
   RepoTagsReplacedEvent,
+  RepoTitlesClearedEvent,
   FeedEvent,
   FeedRewordedEvent,
   FeedSubject as Subject,

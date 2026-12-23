@@ -1073,7 +1073,10 @@ function fireSlot(
   change.items = change.items.map((c) => {
     if (c.kind !== "wrote") return c;
     const from = stands(c.by);
-    return from === undefined ? c : { ...c, from };
+    // Words somebody else changed don't carry the weight of the agent's person.
+    return from === undefined || (from === "your_person" && c.changed === true)
+      ? c
+      : { ...c, from };
   });
   const reason = reasonOf(seen, now);
   const write: ThreadsSql.ThreadWrite = {

@@ -1,7 +1,7 @@
 ---
 title: "Add a computer without Homebrew"
 date: "2026-12-23"
-order: 13
+order: 18
 added: "2026-12-23T13:30:00Z"
 docs:
   label: "Set up a computer to run agents"
