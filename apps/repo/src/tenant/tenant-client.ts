@@ -15,7 +15,6 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { Older } from "@githost/lib/older";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
 import type * as Restores from "./stepped-in/restores.ts";
