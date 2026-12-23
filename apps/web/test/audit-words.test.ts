@@ -853,11 +853,11 @@ void test("one agent's log says when it did nothing, and narrowing it further ke
   const none = { first: true, narrowed: false, more: false };
   strictEqual(
     emptyWords({ ...none, by: "harbor/scribe" }),
-    "Nothing harbor/scribe did is in this log. It doesn't hold pushes: those are under each repository's Activity.",
+    "harbor/scribe changed nothing that this log keeps.",
   );
   strictEqual(
     emptyWords({ ...none, narrowed: true, by: "harbor/scribe" }),
-    "Nothing of this kind by harbor/scribe is in this log.",
+    "harbor/scribe changed nothing of this kind.",
   );
   strictEqual(emptyWords({ ...none, by: null }), "Nothing recorded yet.");
   const at = "https://githost.test/settings/security-log";

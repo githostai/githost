@@ -6,6 +6,7 @@
  * @example <AuditNarrow typed="harbor/scribe" by="harbor/scribe" what={null} why={null} where="harbor and its repositories" />
  */
 import { whatWords, whyWords } from "../lib/account/audit";
+import { accountPath } from "../lib/format";
 import Button from "./Button.astro";
 import LoginBox from "./LoginBox.astro";
 
@@ -25,17 +26,18 @@ const kinds = [what === null ? null : whatWords(what), why === null ? null : (wh
 ---
 <form method="get" action={Astro.url.pathname} class="set-sheet set-add" role="search" aria-label="Narrow the log">
   <div class="field an-who">
-    <label for="an-by">What one person or agent did</label>
+    <label for="an-by">What one person or agent changed</label>
     <LoginBox id="an-by" name="by" value={typed} invalid={nobody} />
   </div>
   {what !== null && <input type="hidden" name="what" value={what} />}
   {why !== null && <input type="hidden" name="why" value={why} />}
   <Button type="submit">Show</Button>
 </form>
-{nobody && <p class="an-only">Nobody goes by {typed}, so there's nothing to show. Type a person's login, or an agent's as <code>owner/name</code>. <a href={Astro.url.pathname}>Show everything</a></p>}
+{nobody && <p class="an-only">Nothing to show for {typed}. Type a person's login, or an agent's as <code>owner/name</code>. <a href={Astro.url.pathname}>Show everything</a></p>}
 {!nobody && (by !== null || kinds !== "") && (
   <p class="an-only">
-    {by === null ? <>Only <strong>{kinds}</strong>.</> : <>Only what <strong>{by}</strong> did in {where}, and what followed from it{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
+    {by === null ? <>Only <strong>{kinds}</strong>.</> : <>Only what <strong>{by}</strong> changed in {where}, and what followed from it{kinds !== "" && <>: <strong>{kinds}</strong></>}.</>} <a href={Astro.url.pathname}>Show everything</a>
+    {by !== null && <><br />Pushes and comments aren't in this log. They're in <a href={`${accountPath(by, by.includes("/") ? "agent" : null)}?tab=activity`}>{by}'s activity</a>.</>}
   </p>
 )}
 <style>

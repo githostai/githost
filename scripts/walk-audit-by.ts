@@ -71,21 +71,25 @@ export default async function walk(w: Walk): Promise<void> {
 
   // By the box, as somebody who came to the log from the menu.
   await page.goto(base + log);
-  await main.getByLabel("What one person or agent did").fill(agent);
+  await main.getByLabel("What one person or agent changed").fill(agent);
   await main.getByRole("button", { name: "Show", exact: true }).click();
   await page.waitForURL(/[?&]by=/);
   check(
     "the box leads there too",
-    (await text()).includes(`Only what ${agent} did in harbor`),
+    (await text()).includes(`Only what ${agent} changed in harbor`),
     await text(),
   );
+  await main.getByRole("link", { name: `${agent}'s activity` }).click();
+  await page.waitForURL(/tab=activity/);
+  check("its pushes are where the page says", /pushed/i.test(await text()));
+  await page.goBack();
   await main.getByRole("link", { name: "Show everything" }).click();
   await page.waitForURL((u) => u.search === "");
 
   await page.goto(`${base}${log}?by=harbor/no-such-agent`);
   check(
     "a name nobody has says so",
-    (await text()).includes("Nobody goes by harbor/no-such-agent,"),
+    (await text()).includes("Nothing to show for harbor/no-such-agent."),
     await text(),
   );
   await four("nobody");
