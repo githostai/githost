@@ -164,33 +164,20 @@ const viewOf = (
 const saverKind = (key: Keys.Def): Keys.SaverKind =>
   isAgentId(key.savedBy) ? "agent" : "person";
 
-/** An act's entries a key's view reads: everyone's use of one key at the most it allows, its workflows' and its mirror's. */
+/** A key's entries its view reads for one act: everyone's use of it at the most it allows, its workflows' and its mirror's. */
 const MAX_TAKEN_TOGETHER = Keys.MAX_USERS + Keys.MAX_REPOS + 2;
 
-/** Everyone whose use of a key ended in the act that made `ended`, each once. */
+/** Everyone whose use of a key the `ended` entries took, each once. */
 function takenWith(
-  context: Keys.Context,
-  ended: Audit.Entry,
+  ended: readonly Audit.Entry[],
 ): NonNullable<Keys.TakenView["all"]> {
-  const who = AuditSql.entriesOf(
-    context.sql,
-    ended.act,
-    MAX_TAKEN_TOGETHER,
-  ).flatMap((e) =>
-    e.what === "key-use" &&
-    e.on.kind === ended.on.kind &&
-    e.on.id === ended.on.id &&
-    e.after === null &&
-    e.who != null
-      ? [e.who]
-      : [],
-  );
   // An agent's kind there is the log's own word for any account; a repository's, the workflows' and the mirror's are theirs.
   const ids = (repositories: boolean): readonly number[] => [
     ...new Set(
-      who.flatMap((w) =>
-        typeof w.id === "number" && (w.kind === "repository") === repositories
-          ? [w.id]
+      ended.flatMap(({ who }) =>
+        typeof who?.id === "number" &&
+        (who.kind === "repository") === repositories
+          ? [who.id]
           : [],
       ),
     ),
@@ -204,11 +191,13 @@ function takenOf(
   number: number,
   nobody: boolean,
 ): Keys.TakenView | null {
-  const entry = AuditSql.lastEnded(
+  const ended = AuditSql.endedTogether(
     context.sql,
     { kind: "key", id: idOf(context, number) },
     "key-use",
+    nobody ? MAX_TAKEN_TOGETHER : 1,
   );
+  const [entry] = ended;
   if (entry?.who == null) return null;
   const who: Keys.TakenView["who"] | null =
     entry.who.kind === "workflows"
@@ -224,7 +213,7 @@ function takenOf(
   if (who === null) return null;
   return {
     who,
-    all: nobody ? takenWith(context, entry) : null,
+    all: nobody ? takenWith(ended) : null,
     by: entry.by?.id ?? null,
     at: entry.at,
     why: entry.from?.why === "repository-transferred" ? entry.from.why : null,
