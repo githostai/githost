@@ -295,6 +295,15 @@ if (!noTests)
         chosen.add(t);
     }
   }
+// An aspect's own part of that table, or of the queues', is near as many: the contract holds the whole Worker's under the most
+// calls one invocation may make. repo's dead letters went to 101 of 100 on main, past a check that ran the types alone (2026-12-22).
+if (!noTests)
+  for (const f of changed) {
+    const app = /^(apps\/[^/]+)\/src\/.*[-/](?:routes|table)\.ts$/.exec(f)?.[1];
+    const contract = `${app ?? ""}/test/contract.test.ts`;
+    if (app !== undefined && existsSync(join(root, contract)))
+      chosen.add(contract);
+  }
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
 // takes a few seconds, so it runs whatever changed; mcp's, which reads the tool list against the docs, runs when

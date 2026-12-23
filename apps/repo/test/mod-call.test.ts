@@ -202,6 +202,7 @@ const OPEN = [
   "GET /milestones/:number(\\d+)",
   "GET /pulls",
   "GET /pulls/:number(\\d+)",
+  "GET /pulls/:number(\\d+)/merge",
   "GET /pulls/:number(\\d+)/reviews",
   "PATCH /issues/:number(\\d+)",
   "PATCH /pulls/:number(\\d+)",

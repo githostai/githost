@@ -2,7 +2,7 @@
 // examples are read from the page and pushed by writers who administer nothing, so an example that
 // stops working fails here. The whole path is real: git, the engine, the sandbox each hook runs in,
 // the repository's queue, and what its readers see.
-import { match, ok, strictEqual } from "node:assert/strict";
+import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import {
   mkdirSync,
@@ -57,6 +57,85 @@ function example(text: string): string {
   const found = EXAMPLES.filter((e) => e.includes(text));
   strictEqual(found.length, 1, `examples on the page with ${text}`);
   return found[0] ?? "";
+}
+
+/** One call a mod makes, under `/repos/{owner}/{repo}`. */
+type Call = readonly [method: string, path: string, body?: unknown];
+
+/**
+ * What the page says a mod can call ("What a mod can call"), by its table's own words, with the calls that
+ * say it, at most 4 to a hook (contract.ts DOOR_CALLS). Changing a cell on the page fails here until its calls
+ * say the same. Issue 1, pull request 2 (from `topic`), pull request 3 (from `other`) and milestone 1 are there.
+ */
+const MOD_CALLS: Readonly<Record<string, readonly (readonly Call[])[]>> = {
+  "`GET` the repository, `/issues`, `/issues/{n}` and its `/comments`, `/events` and `/timeline`, `/issues/comments`, `/pulls`, `/pulls/{n}` and its `/reviews`, `/labels`, `/milestones`":
+    [
+      [
+        ["GET", ""],
+        ["GET", "/issues"],
+        ["GET", "/issues/1"],
+        ["GET", "/issues/1/comments"],
+      ],
+      [
+        ["GET", "/issues/1/events"],
+        ["GET", "/issues/1/timeline"],
+        ["GET", "/issues/comments"],
+        ["GET", "/pulls"],
+      ],
+      [
+        ["GET", "/pulls/2"],
+        ["GET", "/pulls/2/reviews"],
+        ["GET", "/labels"],
+        ["GET", "/milestones"],
+      ],
+    ],
+  "`POST /issues`, `POST /issues/{n}/comments`": [
+    [
+      ["POST", "/issues", { title: "Opened by a mod" }],
+      ["POST", "/issues/1/comments", { body: "Said by a mod" }],
+    ],
+  ],
+  "`PATCH /issues/{n}` with `state`, `state_reason`, `labels`, `assignees` or `milestone`":
+    [
+      [
+        ["PATCH", "/issues/1", { state: "closed", state_reason: "completed" }],
+        ["PATCH", "/issues/1", { labels: ["bug"] }],
+        ["PATCH", "/issues/1", { assignees: [login("cy")] }],
+        ["PATCH", "/issues/1", { milestone: 1 }],
+      ],
+    ],
+  "`POST`, `PUT` and `DELETE` on `/issues/{n}/labels`, `POST` and `DELETE` on `/issues/{n}/assignees`":
+    [
+      [
+        ["POST", "/issues/2/labels", { labels: ["one", "two"] }],
+        ["PUT", "/issues/2/labels", { labels: ["one"] }],
+        ["DELETE", "/issues/2/labels/one"],
+      ],
+      [
+        ["POST", "/issues/2/assignees", { assignees: [login("cy")] }],
+        ["DELETE", "/issues/2/assignees", { assignees: [login("cy")] }],
+      ],
+    ],
+  "`PATCH /pulls/{n}` with `state`": [
+    [
+      ["PATCH", "/pulls/3", { state: "closed" }],
+      ["PATCH", "/pulls/3", { state: "open" }],
+    ],
+  ],
+  "`POST /pulls/{n}/requested_reviewers`": [
+    [["POST", "/pulls/2/requested_reviewers", { reviewers: [login("ana")] }]],
+  ],
+};
+
+/** The second column of the page's table of what a mod can call. */
+function callsOnPage(): readonly string[] {
+  const page = readFileSync(join(ROOT, "docs/using/mods.md"), "utf8");
+  const table = /^\| To +\| Calls, .*\n\| -.*\n((?:\|.*\n)+)/m.exec(page)?.[1];
+  ok(table !== undefined, "the page has no table of what a mod can call");
+  return table
+    .trim()
+    .split("\n")
+    .map((row) => row.split("|")[2]?.trim() ?? "");
 }
 
 /** A request with a bearer token: its JSON, or undefined without a body. */
@@ -204,7 +283,7 @@ before(async () => {
   ana = await agent("ana");
   cy = await agent("cy");
   bo = await agent("bo");
-  for (const name of ["notes", "tracker", "fixes"])
+  for (const name of ["notes", "tracker", "fixes", "calls"])
     await call(TOKEN, "POST", "/acceptance/repos", {
       name,
       writers: ["ana", "cy"],
@@ -363,5 +442,59 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     );
     match(said, /^(started|didn't start) acceptance-agents\/bo/);
     ok(!said.includes("names no agent"), said);
+  });
+
+  void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {
+    deepStrictEqual(callsOnPage(), Object.keys(MOD_CALLS));
+    const V3 = "/api/v3/repos/acceptance/calls";
+    const hooks = Object.values(MOD_CALLS).flat();
+    const anas = await clone("calls", ana);
+    const landed = await push(anas, "main", {
+      "README.md": "# Calls\n",
+      ".githost/register.ts": `export const permissions = { contents: "read", issues: "write", pull_requests: "write" };
+export function register(on) {
+  for (const [n, calls] of ${JSON.stringify(hooks)}.entries())
+    on("issues.labeled", { name: "calls" + n, fetch: ["githost"] }, async ($, e) => {
+      for (const [method, path, body] of calls) {
+        const res = await $.fetch(e.repository.url + path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        $.log(res.status, method, path, res.ok ? "" : (await res.text()).slice(0, 120));
+      }
+    });
+}
+`,
+    });
+    ok(landed.ok, landed.said);
+    await call(cy.token, "POST", `${V3}/issues`, { title: "Read me" });
+    const cys = await clone("calls", cy);
+    for (const branch of ["topic", "other"]) {
+      const pushed = await push(cys, branch, { [`${branch}.md`]: branch });
+      ok(pushed.ok, pushed.said);
+      await call(cy.token, "POST", `${V3}/pulls`, {
+        title: branch,
+        head: branch,
+        base: "main",
+      });
+    }
+    await call(cy.token, "POST", `${V3}/milestones`, { title: "One" });
+    await call(cy.token, "POST", `${V3}/issues/1/labels`, { labels: ["go"] });
+    const runs = await until(
+      "end of every run",
+      async () => {
+        const all = list(field(await runsOf("calls"), "runs")).filter((r) =>
+          String(field(r, "hook")).startsWith("calls"),
+        );
+        return all.length === hooks.length &&
+          all.every((r) => field(r, "outcome") !== "running")
+          ? all
+          : undefined;
+      },
+      () => runsOf("calls"),
+    );
+    const said = runs
+      .flatMap((r) => String(field(r, "message")).split("\n"))
+      .map((line) => line.replace(/^calls\d+: /, "").trim());
+    const wrong = said.filter((line) => !/^2\d\d /.test(line));
+    deepStrictEqual(wrong, []);
+    strictEqual(said.length, hooks.flat().length, said.join("\n"));
   });
 });

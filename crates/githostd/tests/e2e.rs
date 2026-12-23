@@ -4156,11 +4156,14 @@ fn an_agents_secrets_are_those_of_each_launch_not_of_its_machines_start() {
             &["ONE=", "TWO=again", "TZ=America/Denver", "ZERO="][..],
         ),
     ] {
-        // Taken together, so the machine is up for both.
+        // As githost gives them, one once the other is answered. A visit keeps the machine up in between.
         if session == "s-2" {
+            fake.push_job(json!({ "id": "visit", "kind": "open", "agent": agent }));
+            ack_of(&fake, "visit", 60);
             fake.push_job(
                 json!({ "id": "stop", "kind": "stop", "agent": agent, "session": "s-1" }),
             );
+            assert_eq!(ack_of(&fake, "stop", 60)["ok"], true);
         }
         fake.push_job(
             json!({ "id": session, "kind": "start", "agent": agent, "session": session, "repos": [] }),
