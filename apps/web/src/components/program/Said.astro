@@ -19,7 +19,7 @@ interface Props {
 const { remark: r, lead, login } = Astro.props;
 ---
 <div class:list={["sd", { "sd-you": r.by === "you" }]} data-live-key={r.id}>
-  <p class="sd-by">{r.by === "you" ? "You" : <a href={agentPath(login)}>{lead}</a>} <Time at={r.at} /></p>
+  <p class="sd-by">{r.by === "you" ? "You" : <a href={agentPath(login)}>{lead}</a>} {r.editedAt === null ? <Time at={r.at} /> : <>updated <Time at={r.editedAt} /></>}</p>
   <Body text={r.text} html={r.html} />
   {r.by === "you" && r.toLead && <p class="sd-by">{r.heardAt !== null ? <>Your lead read this <Time at={r.heardAt} />.</> : "Your lead hasn't read this yet."}</p>}
 </div>
