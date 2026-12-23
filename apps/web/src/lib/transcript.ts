@@ -847,6 +847,7 @@ export interface Act {
     | "git-commit"
     | "comment"
     | "git-pull-request"
+    | "issue-closed"
     | "issue-opened"
     | "check-circle"
     | "git-merge";

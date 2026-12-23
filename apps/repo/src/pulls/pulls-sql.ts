@@ -2179,8 +2179,10 @@ function selectCommentPage(
   skip: number,
   /** Only those changed at or after it. */
   since: number,
+  /** CommentOrder.shorterByChange, for a list of the whole repository. */
+  byChange = false,
 ): Repo.Page<Pulls.ReviewCommentVal> {
-  const asked = CommentOrder.commentPage(order, after, since);
+  const asked = CommentOrder.commentPage(order, after, since, byChange);
   const rows = sql
     .exec<ReviewCommentRow>(
       "SELECT " +
@@ -2253,6 +2255,7 @@ function selectRepoReviewComments(
     limit,
     skip,
     since,
+    CommentOrder.shorterByChange(sql, "review_comments", order, after, since),
   );
 }
 
