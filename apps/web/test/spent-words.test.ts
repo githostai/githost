@@ -10,6 +10,7 @@ import {
   refsIn,
   shareWords,
   spentBy,
+  stoppedAt,
   whenWords,
 } from "../src/lib/account/spent-words.ts";
 
@@ -149,4 +150,14 @@ void describe("where the money went, in words", () => {
       [{ repo: "ada/tides", number: 4 }],
     );
   });
+});
+
+void it("an agent that hasn't spent for a while says since when, and one still at it doesn't", () => {
+  const now = Date.parse("2026-12-23T18:40:00Z");
+  assert.equal(stoppedAt("2026-12-23T18:15:00Z", now), null);
+  assert.equal(
+    stoppedAt("2026-12-23T12:30:00Z", now),
+    Date.parse("2026-12-23T12:30:00Z"),
+  );
+  assert.equal(stoppedAt(null, now), null);
 });

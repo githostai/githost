@@ -837,8 +837,8 @@ spending has been high, as Home does, once seven whole days are counted. Under t
 each with the most first and each adding up to the total:
 
 - **Which agents.** How many there are, and what each one spent itself, with what every agent below it spent beside it, the days it spent it
-  on, and the three things it spent most on. A retired agent stays, marked retired. For **Today**, each says when it last
-  spent, so you see who is still at it.
+  on, and the three things it spent most on. A retired agent stays, marked retired. For **Today**, one that hasn't spent for half an hour
+  says when it last did, so you see who is still at it.
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under

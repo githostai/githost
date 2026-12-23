@@ -87,15 +87,17 @@ export function whenWords(
   return toToday ? `since ${word(first)}` : `${word(first)} to ${word(last)}`;
 }
 
-/** An agent whose last spend is under this old is still at it: its quarter hour, and the minutes it takes to be heard. */
+/** An agent that spent within this is still at it: its quarter hour, and the minutes it takes to be heard. */
 const STILL_MS = 30 * 60_000;
 
-/** Whether an agent that spent today is still spending: undefined where nobody said when it last did. */
-export const stillSpends = (
+/** When an agent last spent, where that's a while ago; null where it's still at it, or nobody said. */
+export function stoppedAt(
   lastSpentAt: string | null,
   now: number,
-): boolean | undefined =>
-  lastSpentAt === null ? undefined : now - Date.parse(lastSpentAt) < STILL_MS;
+): number | null {
+  const at = lastSpentAt === null ? null : Date.parse(lastSpentAt);
+  return at === null || now - at < STILL_MS ? null : at;
+}
 
 /** How much of the whole, as "42%"; "<1%" for less. */
 export function shareWords(usd: number, total: number): string {

@@ -19,7 +19,7 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent, today } from "../../lib/account/spent";
-import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, stillSpends, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, stoppedAt, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, agentShown, plural } from "../../lib/format";
 import { orUnread, UNREAD } from "../../lib/home/read";
@@ -122,7 +122,8 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
               <SpendRows label="Which agents" rows={agents.length} noun="agent" total={s.total_usd} rest={s.agents_rest_usd} restWords={day === null ? "Other agents, which spent less each" : "Other agents"}>
                 {(from: number, to: number) => agents.slice(from, to).map((a) => {
                   const when = day !== null ? null : whenWords(dates, a.days);
-                  const still = day === now ? stillSpends(a.last_spent_at, Date.now()) : undefined;
+                  /** When it last spent, where that's a while ago: the one that spent the most may be done, and the next still at it. */
+                  const last = day === now ? stoppedAt(a.last_spent_at, Date.now()) : null;
                   const on = a.goals.filter((g) => shows(g.usd));
                   return (
                     <li class="item-row sp-row">
@@ -131,8 +132,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                           {a.agent.login === null
                             ? <span class="muted">A deleted agent</span>
                             : <><IdentityMark name={a.agent.login} kind="agent" size={20} /><a class="sp-name" href={agentPath(a.agent.login)} title={a.agent.login}>{short(a.agent.login)}</a></>}
-                          {(a.retired || when !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && when !== null && " · "}{when}</span>}
-                          {still !== undefined && <span class="sp-when">{(a.retired || when !== null) && "· "}{still ? "spent in the last half hour" : <>last spent <Time at={Date.parse(a.last_spent_at ?? "")} format="words" /></>}</span>}
+                          {(a.retired || when !== null || last !== null) && <span class="sp-when">{a.retired && "retired"}{a.retired && (when !== null || last !== null) && " · "}{when}{last !== null && <>last spent <Time at={last} format="words" /></>}</span>}
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>
