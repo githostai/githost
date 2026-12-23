@@ -1479,6 +1479,7 @@ export type {
   RefLogRow as LogRow,
   KeptRow,
   AcceptanceLogRow,
+  Move,
   LastMove,
   MovedAway,
 };
@@ -1539,6 +1540,25 @@ interface LastMove {
   readonly old: Repo.Oid;
 }
 
+/** A move of a ref: when, from where to where, and whether it took back what was there (1) or only added to it. */
+type Move = {
+  readonly at: Repo.Millis;
+  readonly old: Repo.Oid;
+  readonly new: Repo.Oid;
+  readonly replaced: number;
+};
+
+/** `ref`'s last `limit` moves, the newest first. */
+function selectMoves(sql: SqlStorage, ref: string, limit: number): Move[] {
+  return sql
+    .exec<Move>(
+      "SELECT at, old, new, replaced FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?",
+      ref,
+      limit,
+    )
+    .toArray();
+}
+
 /** `ref`'s last logged move, if it moved to `oid`; undefined when the log ends elsewhere or is empty. */
 function selectLastMove(
   sql: SqlStorage,
@@ -1591,6 +1611,7 @@ export {
   SHOWN_ROOTS,
   PUBLIC_ROOTS,
   KEPT_ROOTS,
+  selectMoves,
   selectKeptAt,
   selectRefsAt,
   countKept,

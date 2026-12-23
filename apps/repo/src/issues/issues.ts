@@ -125,7 +125,7 @@ interface IssueRef extends Repo.Ref {
 interface IssueDef extends IssueRef {
   readonly title: string;
   readonly body: string;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -150,7 +150,7 @@ interface IssueVal extends IssueDef, Repo.Versioned {
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
   readonly closedAt: Repo.Millis | null;
-  readonly closedBy: Repo.Actor | null;
+  readonly closedBy: Repo.Author | null;
   /** A pull request's merge time; null for an issue and an unmerged pull request. */
   readonly mergedAt: Repo.Millis | null;
   /** Its parent's number (GitHub's sub-issues), null for none or for one in another repository. */
@@ -239,7 +239,7 @@ interface IssueClosingPull {
   readonly state: IssueState;
   readonly merged: boolean;
   readonly draft: boolean;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
 }
 
 /**
@@ -465,7 +465,7 @@ interface CommentRef extends Repo.Ref {
 
 interface CommentDef {
   readonly issue: number;
-  readonly author: Repo.Actor;
+  readonly author: Repo.Author;
   readonly body: string;
 }
 
@@ -483,6 +483,15 @@ interface MentionHeard {
   } | null;
 }
 
+/** Who pinned a comment to the top of its conversation, and when. */
+interface CommentPin {
+  readonly at: Repo.Millis;
+  readonly by: Repo.AccountId;
+}
+
+/** The most comments pinned on one issue or pull request: what's pinned is read whole, on every visit. */
+const MAX_PINNED = 10;
+
 /** An agent a comment asked to look now, as its reads show it. */
 interface ReachMark {
   readonly accountId: Repo.AccountId;
@@ -494,6 +503,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis | null;
+  /** Absent unless it's pinned. */
+  readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
   readonly reach?: readonly ReachMark[];
   /**
@@ -546,7 +557,7 @@ interface MilestoneDef {
 
 interface MilestoneVal extends MilestoneRef, MilestoneDef {
   readonly state: IssueState;
-  readonly creator: Repo.Actor;
+  readonly creator: Repo.Author;
   readonly openIssues: number;
   readonly closedIssues: number;
   readonly createdAt: Repo.Millis;
@@ -605,6 +616,14 @@ type IssueBypass = {
  * A timeline event and its facts, one shape per event, so readers (github-shapes, the pages) switch
  * on `event` and know each key. Accounts are ids.
  */
+/**
+ * A pull request's approvals as githost gave it another base. "kept": merging it there changes what they
+ * approved, and nothing else. Otherwise they were dismissed: "different", it changes something else there;
+ * "unknown", that can't be told (it conflicts, or is too large to compare); "limited", it's the same, but no one who
+ * approved may approve into that branch.
+ */
+type ApprovalsMoved = "kept" | "different" | "unknown" | "limited";
+
 type IssueEventData =
   | {
       readonly event: "closed";
@@ -710,6 +729,8 @@ type IssueEventData =
       readonly from: string;
       readonly to: string;
       readonly pull: number;
+      /** What became of its approvals; absent when it had none. */
+      readonly approvals?: ApprovalsMoved;
     }
   | { readonly event: "ready_for_review" | "convert_to_draft" }
   | {
@@ -797,6 +818,12 @@ type IssueEventData =
       readonly commentAuthor: Repo.AccountId;
     }
   | {
+      /** A comment was pinned to the top of the conversation, or taken down from there (githost/githost#901). */
+      readonly event: "comment_pinned" | "comment_unpinned";
+      readonly comment: number;
+      readonly commentAuthor: Repo.AccountId;
+    }
+  | {
       /** A prior version was restored from the history (undo). */
       readonly event: "restored";
       readonly thing: string;
@@ -857,7 +884,7 @@ interface IssueSource {
 interface IssueEventVal {
   readonly eventId: number;
   readonly issue: number;
-  readonly actor: Repo.Actor | null;
+  readonly actor: Repo.Author | null;
   readonly at: Repo.Millis;
   readonly data: IssueEventData;
   /** A cross-referenced event's source, read with the event; null for every other event. */
@@ -950,6 +977,7 @@ type IssueViewerAction =
   | "close"
   | "triage"
   | "lock"
+  | "pin"
   | "react";
 
 interface IssueAllowance {
@@ -990,12 +1018,22 @@ interface IssuePicker<T> {
 }
 
 /** GET /issues/:n/page: everything the issue page reads, in one call. */
+/** A pinned comment, and the timeline cursor just before it: a page opened there shows it in its place. */
+interface IssuePinned {
+  readonly comment: CommentVal;
+  readonly before: string;
+  /** How many comments were written after it: what a reader has left to read to know that it still holds. */
+  readonly after: number;
+}
+
 interface IssuePageRead {
   readonly issue: IssueVal;
   readonly viewer: IssueViewer;
   readonly timeline: IssueTimelineWindow;
   /** What's new since `since`; null when nothing is, or it wasn't asked. */
   readonly fresh: IssueFresh | null;
+  /** Its pinned comments, oldest first: at most MAX_PINNED. */
+  readonly pinned: readonly IssuePinned[];
   /** The label and milestone pickers (assignee candidates are the Tenant's collaborators). */
   readonly labels: IssuePicker<LabelVal>;
   readonly milestones: IssuePicker<MilestoneVal>;
@@ -1400,6 +1438,7 @@ export type {
   CommentRef,
   CommentDef,
   CommentVal,
+  CommentPin,
   LabelRef,
   LabelDef,
   LabelVal,
@@ -1409,6 +1448,7 @@ export type {
   MilestoneVal,
   MilestoneSave,
   IssueEventData as EventData,
+  ApprovalsMoved,
   IssueEventName as EventName,
   IssueEventVal as EventVal,
   IssueSource as Source,
@@ -1425,6 +1465,7 @@ export type {
   IssueViewer as Viewer,
   IssuePicker as Picker,
   IssueFresh as Fresh,
+  IssuePinned as Pinned,
   IssuePageRead as PageRead,
   IssueLists as Lists,
   IssuePageParams as PageParams,
@@ -1458,6 +1499,7 @@ export {
   NO_DEPENDENCIES,
   MAX_TITLE,
   FRESH_MOST,
+  MAX_PINNED,
   REACTIONS,
   SIMILAR_MAX,
   SIMILAR_READ,

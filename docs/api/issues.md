@@ -56,6 +56,15 @@ when it wrote, and its organization's owners. For anyone else, and with a fine-g
 absent, as it is on what a person wrote and on what was written before githost kept it. It's on a single issue, a single comment, an issue's comments and
 the repository's `/issues/comments`. Webhooks don't carry it.
 
+**Pinned comments.** `PUT …/issues/comments/:id/pin` answers the comment, and `DELETE` a 204, as GitHub's do, on a pull
+request's conversation too. A comment's `pin` is `{pinned_at, pinned_by}`, or null. Anyone with triage access may pin and
+unpin, and so may whoever opened the issue, if they own the repository, belong to its organization or collaborate there.
+Writing a comment isn't enough to pin it, and neither is opening an issue on somebody else's public repository: what's
+pinned is read as what was decided. Up to 10 can be pinned on one issue, and another is a `422`. Pinning what's pinned already keeps
+who pinned it and when. A deleted comment is unpinned, and stays so if it's restored. The timeline says `comment_pinned`
+and `comment_unpinned`, with our `comment_id` (which `comment_deleted` has too), and a webhook hears `issue_comment` with
+`pinned` or `unpinned`. No workflow starts on either.
+
 **Sub-issues.** An issue's parent and children are GitHub's sub-issues, in GitHub's REST
 and GraphQL shapes: `GET …/issues/:n/sub_issues` (in their order), `POST …/sub_issues
 {sub_issue_id, replace_parent?}`, `DELETE …/sub_issue {sub_issue_id}`, `PATCH

@@ -24,12 +24,18 @@ import {
   REACTIONS,
   type Reaction,
 } from "@githost/github-shapes/issues";
-import { actor, repoApiUrl, type Shaping } from "@githost/github-shapes/people";
+import {
+  authorIds,
+  actor,
+  repoApiUrl,
+  type Shaping,
+} from "@githost/github-shapes/people";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
 import { accountLogin } from "./search-query.ts";
 import { iso } from "@githost/github-shapes/time";
 import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Issues from "@githost/repo/issues";
+import { bodyBy } from "./bodies.ts";
 import type { Deps } from "./deps.ts";
 import {
   count,
@@ -83,6 +89,8 @@ export const BOUNDS = {
   getComment: 3 + RENDER_CALLS,
   editComment: 3,
   deleteComment: 2,
+  pinComment: 3 + RENDER_CALLS,
+  unpinComment: 2,
   listReactions: 3,
   deleteReaction: 2,
   listIssueLabels: 2,
@@ -143,14 +151,6 @@ const idsOf = (
   ids: Map<string, number>,
 ): number[] | undefined => logins?.map((l) => ids.get(l.toLowerCase()) ?? 0);
 
-/** An actor's ids: the account, and for an agent the account it acted for. */
-const actorIds = (a: { accountId: number; ownerId: number | null } | null) =>
-  a === null
-    ? []
-    : a.ownerId === null
-      ? [a.accountId]
-      : [a.accountId, a.ownerId];
-
 /** What the shapes need for `repo`, the names of `accountIds` read in one batch. */
 async function shaping(
   deps: Deps,
@@ -179,15 +179,16 @@ function shapingWith(deps: Deps, repo: DirectoryRepo, names: Names): Shaping {
 }
 
 const issueIds = (i: Issues.Val): number[] => [
-  ...actorIds(i.author),
-  ...actorIds(i.closedBy),
+  ...authorIds(i.author),
+  ...authorIds(i.closedBy),
   ...i.assignees,
-  ...(i.milestone === null ? [] : actorIds(i.milestone.creator)),
+  ...(i.milestone === null ? [] : authorIds(i.milestone.creator)),
 ];
 
-/** A comment's author, and the agents it asked to look now. */
+/** A comment's author, who pinned it, and the agents it asked to look now. */
 const commentIds = (c: Issues.CommentVal): number[] => [
-  ...actorIds(c.author),
+  ...authorIds(c.author),
+  ...(c.pin === undefined ? [] : [c.pin.by]),
   ...(c.reach ?? []).map((m) => m.accountId),
   ...(c.mentioned ?? []).map((m) => m.accountId),
 ];
@@ -215,8 +216,7 @@ function mentionedFor(
   if (mentioned === undefined) return c;
   const v = deps.viewer;
   if (v === undefined) return rest;
-  if (v.accountId === c.author.accountId || v.accountId === c.author.ownerId)
-    return c;
+  if (authorIds(c.author).includes(v.accountId)) return c;
   const mine = s.people(v.accountId).login.toLowerCase() + "/";
   const own = mentioned.filter(
     (m) =>
@@ -285,7 +285,13 @@ export async function getIssue(
   if (repo === undefined) throw notFound();
   const issue = await IssuesClient.get(collab(deps), repo.id, number);
   const shaped = issueShape(await shaping(deps, repo, issueIds(issue)), issue);
-  return await withOneBody(deps, repo, shaped, issue.body, media);
+  return await withOneBody(
+    deps,
+    repo,
+    shaped,
+    bodyBy(issue.author, issue.body),
+    media,
+  );
 }
 
 const STATES = ["open", "closed"] as const;
@@ -391,7 +397,7 @@ export async function listComments(
       deps,
       repo,
       page.items.map((c) => commentFor(deps, s, c)),
-      page.items.map((c) => c.body),
+      page.items.map((c) => bodyBy(c.author, c.body)),
       media,
     ),
     next: page.next === null ? null : cursorOf("pulls", page.next),
@@ -474,7 +480,10 @@ export async function createMilestone(
     dueOn,
     state: oneOf(b, "state", STATES),
   });
-  return milestoneShape(await shapingAfter(deps, repo, actorIds(m.creator)), m);
+  return milestoneShape(
+    await shapingAfter(deps, repo, authorIds(m.creator)),
+    m,
+  );
 }
 
 // ---- The rest of GitHub's issue surface ----
@@ -635,7 +644,7 @@ export async function getComment(
     await shaping(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
     c,
   );
-  return await withOneBody(deps, repo, shaped, c.body, media);
+  return await withOneBody(deps, repo, shaped, bodyBy(c.author, c.body), media);
 }
 
 /** `PATCH /repos/:owner/:repo/issues/comments/:id {body}`: its author or triage. 3 calls. */
@@ -670,6 +679,37 @@ export async function deleteComment(
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   await IssuesClient.deleteComment(collab(deps), repo.id, commentId);
+}
+
+/** `PUT /repos/:owner/:repo/issues/comments/:id/pin`: triage, or whoever opened the issue with a role there. 3 calls, and ≤3 more for `body_html`. */
+export async function pinComment(
+  deps: Deps,
+  owner: string,
+  name: string,
+  commentId: number,
+  media: BodyMedia = "raw",
+) {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  const c = await IssuesClient.pinComment(collab(deps), repo.id, commentId);
+  const shaped = commentFor(
+    deps,
+    await shapingAfter(deps, repo, [...commentIds(c), ...viewerIds(deps, [c])]),
+    c,
+  );
+  return await withOneBody(deps, repo, shaped, c.body, media);
+}
+
+/** `DELETE /repos/:owner/:repo/issues/comments/:id/pin`. 2 calls. */
+export async function unpinComment(
+  deps: Deps,
+  owner: string,
+  name: string,
+  commentId: number,
+): Promise<void> {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  await IssuesClient.unpinComment(collab(deps), repo.id, commentId);
 }
 
 /**
@@ -1398,7 +1438,7 @@ function eventIds(e: Issues.EventVal): number[] {
   const d = e.data;
   const handed = handedFromOf(d);
   return [
-    ...actorIds(e.actor),
+    ...authorIds(e.actor),
     ...(handed === undefined ? [] : [handed.accountId]),
     ...(d.event === "assigned" || d.event === "unassigned" ? [d.assignee] : []),
     ...((d.event === "review_requested" ||
@@ -1542,6 +1582,8 @@ function eventShape(
           }),
         }
       : {}),
+    // Ours: the comment that was deleted, pinned or unpinned.
+    ...("comment" in d ? { comment_id: d.comment } : {}),
     // Ours: a hand-back's events name the retired agent whose work it was (docs/api/accounts.md).
     ...(handed === undefined ? {} : { handed_from: actor(s, handed) }),
     // Ours: the issue template that set a label, a person or a type on an issue filed from it, with no actor.
@@ -1572,7 +1614,10 @@ function eventShape(
       ? { from: d.from, to: d.to }
       : {}),
     ...(d.event === "automatic_base_change_succeeded"
-      ? { pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` } }
+      ? {
+          pull_request: { number: d.pull, url: `${api}/pulls/${d.pull}` },
+          ...(d.approvals === undefined ? {} : { approvals: d.approvals }),
+        }
       : {}),
     ...(d.event === "base_ref_deleted" ||
     (d.event === "head_ref_deleted" && d.ref !== undefined)
@@ -1801,7 +1846,7 @@ export async function listMilestones(
   const s = await shaping(
     deps,
     repo,
-    page.items.flatMap((m) => actorIds(m.creator)),
+    page.items.flatMap((m) => authorIds(m.creator)),
   );
   return {
     items: page.items.map((m) => milestoneShape(s, m)),
@@ -1819,7 +1864,7 @@ export async function getMilestone(
   const repo = await repoByName(deps.directory, owner, name);
   if (repo === undefined) throw notFound();
   const m = await IssuesClient.getMilestone(collab(deps), repo.id, number);
-  return milestoneShape(await shaping(deps, repo, actorIds(m.creator)), m);
+  return milestoneShape(await shaping(deps, repo, authorIds(m.creator)), m);
 }
 
 /** `PATCH /repos/:owner/:repo/milestones/:number {title?, state?, description?, due_on?}`. 3 calls. */
@@ -1845,7 +1890,10 @@ export async function editMilestone(
     dueOn,
     state: oneOf(b, "state", STATES),
   });
-  return milestoneShape(await shapingAfter(deps, repo, actorIds(m.creator)), m);
+  return milestoneShape(
+    await shapingAfter(deps, repo, authorIds(m.creator)),
+    m,
+  );
 }
 
 /** `DELETE /repos/:owner/:repo/milestones/:number`. 2 calls. */

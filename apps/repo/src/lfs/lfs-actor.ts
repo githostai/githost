@@ -4,6 +4,8 @@
 //   other's row and bytes go. One list a step, for the files one batch asked for together.
 // - lfs/sweep: the keys no row names any longer, a page a step. In a fork network, the ledger says
 //   which of them no other repository's row names (network-sql.ts), and only those are deleted.
+// - lfs/copy: a template's files, for a repository started from it (lfs-copy.ts).
+// - lfs/fetch, lfs/follow and lfs/merged: a fork network's files (lfs-borrow.ts).
 import type { R2Object } from "@cloudflare/workers-types";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as Queue from "@githost/lib/queue";
@@ -12,9 +14,18 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import { MAX_LEDGER_KEYS } from "../network/network.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
+import * as LfsBorrow from "./lfs-borrow.ts";
+import * as LfsCopy from "./lfs-copy.ts";
+import { ensureExpire, ensureSweep } from "./lfs-due.ts";
 import * as LfsSql from "./lfs-sql.ts";
 import type * as Lfs from "./lfs.ts";
-import { batchPrefix, EXPECTED_MS, MAX_BATCH, ownPrefix } from "./lfs.ts";
+import {
+  batchPrefix,
+  EXPECTED_MS,
+  MAX_BATCH,
+  MAX_LENT,
+  ownPrefix,
+} from "./lfs.ts";
 
 interface LfsExpireMessage {
   readonly type: "lfs/expire";
@@ -22,7 +33,11 @@ interface LfsExpireMessage {
 interface LfsSweepMessage {
   readonly type: "lfs/sweep";
 }
-type LfsMessage = LfsExpireMessage | LfsSweepMessage;
+type LfsMessage =
+  | LfsExpireMessage
+  | LfsSweepMessage
+  | LfsBorrow.Message
+  | LfsCopy.Message;
 
 /** How long after a failed step it's tried again. */
 const RETRY_MS = 3600_000;
@@ -47,34 +62,6 @@ function isFile(object: R2Object, file: Lfs.Asked): boolean {
   );
 }
 
-/** Queue the clean-up for when the file longest expected has been waited for long enough. */
-function ensureExpire(context: Repo.Context, now: number): void {
-  const oldest = LfsSql.selectOldest(context.sql);
-  if (oldest === undefined) return;
-  QueueSql.ensure(
-    context.sql,
-    { type: "lfs/expire" },
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Math.max(now, oldest + EXPECTED_MS),
-    },
-  );
-}
-
-/** Queue the next sweep for when the first key may be deleted. */
-function ensureSweep(context: Repo.Context, now: number): void {
-  const next = LfsSql.selectGone(context.sql, 1)[0];
-  if (next === undefined) return;
-  QueueSql.ensure(
-    context.sql,
-    { type: "lfs/sweep" },
-    {
-      priority: Queue.PRIORITY_BACKGROUND,
-      scheduled: Math.max(now, next.after),
-    },
-  );
-}
-
 /**
  * Let go of `files`, in the caller's transaction: their rows deleted, their bytes uncounted where they
  * count here, and their keys left for the sweep, until no address signed for one works any longer.
@@ -84,7 +71,6 @@ function letGo(
   files: readonly Lfs.Val[],
   now: number,
 ): void {
-  const own = ownPrefix(context.entity.repoId);
   let freed = 0;
   for (const file of files) {
     LfsSql.remove(context.sql, file.oid);
@@ -94,7 +80,7 @@ function letGo(
       // An address signed just before a file was found here still writes to it, so both wait.
       Math.max(now + READ_GRACE_MS, file.at + EXPECTED_MS),
     );
-    if (file.key.startsWith(own)) freed += file.bytes;
+    if (file.standing === "own") freed += file.bytes;
   }
   StoredSql.addStoredBytes(context.sql, -freed);
   ensureSweep(context, now);
@@ -126,7 +112,13 @@ async function expire(context: Repo.Context): Promise<void> {
         LfsSql.markHere(sql, held, now);
       else gone.push(held);
     }
-    if (gone.length > 0) letGo(context, gone, now);
+    if (gone.length > 0) {
+      letGo(context, gone, now);
+      LfsBorrow.askAgain(
+        sql,
+        gone.map((f) => f.oid),
+      );
+    }
     ensureExpire(context, now);
   });
 }
@@ -210,10 +202,28 @@ async function receiveLfsMessage(
 ): Promise<void> {
   const { context } = receive;
   try {
-    if (message.type === "lfs/expire") await expire(context);
-    else {
-      await sweep(context);
-      ensureSweep(context, Date.now());
+    switch (message.type) {
+      case "lfs/expire":
+        await expire(context);
+        break;
+      case "lfs/sweep":
+        await sweep(context);
+        ensureSweep(context, Date.now());
+        break;
+      case "lfs/fetch":
+        await LfsBorrow.fetchStep(context, message);
+        break;
+      case "lfs/follow":
+        await LfsBorrow.followStep(context, message);
+        break;
+      case "lfs/merged":
+        LfsBorrow.mergedStep(context, message);
+        break;
+      case "lfs/copy":
+        await LfsCopy.copyStep(context, message);
+        break;
+      default:
+        Queue.unknownMessage(message);
     }
   } catch (error) {
     console.error(message.type + " failed; queued again", error);
@@ -242,14 +252,57 @@ const lfsPolicies: Queue.Policies<LfsMessage> = {
     ifStuck: "stored",
     why: "Deletes from R2 the Git LFS files no row names any longer, after the transaction that let them go (R2 isn't in it), once no address signed for them works. Lost, their bytes would stay in the bucket for good. In a fork network the ledger is asked first which of them nobody else holds.",
     cost: 2,
-    rows: { read: 20, written: 6, each: { read: 3, written: 1, most: PAGE } },
+    rows: { read: 20, written: 6, each: { read: 3, written: 2, most: PAGE } },
+  },
+  "lfs/fetch": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "The Git LFS files a fork's pull request names, or a private fork's parent's: lost, the commits are here and the files they stand for aren't, though the other repository has them. A page's names asked of it, and the ledger's borrow of what it has.",
+    cost: 2,
+    rows: {
+      read: 30,
+      written: 10,
+      each: { read: 12, written: 9, most: MAX_LENT },
+    },
+  },
+  "lfs/follow": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "A fork's copy of its parent's Git LFS files: lost, the fork has the commits and not the files they stand for. A page of what came to the parent since, and the ledger's borrow of what the fork doesn't have.",
+    cost: 2,
+    rows: {
+      read: 30,
+      written: 10,
+      each: { read: 9, written: 7, most: MAX_LENT },
+    },
+  },
+  "lfs/copy": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "The Git LFS files of a repository started from a template: lost, it has the template's commits' files and only pointers to these. The template's answer of which it has (1), the payer's reserve (1), and each file read and written in R2 (2).",
+    cost: 2 + 2 * LfsCopy.COPIED,
+    rows: {
+      read: 40,
+      written: 14,
+      each: { read: 12, written: 8, most: LfsCopy.COPIED },
+    },
+  },
+  "lfs/merged": {
+    kind: "must-not-be-lost",
+    ifStuck: "stored",
+    why: "What a merged pull request brought in Git LFS counts in this repository's storage from then: lost, it never would. Local SQL only.",
+    cost: 0,
+    rows: {
+      read: 30,
+      written: 10,
+      each: { read: 12, written: 9, most: MAX_LENT },
+    },
   },
 };
 
 export type { LfsMessage as Message };
 export {
   PAGE,
-  ensureExpire,
   isFile,
   letGo,
   lfsPolicies as policies,

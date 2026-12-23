@@ -9,11 +9,12 @@ import {
   repoApiUrl,
   repoPageUrl,
   performedVia,
-  type ActorFacts,
+  type AuthorFacts,
   type ReachFacts,
   type Shaping,
 } from "./people.ts";
 import { iso, textOrNull } from "./time.ts";
+import { simpleUser } from "./users.ts";
 
 /** GitHub's reaction contents, in its order. */
 export const REACTIONS = [
@@ -50,7 +51,7 @@ export interface MilestoneFacts {
   readonly description: string | null;
   readonly dueOn: number | null;
   readonly state: "open" | "closed";
-  readonly creator: ActorFacts;
+  readonly creator: AuthorFacts;
   readonly openIssues: number;
   readonly closedIssues: number;
   readonly createdAt: number;
@@ -76,7 +77,7 @@ export interface IssueFacts {
   readonly number: number;
   readonly title: string;
   readonly body: string;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   /** How its author stood to the repository when they wrote it. */
   readonly authorRelation: keyof typeof ASSOCIATION;
   readonly isPull: boolean;
@@ -98,7 +99,7 @@ export interface IssueFacts {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
-  readonly closedBy: ActorFacts | null;
+  readonly closedBy: AuthorFacts | null;
   /** A pull request's merge time; null for an issue and an unmerged pull request. */
   readonly mergedAt: number | null;
   /** Its parent's number (sub-issues), null for none. */
@@ -191,13 +192,15 @@ const sessionShape = (session: string | undefined) =>
 export interface CommentFacts {
   readonly commentId: number;
   readonly issue: number;
-  readonly author: ActorFacts;
+  readonly author: AuthorFacts;
   /** How its author stood to the repository when they wrote it. */
   readonly authorRelation: keyof typeof ASSOCIATION;
   readonly body: string;
   readonly reactions: ReactionCountsFacts;
   readonly createdAt: number;
   readonly updatedAt: number | null;
+  /** Absent unless it's pinned to the top of its conversation. */
+  readonly pin?: { readonly at: number; readonly by: number } | undefined;
   readonly reach?: readonly ReachFacts[] | undefined;
   readonly mentioned?: readonly MentionedFacts[] | undefined;
   /** The session its author wrote it in: set only where the caller may open it. */
@@ -353,6 +356,13 @@ export function commentShape(s: Shaping, m: CommentFacts) {
     updated_at: iso(m.updatedAt ?? m.createdAt),
     author_association: ASSOCIATION[m.authorRelation],
     reactions: reactionsShape(url, m.reactions),
+    pin:
+      m.pin === undefined
+        ? null
+        : {
+            pinned_at: iso(m.pin.at),
+            pinned_by: simpleUser(s.origin, s.people(m.pin.by)),
+          },
     ...reachShape(s, m.reach),
     ...mentionedShape(s, m.mentioned),
     ...sessionShape(m.session),

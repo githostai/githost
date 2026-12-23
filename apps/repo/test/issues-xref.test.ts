@@ -2,6 +2,7 @@
 // other repositories, what a write enqueues, the resolve step's one directory batch and its
 // per-target sends (a private repository's without its words), and the target's record of each
 // source, once.
+import { accountOf } from "../src/issues/outside.ts";
 import noSourceTitles from "../migrations/issues/0031-no-source-titles.sql";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import { describe, expect, it } from "vitest";
@@ -595,7 +596,7 @@ describe("cross-references: within the repository", () => {
       )
         .items.filter((e) => e.data.event === "cross-referenced")
         .map((e) => [
-          e.actor?.accountId,
+          e.actor === null ? undefined : accountOf(e.actor).accountId,
           e.source?.title,
           e.source?.state,
           e.source?.author,

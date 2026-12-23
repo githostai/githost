@@ -5,10 +5,11 @@
 //   - commit emails → accounts (blame, branches, tags): the directory read (directory/people.ts), at
 //     most 2 D1 reads in parallel;
 //   - a page of branches → their open pull requests: collab's pulls, one call;
-//   - a page of tags → their releases: the releases aspect, one call.
+//   - a page of tags → their releases: the releases aspect, one call;
+//   - a Git LFS pointer → the file it stands for, or whether that's here: the lfs aspect, one call.
 // The answers are the shapes the pages read (lib/api.ts Tree, Blob, Blame, ...).
 //
-// Bounds, in subrequests: every read 1, but blame 3 (code, directory 2), branches 5 (code, the
+// Bounds, in subrequests: every read 1, but raw 2 for a Git LFS pointer, blame 3 (code, directory 2), branches 5 (code, the
 // directory's repository and the pulls, directory 2), tags 4 (code, releases, directory 2), and a search one a
 // repository it reads, at most 5, and one more for the repositories org: or user: names.
 
@@ -18,6 +19,7 @@ import type {
   CodeStreams,
 } from "@githost/engine/contract";
 import type {
+  CodeBytes,
   CodeClient,
   CodeFailed,
   CodeStreamed,
@@ -26,6 +28,8 @@ import type {
   SurfaceAccess,
 } from "@githost/repo/packs";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_POINTER, lfsPointer, type LfsPointer } from "@githost/lib/lfs";
+import type * as Lfs from "@githost/repo/lfs";
 import type { Viewer } from "@githost/rest/deps";
 import * as Search from "@githost/rest/search";
 import { ApiError } from "../api-error.ts";
@@ -39,6 +43,8 @@ import {
   TREE_MAX,
   blobOut,
   readCapped,
+  bytesAgain,
+  rawHeaders,
   rawResponse,
   shortRef,
   type BlobOut,
@@ -91,8 +97,26 @@ export interface CodeJoins {
   readonly ownerRepos: Search.OwnerRepos;
 }
 
+/** The lfs aspect's reads (repo's lfs-client), on the claim code is read with. */
+export interface LfsFiles {
+  batch(
+    access: SurfaceAccess,
+    repo: RepoName,
+    asked: Lfs.Batch,
+  ): Promise<Lfs.BatchTold>;
+  read(
+    access: SurfaceAccess,
+    repo: RepoName,
+    file: Lfs.Through,
+  ): Promise<
+    { readonly body: CodeBytes | null; readonly length: string } | Refused
+  >;
+}
+
 export interface CodeReadDeps {
   client: CodeClient;
+  /** The contents of files kept in Git LFS: whether they're here, and their bytes. */
+  files: LfsFiles;
   access: SurfaceAccess;
   joins: CodeJoins;
   /** The request carried a session: what it reads may be private, so no shared cache keeps it. */
@@ -181,6 +205,56 @@ async function stream<A extends keyof CodeStreams>(
   if (isRefused(r)) refusal(r);
   if (!r.ok) failed(r);
   return r;
+}
+
+/** Whether the contents `pointer` stands for are on githost, for whoever may read the repository. */
+async function lfsHere(
+  d: CodeReadDeps,
+  repo: string,
+  { oid, size }: LfsPointer,
+): Promise<boolean> {
+  const told = await d.files.batch(d.access, repoName(repo), {
+    operation: "download",
+    files: [{ oid, bytes: size }],
+  });
+  if ("refused" in told) refusal(told);
+  return "files" in told && told.files[0]?.is === "here";
+}
+
+/**
+ * The file a pointer at `path` stands for, streamed from where it's kept: an image as one, anything
+ * else as a download, whose size the browser is told. A 404 that says so when it isn't on githost.
+ */
+async function lfsRaw(
+  d: CodeReadDeps,
+  repo: string,
+  path: string,
+  { oid }: LfsPointer,
+): Promise<Response> {
+  try {
+    const file = await d.files.read(d.access, repoName(repo), { oid });
+    if ("refused" in file) refusal(file);
+    if (file.body === null) throw new ApiError(502, "lfs file has no body");
+    return new Response(bodyOf(file.body), {
+      headers: {
+        ...rawHeaders(path, oid, true, d.session),
+        "content-length": file.length,
+      },
+    });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.type !== "lfs-no-file") throw e;
+    return new Response(
+      "404: This file is kept in Git LFS, and its contents aren't on githost.\n",
+      {
+        status: 404,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        },
+      },
+    );
+  }
 }
 
 /** `T` without its absent members: what JSON sends of it. */
@@ -396,7 +470,8 @@ export function codeReads(d: CodeReadDeps) {
     /**
      * A file's raw bytes, streamed, as nothing that can run (shape.ts rawHeaders). Its route answers
      * these bytes and nothing else: it never sets, refreshes or drops a cookie, and never redirects
-     * into the app, whatever the middleware does for pages.
+     * into the app, whatever the middleware does for pages. For a file kept in Git LFS they're the
+     * file's own, not its pointer's, unless `pointer` asks for that.
      */
     raw: async (
       r: string,
@@ -405,6 +480,7 @@ export function codeReads(d: CodeReadDeps) {
         path: string;
         /** The pull request `ref` is a commit of, when it may be in a fork. */
         pull?: number | undefined;
+        pointer?: boolean | undefined;
       },
     ): Promise<Response> => {
       const s = await stream(
@@ -416,8 +492,17 @@ export function codeReads(d: CodeReadDeps) {
       );
       if (s.body === null)
         throw new ApiError(502, "code blob answered no body");
-      return rawResponse(s.body, q.path, s.oid, d.session);
+      if (q.pointer === true || s.size === null || s.size >= MAX_POINTER)
+        return rawResponse(s.body, q.path, s.oid, d.session);
+      const { head } = await readCapped(s.body, s.size, MAX_POINTER);
+      const file = lfsPointer(new TextDecoder().decode(head));
+      return file === undefined
+        ? rawResponse(bytesAgain(head), q.path, s.oid, d.session)
+        : lfsRaw(d, r, q.path, file);
     },
+    /** Whether the contents of a file kept in Git LFS are on githost. */
+    lfsHere: (r: string, pointer: LfsPointer): Promise<boolean> =>
+      lfsHere(d, r, pointer),
     highlight: async (
       r: string,
       q: { ref?: string | undefined; path: string },

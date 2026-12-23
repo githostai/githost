@@ -191,23 +191,31 @@ interface Pending {
   readonly accountId: number;
   readonly path: string;
   readonly pending: number;
+  /** What for: JSON, as setSpend writes it (Spent.onOf). */
+  readonly on: string | null;
 }
 
 function selectPending(sql: SqlStorage, limit: number): Pending[] {
   return sql
-    .exec<{ accountId: number; path: string; pending: number }>(
-      "SELECT account_id AS accountId, path, spend_pending AS pending FROM agent_listing " +
+    .exec<{
+      accountId: number;
+      path: string;
+      pending: number;
+      goals: string | null;
+    }>(
+      "SELECT account_id AS accountId, path, spend_pending AS pending, spend_pending_on AS goals FROM agent_listing " +
         "INDEXED BY agent_listing_spend_pending WHERE spend_pending > 0 LIMIT ?",
       limit,
     )
-    .toArray();
+    .toArray()
+    .map(({ goals, ...row }) => ({ ...row, on: goals }));
 }
 
 function clearPending(sql: SqlStorage, ids: readonly number[]): void {
   for (const id of ids)
     sql
       .exec(
-        "UPDATE agent_listing SET spend_pending = 0 WHERE account_id = ? RETURNING account_id",
+        "UPDATE agent_listing SET spend_pending = 0, spend_pending_on = NULL WHERE account_id = ? RETURNING account_id",
         id,
       )
       .toArray();
