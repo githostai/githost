@@ -102,7 +102,8 @@ const refsPolicies: Queue.Policies<RefsMessage> = {
     ifStuck: "stored",
     why: "A page of the ref log after a commit was removed for good: its titles go, since any may be that commit's words. Lost, somebody's removed words would stay on the repository's Activity. Rows only, no calls.",
     cost: 0,
-    rows: { read: 2 * CLEAR_PAGE, written: CLEAR_PAGE + 10 },
+    // Each row read by the page and again by its update (1,008 and 504 measured), and the queue's own.
+    rows: { read: 2 * CLEAR_PAGE + 30, written: CLEAR_PAGE + 10 },
   },
 };
 

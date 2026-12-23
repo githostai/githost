@@ -100,6 +100,7 @@ import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsActor from "../src/tenant/views/views-actor.ts";
+import * as FeedTitles from "../src/tenant/feed/feed-titles.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import type * as Views from "../src/tenant/views/views.ts";
 import {
@@ -14880,7 +14881,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const titles = async (path: string, name: string): Promise<unknown[]> =>
       eventsOf(await ok(name, "GET", path, as("person")))
         .events.map((e) => e.title)
-        .toSorted();
+        .toSorted((x, y) => String(x).localeCompare(String(y), "en"));
     const activityAt = "/views/activity?limit=50&accountId=" + String(A.agent);
     const here = { kind: "repo" as const, id: REPOS.personRepo };
     // The same rows' seqs in two accounts' feeds: only the one that said so is cleared.
@@ -14912,16 +14913,16 @@ describe("the feed and reviews, as a reader sees them", () => {
     await settle();
     expect(await titles("/feed/events", org)).toEqual([
       "A pull request",
+      null,
+      null,
       "Pushed since",
-      null,
-      null,
     ]);
     expect(await titles(activityAt, home)).toEqual([
       "A pull request",
       "Another repository's",
+      null,
+      null,
       "Pushed since",
-      null,
-      null,
     ]);
     // Nothing of the words is left in any row, the outbox's included.
     for (const name of [org, home])
@@ -14941,6 +14942,61 @@ describe("the feed and reviews, as a reader sees them", () => {
               ),
         ),
       ).toEqual([]);
+  });
+
+  it("clears a full page of titled pushes, in the feed and in agents' activity, within the rows it declares", async () => {
+    const org = tenantName("org");
+    const tenant = env.TenantDomain.getByName(org);
+    await deliver(org, orgStream, [
+      { type: "repo/tags-replaced", seq: 2, at: 1, repoId: REPOS.orgRepo },
+    ]);
+    const { rows } = FeedTitles.policies["feed/titles-clear"];
+    for (const table of ["feed", "acted"] as const) {
+      await runInDurableObject(
+        tenant,
+        (_: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          for (let i = 1; i <= 500; i++)
+            if (table === "feed")
+              sql.exec(
+                "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, title) VALUES (?, ?, ?, 1, 'refs.pushed', '{}', '[]', 't')",
+                i,
+                i,
+                REPOS.orgRepo,
+              );
+            else
+              sql.exec(
+                "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload, title) VALUES (1, ?, ?, ?, ?, 'refs.pushed', '{}', 't')",
+                i,
+                A.org,
+                i,
+                REPOS.orgRepo,
+              );
+          sql.exec("DELETE FROM actor_queue");
+          QueueSql.enqueue<FeedTitles.Message>(
+            sql,
+            {
+              type: "feed/titles-clear",
+              repoId: REPOS.orgRepo,
+              tenantId: A.org,
+              upTo: 500,
+              at:
+                table === "feed"
+                  ? { table, after: 0 }
+                  : { table, after: [0, 0, 0, 0] },
+            },
+            { priority: 0 },
+          );
+        },
+      );
+      const used = await rowsOf(tenant, () =>
+        runInDurableObject(tenant, (instance: TenantDomain) =>
+          instance.alarm(),
+        ),
+      );
+      expect(used.read).toBeLessThanOrEqual(rows?.read ?? 0);
+      expect(used.written).toBeLessThanOrEqual(rows?.written ?? 0);
+    }
   });
 
   it("replaces a comment's words on the row that posted it, for a stranger and in its agent's activity", async () => {

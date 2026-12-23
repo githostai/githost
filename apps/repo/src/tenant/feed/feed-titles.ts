@@ -56,7 +56,8 @@ const feedTitlesPolicies: Queue.Policies<FeedTitlesMessage> = {
     ifStuck: "stored",
     why: "A page of the feed or of agents' activity after a commit was removed for good: its repository's pushes lose their titles. Lost, the removed words would show until the rows are pruned. Rows only, no calls.",
     cost: 0,
-    rows: { read: 3 * CLEAR_PAGE, written: 2 * CLEAR_PAGE + 10 },
+    // Each row read by the page and again by its update (1,017 and 508 measured), and the queue's own.
+    rows: { read: 2 * CLEAR_PAGE + 50, written: CLEAR_PAGE + 20 },
   },
 };
 
@@ -104,6 +105,8 @@ function tell(context: Tenant.Context, m: TellMessage): void {
 function clear(sql: SqlStorage, m: ClearMessage): void {
   if (m.at.table === "feed") {
     const after = clearFeed(sql, m, m.at.after, CLEAR_PAGE);
+    // Until its row's page was cleared a title could still be read, and kept, under the epoch `cleared` made.
+    if (after === undefined) TenantSql.bumpEpoch(sql);
     queue(sql, {
       ...m,
       at:

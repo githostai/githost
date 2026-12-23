@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { MIGRATED } from "../src/protection/protection.ts";
 import * as Rules from "./fixtures/rules.ts";
+import * as RefsActor from "../src/refs/refs-actor.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
 import { keptName, ZERO_OID } from "../src/refs/refs.ts";
@@ -1216,6 +1217,42 @@ describe("refs", () => {
         ).toEqual([{ title: "Since then" }]);
       },
     );
+  });
+
+  it("clears a full page of titled pushes within the rows it declares", async () => {
+    const stub = await fresh("refs-clear-rows", "public");
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        const sql = state.storage.sql;
+        for (let i = 0; i < 500; i++)
+          RefsSql.apply(
+            sql,
+            [
+              {
+                name: "refs/heads/main",
+                old: i === 0 ? ZERO_OID : i % 2 === 0 ? B : A,
+                new: i % 2 === 0 ? A : B,
+                forced: false,
+                title: "A tide " + String(i),
+              },
+            ],
+            pushBy(7, 11),
+            i,
+            true,
+          );
+        sql.exec("DELETE FROM actor_queue");
+        RefsActor.clearTitles(sql);
+      },
+    );
+    const used = await rowsOf(stub, () =>
+      runInDurableObject(stub, async (instance: RepoDomain) => {
+        await instance.alarm();
+      }),
+    );
+    const { rows } = RefsActor.policies["refs/clear-titles"];
+    expect(used.read).toBeLessThanOrEqual(rows?.read ?? 0);
+    expect(used.written).toBeLessThanOrEqual(rows?.written ?? 0);
   });
 
   it("removes a kept tip for good, named whole, or every one, by the repository's administrator, a root until what only it reached is listed", async () => {
