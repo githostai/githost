@@ -23,21 +23,24 @@ const { of, me, here, confirm } = Astro.props;
 const there = [...new Map(of.flatMap((d) => (d.there === null ? [] : [[d.there, d.codespace] as const])))];
 const clones = of.some((d) => d.path !== null);
 ---
-<section class="saved" id="downloads" aria-labelledby="downloads-h">
+<section class="set-sec" id="downloads" aria-labelledby="downloads-h">
   <h2 id="downloads-h">Saved from codespaces nobody used</h2>
+  <div class="set-sheet">
+  <div class="set-row"><div class="set-row-main">
   {there.map(([name, shown]) => <p class="saved-lead">{shown} isn't deleted yet. <a href={ownCodespacePath(name)}>Open it</a> to keep everything in it, as it is.</p>)}
   <p class="saved-about">This work was never pushed, so githost saved it before deleting the codespace it was in.{clones && " A repository's ZIP has the files that changed and the commits, with a note inside on how to use them."} Left out: hidden files in your home folder, your Claude sign-in with them, and folders tools fill again, such as <code>node_modules</code>.</p>
-  <ul role="list">
+  </div></div>
+  <ul class="set-rows saved-list">
     {of.map((d) => (
-      <li>
+      <li class="set-row saved-row">
         {confirm === String(d.id) ? (
-          <Confirm id="saved-delete" title={`Delete ${savedTitle(d)}?`} action={here} value="delete-saved" confirm="Delete this download" cancel={`${here}#downloads`}>
+          <Confirm id="saved-delete" title={`Delete this download, ${savedTitle(d)}?`} action={here} value="delete-saved" confirm="Delete download" cancel={`${here}#downloads`}>
             <input slot="fields" type="hidden" name="of" value={d.id} />
             {d.there === null ? "githost has the only copy, and nobody can get it back." : `What's in ${d.codespace} stays there until githost deletes the codespace.`}
           </Confirm>
         ) : (
           <>
-            <div class="saved-what">
+            <div class="set-row-main saved-what">
               <p class="saved-title">{savedTitle(d)}</p>
               <p class="saved-says">{savedSays(d, me)}{d.goesAt !== null && <>{" "}You can download it until <Time at={d.goesAt} format="date" />.</>}</p>
             </div>
@@ -50,16 +53,19 @@ const clones = of.some((d) => d.path !== null);
       </li>
     ))}
   </ul>
+  </div>
 </section>
 <style>
-  .saved h2 { font-size: var(--text-md); margin: 0 0 var(--space-line); }
-  .saved-lead { margin: 0 0 var(--space-line); }
-  .saved-about, .saved-says { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .saved ul { margin: var(--gap-rows) 0 0; padding: 0; list-style: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); }
-  .saved li { display: flex; flex-wrap: wrap; gap: var(--space-inline) var(--space-parts); align-items: center; padding: var(--pad-row); }
-  .saved li + li { border-block-start: 1px solid var(--border-default); }
-  .saved li > :global(.confirm) { flex: 1; }
-  .saved-what { flex: 1 1 16rem; min-inline-size: 0; }
-  .saved-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-  .saved-acts { display: flex; gap: var(--space-inline); }
+  .saved-lead, .saved-about, .saved-says, .saved-title { margin: 0; overflow-wrap: anywhere; }
+  .saved-lead { font-size: var(--text-sm); }
+  .saved-about, .saved-says { font-size: var(--text-sm); color: var(--fg-muted); }
+  .saved-list { border-top: 1px solid var(--border-muted); }
+  .saved-row { align-items: center; }
+  .saved-row > :global(.confirm) { flex: 1; }
+  .saved-what { flex: 1; }
+  .saved-title { font-weight: var(--fw-semibold); }
+  .saved-acts { display: flex; align-items: center; gap: var(--space-inline); }
+  @media (max-width: 40rem) {
+    .saved-row { flex-direction: column; align-items: stretch; }
+  }
 </style>

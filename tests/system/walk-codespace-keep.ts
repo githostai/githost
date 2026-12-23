@@ -15,7 +15,7 @@
 //
 // With `--unused`, the person stays, and nobody uses the codespace: it's kept no time at all, so before githost deletes it
 // it wakes once to send that work, and a file in no repository, to downloads (githost#925). The person hears of them,
-// and gets the commit back from the ZIP. With `--pictures <dir>` too, what their codespaces page shows of them.
+// and gets the commit back from the ZIP.
 //
 // Starts its own serve with agents' containers on. Prints what each step answered, and FAILED for each
 // thing that isn't so; exits 1 if any.
@@ -26,7 +26,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { servePort } from "../port.ts";
-import { savedPictures } from "./saved-pictures.ts";
 import {
   claimFirstAdminSession,
   claimIdp,
@@ -535,12 +534,6 @@ async function unused(
   const all = seen.join("\n");
   for (const w of ["draft.md", "list.txt", "commits.bundle"])
     if (!all.includes(w)) fail(`no download has ${w}`);
-  const to = process.argv.indexOf("--pictures");
-  if (to !== -1)
-    step(
-      "pictures",
-      await savedPictures(BASE, session, process.argv[to + 1] ?? dir),
-    );
 }
 
 try {
