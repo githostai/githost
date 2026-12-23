@@ -1,6 +1,6 @@
 // The open pull requests that come from a deleted branch, here or in a fork (docs/api/pulls.md "When its
 // branch is deleted"): they close as whoever deleted it, a page a step, as GitHub closes them. A branch that's
-// back before its step came, as when a script deletes it and pushes it again, closes nothing: its
+// back before its step came closes nothing (a step runs in about a second, so that's one that ran late): its
 // push has moved them. Those open when githost began to do this stay open, since only a deletion wakes it.
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";

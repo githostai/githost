@@ -19,6 +19,7 @@ import * as PushHooksSecrets from "./pushhooks-secrets.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
 import * as PushHooksStartable from "./pushhooks-startable.ts";
+import * as PushHooksTry from "./pushhooks-try.ts";
 import type { Landed, Landing, Listing, RunRow } from "./pushhooks.ts";
 
 /** A page of runs, when per_page doesn't say. */
@@ -178,6 +179,8 @@ async function routePushHooks(
   requireAccepted(route, openedOf(access));
   if (route.path.startsWith("/push-hooks/secrets"))
     return await routeSecrets(access, request, route.path, params);
+  if (route.path === "/push-hooks/try")
+    return json(await PushHooksTry.tryMod(access, await request.json()), 200);
   if (route.path === "/push-hooks/start-answer") {
     const answer = PushHooksStart.parseAnswer(await request.json());
     if (answer === null)

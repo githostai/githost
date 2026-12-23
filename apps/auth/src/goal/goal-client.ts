@@ -101,7 +101,29 @@ async function restOnGoal(
   await Client.callAccount(access, ref, "POST", "/goal/rest", { json: body });
 }
 
+/** `POST /goal/asked`: the agent asked somebody, and its turn goes on. */
+async function askedOnGoal(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Goal.AskedBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/goal/asked", { json: body });
+}
+
+/** `POST /goal/answered`: a delivery handed the agent what others wrote. */
+async function answeredOnGoal(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Goal.AnsweredBody,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/goal/answered", {
+    json: body,
+  });
+}
+
 export {
+  answeredOnGoal,
+  askedOnGoal,
   callGoal,
   claimGoal,
   endTurn,

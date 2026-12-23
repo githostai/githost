@@ -73,9 +73,13 @@ async function botMay(
   h: Hook,
   action: Action,
   params: { readonly ref?: string } = {},
+  /** What declares its permissions: the file here now, or the one being tried. */
+  registration: Pick<
+    Registration,
+    "permissions"
+  > | null = PushHooksSql.selectRegistration(access.context.sql),
 ): Promise<CanAnswer | { readonly refused: string }> {
   const { sql } = access.context;
-  const registration = PushHooksSql.selectRegistration(sql);
   if (registration === null)
     return { refused: "register.ts isn't here anymore" };
   const landing = ActsSql.select(sql, h.landing);

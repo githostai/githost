@@ -7,6 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
+import { ASKS_PURPOSE, tellAsked } from "./asks-kit.ts";
 import { failureOf } from "../failure.ts";
 import {
   IMAGES_SCHEMA,
@@ -1708,8 +1709,9 @@ const comment: Tool = {
   ),
   annotations: { title: "Comment on an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the comment (twice where it isn't answered), the thread settled, and one upload
-  // an image.
+  otherPurposes: [ASKS_PURPOSE],
+  // The directory batch, the comment (twice where it isn't answered), the thread settled or, with asks, the
+  // agent's account told (asks-kit.ts), and one upload an image.
   bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
@@ -1777,6 +1779,21 @@ const comment: Tool = {
     const again = sentAgain(made, images.length > 0);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
+    if (asks) {
+      const retired = new Set([...names.retired.values()].map((g) => g.id));
+      await tellAsked(
+        ctx,
+        (mentioned.mentions ?? [])
+          .filter((account) => !retired.has(account))
+          .map((account) => ({
+            on: "mention",
+            account,
+            repoId,
+            thing: "issue/" + String(number),
+          })),
+        made.createdAt,
+      );
+    }
     return toolResult(
       false,
       {

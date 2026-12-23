@@ -995,6 +995,7 @@ function parseAsks(params: URLSearchParams): readonly Session.AnswerAsk[] {
 async function readAnswers(
   access: Account.ContextAccess,
   params: URLSearchParams,
+  now: number,
 ): Promise<Session.Answers> {
   const asks = parseAsks(params);
   const { context } = access;
@@ -1015,9 +1016,9 @@ async function readAnswers(
       const t = transcriptOf(context, ask.session);
       const noted = AnswersSql.select(sql, ref, ask.delivery);
       if (t.deletedAt !== null || noted === undefined) return [];
-      const over =
-        !noted.open ||
-        !SessionOps.isWorking(context, { accountId, id: ask.session });
+      const turn = noted.open
+        ? SessionOps.turnStage(context, { accountId, id: ask.session }, now)
+        : "over";
       const wordsAt = async (place: AnswersSql.Place | null) =>
         place === null
           ? null
@@ -1025,7 +1026,9 @@ async function readAnswers(
       const { first, last } = noted;
       const [firstWords, lastWords] = await Promise.all([
         wordsAt(first),
-        wordsAt(over && last?.start !== first?.start ? last : null),
+        wordsAt(
+          turn !== "working" && last?.start !== first?.start ? last : null,
+        ),
       ]);
       // Said, and gone since: that isn't having said nothing.
       if (firstWords === undefined || lastWords === undefined) return [];
@@ -1034,7 +1037,7 @@ async function readAnswers(
           ...ask,
           ...(firstWords === null ? {} : { first: firstWords }),
           ...(lastWords === null ? {} : { last: lastWords }),
-          over,
+          over: turn === "over",
         },
       ];
     }),

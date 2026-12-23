@@ -650,6 +650,71 @@ void describe("with hooks on", () => {
     ]);
   });
 
+  void it("tries a hook: it reads for real, and ends at its first write or outside call, which it's told nothing of (githost#880)", async () => {
+    const tryIt = async (key: string, hook: string, to: readonly string[]) => {
+      const { answer } = await post(mf, "/call", {
+        key,
+        bundle: "b1",
+        code: `export const permissions = { issues: "write" };
+          export function register(on) { on("issues", { fetch: ${JSON.stringify(to)} }, ${hook}); }`,
+        input: {
+          event: "issues.opened",
+          key: "#7",
+          payload: { url: "http://localhost:7800/api/v3/repos/acme/web" },
+          hooks: [0],
+        },
+        seal: SEAL,
+        to,
+        secrets: [],
+        trial: true,
+      });
+      ok(answer.ran, JSON.stringify(answer));
+      const { runs, logs } = answer.result as {
+        runs: { outcome: string; effects: readonly unknown[] }[];
+        logs: string[];
+      };
+      return { run: runs[0], logs, calls: answer.calls };
+    };
+    const wrote = await tryIt(
+      "t1",
+      `async function label($, e) {
+        $.log((await $.fetch(e.url)).status);
+        $.comment({ issue: 7 }, "Labeling.");
+        try { await $.fetch(e.url + "/issues/7/labels", { method: "POST", body: "{}" }); }
+        catch { $.log("told"); }
+        finally { $.log("told"); }
+        await $.fetch(e.url);
+      }`,
+      ["githost"],
+    );
+    strictEqual(wrote.run?.outcome, "stopped");
+    strictEqual(wrote.run.effects.length, 1);
+    deepStrictEqual(wrote.logs, ["label: 200"]);
+    deepStrictEqual(
+      wrote.calls?.map((c) => [c.method, c.to, c.status, c.stopped, c.body]),
+      [
+        ["GET", "githost", 200, false, null],
+        ["POST", "githost", 200, true, "{}"],
+      ],
+    );
+    // Two at once, and one it doesn't wait for: only the first is anywhere, and that isn't sent.
+    const out = await tryIt(
+      "t2",
+      `async function tell($, e) {
+        void $.fetch("https://api.example.com/echo", { method: "POST", body: "{}" });
+        await $.fetch("https://api.example.com/kept");
+        $.log("told");
+      }`,
+      ["https"],
+    );
+    strictEqual(out.run?.outcome, "stopped");
+    deepStrictEqual(out.logs, []);
+    deepStrictEqual(
+      out.calls?.map((c) => [c.url, c.to, c.status, c.stopped]),
+      [["https://api.example.com/echo", "outside", null, true]],
+    );
+  });
+
   void it("refuses a request that isn't a bundle, and answers only its own routes", async () => {
     strictEqual((await post(mf, "/pre-receive", { key: "" })).status, 400);
     const bundle = { key: "r9", bundle: "b9", code: "" };
