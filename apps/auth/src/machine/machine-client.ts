@@ -4,15 +4,6 @@ import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Machine from "./machine.ts";
-import type { Older } from "@githost/lib/older";
-
-/** A machine as githost's version 58 answers it, which kept nothing of who used it: then none is known, and there may be more. */
-type FromV58 = Older<Machine.Val, "used" | "usedAll">;
-const machineOf = (m: FromV58): Machine.Val => ({
-  ...m,
-  used: m.used ?? [],
-  usedAll: m.usedAll ?? false,
-});
 
 /** `POST /session/machine`: the agent itself, as a session starts on a machine (githost's plugin). */
 async function beginOnMachine(
@@ -92,10 +83,7 @@ async function listMachines(
     "/machines",
     null,
   );
-  const list = await response.json<
-    Omit<Machine.List, "machines"> & { readonly machines: readonly FromV58[] }
-  >();
-  return { ...list, machines: list.machines.map(machineOf) };
+  return response.json<Machine.List>();
 }
 
 /** `PUT /machines/:id`: the person's answer for a machine's transcripts. */
@@ -112,7 +100,7 @@ async function answerMachine(
     "/machines/" + segment(machineId),
     { json: body },
   );
-  return machineOf(await response.json<FromV58>());
+  return response.json<Machine.Val>();
 }
 
 /** `DELETE /machines/:id`: the person takes a machine, and their answer for it, off their list. */
