@@ -14,6 +14,9 @@
 // kept awake.
 //
 // Unasked calls: none, however long a stream stays open: its timers only write to it.
+//
+// Access ends: it stays open. It says only that githost's tools may have changed, which is no secret, and whatever
+// the client asks next is a request of its own.
 import type { RpcId } from "./transport.ts";
 import { isRecord } from "./transport.ts";
 

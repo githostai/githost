@@ -5,6 +5,10 @@
 // - Each file that keeps a connection open, or goes on by a timer or past its answer, says beside it what that
 //   calls and what bounds it, in a comment that begins `Unasked calls:`.
 //
+// - Each file that holds a connection open also says what closes it once whoever is at the other end may no longer
+//   have it, in a comment that begins `Access ends:`. A request asks who may as it begins, and an open connection never
+//   asks again by itself (docs/contributing/access.md, "What stays open").
+//
 // This reads the source, so it finds that something was said, never that it's true. The counting serve finds that, for what
 // the tests reach (tests/system/subrequests.ts). It doesn't look for setTimeout: most wait inside a request that has
 // declared what it calls. docs/contributing/requests.md has the reasons.
@@ -21,6 +25,9 @@ const ALARM = /^ {2}(?:override )?(?:async )?alarm\(/m;
 const GOES_ON =
   /\bsetInterval\(|\bwaitUntil\(|\.accept\(\)|\.acceptWebSocket\(/;
 const SAID = /Unasked calls: \S/;
+const HELD_OPEN =
+  /\bnew WebSocketPair\(|\.accept\(\)|\.acceptWebSocket\(|"content-type": "text\/event-stream"/i;
+const SAYS_ITS_END = /Access ends: \S/;
 /** Code a browser runs, whose calls are requests of their own. */
 const BROWSER = /^apps\/web\/src\/(?:sw|islands)\//;
 
@@ -61,6 +68,10 @@ function unaskedProblems(
     if (GOES_ON.test(text) && !SAID.test(text))
       out.push(
         `${path} keeps a connection, a timer or work after its answer: say what that calls and what bounds it, in a comment that begins "Unasked calls:"`,
+      );
+    if (HELD_OPEN.test(text) && !SAYS_ITS_END.test(text))
+      out.push(
+        `${path} holds a connection open: say what closes it once its person may no longer have it, in a comment that begins "Access ends:" (docs/contributing/access.md, "What stays open")`,
       );
   }
   for (const [name, role] of declared)

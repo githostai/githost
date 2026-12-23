@@ -503,6 +503,8 @@ table.code.split tr.note.sides > td.r { border-left: 1px solid var(--border-mute
 .file .body table.code.split tr.pair > td.code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Spaces where a line wraps hang past its edge, and a mark on them would cross into the other side. */
+  overflow-x: clip;
   padding-left: calc(var(--space-inline) + var(--ind, 0ch) + 2ch); /* spacing: in characters, to the code's own indent */
   text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
 }

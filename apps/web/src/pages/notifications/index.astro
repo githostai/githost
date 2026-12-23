@@ -28,7 +28,7 @@ import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
 import { asksWhenArchived, readyOrder } from "../../lib/ready-list";
-import { READY_WORDS, stillReady } from "../../lib/ready";
+import { forYou, READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
 
@@ -157,10 +157,10 @@ const shown = [...listed.items, ...readyRead.items.filter((t) => !onPage.has(t.i
 const sinceOf = (t: Inbox.Thread): number => Date.parse(t.asked_at ?? t.updated_at ?? "1970-01-01T00:00:00Z");
 const isMessage = (t: Inbox.Thread): boolean => t.repository === null && t.subject.type === "Message";
 /** Asked of the reader, and still waiting on them or not yet read (lib/ready.ts stillReady). */
-const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || t.tier === "ready_for_you") && stillReady(t);
+const asksYou = (t: Inbox.Thread): boolean => (isNotice(t) || forYou(t)) && stillReady(t);
 const asks = shown.filter((t) => !aside(t) && asksYou(t) && !isMessage(t));
 /** What was asked of them, read since or not: each says so when its repository is archived. */
-const everAsked = shown.filter((t) => t.tier === "ready_for_you" && !aside(t) && !isMessage(t));
+const everAsked = shown.filter((t) => forYou(t) && !aside(t) && !isMessage(t));
 /**
  * What waits in a repository since archived asks nothing (asksWhenArchived): it's information, with no
  * button. One more read, of the repositories of what was asked; where it fails, they stay ready.
