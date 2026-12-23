@@ -314,6 +314,22 @@ interface Awaited {
   readonly name: string | null;
 }
 
+/** What has run out, by name: nothing failed, and somebody can add more. Any other cause's why is a line of its own. */
+const SPENT: Partial<Readonly<Record<Cause, StandingWords>>> = {
+  budget: { label: "Out of budget", says: "is out of budget" },
+  limit: { label: "Out of Claude usage", says: "is out of Claude usage" },
+  "machine-minutes": {
+    label: "Out of machine minutes",
+    says: "is out of machine minutes",
+  },
+  "machine-limit": {
+    label: "At its machine limit",
+    says: "is at its machine limit",
+  },
+};
+const ranOut = (cause: Cause | null): boolean =>
+  cause !== null && SPENT[cause] !== undefined;
+
 /** A state's words. A state left out doesn't compile. */
 const WORDS: Readonly<
   Record<Standing, (s: Stands, who: Awaited) => StandingWords>
@@ -360,11 +376,10 @@ const WORDS: Readonly<
       ? { label: "Out of Claude usage", says: "is out of Claude usage for now" }
       : { label: "Waiting", says: "is waiting, and goes on by itself" },
   stuck: ({ cause }) =>
-    cause === "budget"
-      ? { label: "Out of budget", says: "is out of budget" }
-      : cause === "limit"
-        ? { label: "Out of Claude usage", says: "is out of Claude usage" }
-        : { label: "Can't go on", says: "can't go on" },
+    (cause === null ? undefined : SPENT[cause]) ?? {
+      label: "Can't go on",
+      says: "can't go on",
+    },
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),
@@ -399,4 +414,4 @@ export type {
   Stands,
   Who,
 };
-export { LATE_MS, STANDINGS, standingWords, standsOf };
+export { LATE_MS, ranOut, STANDINGS, standingWords, standsOf };

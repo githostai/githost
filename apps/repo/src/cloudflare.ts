@@ -33,6 +33,8 @@ interface RepoEnv {
   /** The engine's and the hooks leaf's services (config/workers.ts: repo → {engine, hooks}). */
   readonly EngineService: Fetcher;
   readonly HooksService: Fetcher;
+  /** auth's service, for a page of GitHub asked for as githost's app and nothing else (github-import/as-the-app.ts). */
+  readonly AuthService: Fetcher;
   /** D1: repo writes `directory.repos` and reads `directory.accounts`; it's the only writer of `facts`. */
   readonly directory: D1Database;
   readonly facts: D1Database;

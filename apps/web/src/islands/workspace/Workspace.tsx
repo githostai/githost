@@ -50,7 +50,8 @@ import {
   unsavedIn,
 } from "../../lib/workspace/unsaved";
 import type { Clone } from "../MachineChanges.tsx";
-import { Changes } from "./Changes.tsx";
+import { changedThere, type FileChanged } from "../../lib/workspace/app-stale";
+import { type AskToPush, Changes } from "./Changes.tsx";
 import type { FileState } from "./CodeEditor.tsx";
 import { FileView, type At, type FileHandle } from "./FileView.tsx";
 import { FindFile } from "./FindFile.tsx";
@@ -138,6 +139,8 @@ interface Props {
   its: string | undefined;
   /** Asks the agent whose place it is to show an app it runs. Undefined where nobody could answer. */
   showApp: ShowApp | undefined;
+  /** Asks the agent whose place it is to push what's committed there, which only it can. */
+  askToPush: AskToPush | undefined;
   /** The agent has a question open for its person. */
   asking: boolean;
   /** Whether the agent's session is what's in front. */
@@ -240,6 +243,7 @@ export default function Workspace({
   held,
   its,
   showApp,
+  askToPush,
   asking,
   onSession,
   onMemory,
@@ -305,8 +309,13 @@ export default function Workspace({
   /** The app shown beside the files. On a phone, where one thing shows at a time, `appFront` says it's the one. */
   const [app, setApp] = useState<AppHere | undefined>();
   const [appStarted, setAppStarted] = useState<number | undefined>();
-  /** The last file saved here, and how many have been. */
-  const [saved, setSaved] = useState({ path: "", n: 0 });
+  /** The last file open here that changed, whoever changed it, and how many times one has. */
+  const [saved, setSaved] = useState<FileChanged>({
+    path: "",
+    n: 0,
+    here: true,
+    at: 0,
+  });
   const [appFront, setAppFront] = useState(false);
   // An agent's own machine shows none yet (auth's openMachine).
   const showsApps = whose.agent === undefined;
@@ -607,8 +616,12 @@ export default function Workspace({
       (news) => {
         // A log isn't work to commit, and one being written would have the changes read every other second.
         if (!("file" in news) || lookOf(news.file) !== "log") changedHere();
-        if ("file" in news) files.current.get(news.file)?.changed(news.etag);
-        else void refresh(news.folder, true);
+        if ("file" in news) {
+          files.current.get(news.file)?.changed(news.etag);
+          const path = news.file;
+          if (lookOf(path) !== "log")
+            setSaved((had) => changedThere(had, path));
+        } else void refresh(news.folder, true);
       },
       // Back after being away: files are answered for by their ETags, and folders have none, so they're read again.
       () => {
@@ -1185,6 +1198,7 @@ export default function Workspace({
           short={short}
           mine={mine}
           pushes={pushes}
+          askToPush={askToPush}
           repo={repo}
           before={async (paths) => {
             await saveAll();
@@ -1421,7 +1435,12 @@ export default function Workspace({
                   was.etag !== s.etag
                 ) {
                   changedHere();
-                  setSaved((had) => ({ path, n: had.n + 1 }));
+                  setSaved((had) => ({
+                    path,
+                    n: had.n + 1,
+                    here: true,
+                    at: performance.now(),
+                  }));
                 }
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {

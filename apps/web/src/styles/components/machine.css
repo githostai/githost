@@ -90,6 +90,10 @@
   list-style: none;
   font-size: var(--text-sm);
 }
+/* Agents that don't fit beside its name take a row of their own, whole: squeezed in, both broke mid-name. */
+.mc-strip:has(> .mc-who:not(.mc-others)) {
+  flex-wrap: wrap;
+}
 .mc-who a {
   display: inline-flex;
   align-items: center;
@@ -1321,7 +1325,7 @@ tr.ch-del {
     display: flex;
   }
   .mc-strip > .fl:not(:has(.fl-w:empty)),
-  .mc-strip > .fl:has(> .fl-write) {
+  .mc-strip > .fl:has(> :is(.fl-write, .fl-said)) {
     order: 3;
     flex-basis: 100%;
   }
@@ -1430,6 +1434,15 @@ tr.ch-del {
 }
 .fw p {
   margin: 0;
+}
+.fw-ask {
+  display: grid;
+  gap: var(--space-inline);
+  max-block-size: 50%;
+  overflow: auto;
+  padding: var(--space-parts);
+  border-block-start: 1px solid var(--border-default);
+  background: var(--bg-attention-subtle);
 }
 .fw-write {
   display: grid;
@@ -1622,6 +1635,9 @@ tr.ch-del {
   }
   .fl:has(.fl-said) .fl-w {
     flex: none;
+  }
+  .fl:has(.fl-said) .fl-w:empty {
+    display: none;
   }
   .fw.open {
     display: flex;

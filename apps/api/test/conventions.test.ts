@@ -90,7 +90,8 @@ describe("an error", () => {
     const r = await call(w, "GET", "/api/v3/no/such/route", { auth });
     expect(r.body).toEqual({
       type: "not-found",
-      message: "Not Found",
+      message:
+        "Not Found: the API has no such address. documentation_url lists those it has",
       documentation_url: "http://localhost:7800/docs/api/v3",
       status: "404",
     });

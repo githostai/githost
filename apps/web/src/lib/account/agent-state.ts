@@ -426,6 +426,15 @@ export function workingSince(
   return at !== null && at >= s.since ? at : null;
 }
 
+/** The most of a runner's own words in the header's sentence; the session's page has them whole. */
+const SAID_THERE = 400;
+
+/** A runner's own words as the end of a sentence: one line, with no period of their own. */
+function saidThere(detail: string): string {
+  const line = detail.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  return line.length <= SAID_THERE ? line : `${line.slice(0, SAID_THERE)}…`;
+}
+
 export function agentState(f: AgentStateFacts): AgentState {
   const none = {
     at: null,
@@ -745,7 +754,11 @@ export function agentState(f: AgentStateFacts): AgentState {
     at: newest.endedAt,
     live: false,
     by: null,
-    why: sentence(e.why),
+    // What its computer said is what to put right: without it, starting it again fails the same way.
+    why:
+      e.cause === "start-failed" && e.detail !== null
+        ? `${sentence(e.why)}: ${saidThere(e.detail)}`
+        : sentence(e.why),
     session: newest.id,
     next: e.next,
     ...(e.cause === "key-refused" ? { keyRefused: true as const } : {}),

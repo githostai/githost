@@ -43,6 +43,7 @@ import {
   T0,
   acting,
   eventTypes,
+  queued,
   thrown,
   withAct,
   withCollab,
@@ -3090,6 +3091,34 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
       return MergeSql.selectAutoMerge(access.context.sql, n);
     });
     expect(out).toBeNull();
+  });
+
+  it("marked ready, it's merged by the auto-merge that waited for it", async () => {
+    const attempts = await withCollab((access) => {
+      const n = open(access, "feature", true).number;
+      const { sql } = access.context;
+      const auto = {
+        method: "squash",
+        commitTitle: null,
+        commitMessage: null,
+        enabledBy: { accountId: OWNER, ownerId: null },
+      } as const;
+      const ready = (now: number) => {
+        MergeQueueOps.pullEdited(
+          access,
+          Path.domainPath,
+          n,
+          { draft: false },
+          "main",
+          now,
+        );
+        return queued(access).filter((m) => m.type === "merge/auto").length;
+      };
+      const without = ready(T0 + 1);
+      MergeSql.putAutoMerge(sql, n, auto, owner.act, T0 + 2);
+      return [without, ready(T0 + 3)];
+    });
+    expect(attempts).toEqual([0, 1]);
   });
 });
 

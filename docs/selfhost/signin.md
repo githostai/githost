@@ -111,6 +111,8 @@ Each instance (staging and production, say) has apps of its own, for GitHub and 
 
 githost asks for the `read:user` and `user:email` scopes: the profile and the verified email addresses, nothing else. It uses the token once, during sign-in, and doesn't keep it. It uses an OAuth App, not a GitHub App, because sign-in needs nothing else.
 
+When someone copies a public repository's issues from github.com without a token of their own, githost asks GitHub for them with this app's client ID and secret, which GitHub allows for public data. That reads nothing private, and no person's sign-in is used.
+
 ### Google
 
 1. In the Google Cloud console, open **Google Auth Platform**. Configure **Branding** and **Audience**: _Internal_ limits sign-in to your Workspace organization; _External_ allows any Google account.

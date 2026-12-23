@@ -25,6 +25,8 @@
     "./templates-client": "./src/templates/templates-client.ts",
     "./forks-client": "./src/forks/forks-client.ts",
     "./inbox": "./src/inbox/index.ts",
+    "./github-as-the-app": "./src/github-import/as-the-app.ts",
+    "./github-read": "./src/github-import/github-read.ts",
     "./issues": "./src/issues/issues.ts",
     "./issues-client": "./src/issues/issues-client.ts",
     "./codespaces": "./src/codespaces/codespaces.ts",

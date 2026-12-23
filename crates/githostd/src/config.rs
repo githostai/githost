@@ -473,6 +473,13 @@ pub fn beside(home: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether another computer is joined here, once the one whose home is `left` isn't: beside it, or the person's own
+/// and their projects', which aren't beside a home set with `--home`.
+pub fn joined_too(left: &Path, person: &Path) -> bool {
+    let own = default_home(person, false);
+    own.join("runner-token").exists() || !beside(&own).is_empty() || !beside(left).is_empty()
+}
+
 /// A session's temporary folder. All of them are in the person's home, a project's too, under a short
 /// name: Claude Code's sandbox puts its sockets there, and a socket's path has 107 characters at most on
 /// Linux, and 103 on a Mac. `key` is random, so its first letters are enough.
