@@ -5,7 +5,7 @@
 //   node plugins/githost/test/real-question.ts          all of these
 //   node plugins/githost/test/real-question.ts phone    the agent's page at a phone's width, its own buttons pressed
 //   node plugins/githost/test/real-question.ts token    over REST, with a token of the person's
-//   node plugins/githost/test/real-question.ts asleep   the same, while its computer is away for four minutes
+//   node plugins/githost/test/real-question.ts asleep   the same, while its computer is away for six minutes
 //
 // Needs `claude` on the PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, Chrome, and githost built. The model
 // is made up (made-up-model.ts), and so is the sign-in. question.ts beside it has every other way a question ends,
@@ -260,18 +260,19 @@ try {
       await until("it's asked", async () =>
         String((await first("open"))?.["input"]).includes("asleep-allowed"),
       );
-      const awake = freeze(claude.pid, 240_000);
+      const awake = freeze(claude.pid, 360_000);
       away = true;
       line.closeAllConnections();
       await stands("just after the cut");
       await press("just after the cut");
       await sleep(35_000);
       await stands("35 seconds later");
-      await sleep(145_000);
-      await stands("three minutes later");
-      await press("three minutes later");
-      await sleep(5000);
-      await stands("five seconds after that");
+      // Nobody looks meanwhile, so githost may have put away what it remembered.
+      await sleep(265_000);
+      await press("five minutes after the cut");
+      await stands("then");
+      await sleep(35_000);
+      await stands("35 seconds after that");
       assert.equal(made("asleep-allowed"), false, "nothing ran meanwhile");
       away = false;
       await awake;
@@ -290,7 +291,7 @@ try {
         words: "No more files.",
       });
       await heard("No more files.");
-      console.log("held: a computer that was away for four minutes");
+      console.log("held: a computer that was away for six minutes");
     }
   }
 
