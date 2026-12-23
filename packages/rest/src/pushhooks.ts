@@ -180,7 +180,16 @@ export async function tryMod(
 ): Promise<Readonly<Record<string, unknown>>> {
   const d = await repoByName(deps.directory, owner, name);
   if (d === undefined) throw notFound();
-  const got = await PushHooksClient.tryMod(deps.collab, d.id, body);
+  return await tryModIn(deps.collab, d.id, body);
+}
+
+/** The same in repository `repoId`, its id known: 1 call. */
+export async function tryModIn(
+  collab: Deps["collab"],
+  repoId: number,
+  body: unknown,
+): Promise<Readonly<Record<string, unknown>>> {
+  const got = await PushHooksClient.tryMod(collab, repoId, body);
   const head = { file: got.file, answers_for_it: named(got.answers) };
   if ("events" in got)
     return {

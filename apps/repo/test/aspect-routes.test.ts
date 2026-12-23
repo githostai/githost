@@ -19,6 +19,7 @@ const OWN = new Set([
   "agent-work",
   "made",
   "hand-back",
+  "own",
   "transfer",
   "events",
   "retell",

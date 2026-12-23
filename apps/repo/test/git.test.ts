@@ -6,6 +6,8 @@ import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
   DurableObjectStub,
+  SqlStorage,
+  SqlStorageValue,
 } from "@cloudflare/workers-types";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
@@ -14,7 +16,9 @@ import type { RefsRequest, RefsResult, Refused } from "../src/packs/packs.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { handleRepoService } from "../src/service.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import { addRepo } from "./directory.ts";
+import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -255,6 +259,77 @@ describe("RepoService POST /git/refs", () => {
       ],
       capabilities: ["atomic", "push-options"],
     } satisfies RefsResult);
+  });
+
+  it("tells a push of the default branch's earlier tips, thinning out, and none from before it was forced", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(9200, "behind", "private", []);
+    const stub = env.RepoDomain.getByName(
+      "r9200",
+    ) as DurableObjectStub<RepoDomain>;
+    const told = async (): Promise<string[]> => {
+      const got = await postRefs(
+        await gitClaim("push", true),
+        refsRequest("behind", "receive-pack", { protocol: 0 }),
+      );
+      return (got.body as RefsResult).refs
+        .filter((r) => r.name === ".have")
+        .map((r) => r.oid);
+    };
+    const move = async (from: number, to: number): Promise<void> => {
+      await runInDurableObject(
+        stub,
+        (_: RepoDomain, state: DurableObjectState) => {
+          for (let n = from; n <= to; n++) {
+            moveRef(state.storage.sql, "refs/heads/main", oid(n));
+            moveRef(state.storage.sql, "refs/heads/side", oid(100_000 + n));
+          }
+        },
+      );
+    };
+    await move(1, 1);
+    expect(await told()).toEqual([]);
+    await move(2, 4);
+    expect(await told()).toEqual([oid(3), oid(2), oid(1)]);
+    await move(5, 1000);
+    const have = (await told()).map((o) => parseInt(o, 16));
+    // The last 16, then 32 back, 64 back, and so on to the first; none of the other branch's.
+    expect(have.slice(0, 16)).toEqual(
+      Array.from({ length: 16 }, (_, i) => 999 - i),
+    );
+    expect(have.slice(16)).toEqual([968, 936, 872, 744, 488, 1]);
+    const { read } = await runInDurableObject(
+      stub,
+      (_: RepoDomain, state: DurableObjectState) => {
+        let rows = 0;
+        const { sql } = state.storage;
+        const counting = {
+          exec: (q: string, ...args: SqlStorageValue[]) => {
+            const cursor = sql.exec(q, ...args);
+            const all = cursor.toArray();
+            rows += cursor.rowsRead;
+            return { toArray: () => all };
+          },
+        } as SqlStorage;
+        RefsSql.selectEarlierTips(counting, "refs/heads/main");
+        return { read: rows };
+      },
+    );
+    expect(read).toBeLessThanOrEqual(25);
+
+    // Forced: what it held before may be reclaimed, and git would leave out what isn't here.
+    await runInDurableObject(
+      stub,
+      (_: RepoDomain, state: DurableObjectState) => {
+        moveRef(state.storage.sql, "refs/heads/main", oid(2000));
+        state.storage.sql.exec(
+          "UPDATE ref_log SET replaced = 1 WHERE seq = (SELECT MAX(seq) FROM ref_log)",
+        );
+      },
+    );
+    expect(await told()).toEqual([]);
+    await move(2001, 2002);
+    expect(await told()).toEqual([oid(2001), oid(2000)]);
   });
 
   it("answers an empty repository's unborn HEAD", async () => {

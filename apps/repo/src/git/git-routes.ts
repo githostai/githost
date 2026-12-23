@@ -331,7 +331,8 @@ function waitLines(
 /**
  * The advertisement: the refs a client sees, HEAD, and what repo adds to git's capabilities. A push
  * isn't told of pull requests' heads, as GitHub hides them from one: it can't write them, and there's
- * one for every pull request there has been.
+ * one for every pull request there has been. It is told of the default branch's earlier tips, so a
+ * clone that's behind sends only what's new.
  */
 async function refs(
   access: Repo.ContextAccess,
@@ -366,9 +367,12 @@ async function refs(
   const target = "refs/heads/" + entity.defaultBranch;
   const open = entity.visibility === "public";
   // A codespace's keep (can.ts keepRole) pushes for someone who can no longer read here: it's shown the
-  // tips as `.have` lines, which keep its push thin, and not one name.
+  // tips as `.have` lines, so its push leaves out what they hold, and not one name.
   if (push && keeps(access)) {
-    const oids = new Set(RefsSql.selectForPush(sql, open).map((r) => r.oid));
+    const oids = new Set([
+      ...RefsSql.selectForPush(sql, open).map((r) => r.oid),
+      ...RefsSql.selectEarlierTips(sql, target),
+    ]);
     return {
       head: { target, oid: null },
       refs: [...oids].map((oid) => ({ name: ".have", oid })),
@@ -379,10 +383,20 @@ async function refs(
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
     refs: push
       ? // Saved work is shown to those who may write here, which a pull request's maintainer may not.
-        RefsSql.selectForPush(sql, open || asMaintainer).map(
-          ({ name, oid, peeled }) =>
-            req.peel && peeled !== null ? { name, oid, peeled } : { name, oid },
-        )
+        [
+          ...RefsSql.selectForPush(sql, open || asMaintainer).map(
+            ({ name, oid, peeled }) =>
+              req.peel && peeled !== null
+                ? { name, oid, peeled }
+                : { name, oid },
+          ),
+          // Commits git may leave out of what it sends, though no ref is at them (GitHub's way too, for
+          // a fork's parent).
+          ...RefsSql.selectEarlierTips(sql, target).map((oid) => ({
+            name: ".have",
+            oid,
+          })),
+        ]
       : GitSql.selectAdvertised(
           sql,
           entity.repoId,
