@@ -472,10 +472,12 @@ holds for every agent below. Only a person makes it, with a session or a full-ac
 
 A person may still name another `runner` for one start. An agent that names one outside the choice is
 refused: 422 `not-there`. So is one that names `codespaces` or `githost` for an agent nobody chose for that would start on a
-computer, because githost spends its owner's money.
+computer, because githost spends its owner's money. An agent at work on githost may name
+it for one that has never run, since that's where it would begin.
 
-While nobody has chosen, an agent starts where it last ran, and one that has never run starts on its owner's
-computers if there are any, and on githost if there are none. An organization's agent uses the organization's
+While nobody has chosen, an agent starts where it last ran. One that has never run begins beside the agent that starts
+it: on githost, or on that agent's computer or codespace while there's room. Started by anyone else, it goes to its
+owner's computers if there are any, and to githost if there are none. An organization's agent uses the organization's
 computers. A session in somebody's own Claude Code doesn't count as having run.
 
 Only a computer that's offline, full or can't start any agent (`claude-missing` or `not-trusted`), or none at all, sends a
