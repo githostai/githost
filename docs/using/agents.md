@@ -779,7 +779,8 @@ owners' computers go on. Restoring their account brings none back: they add them
   nothing more. **Don't allow…** takes a few words on what it should do instead, if you like. The page says when your answer
   has reached the agent, and says **Allowed** only once the agent has started on it. Whoever answers first counts: answered
   in the agent's terminal meanwhile, the page says so. A command with a secret in it, or one too long to send, is shown
-  in part, and can be allowed only on its computer.
+  in part, and can be allowed only on its computer. In a Claude Code window you opened yourself, answering from githost is
+  off until you turn it on there with `/githost-answers on` ([githost's plugin](claude-code-plugin.md)).
 - **What's ready for you below a lead.** A lead agent's page starts, under **Ready for you, below builder-1**, with the agents anywhere below it that need you,
   when any do: one that something stopped, spent its budget, isn't getting messages, waits for your answer,
   or says its goal is done and you may answer. An agent somebody stopped on purpose isn't among them. Each has the one thing to do about it, as on **Agents**. Reviews waiting for you are
