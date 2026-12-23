@@ -272,6 +272,12 @@ void test("a delivery's messages keep their sender and words, dated or under a h
     { kind: "message", from: "ana", who: "your person", text: "Go." },
     { kind: "message", from: "acme/bo", who: "agent", text: "Hold." },
   ]);
+  // Several handed over together.
+  const pile = deliveryOf(
+    "githost delivery 0a1b (with 2c3d, 4e5f): a message for you.\n- Message from ana (your person):\n  > Go.",
+  );
+  assert.equal(pile?.id, "0a1b");
+  assert.equal(pile.parts.length, 1);
 });
 
 void test("the conversation: the brief without the runner's instructions, deliveries by who sent them, no machinery", () => {

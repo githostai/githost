@@ -2413,6 +2413,42 @@ fn a_sleeping_session_resumed_in_a_turn_runs() {
     let _ = back.wait();
 }
 
+/// What an agent said before a long command goes up while the command runs, though it writes nothing more until it's
+/// done (githost#874): here 25 seconds after what went before, and 50 before the next line.
+#[test]
+fn what_an_agent_said_before_a_long_command_reaches_githost_while_it_runs() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    std::fs::create_dir_all(r.home.join("agents/finn")).unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "busyMs": 75000, "busyLines": 2 }).to_string(),
+    )
+    .unwrap();
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
+    let a = ack_of(&fake, "f1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    let kept = loop {
+        let kept = fake
+            .state
+            .0
+            .lock()
+            .unwrap()
+            .transcripts
+            .get("s-finn-1")
+            .map(|t| String::from_utf8_lossy(t).into_owned())
+            .unwrap_or_default();
+        if kept.contains("step 1") {
+            break kept;
+        }
+        assert!(std::time::Instant::now() < deadline, "it never came");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    assert!(!kept.contains("step 2"), "it waited for the next line");
+}
+
 #[test]
 fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     let fake = Fake::start();

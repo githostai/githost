@@ -207,7 +207,7 @@ const low = budget !== null && !halted ? lowWords(budget, state.state === "runni
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
-const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
+const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
   <div class="ah-top">
@@ -305,6 +305,8 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
             ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
           {answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
+          {/* On a phone the box can start below the first screen: one press is there. */}
+          {answerAt !== null && !answers && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
           {steer && !halted && asleep && !answers && (
         <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
@@ -426,6 +428,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
   .ah-meter span.out { background: var(--fg-attention); }
   .ah-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-inline); align-items: center; }
   .ah-acts form { margin: 0; }
+  .ah-write { display: none; }
   /* What each way of ending it does, before it's pressed: under its words, past its icon. */
   .ah-end-note { margin: 0; padding: 0 var(--space-inline) var(--space-pair) calc(16px + 2 * var(--space-inline)); max-width: 18rem; font-size: var(--text-xs); color: var(--fg-muted); } /* spacing: the icon's width, so it starts under its act's words */
   .ah-danger { color: var(--fg-danger) !important; }
@@ -447,6 +450,7 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
     .ah-spend { grid-column: 2; text-align: left; }
     .ah-spend p.ah-outran { margin-left: 0; }
     .ah-acts { grid-column: 1 / -1; justify-content: flex-start; }
+    .ah-write { display: contents; }
     .ah-spend .ah-meter { max-width: 10rem; }
   }
 </style>

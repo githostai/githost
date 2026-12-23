@@ -9915,6 +9915,14 @@ void describe("server rendering", () => {
     );
     assert.match(closed, /Nothing more happens until you go on/);
     assert.match(closed, /value="start"/);
+    // Under way: its lead's helpers, by what each was asked, each opening the lead's session where it started.
+    const going = await read(9);
+    assert.match(going, />6 helpers at work</);
+    assert.match(
+      going,
+      /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
+    );
+    assert.match(going, />and 1 more</);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);

@@ -1,0 +1,175 @@
+---
+/**
+ * The box wherever a page asks for a person's or an agent's login. It suggests them as you type, and one line
+ * under it says who the login is, with "Not in harbor yet." for somebody the organization doesn't have, since
+ * giving access to the wrong login is the costly mistake. The label and any hint are the page's own.
+ *
+ * Without a script, or when a lookup fails, it's a plain text box and says nothing more. Enter sends the form
+ * with what was typed unless the arrows have chosen somebody.
+ *
+ * @example <LoginBox id="pja-login" required org={{ id: 7, login: "harbor" }} describedby="pja-login-hint" />
+ */
+interface Props {
+  id: string;
+  /** The form's field. */
+  name?: string;
+  value?: string | undefined;
+  required?: boolean;
+  /** The hint's id. */
+  describedby?: string | undefined;
+  /** The organization the page is for: its members come first, and the line says who isn't one. */
+  org?: { readonly id: number; readonly login: string } | undefined;
+}
+const { id, name = "login", value, required = false, describedby, org } = Astro.props;
+---
+<div class="login-box" data-login-box data-org={org?.id} data-org-login={org?.login}>
+  <div class="suggest-box">
+    <input id={id} name={name} type="text" class="mono" value={value} required={required} maxlength="200" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby={[describedby, `${id}-who`].filter((x) => x !== undefined).join(" ")} />
+    <ul id={`${id}-list`} class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
+    <span class="sr-only" data-login-said aria-live="polite"></span>
+  </div>
+  <p id={`${id}-who`} class="login-picked" data-login-picked aria-live="polite" hidden></p>
+</div>
+<script>
+  import { mayBeWhole, standingWords, suggests, typedLogin, type Picked, type Suggestion } from "../lib/people-box/login-text";
+  import { suggestList } from "../lib/suggest-list";
+
+  /** How long typing stops before anybody is looked up. */
+  const PAUSE_MS = 150;
+  type Critters = typeof import("../lib/critters");
+
+  /** `path`'s answer, or undefined for a refusal, a failure or one no longer wanted. */
+  const read = async <T,>(path: string, signal: AbortSignal): Promise<T | undefined> => {
+    try {
+      const res = await fetch(path, { signal, credentials: "same-origin", headers: { accept: "application/json" } });
+      return res.ok ? ((await res.json()) as T) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const words = (cls: string, text: string): HTMLElement => {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    return span;
+  };
+
+  for (const box of document.querySelectorAll<HTMLElement>("[data-login-box]")) {
+    const input = box.querySelector<HTMLInputElement>("input");
+    const list = box.querySelector<HTMLUListElement>("[role=listbox]");
+    const said = box.querySelector<HTMLElement>("[data-login-said]");
+    const picked = box.querySelector<HTMLElement>("[data-login-picked]");
+    if (input === null || list === null || said === null || picked === null) continue;
+    // In a row of fields and a button (.set-add) the line goes under all of them, so the row stays on one line.
+    const bar = box.closest<HTMLElement>(".set-add");
+    if (bar !== null) bar.insertBefore(picked, bar.querySelector(":scope > .hint"));
+    const orgLogin = box.dataset["orgLogin"];
+    const org = box.dataset["org"] === undefined ? "" : `&org=${box.dataset["org"]}`;
+    let critters: Critters | undefined;
+    let timer = 0;
+    let asked: AbortController | undefined;
+    let naming: AbortController | undefined;
+
+    /** Their picture, as IdentityMark.astro draws it: made here from the login. */
+    const mark = (login: string, agent: boolean): Node[] => {
+      if (critters === undefined) return [];
+      const c = critters.critter(login, !agent, 20, critters.critterId());
+      const span = words(`mark critter ${agent ? "square" : "round"}`, "");
+      span.style.setProperty("--size", "20px");
+      span.setAttribute("aria-hidden", "true");
+      span.innerHTML = c.day + c.night;
+      span.append(words("critter-l", login.slice(0, 1)));
+      return [span];
+    };
+    const pictures = async (): Promise<void> => {
+      critters ??= await import("../lib/critters").catch(() => undefined);
+    };
+
+    const unnamed = (): void => {
+      naming?.abort();
+      picked.hidden = true;
+      picked.replaceChildren();
+    };
+    /** The line under the box: who `login` is, at once if it was picked, and then where they stand. */
+    const nameIt = async (login: string, known: Suggestion | undefined): Promise<void> => {
+      naming?.abort();
+      const me = new AbortController();
+      naming = me;
+      const draw = (p: Picked): void => {
+        if (p.login === null) {
+          picked.replaceChildren(words("login-picked-w", `There's no ${p.agent ? "agent" : "person"} called ${login}.`));
+        } else {
+          const standing = standingWords(p, orgLogin);
+          picked.replaceChildren(
+            ...mark(p.login, p.agent),
+            words("login-picked-n", p.login),
+            ...(p.agent ? [words("login-picked-w", "agent")] : []),
+            ...(standing === undefined ? [] : [words("login-picked-w", standing)]),
+          );
+        }
+        picked.hidden = false;
+      };
+      if (known !== undefined) draw({ login: known.login, agent: known.agent });
+      const [who] = await Promise.all([read<Picked>(`/-/read/who?login=${encodeURIComponent(login)}${org}`, me.signal), pictures()]);
+      if (who !== undefined && !me.signal.aborted) draw(who);
+    };
+
+    const suggestions = suggestList<Suggestion>({
+      input,
+      list,
+      said,
+      row: (s) => [
+        ...mark(s.login, s.agent),
+        words("suggest-l", s.login),
+        ...(s.here && orgLogin !== undefined ? [words("suggest-n", `in ${orgLogin}`)] : s.agent ? [words("suggest-n", "agent")] : []),
+      ],
+      take: (s) => {
+        stop();
+        input.value = s.login;
+        suggestions.close();
+        input.focus();
+        void nameIt(s.login, s);
+      },
+      open: () => void look(),
+      choosing: () => stop(),
+    });
+    /** No answer still on its way changes the list. */
+    function stop(): void {
+      clearTimeout(timer);
+      asked?.abort();
+    }
+    async function look(): Promise<void> {
+      stop();
+      const typed = typedLogin(input!.value);
+      if (typed === undefined || !suggests(typed)) return suggestions.close();
+      const me = new AbortController();
+      asked = me;
+      const [answer] = await Promise.all([read<{ people: Suggestion[] }>(`/-/read/people?text=${encodeURIComponent(typed)}${org}`, me.signal), pictures()]);
+      if (me.signal.aborted || document.activeElement !== input) return;
+      const people = answer?.people ?? [];
+      const whole = people.find((s) => s.login.toLowerCase() === typed);
+      // A login typed whole says who it is, as one picked does.
+      if (whole !== undefined) void nameIt(typed, whole);
+      suggestions.show(whole !== undefined && people.length === 1 ? [] : people);
+    }
+
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", list.id);
+    input.addEventListener("input", () => {
+      stop();
+      unnamed();
+      const typed = typedLogin(input.value);
+      if (typed === undefined || !suggests(typed)) return suggestions.close();
+      timer = window.setTimeout(() => void look(), PAUSE_MS);
+    });
+    // Left with a whole login in it, typed or filled in for them: say who that is.
+    input.addEventListener("change", () => {
+      const typed = typedLogin(input.value);
+      if (typed !== undefined && mayBeWhole(typed) && picked.hidden) void nameIt(typed, undefined);
+    });
+    const filled = typedLogin(input.value);
+    if (filled !== undefined && mayBeWhole(filled)) void nameIt(filled, undefined);
+  }
+</script>

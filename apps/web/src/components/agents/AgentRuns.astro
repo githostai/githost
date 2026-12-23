@@ -7,6 +7,7 @@
  * @example <AgentRuns {...head} app={app} timeUsed={a.timeUsed} />
  */
 import Time from "../Time.astro";
+import HelpersAtWork from "./HelpersAtWork.astro";
 import StartedBy from "../sessions/StartedBy.astro";
 import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
 import type { AgentKeys } from "../../lib/account/agent-keys";
@@ -54,18 +55,7 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
 ---
 <dl class="ar ink-links">
   {app !== null && <div><dt>App</dt><dd>{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</dd></div>}
-  {tasks !== null && (
-    <div>
-      <dt>Helpers</dt>
-      <dd>
-        {tasks.count} at work
-        <ul role="list">
-          {tasks.longest.map((t) => <li><a href={t.href}>{t.words}</a> <span class="nowrap"><Time at={t.at} format="lasting" verb="Started" /></span></li>)}
-          {tasks.more > 0 && <li>and {tasks.more} more</li>}
-        </ul>
-      </dd>
-    </div>
-  )}
+  {tasks !== null && <div><dt>Helpers</dt><dd><HelpersAtWork tasks={tasks} labeled /></dd></div>}
   {set !== null && <div><dt>{set.more > 0 ? "Next timer" : "Timer"}</dt><dd><Time at={set.at} format={setToday ? "time" : "day-time"} />{set.every !== null && `, ${set.every}`}{set.words !== null && <>: <q>{gist(set.words)}</q></>}{set.more > 0 && ` (${set.more} more ${set.more === 1 ? "timer" : "timers"} set)`}</dd></div>}
   {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.repository !== null && ` in ${k.repository}`}</>)}{moreKeys}</dd></div>}
   {timeUsed !== null && <div><dt>Time used</dt><dd>{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</dd></div>}
@@ -82,5 +72,4 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
   .ar > div { display: flex; gap: var(--space-inline); align-items: baseline; }
   .ar dt { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .ar dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .ar ul { margin: 0; padding: 0; list-style: none; }
 </style>
