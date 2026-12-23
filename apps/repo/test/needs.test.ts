@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
+import { goalMessageId } from "@githost/lib/inbound";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
@@ -275,6 +276,7 @@ describe("how a person's agents stand", () => {
               working: null,
               startedBy: null,
               on: null,
+              message: null,
             },
           ],
           groups: [
@@ -421,6 +423,8 @@ describe("how a person's agents stand", () => {
         working: false,
         startedBy: null,
         on: null,
+        // Githost's own word to her of it, in her Inbox under this id.
+        message: goalMessageId(LEAD, 12),
       },
     ]);
     await say(ORG, LEAD, goal("done", ADA));
@@ -474,7 +478,9 @@ describe("how a person's agents stand", () => {
     };
     expect(
       Needs.standingOf({ agents: [old], groups: [], more: false })?.agents,
-    ).toEqual([{ ...old, working: null, startedBy: null, on: null }]);
+    ).toEqual([
+      { ...old, working: null, startedBy: null, on: null, message: null },
+    ]);
   });
 
   it("says a limit that lifts is nobody's move, with when, and one that doesn't say is the person's", async () => {
@@ -734,7 +740,8 @@ describe("an agent that stopped with its goal not done", () => {
     from: number,
     at: number,
     direction: "sent" | "received" = "received",
-  ): Promise<void> => {
+    asks?: true,
+  ): Promise<string> => {
     const id = crypto.randomUUID().replaceAll("-", "");
     const theirs = direction === "received";
     await call(
@@ -761,12 +768,24 @@ describe("an agent that stopped with its goal not done", () => {
             session: null,
             via: null,
             steering: false,
+            ...(asks === undefined ? {} : { asks }),
           },
         ],
         heard: [],
       },
     );
+    return id;
   };
+
+  it("says which message it asked in, though that comes after the word that it asks (githost#716)", async () => {
+    await say(ORG, WORKER, run({ asks: ADA, asksAt: 20, asksOn: "message" }));
+    const which = async () =>
+      (await told(ADA)).standings[0]?.agents.map((a) => a.message);
+    expect(await which()).toEqual([null]);
+    const id = await wrote(ADA, 20, "sent", true);
+    expect(await which()).toEqual([id]);
+  });
+
   const quiet = [[ORG, WORKER, "idle", null, null]];
 
   beforeEach(async () => {

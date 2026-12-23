@@ -119,6 +119,22 @@ export function withoutMention(words: string, reader: string): string {
   return rest === "" ? words : rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
+/**
+ * What a message asks, for a row that quotes it: all of a short one; of a longer one the paragraph that ends in its
+ * question, since a message often leads up to that; with no question mark, its first paragraph.
+ */
+export function askInMessage(text: string): string {
+  const whole = text.trim();
+  if (whole.length <= ASK_SHOWN) return whole;
+  const parts = whole.split(/\n\s*\n/);
+  return (
+    parts.findLast((p) => /\?["”')*_]*\s*$/.test(p)) ??
+    parts.findLast((p) => p.includes("?")) ??
+    parts[0] ??
+    whole
+  );
+}
+
 /** About how much of a question a row shows: the rest is where it was asked. */
 export const ASK_SHOWN = 250;
 

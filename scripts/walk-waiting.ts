@@ -241,6 +241,26 @@ export default async function walk(w: Walk): Promise<void> {
     (await page.locator(".wt-row", { hasText: "Waiting for you" }).count()) ===
       0,
   );
+  const rowOf = async (login: string): Promise<string> =>
+    (
+      await page
+        .locator(".wt-row", { has: page.locator(`.wt-name[title="${login}"]`) })
+        .allInnerTexts()
+    )
+      .join(" | ")
+      .replace(/\s+/g, " ");
+  const cloud = await rowOf("harbor/runner-cloud");
+  check(
+    "what runner-cloud asked in a message is quoted",
+    cloud.includes("Shall I fund it?"),
+    cloud,
+  );
+  const routes = await rowOf("harbor/agents-routes");
+  check(
+    "the goal agents-routes says is done is named",
+    /It says its goal is done: “.+”, and waits/.test(routes),
+    routes,
+  );
   await four("waiting", "#waiting-h");
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.getByRole("link", { name: /^Answer there kelp-reader/ }).click();

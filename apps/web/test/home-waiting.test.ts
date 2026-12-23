@@ -2,8 +2,9 @@
 // something, whoever waits, the longest waiting first; and what they've answered already isn't in it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { goalSaidDone } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
-import type { AskedThere } from "../src/lib/account/ask-words.ts";
+import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   placesAsked,
@@ -32,6 +33,7 @@ const asks = (login: string, over: Partial<Agent> = {}): Agent => ({
   working: false,
   started_by: bot("mara/tide-lead"),
   asked_on: { repository_id: 5, type: "Issue", number: 1 },
+  message_id: null,
   ...over,
 });
 const needs = (...agents: Agent[]): Needs => ({
@@ -104,6 +106,7 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   needs: null,
   ready: [],
   asked: [],
+  messages: new Map(),
   names: new Map([[5, "mara/tides"]]),
   self: 1,
   reader: "mara",
@@ -220,4 +223,46 @@ void test("Home asks its reader's Inbox only of what was asked in a comment", ()
     ),
     [{ repoId: 5, type: "Issue", number: 1 }],
   );
+});
+
+void test("what it asked in a message is quoted, and the goal it says is done is named, from the reader's Inbox", () => {
+  const row = (why: string, text: string) =>
+    waitingOf(
+      from({
+        needs: needs(asks("mara/ebb", { why, message_id: "m1" })),
+        messages: new Map([["m1", text]]),
+      }),
+    )[0];
+  const asked = row("message", "The pool is empty. Shall I fund it?");
+  assert.deepEqual(
+    [asked?.quote, asked?.words, asked?.act?.label, asked?.closes],
+    [
+      "The pool is empty. Shall I fund it?",
+      "In a message to you.",
+      "Answer",
+      null,
+    ],
+  );
+  const done = row(
+    "goal",
+    goalSaidDone("mara/ebb", "The tables are right") +
+      "\n\nIt named no evidence.",
+  );
+  assert.deepEqual(
+    [done?.quote, done?.words],
+    [
+      null,
+      "It says its goal is done: “The tables are right”, and waits for your Done or Not yet.",
+    ],
+  );
+});
+
+void test("a long message is quoted from where it asks", () => {
+  const long = "What happened so far. ".repeat(20).trim();
+  assert.equal(askInMessage(`${long}\n\nMay I go on?`), "May I go on?");
+  assert.equal(
+    askInMessage(`${long}\n\nMay I go on? It costs $20.\n\nThank you.`),
+    "May I go on? It costs $20.",
+  );
+  assert.equal(askInMessage(`${long}\n\nTell me which.`), long);
 });

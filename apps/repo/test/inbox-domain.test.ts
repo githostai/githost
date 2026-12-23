@@ -9983,6 +9983,34 @@ describe("what's ready (GET /ready)", () => {
     expect(two.groups[0]?.more).toBe(true);
   });
 
+  it("gives the messages asked for by id, read or not, in their words, and none it doesn't hold (githost#716)", async () => {
+    const name = await fresh("person");
+    const text = "May I spend another $20? " + "x".repeat(2_000);
+    const { messageId } = (await ok(name, "POST", "/messages", as("person"), {
+      text,
+      repoId: null,
+    })) as Inbox.MessageAnswer;
+    const asked = async (): Promise<Inbox.AskedAnswer> =>
+      (await ok(
+        name,
+        "GET",
+        `/asked?messages=${messageId},nothing-here`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+    const it = [{ id: messageId, text: text.slice(0, 1_200) }];
+    expect(await asked()).toEqual({ asked: [], messages: it });
+    await settle(name);
+    const [thread] = (await threadsOf(name, "person")).threads;
+    if (thread !== undefined)
+      await ok(
+        name,
+        "POST",
+        "/threads/" + String(thread.threadId) + "/read",
+        as("person"),
+      );
+    expect((await asked()).messages).toEqual(it);
+  });
+
   it("closes what agents asked them on an issue when they press Done on it, and nothing where nobody waits (githost#886)", async () => {
     const name = await fresh("person");
     for (const [number, asks] of [
@@ -10377,6 +10405,7 @@ describe("what's ready (GET /ready)", () => {
       ),
     );
     const there = {
+      messages: [],
       asked: [
         {
           repoId: REPOS.personRepo,
@@ -10401,7 +10430,7 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual([]);
     expect(await asked(at(1))).toEqual(there);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
-    expect(await asked(at(2))).toEqual({ asked: [] });
+    expect(await asked(at(2))).toEqual({ messages: [], asked: [] });
     expect((await call(name, "GET", at(1), as("stranger"))).status).toBe(404);
     expect(
       (await call(name, "GET", "/asked?on=1.Commit.2", as("person"))).status,

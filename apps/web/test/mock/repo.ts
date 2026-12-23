@@ -6883,6 +6883,7 @@ export class InboxDomain {
     // What her agents asked her in a comment, which she has read (GET /asked, lib/account/asked-in.ts).
     if (request.method === "GET" && path === "/asked")
       return json({
+        messages: [],
         asked: (url.searchParams.get("on") ?? "")
           .split(",")
           .includes("7.Issue.3")

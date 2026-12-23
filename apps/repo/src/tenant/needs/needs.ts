@@ -112,6 +112,11 @@ interface NeedsAgent {
   readonly startedBy: number | null;
   /** For one that asked in a comment: the issue or pull request, as `issue/12` in a repository by id, which may not be the person's to read. */
   readonly on: { readonly repoId: number; readonly thing: string } | null;
+  /**
+   * For one that asked in a message, or says its goal is done: the message that says so, by its id in the person's own
+   * Inbox, which has its words. Null for any other, where it isn't here yet, and in a word told before this was said.
+   */
+  readonly message: string | null;
 }
 
 /**
@@ -252,6 +257,7 @@ function agentOf(v: unknown): NeedsAgent | null {
   const working = f("working") ?? null;
   const startedBy = f("startedBy") ?? null;
   const on = onOf(f("on") ?? null);
+  const message = f("message") ?? null;
   return isInt(agentId) &&
     isNeed(need) &&
     (why === null || typeof why === "string") &&
@@ -260,8 +266,20 @@ function agentOf(v: unknown): NeedsAgent | null {
     isIntOrNull(lead) &&
     (working === null || typeof working === "boolean") &&
     isIntOrNull(startedBy) &&
-    on !== undefined
-    ? { agentId, need, why, since, until, lead, working, startedBy, on }
+    on !== undefined &&
+    (message === null || typeof message === "string")
+    ? {
+        agentId,
+        need,
+        why,
+        since,
+        until,
+        lead,
+        working,
+        startedBy,
+        on,
+        message,
+      }
     : null;
 }
 

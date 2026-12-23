@@ -4,7 +4,9 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import { causeRow, isCause } from "@githost/lib/causes";
+import { goalMessageId } from "@githost/lib/inbound";
 import type * as Tenant from "../tenant.ts";
+import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import * as NeedsSql from "./needs-sql.ts";
 import * as Needs from "./needs.ts";
@@ -78,7 +80,22 @@ function agentOf(row: NeedsSql.Row, need: Needs.Need): Needs.Agent {
       row.asksThing !== null
         ? { repoId: row.asksRepo, thing: row.asksThing }
         : null,
+    message: null,
   };
+}
+
+/** The message `person` has of what `agent` asks them, by its id: at most one index seek. */
+function messageOf(
+  sql: SqlStorage,
+  agent: Needs.Agent,
+  person: number,
+): string | null {
+  if (agent.need !== "asks") return null;
+  if (agent.why === Needs.GOAL)
+    return goalMessageId(agent.agentId, agent.since);
+  return agent.why === "message"
+    ? (TimelineSql.selectLastTo(sql, agent.agentId, person, 0)?.id ?? null)
+    : null;
 }
 
 /**
@@ -157,7 +174,9 @@ function standing(
     a.since === b.since ? a.agentId - b.agentId : a.since - b.since;
   theirs.sort((a, b) => (a.need === b.need ? before(a, b) : rank(a) - rank(b)));
   return {
-    agents: theirs.slice(0, Needs.MAX_NAMED),
+    agents: theirs
+      .slice(0, Needs.MAX_NAMED)
+      .map((a) => ({ ...a, message: messageOf(sql, a, person) })),
     groups: Needs.groupsOf(groups),
     more:
       below.length === most ||

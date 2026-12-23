@@ -17,8 +17,10 @@ interface Props {
 }
 const { items, place } = Astro.props;
 const heading = place === "under" ? "try-h" : "try-beside-h";
+/** One landmark by that name; the other is found by its heading. */
+const [Tag, named] = place === "under" ? (["section", { "aria-labelledby": heading }] as const) : (["div", {}] as const);
 ---
-<section class:list={["tt", place]} aria-labelledby={heading}>
+<Tag class:list={["tt", place]} {...named}>
   <div class="sec-head"><h2 id={heading}>Ready to try</h2></div>
   <ul class:list={["sheet", "tt-list", `n${items.length}`]}>
     {items.map((t) => (
@@ -32,7 +34,7 @@ const heading = place === "under" ? "try-h" : "try-beside-h";
       </li>
     ))}
   </ul>
-</section>
+</Tag>
 <style>
   .tt { display: flex; flex-direction: column; gap: var(--space-parts); }
   .tt.beside { display: none; }

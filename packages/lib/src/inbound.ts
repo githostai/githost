@@ -1553,6 +1553,19 @@ export type {
 export const goalMessageId = (agent: number, at: number): string =>
   `goal-${String(agent)}-${String(at).padStart(15, "0")}`;
 
+const SAYS_DONE = " says its goal is done: ";
+
+/** How such a message opens where the agent says its goal is done: who, and the goal in the words it was set in. */
+export const goalSaidDone = (login: string, sentence: string): string =>
+  login + SAYS_DONE + sentence;
+
+/** The goal such a message is about; null for any other. */
+export function goalInMessage(text: string): string | null {
+  const [opens = ""] = text.split("\n\n");
+  const at = opens.indexOf(SAYS_DONE);
+  return at < 0 ? null : opens.slice(at + SAYS_DONE.length);
+}
+
 export {
   ASKED_KEY,
   isAskedStartMessage,

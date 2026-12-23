@@ -304,8 +304,12 @@ async function askedInbox(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
   on: readonly Inbox.AskedOn[],
+  messages: readonly string[] = [],
 ): Promise<Inbox.AskedAnswer> {
   const p = new URLSearchParams({
+    ...(messages.length === 0
+      ? {}
+      : { messages: messages.slice(0, MAX_ASKED).join(",") }),
     on: on
       .slice(0, MAX_ASKED)
       .map((o) => `${String(o.repoId)}.${o.type}.${String(o.number)}`)

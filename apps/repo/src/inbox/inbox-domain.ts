@@ -301,6 +301,16 @@ function askedOnParam(url: URL): Inbox.AskedOn[] {
   });
 }
 
+/** `?messages=`: messages by id, commas between. */
+function messagesParam(url: URL): string[] {
+  const ids = (url.searchParams.get("messages") ?? "")
+    .split(",")
+    .filter((v) => v !== "");
+  return ids.length > Inbox.MAX_ASKED
+    ? contract("messages names at most " + String(Inbox.MAX_ASKED))
+    : ids;
+}
+
 /** `?name=` as an integer, or null when absent. */
 function optionalInt(url: URL, name: string): number | null {
   const v = url.searchParams.get(name);
@@ -915,7 +925,14 @@ class InboxDomain extends DurableObject<Env> {
             ),
           );
         if (key === "GET /asked")
-          return json(ReadyOps.asked(context.sql, askedOnParam(url), scope));
+          return json(
+            ReadyOps.asked(
+              context.sql,
+              askedOnParam(url),
+              messagesParam(url),
+              scope,
+            ),
+          );
         if (key === "GET /deliveries/waiting")
           return json({
             delivery: SlotsOps.waiting(context, now, scope),

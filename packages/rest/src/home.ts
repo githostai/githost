@@ -368,6 +368,8 @@ export async function homeNeeds(deps: Deps) {
       started_by: a.startedBy === null ? null : bot(a.startedBy),
       // Where it asked, in a repository that may not be the reader's to read: by id, never by name.
       asked_on: a.on === null ? null : askedOn(a.on),
+      // Or the message it asked in, by its id in the reader's own Inbox.
+      message_id: a.message,
     })),
   };
 }

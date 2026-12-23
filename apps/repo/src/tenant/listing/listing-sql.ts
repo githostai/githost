@@ -1671,6 +1671,7 @@ export {
   selectAsk,
   selectWaitersOn,
   stoppedAgain,
+  tellPerson,
   wroteTo,
   selectByLogin,
   setChain,

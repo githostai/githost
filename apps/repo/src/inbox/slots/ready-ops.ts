@@ -10,11 +10,12 @@
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Ctx from "../inbox-context.ts";
 import { parseText, subjectOf, wroteOf } from "../inbox-json.ts";
-import { ASK_KIND_NAMES } from "../inbox.ts";
+import { ASK_KIND_NAMES, MAX_ASKED_TEXT } from "../inbox.ts";
 import type * as Inbox from "../inbox.ts";
 import { reaches } from "../inbox-scope.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import { ANSWER, ASK_KINDS, askedBy, awaited } from "./asks.ts";
+import * as SlotsOps from "./slots-ops.ts";
 import * as SlotsSql from "./slots-sql.ts";
 
 /** Asks one read gives at most, in all. */
@@ -93,14 +94,29 @@ function overIn(row: {
 /**
  * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
  * answer quotes the question until it's answered, and reading a mention ends it as something ready
- * (githost#666). A row by its key for each, at most MAX_ASKED.
+ * (githost#666). `messages`: those they were sent, by id, for one that asked in a message; none for a token narrowed
+ * to repositories. A row by its key for each, at most MAX_ASKED of either.
  */
 function asked(
   sql: Ctx.Context["sql"],
   on: readonly Inbox.AskedOn[],
+  messages: readonly string[],
   scope: Inbox.Scope | null,
 ): Inbox.AskedAnswer {
   return {
+    messages:
+      scope !== null
+        ? []
+        : messages.flatMap((id) => {
+            const row = SlotsSql.select(sql, SlotsOps.messageKey(id));
+            const text =
+              row?.reason === "message"
+                ? SlotsSql.heldOf(row.now)["message"]?.[0]
+                : undefined;
+            return text === undefined
+              ? []
+              : [{ id, text: text.slice(0, MAX_ASKED_TEXT) }];
+          }),
     asked: on.flatMap((o) => {
       const row = SlotsSql.selectAsked(
         sql,

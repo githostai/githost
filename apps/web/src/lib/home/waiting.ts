@@ -5,8 +5,10 @@
 // The longest waiting come first, whichever kind they are; an agent that asked and works on comes after those, since
 // nothing has stopped for it (githost#157). What the reader has answered isn't here, whether or not the agent has
 // read the answer.
+import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import {
+  askInMessage,
   askWords,
   atWrote,
   onOf,
@@ -113,6 +115,8 @@ export interface WaitingFrom {
   readonly ready: readonly ReadyLine[];
   /** What the reader's Inbox holds where those agents asked. */
   readonly asked: readonly AskedThere[];
+  /** The messages those agents asked in, by id, in their words. */
+  readonly messages: ReadonlyMap<string, string>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   readonly self: number | null;
@@ -145,6 +149,38 @@ function askedIn(
   };
 }
 
+/** What an agent waits for on its own page, with the question or the goal in words where the reader's Inbox has them. */
+function onIts(
+  from: WaitingFrom,
+  login: string,
+  why: string | null,
+  goal: string | null = null,
+): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
+  const { words, label, at } = onItsPage(why);
+  const id = from.needs?.agents.find(
+    (a) => a.agent.login === login && a.need === "asks" && a.why === why,
+  )?.message_id;
+  const text = id == null ? undefined : from.messages.get(id);
+  const sentence =
+    why === "goal"
+      ? (goal ?? (text === undefined ? null : goalInMessage(text)))
+      : null;
+  const quote =
+    why === "message" && text !== undefined ? askInMessage(text) : null;
+  return {
+    quote,
+    words:
+      sentence !== null
+        ? `It says its goal is done: “${sentence}”, and waits for your Done or Not yet.`
+        : quote !== null
+          ? "In a message to you."
+          : words,
+    on: null,
+    act: { label, href: accountPath(login, "agent") + at },
+    closes: why === "message" ? null : undefined,
+  };
+}
+
 /** What holds its start, in the words the Agents list has. */
 const heldRow = (
   held: HeldAsk,
@@ -169,24 +205,11 @@ function ledRow(from: WaitingFrom, a: WaitingFrom["led"][number]) {
     going: goesOn(a),
     repo: null,
   };
-  const itsPage = (why: string | null): WaitingRow => {
-    const { words, label, at } = onItsPage(why);
-    return {
-      ...row,
-      quote: null,
-      words,
-      on: null,
-      act: { label, href: page + at },
-      closes: why === "message" ? null : undefined,
-    };
-  };
-  if (a.asksYou === null)
-    return a.goal === null
-      ? itsPage("goal")
-      : {
-          ...itsPage("goal"),
-          words: `It says its goal is done: “${a.goal.sentence}”, and waits for your Done or Not yet.`,
-        };
+  const itsPage = (why: string | null): WaitingRow => ({
+    ...row,
+    ...onIts(from, a.login, why, a.goal?.sentence ?? null),
+  });
+  if (a.asksYou === null) return itsPage("goal");
   const { ask } = a;
   if (ask === null) return itsPage(null);
   const held = heldAsk(ask, ask.id);
@@ -215,7 +238,6 @@ function needsRow(
   const since = Date.parse(a.since);
   const on = onNeeds(a);
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
-  const { words, label, at } = onItsPage(a.why);
   return {
     key: login,
     who: login,
@@ -223,13 +245,7 @@ function needsRow(
     since,
     going: a.working === true,
     repo: null,
-    ...(askedIn(from, { id, login }, on) ?? {
-      quote: null,
-      words,
-      on: null,
-      act: { label, href: accountPath(login, "agent") + at },
-      closes: a.why === "message" ? null : undefined,
-    }),
+    ...(askedIn(from, { id, login }, on) ?? onIts(from, login, a.why)),
   };
 }
 

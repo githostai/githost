@@ -1082,17 +1082,27 @@ interface AskedThere extends AskedOn {
   readonly over: { readonly at: number; readonly answered: boolean } | null;
 }
 
-/** `GET /asked`: those of the asked that hold any such words, or where a question is over. */
-interface AskedAnswer {
-  readonly asked: readonly AskedThere[];
+/** A message to the owner, by its id, in the words it was sent in, cut to MAX_ASKED_TEXT. */
+interface AskedMessage {
+  readonly id: string;
+  readonly text: string;
 }
 
-/** The most `GET /asked` takes. */
+/** `GET /asked`: those of the asked that hold any such words, or where a question is over, and the messages asked for. */
+interface AskedAnswer {
+  readonly asked: readonly AskedThere[];
+  readonly messages: readonly AskedMessage[];
+}
+
+/** The most `GET /asked` takes of each. */
 const MAX_ASKED = 50;
+/** The most of a message it gives, in characters. */
+const MAX_ASKED_TEXT = 1_200;
 
 export type {
   AskedOn,
   AskedThere,
+  AskedMessage,
   AskedAnswer,
   AskKind,
   ReadyAsk,
@@ -1190,6 +1200,7 @@ const TAKEN_BACK = "-";
 export {
   TAKEN_BACK,
   MAX_ASKED,
+  MAX_ASKED_TEXT,
   ASK_KIND_NAMES,
   DEVICES_FULL_MESSAGE,
   isAskKind,

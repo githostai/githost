@@ -71,6 +71,7 @@ const agent = (
   working: null,
   started_by: null,
   asked_on: null,
+  message_id: null,
   ...over,
 });
 /** One agent with one thing wrong, named. */

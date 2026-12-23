@@ -27,7 +27,7 @@ import { visitSince } from "../inbox/read";
 import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { onOf } from "../account/ask-words.ts";
-import { askedThere } from "../account/asked-there.ts";
+import { askedWords } from "../account/asked-there.ts";
 import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readVersion } from "../instance-version";
@@ -234,7 +234,11 @@ export async function readHome(
           x.number === on.number,
       ) === k,
   );
-  const [orders, who, readable, asked] = await Promise.all([
+  const sent =
+    needs === null || needs === UNREAD
+      ? []
+      : needs.agents.flatMap((a) => a.message_id ?? []);
+  const [orders, who, readable, { asked, messages }] = await Promise.all([
     orUnread(readOrders(s, named)),
     people(s, [
       ...owners,
@@ -261,7 +265,10 @@ export async function readHome(
     ),
     // What those agents asked them, in their words, and what they've answered since: 1, and none where none did.
     // Without it, a row still says where it asked.
-    askedThere(s, places).catch(() => []),
+    askedWords(s, places, sent).catch(() => ({
+      asked: [],
+      messages: new Map<string, string>(),
+    })),
   ]);
   // Unread, no issue is named: the words still show.
   const names =
@@ -287,6 +294,7 @@ export async function readHome(
       needs: needs === UNREAD ? null : needs,
       ready: lines,
       asked,
+      messages,
       names,
       self: s.viewerId,
       reader: viewer ?? "",
