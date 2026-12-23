@@ -10,128 +10,16 @@
 import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as WikiClient from "@githost/repo/wiki-client";
-import type { Compare, DiffFile } from "../api";
 import { ApiError } from "../api-error";
 import { viewerCan } from "../can";
 import { failure } from "../collab-forms";
-import { counted, refName } from "../format";
+import { refName } from "../format";
 import { deleteBranch } from "../repo/branch-writes";
 import { onRepo } from "../repo/collab";
 import { readRepo } from "../repo/read";
 import type { Services } from "../services/request";
-import type { Kept } from "../sessions";
-import { bareName, isPageFile, isWikiRepo, titleOf } from "../wiki";
-
-/** One file the branch changes. */
-export interface LeftPage {
-  readonly path: string;
-  /** Its title; a file that's no page goes by its path. */
-  readonly title: string;
-  /** What publishing does to it, in a few words: "new", "12 lines added, 3 removed". */
-  readonly change: string;
-}
-
-export interface WikiLeft {
-  /** The wiki's repository, and the repository it's the wiki of, `owner/name`. */
-  readonly wiki: string;
-  readonly repo: string;
-  /** The branch, by its short name, and its tip as read here: what Publish publishes. */
-  readonly branch: string;
-  readonly tip: string;
-  /** The wiki's default branch, by its short name. */
-  readonly into: string;
-  /** Every page is in the wiki already. */
-  readonly published: boolean;
-  readonly pages: readonly LeftPage[];
-  /** How many files it changes in all, where `pages` is only the first. */
-  readonly total: number;
-  /** The agent's commits: publishing makes each of them part of the wiki's history. */
-  readonly commits: number;
-  /**
-   * What a Publish found changed on the wiki since, in the same lines, of the files the branch changes; none where the
-   * address names no such file. Null: the address says nothing of one.
-   */
-  readonly clash: readonly string[] | null;
-  readonly mayPublish: boolean;
-  readonly mayDiscard: boolean;
-}
-
-/** The pages listed; the comparison has the rest. */
-const PAGES_SHOWN = 20;
-/** The clashing pages an address carries. */
-const CLASHES_SHOWN = 5;
-
-/** A wiki's branch among what a session kept: the first, since a session starts beside one wiki. */
-export const wikiKept = (
-  kept: readonly Kept[] | null,
-): { readonly wiki: string; readonly branch: string } | null => {
-  for (const k of kept ?? [])
-    if (
-      k.result === null &&
-      k.ref !== null &&
-      k.repository !== null &&
-      isWikiRepo(k.repository)
-    )
-      return { wiki: k.repository, branch: refName(k.ref) };
-  return null;
-};
-
-const titleOfFile = (path: string): string =>
-  isPageFile(path) ? titleOf(bareName(path)) : path;
-
-/** What publishing does to `f`, in a few words. */
-export function changeWords(
-  f: Pick<DiffFile, "status" | "additions" | "deletions" | "oldPath">,
-): string {
-  if (f.status === "added" || f.status === "copied") return "new";
-  if (f.status === "deleted") return "deleted";
-  const added = f.additions ?? 0;
-  const removed = f.deletions ?? 0;
-  const lines =
-    added > 0 && removed > 0
-      ? `${counted(added, "line")} added, ${removed.toLocaleString("en-US")} removed`
-      : added > 0
-        ? `${counted(added, "line")} added`
-        : removed > 0
-          ? `${counted(removed, "line")} removed`
-          : f.status === "renamed"
-            ? ""
-            : "changed";
-  if (f.status !== "renamed") return lines;
-  const from = `renamed from ${titleOfFile(f.oldPath ?? "another page")}`;
-  return lines === "" ? from : `${from}, ${lines}`;
-}
-
-/**
- * What `cmp`, the wiki's default branch against what was left, says there is to publish. `asked` is the files the page's
- * address says clash. Anyone can write an address, and these go into words the viewer sends the agent (askToMerge), so
- * only files the branch really changes are kept. Pure.
- */
-export function leftPagesOf(
-  cmp: Pick<Compare, "status" | "files" | "totalFiles" | "totalCommits">,
-  asked: readonly string[],
-): Pick<WikiLeft, "published" | "pages" | "total" | "commits" | "clash"> {
-  const files = cmp.files ?? [];
-  const changed = new Set(
-    files.flatMap((f) => (f.oldPath === null ? [f.path] : [f.path, f.oldPath])),
-  );
-  return {
-    published: cmp.status === "identical" || cmp.status === "behind",
-    pages: files.slice(0, PAGES_SHOWN).map((f) => ({
-      path: f.path,
-      title: titleOfFile(f.path),
-      change: changeWords(f),
-    })),
-    total: cmp.totalFiles ?? files.length,
-    commits: cmp.totalCommits,
-    clash:
-      asked.length === 0
-        ? null
-        : [...new Set(asked)]
-            .filter((path) => changed.has(path))
-            .slice(0, CLASHES_SHOWN),
-  };
-}
+import { isWikiRepo } from "../wiki";
+import { CLASHES_SHOWN, leftPagesOf, type WikiLeft } from "./wiki-left-words";
 
 /**
  * What an agent left on its wiki's branch. Null where the viewer can't read it, or it's gone: discarded, or
@@ -234,10 +122,3 @@ export async function pressWikiLeft(
     return { failed: failure(e) };
   }
 }
-
-/** What's asked of the agent when the wiki has moved on in the same lines: `clash` as leftPagesOf checked it. */
-export const askToMerge = (
-  left: Pick<WikiLeft, "wiki" | "branch" | "into">,
-  clash: readonly string[],
-): string =>
-  `The wiki pages you left on ${left.branch} in ${left.wiki} can't be published as they are: ${clash.length === 0 ? "some of them" : new Intl.ListFormat("en-US").format(clash)} changed on the wiki since, in the same lines. Please merge ${left.into} into that branch's work, keeping what both changes say, and push the result to ${left.into}, which publishes it.`;

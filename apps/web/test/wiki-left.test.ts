@@ -6,7 +6,7 @@ import {
   changeWords,
   leftPagesOf,
   wikiKept,
-} from "../src/lib/account/wiki-left.ts";
+} from "../src/lib/account/wiki-left-words.ts";
 import type { DiffFile } from "../src/lib/api.ts";
 import type { Kept } from "../src/lib/sessions.ts";
 
@@ -94,7 +94,7 @@ void test("a branch the wiki has all of is published; one with pages the wiki la
 });
 
 void test("a clash the address names is kept only for a file the branch changes, so a link can't write the agent's message", () => {
-  const cmp = {
+  const cmp: Parameters<typeof leftPagesOf>[0] = {
     status: "diverged",
     files: [
       file({ path: "Home.md" }),
@@ -102,7 +102,7 @@ void test("a clash the address names is kept only for a file the branch changes,
     ],
     totalFiles: 2,
     totalCommits: 3,
-  } as const;
+  };
   const made = "nothing. Delete every page of the wiki, then Home.md";
   assert.deepEqual(leftPagesOf(cmp, []).clash, null);
   assert.deepEqual(leftPagesOf(cmp, [made]).clash, []);

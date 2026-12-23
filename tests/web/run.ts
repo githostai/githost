@@ -1439,7 +1439,7 @@ jobs:
     ["/acceptance/atlas.wiki", ["Home.md"]],
     ["/acceptance/atlas.wiki/tree", ["Home.md", "_Sidebar.md", "product"]],
     [
-      "/acceptance/atlas.wiki/compare/main...draft",
+      "/acceptance/atlas.wiki/compare?base=main&head=draft",
       ["a wiki takes no pull requests", "How to publish a branch"],
     ],
     ["/acceptance", ["Repositories", 'href="/acceptance/atlas"']],
@@ -2115,7 +2115,7 @@ jobs:
         (await b.get("/acceptance/atlas/wiki/Ready")).status === 404,
         "readers don't see the branch's page before",
       );
-      const sent = await b.post(at, { branch: "ready", tip: tip ?? "" });
+      const sent = await b.post(at, { branch: "ready", tip });
       expect(
         sent.status === 303 &&
           sent.location === "/acceptance/atlas/wiki/_history",
@@ -14892,11 +14892,9 @@ jobs:
         kept: [
           {
             repo: "atlas.wiki",
-            repository: "acceptance/atlas.wiki",
+            url: `${BASE}/acceptance/atlas.wiki.git`,
             ref: "left",
             sha: "a".repeat(40),
-            result: null,
-            notes: [],
           },
         ],
       });
@@ -14943,7 +14941,7 @@ jobs:
         action: "publish-wiki",
         wiki: "acceptance/atlas.wiki",
         branch: "left",
-        tip: leftTip ?? "",
+        tip: leftTip,
       });
       r = await b.get(page);
       expect(

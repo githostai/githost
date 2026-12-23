@@ -532,7 +532,11 @@ describe("a wiki's branch, published", () => {
             ...access,
             context: {
               ...access.context,
-              entity: { ...access.context.entity, wikiOf: 1000 },
+              entity: {
+                ...access.context.entity,
+                wikiOf: 1000,
+                settings: { ...access.context.entity.settings, hasWiki: true },
+              },
             },
           },
           { branch: LEFT, expected: g.expected ?? D },
