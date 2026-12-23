@@ -4817,7 +4817,7 @@ describe("the pull request tools", () => {
           ...(a.body as Merge.MergeBox),
           autoMerge: {
             enabledBy: { accountId: SCOUT, ownerId: 101 },
-            enabledAt: 0,
+            enabledAt: Date.UTC(2026, 11, 23),
             method: "squash",
             commitTitle: null,
             commitMessage: null,
@@ -4827,7 +4827,7 @@ describe("the pull request tools", () => {
             ref: "low",
             oid: BASE,
             by: SCOUT,
-            at: 0,
+            at: Date.UTC(2026, 11, 22),
             read: HEAD,
             reviewId: 9,
           },
@@ -4842,13 +4842,14 @@ describe("the pull request tools", () => {
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
       auto_merge: {
         enabled_by: "mona/scout",
-        enabled_at: "1970-01-01T00:00:00Z",
+        enabled_at: "2026-12-23T00:00:00.000Z",
         method: "squash",
       },
       approval_merges: true,
       base_since: {
         base: { ref: "low", sha: BASE },
         changed_by: "mona/scout",
+        changed_at: "2026-12-22T00:00:00.000Z",
         read_sha: HEAD,
         your_review: 9,
       },
