@@ -405,6 +405,7 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             "\nNo agent left anything here. githost-runner's log is still in {}, for you to delete.",
             home.display()
         );
+        say_how_to_delete(home);
         return;
     }
     say!(
@@ -418,6 +419,20 @@ fn leave(home: &std::path::Path, without_saving: bool) {
             "They may hold more that isn't on githost, such as files that git ignores."
         }
     );
+    say_how_to_delete(home);
+}
+
+/// The last a person hears as they take githost off this computer: the program is still on it, and what deletes that
+/// (githost#267). Nothing where another computer here is still joined, as a project's is, since that one needs it.
+fn say_how_to_delete(left: &std::path::Path) {
+    let person = githostd::util::person_home();
+    if config::joined_too(left, &person) {
+        return;
+    }
+    let program = githostd::claude_code::this_program();
+    if let Some(how) = githostd::uninstall::how(&program, &person) {
+        say!("\ngithost-runner itself is still installed. {how}");
+    }
 }
 
 /// What githost-runner says as it starts. The first line is the same on every computer, a codespace too.

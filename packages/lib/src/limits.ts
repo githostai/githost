@@ -12,7 +12,9 @@ type LimitName =
   | "NowLimiter"
   | "GitLimiter"
   | "GitStartLimiter"
-  | "CredentialLimiter";
+  | "CredentialLimiter"
+  | "GithubAppLimiter"
+  | "GithubCopyLimiter";
 
 /** A limit: the most a key may be charged in a period of `periodMs`. */
 interface Limit {
@@ -60,6 +62,13 @@ const LIMITS: Readonly<Record<LimitName, Limit>> = {
   // backup and restore: the shed in front of the objects, with the exact limits counted behind it
   // (auth's meter).
   CredentialLimiter: { limit: 500, periodMs: 10_000 },
+  // What githost asks GitHub as its own app, all copies of public repositories together
+  // (auth's github-page-ops.ts). GitHub answers an app 5,000 an hour, and may ban one that goes on past
+  // that. It's the app people sign in with, so the last 1,000 are left alone.
+  GithubAppLimiter: { limit: 4_000, periodMs: 3_600_000 },
+  // One account's share of those, however many copies it has going: so a repository with thousands of
+  // pull requests, each a request, leaves room for others.
+  GithubCopyLimiter: { limit: 1_000, periodMs: 3_600_000 },
 };
 
 /** One limit's period: when it began, what it holds, and what the period before it held. */

@@ -11931,7 +11931,14 @@ describe("the owner's list", () => {
     await move(moveOf(id, 1, "running"));
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
     let n = 0;
-    const report = async (state: "working" | "idle"): Promise<void> => {
+    const report = async (
+      state: "working" | "idle",
+      still: {
+        readonly waits?: "started";
+        readonly started?: Readonly<Record<string, unknown>>;
+        readonly wakeAt?: number;
+      } = {},
+    ): Promise<void> => {
       n += 1;
       const answer = await call(
         AGENT,
@@ -11940,7 +11947,15 @@ describe("the owner's list", () => {
         "/session/usage",
         {
           session: id,
-          turns: [{ turn: "t" + String(n), state, at: Date.now(), usage: [] }],
+          turns: [
+            {
+              turn: "t" + String(n),
+              state,
+              at: Date.now(),
+              usage: [],
+              ...still,
+            },
+          ],
         },
       );
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -11991,12 +12006,14 @@ describe("the owner's list", () => {
       state: "running",
       session: id,
       resting: first,
+      rests: { on: [], until: null, started: null },
     });
     await check(first + R);
     expect(await told()).toBe(before + 1);
     // The next turn starts: its home is told at once.
     await report("working");
     expect(await lastRun()).toMatchObject({ state: "running", resting: null });
+    expect(await lastRun()).not.toHaveProperty("rests");
     expect(await told()).toBe(before + 2);
     // Short turns, one after another: still one check waiting, and run in a turn it tells nothing.
     await report("idle");
@@ -12007,10 +12024,28 @@ describe("the owner's list", () => {
     await check(Date.now() + R);
     expect(await told()).toBe(before + 2);
     // A turn's end told, then its session goes to sleep: the home hears asleep, and between turns no more.
-    await report("idle");
+    // It left something running, and says later that it's over: its home hears both (githost#981).
+    await report("idle", {
+      waits: "started",
+      started: { count: 1, kind: "command", since: 1_000 },
+    });
     const third = await restSince();
     await check(third + R);
-    expect(await lastRun()).toMatchObject({ resting: third });
+    expect(await lastRun()).toMatchObject({
+      resting: third,
+      rests: {
+        on: [],
+        until: null,
+        started: { count: 1, kind: "command", since: 1_000 },
+      },
+    });
+    // It set itself a time to look again, and runs nothing meanwhile.
+    const wakeAt = Date.now() + 3_600_000;
+    await report("idle", { waits: "started", wakeAt });
+    expect(await lastRun()).toMatchObject({
+      resting: third,
+      rests: { on: [], until: wakeAt, started: null },
+    });
     await move(moveOf(id, 2, "asleep"));
     expect(await lastRun()).toMatchObject({ state: "asleep", resting: null });
     // Woken, its old turn's end isn't this session's rest.
@@ -13667,7 +13702,10 @@ describe("an agent's machine (program#394)", () => {
     const id = await started();
     await move(moveOf(id, 1, "running"));
     await move(moveOf(id, 2, "asleep"));
-    const refused = (code: string): Promise<void> =>
+    const refused = (
+      code: string,
+      until: number | null = Date.UTC(2027, 0, 1),
+    ): Promise<void> =>
       runInDurableObject(
         env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
         async (_i, state) => {
@@ -13681,7 +13719,7 @@ describe("an agent's machine (program#394)", () => {
               used: 21,
               included: 20,
               refusedAt: 20,
-              until: Date.UTC(2027, 0, 1),
+              until,
               page: "https://githost.test/settings/billing",
             },
           });
@@ -13733,6 +13771,12 @@ describe("an agent's machine (program#394)", () => {
         message:
           "mona's cloud machines have reached their limit for the month, so none starts until January 1 (UTC), or until the limit is raised",
       });
+    // At $0 it's still reached as the month turns, so no day is named (#974).
+    await refused("machine_time_limit", null);
+    expect(await said(await seal("agent"))).toMatchObject({
+      message:
+        "mona's cloud machines have reached their limit for the month, so none starts until the limit is raised",
+    });
     // A plan's minutes are said whole.
     await refused("ci_minutes_limit");
     expect(await said(await seal("agent"))).toMatchObject({

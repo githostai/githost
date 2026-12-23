@@ -2633,6 +2633,7 @@ describe("the owner's listing row", () => {
       seq: number,
       state: "running" | "asleep",
       resting: number | null,
+      rests?: Ingest.AccountRunEvent["rests"],
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -2642,6 +2643,7 @@ describe("the owner's listing row", () => {
       since: 20,
       session: "s1",
       resting,
+      ...(rests === undefined ? {} : { rests }),
       cause: null,
       last: null,
       asks: null,
@@ -2683,21 +2685,35 @@ describe("the owner's listing row", () => {
       },
       changedAt: 20,
     });
+    const tests = {
+      on: ["review"],
+      until: 90,
+      started: { count: 2, kind: "command", since: null },
+    } as const;
+    const nothing = { on: [], until: null, started: null };
     // Its turn ended at 25, told once that lasted: the row says so, and the order stays.
     await deliver(AGENT, [run(3, "running", 25)]);
     expect(await row()).toMatchObject({
       run: { state: "running", resting: 25 },
       changedAt: 20,
     });
+    // What it waits on isn't known until its Account says so (githost#981).
+    expect((await row())?.run).not.toHaveProperty("rests");
+    await deliver(AGENT, [run(4, "running", 25, tests)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, rests: tests });
+    await deliver(AGENT, [run(5, "running", 25, nothing)]);
+    expect((await row())?.run).toMatchObject({ resting: 25, rests: nothing });
     // The next turn starts: in one again.
-    await deliver(AGENT, [run(4, "running", null)]);
+    await deliver(AGENT, [run(6, "running", null, tests)]);
     expect((await row())?.run.resting).toBeNull();
+    expect((await row())?.run).not.toHaveProperty("rests");
     // Said of any other state, it's none.
-    await deliver(AGENT, [run(5, "asleep", 45)]);
+    await deliver(AGENT, [run(7, "asleep", 45, tests)]);
     expect((await row())?.run).toMatchObject({
       state: "asleep",
       resting: null,
     });
+    expect((await row())?.run).not.toHaveProperty("rests");
   });
 
   it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {
@@ -3778,6 +3794,16 @@ describe("the owner's listing row", () => {
       return await row(A.member);
     };
     expect(await row(A.member)).toMatchObject({ unavailable: false });
+    // Between turns: a member reads that it rests, and only the owner what it waits on (githost#981).
+    const rests = { on: ["review"], until: null, started: null };
+    const resting = await held(
+      "run_state = 'running', run_resting = 5, run_rests = '" +
+        JSON.stringify(rests) +
+        "'",
+    );
+    expect(resting.run).toMatchObject({ state: "running", resting: 5 });
+    expect(resting.run).not.toHaveProperty("rests");
+    expect((await row(A.person)).run).toMatchObject({ resting: 5, rests });
     const spent = await held(
       "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
     );

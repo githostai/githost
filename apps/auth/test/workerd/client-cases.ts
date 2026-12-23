@@ -596,6 +596,11 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     call: (sent) =>
       CALLS["PUT /service/signin/instance"](ServiceF.instance, sent),
   },
+  githubPageRefused: {
+    f: ServiceF.githubPageRefused,
+    call: (sent) =>
+      CALLS["POST /service/github/page"](ServiceF.githubPageRefused, sent),
+  },
   version: {
     f: ServiceF.version,
     call: (sent) => CALLS["GET /service/version"](ServiceF.version, sent),
@@ -778,6 +783,10 @@ const AGENTS_CASES: Readonly<Record<keyof typeof AgentsF, Case>> = {
   markListed: {
     f: AgentsF.markListed,
     call: (sent) => CALLS["PUT /agents/listed"](AgentsF.markListed, sent),
+  },
+  roomBack: {
+    f: AgentsF.roomBack,
+    call: (sent) => CALLS["GET /tree/room"](AgentsF.roomBack, sent),
   },
   code: {
     f: AgentsF.code,

@@ -1035,7 +1035,8 @@ until the change is in force: it never keeps its old reach in the meantime.
   and can do nothing.
   **Restore…** on its page (or `POST /api/v3/agents/<owner>/<name>/restore`) brings back that agent
   only, with a new token shown once. The agents it made stay revoked, and each is restored on its
-  own page. Its person, an owner of its organization or a site administrator can restore it, but
+  own page. A revoked agent takes up no place at its owner's [limit](limits.md), so restoring one needs a free place:
+  with none, retire another first. Its person, an owner of its organization or a site administrator can restore it, but
   only a site administrator can undo a site administrator's revocation. An administrator restores it without a
   token, and its person or its organization's owner makes it one. When a person's account is
   revoked, it stays revoked, and only a site administrator can restore their agents. An agent of their
