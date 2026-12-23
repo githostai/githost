@@ -505,7 +505,8 @@ async function receiveTrigger(
 
 /**
  * An issue's or a comment's workflows couldn't be started: one failed run says so, its actor's, as it would have
- * been. It's the workflow's that listens for the event as far as is known, or stands for them all.
+ * been. It's the workflow's that listens for the event, or stands for them all. Where none is known to, since the
+ * branch's tip couldn't be read, there's one run for that tip and not one for every comment made meanwhile.
  */
 function triggerFailed(
   context: Repo.Context,
@@ -518,14 +519,26 @@ function triggerFailed(
   const actor = event?.actor ?? null;
   if (event === null || actor === null) return;
   const on = defaultEventOf(event);
-  const sha = CiDefaultSql.state(sql).learned ?? tipOf(sql, entity);
-  if (on === undefined || sha === undefined) return;
+  if (on === undefined) return;
   const paths = CiDefaultSql.listening(sql, on.event, on.action);
   const [only] = paths;
+  const { learned } = CiDefaultSql.state(sql);
+  const tip = tipOf(sql, entity);
+  const sha = only === undefined ? tip : (learned ?? tip);
+  if (sha === undefined) return;
+  const path =
+    paths.length === 1 && only !== undefined
+      ? only
+      : CiDispatchOps.WORKFLOWS_DIR;
+  if (only === undefined && CiRunsSql.hasDefaultRunAt(sql, sha, path)) return;
   const body: Dispatch.Body = { event: on.event, sha, ref: refOf(entity) };
   const what =
     (on.event === "issue_comment" ? "comment on #" : "change to #") +
     event.subject.id;
+  const why =
+    only === undefined
+      ? `githost couldn't read the workflow files at this commit in 6 hours, so it can't say whether this ${what}, or anything on an issue since, should have started one. Push to ${entity.defaultBranch} to have them read again.`
+      : `The workflows this ${what} starts didn't start. githost tried for 6 hours. ${CiDispatchOps.againWords(body)}`;
   context.storage.transactionSync(() =>
     CiDispatchOps.notStarted(
       { context, claims: undefined, iss: undefined },
@@ -535,10 +548,8 @@ function triggerFailed(
         actorOwnerId: actor.ownerId,
         act: message.act,
       },
-      paths.length === 1 && only !== undefined
-        ? only
-        : CiDispatchOps.WORKFLOWS_DIR,
-      `The workflows this ${what} starts didn't start. githost tried for 6 hours. ${CiDispatchOps.againWords(body)}${CiDispatchOps.lastWords(last)}`,
+      path,
+      why + CiDispatchOps.lastWords(last),
       now,
     ),
   );

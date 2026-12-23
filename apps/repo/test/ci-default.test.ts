@@ -657,6 +657,26 @@ describe("the default branch's events", () => {
     expect(await allRuns(w)).toHaveLength(1);
   });
 
+  it("says once for a tip it can't read, and not for each comment, where no workflow is known to listen", async () => {
+    const t0 = Date.now() + 60_000;
+    const w = await withFiles([]);
+    await drain(w, t0);
+    w.files = null;
+    await moveMain(w, B, who(77));
+    for (const title of ["One", "Two", "Three"]) await open(w, title, 78);
+    for (let m = 0; m <= 370; m += 5) await drain(w, t0 + m * 60_000);
+    const [run, ...rest] = await allRuns(w);
+    expect(rest).toEqual([]);
+    expect(run).toMatchObject({
+      workflowPath: ".github/workflows",
+      headOid: B,
+      conclusion: "failure",
+    });
+    expect((await why(w, run?.runId ?? 0))[0]).toContain(
+      "it can't say whether this change to #1, or anything on an issue since, should have started one",
+    );
+  });
+
   it("fails a run whose account is gone after a few tries, saying so, and plans nothing", async () => {
     const w = await withFiles([
       { path: NIGHTLY, content: nightly("0 4 * * *") },

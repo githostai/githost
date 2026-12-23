@@ -80,7 +80,8 @@ function tellPort(env: Env): Tell {
         {
           key: start.key,
           session: null,
-          why: `${TRIED}, and couldn't start ${agent}`,
+          // It began, if only this answer was what failed.
+          why: `${TRIED}, and can't say whether ${agent} started`,
         },
       );
     await InboxClient.deliver(
