@@ -109,18 +109,19 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                         </span>
                         <span class="sp-amt">{usdRow(a.usd)} <span>{shareWords(a.usd, s.total_usd)}</span></span>
                       </div>
-                      {shows(a.below_usd) && <p class="sp-below">and {usdRow(a.below_usd)} by agents it started</p>}
+                      <div class:list={["sp-went", on.length === 1 && "one"]}>
                       {on.length > 0 && (
                         <ul class="sp-on" aria-label="What on">
                           {on.map((g) => <li><SpentOn on={g.on} links={links} />{on.length > 1 || shows(a.usd - g.usd) ? <span class="sp-sub">{usdRow(g.usd)}</span> : null}</li>)}
                         </ul>
                       )}
+                      {shows(a.below_usd) && <p class="sp-below">and {usdRow(a.below_usd)} by agents below it</p>}
+                      </div>
                       <span class="sp-bar" aria-hidden="true"><i style={`width:${((a.usd / s.total_usd) * 100).toFixed(1)}%`} /></span>
                     </li>
                   );
                 })}
               </SpendRows>
-              <p class="sp-note">Each agent's amount is what it spent itself, without the agents it started.</p>
             </section>
             <section aria-labelledby="what-h">
               <div class="sec-head"><h2 id="what-h">What it went to</h2></div>

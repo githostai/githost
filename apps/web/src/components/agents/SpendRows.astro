@@ -50,6 +50,10 @@ const [top, more] = [await Astro.slots.render("default", [0, first]), first < ro
   .sp-rows .sp-when { font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-rows .sp-amt { flex: none; min-width: 6.5rem; display: flex; justify-content: flex-end; gap: var(--space-inline); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   .sp-rows .sp-amt span { width: 2.5rem; text-align: right; font-weight: var(--fw-normal); color: var(--fg-muted); }
+  /* The amount below an agent stands under the agent's own: beside its one goal where there's room, else over its goals. */
+  .sp-rows .sp-went { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-pair) var(--gap-rows); min-width: 0; }
+  .sp-rows .sp-went .sp-on { flex: 1 1 100%; min-width: 0; }
+  .sp-rows .sp-went.one .sp-on { flex-basis: 16rem; }
   .sp-rows .sp-below { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }
   .sp-rows .sp-bar { display: block; height: 4px; border-radius: 2px; background: var(--bg-inset); overflow: hidden; } /* spacing: a drawn mark */
   .sp-rows .sp-bar i { display: block; height: 100%; min-width: 2px; background: var(--fg-accent); }
