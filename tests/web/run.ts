@@ -1437,6 +1437,7 @@ jobs:
       ["General", "Default branch", "Repository settings"],
     ],
     ["/acceptance/atlas/settings/access", ["builder", "critic"]],
+    ["/acceptance/atlas/import", ["Copy from GitHub"]],
     [
       "/acceptance/atlas/settings/branches",
       ["Branch protection", "refs/heads/main"],

@@ -68,10 +68,15 @@ export const outsideUrl = (o: OutsiderFacts["outside"]): string =>
 export const outsideId = (o: OutsiderFacts["outside"]): number => -o.id;
 
 /**
- * Someone outside as GitHub's simple user, of the type GitHub gives the people an import of its own
- * names: a Mannequin. Their page is there; every other address is here, and answers 404.
+ * Someone who wrote it on GitHub, before it was copied here, as GitHub's simple user: of the type GitHub gives
+ * the people an import of its own names. Their `id` is theirs there, below zero. `html_url` is their page
+ * there; every other address is here, and answers 404.
  */
-function outsideUser(origin: string, o: OutsiderFacts["outside"]) {
+export interface Mannequin extends Omit<ReturnType<typeof simpleUser>, "type"> {
+  type: "Mannequin";
+}
+
+function outsideUser(origin: string, o: OutsiderFacts["outside"]): Mannequin {
   return {
     ...simpleUser(origin, {
       id: outsideId(o),
@@ -81,7 +86,7 @@ function outsideUser(origin: string, o: OutsiderFacts["outside"]) {
     node_id: outsideNodeId(o),
     avatar_url: origin + "/avatars/ghost",
     html_url: outsideUrl(o),
-    type: "Mannequin" as const,
+    type: "Mannequin",
   };
 }
 
