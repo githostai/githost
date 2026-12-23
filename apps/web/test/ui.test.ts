@@ -12442,10 +12442,12 @@ void describe("in a browser", () => {
             e.textContent = "Waiting for you";
           });
       await page.goto(`${base}/`);
-      await old(".hl-back");
-      await page
-        .locator(".hl-back", { hasText: "You wrote back" })
-        .waitFor({ timeout: 20_000 });
+      // builder-1's question: whoever asked her is in the one list of what waits, not among those at work.
+      const asked = page.locator(".wt-quote", { hasText: "I kept one format" });
+      await asked.evaluate((e) => {
+        e.textContent = "As it was";
+      });
+      await asked.waitFor({ timeout: 20_000 });
       await page.goto(`${base}/agents`);
       await page.locator("[data-write-open]").first().click();
       const box = page.locator("[data-row-box]");
