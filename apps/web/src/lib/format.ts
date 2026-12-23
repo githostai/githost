@@ -456,6 +456,9 @@ export function searchPath(q?: string, type?: string): string {
   const s = p.toString();
   return `/search${s !== "" ? `?${s}` : ""}`;
 }
+/** Agents with `name` in their name (pages/agents/find.astro). */
+export const findAgentsPath = (name: string): string =>
+  `/agents/find?${new URLSearchParams({ name }).toString()}`;
 /** Target: your repositories (GitHub: `/<login>?tab=repositories`). */
 export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
