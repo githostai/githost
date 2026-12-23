@@ -367,6 +367,10 @@ describe("where the money went", () => {
     await spent(HELPER, 3, 5_000, []);
     await step(now - 2 * DAY);
     await spent(LEAD, 4, 1_200, []);
+    // One that spends nothing itself, with one below it that does.
+    await made(LEAD + 10, "chief", [A.person]);
+    await made(LEAD + 11, "clerk", [LEAD + 10, A.person]);
+    await spent(LEAD + 11, 3, 70, []);
     await step(now);
     const [kept, filled] = await within((sql) => {
       const rows = () => ({
@@ -385,7 +389,7 @@ describe("where the money went", () => {
       sql.exec(below);
       return [before, rows()];
     });
-    expect(kept.spent).toHaveLength(3);
+    expect(kept.spent).toHaveLength(5);
     expect(filled).toEqual(kept);
   });
 
