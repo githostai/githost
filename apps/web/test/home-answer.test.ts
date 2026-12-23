@@ -343,6 +343,15 @@ void test("none is said to be stuck only when all of them were counted and heard
     say(needs([]), null, { anyAgents: false }),
     "No agents at work yet.|",
   );
+  // A newcomer's first agent has nothing to be stuck on. One that waits for them is still what comes first.
+  assert.equal(
+    say(needs([]), null, { unstarted: ["tide-reader"] }),
+    "githost hasn't started tide-reader yet.|",
+  );
+  assert.equal(
+    say(needs([]), null, { unstarted: ["tide-reader", "bell-ringer"] }),
+    "githost hasn't started any of your agents yet.|",
+  );
   assert.match(say(null), /^Home couldn't read how your agents are doing/);
   assert.equal(
     say(needs([], [], true), null),
