@@ -18,7 +18,7 @@ import { consumeMemberLeft } from "../../src/agents/agents-queue.ts";
 import type { Env } from "../../src/cloudflare.ts";
 import { consumeCredentialLeaked } from "../../src/credential/leaked-queue.ts";
 import { errorResponse } from "../../src/error-response.ts";
-import { KEPT_RETRIES, keptDelay } from "../../src/queue-retry.ts";
+import { KEPT_RETRIES, keptDelay, startDelay } from "../../src/queue-retry.ts";
 
 const LEAKED = {
   kind: "credential-leaked",
@@ -146,5 +146,11 @@ describe("work that ends somebody's access", () => {
     );
     expect(of.get("githost-credential-leaked")).toBe(KEPT_RETRIES);
     expect(of.get("githost-member-left")).toBe(KEPT_RETRIES);
+    // A start somebody asked for: over two hours, as githost-dead tells them (repo's lost-starts.ts).
+    let start = 0;
+    for (let n = 1; n <= (of.get("githost-mod-start") ?? 0); n++)
+      start += startDelay(n);
+    expect(start).toBeGreaterThan(2 * 3600);
+    expect(start).toBeLessThan(4 * 3600);
   });
 });

@@ -10,6 +10,7 @@ import migration0015 from "../../migrations/tree/0015-stopped-below.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
+import handBack0004 from "../../migrations/hand-back/0004-still.sql";
 import * as Audit from "@githost/lib/audit";
 import type * as Agents from "../agents/agents.ts";
 
@@ -23,6 +24,7 @@ const treeMigrations: readonly Migration[] = [
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
   { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
+  { aspect: "hand-back", version: 4, name: "still", sql: handBack0004 },
 ];
 
 const STATE_COLUMNS =
@@ -412,20 +414,26 @@ function advanceRetireRepos(
 interface HandedElsewhere {
   readonly above: number;
   readonly unreached: number;
+  /** Some of it is still the agent's: a repository failed every try. */
+  readonly still: boolean;
 }
 
 function selectElsewhere(sql: SqlStorage): HandedElsewhere {
-  return (
-    sql
-      .exec<{ above: number; unreached: number }>(
-        "SELECT above, unreached FROM HandBack WHERE id = 1",
-      )
-      .toArray()[0] ?? { above: 0, unreached: 0 }
-  );
+  const row = sql
+    .exec<{ above: number; unreached: number; still: number }>(
+      "SELECT above, unreached, still FROM HandBack WHERE id = 1",
+    )
+    .toArray()[0];
+  return {
+    above: row?.above ?? 0,
+    unreached: row?.unreached ?? 0,
+    still: row?.still === 1,
+  };
 }
 
 /**
- * A page of work handed back: `handed` more, `above` and `unreached` of them not its creator's, and,
+ * A page of work handed back: `handed` more, `above` and `unreached` of them not its creator's, `still` when some
+ * was passed over, and,
  * when every repository on it is done, the cursor past it; the hand-back ends after the last page.
  * Where it stands now.
  */
@@ -437,13 +445,15 @@ function advanceRetireWork(
     readonly handed: number;
   } & HandedElsewhere,
 ): TreeState {
-  if (page.unreached > 0 || page.above > 0)
+  if (page.unreached > 0 || page.above > 0 || page.still)
     sql
       .exec(
-        "INSERT INTO HandBack (id, unreached, above) VALUES (1, ?1, ?2) " +
-          "ON CONFLICT (id) DO UPDATE SET unreached = unreached + ?1, above = above + ?2 RETURNING id",
+        "INSERT INTO HandBack (id, unreached, above, still) VALUES (1, ?1, ?2, ?3) " +
+          "ON CONFLICT (id) DO UPDATE SET unreached = unreached + ?1, above = above + ?2, " +
+          "still = MAX(still, ?3) RETURNING id",
         page.unreached,
         page.above,
+        page.still ? 1 : 0,
       )
       .one();
   return fromRow(

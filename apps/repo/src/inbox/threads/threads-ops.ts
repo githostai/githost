@@ -115,21 +115,21 @@ interface StartMessage {
   readonly attempt: number;
 }
 
-/** Tries of one start whose send didn't go: a minute on, doubling, at most half an hour, as an assignment's. */
-const START_TRIES = 11;
-
 const startPolicy: Queue.TypePolicy = {
   kind: "must-not-be-lost",
   ifStuck: "waiting",
   why:
     "Lost, an agent that has never run would leave what was written to it unread until somebody pressed Start. " +
-    "Queued so that sending never waits on, or fails for, the start. Schedules its own retry; never throws.",
+    "Queued so that sending never waits on, or fails for, the start. Schedules its own retry, until it's sent; never throws.",
   cost: 1,
   // Its own message, taken off the queue once it's done; a retry's is the queue's to count.
   rows: { read: 1, written: 1 },
 };
 
-/** threads/start: one send to auth's queue, which answers a repeat as it did the first. */
+/**
+ * threads/start: one send to auth's queue, which answers a repeat as it did the first. Tried until it goes, a minute
+ * on, doubling, at most half an hour: auth starts nothing for an agent that has been at work since.
+ */
 async function askStart(
   access: Queue.ReceiveAccess<Ctx.Context>,
   m: StartMessage,
@@ -146,26 +146,24 @@ async function askStart(
       at: m.at,
     });
   } catch (error) {
-    if (m.attempt < START_TRIES)
-      QueueSql.enqueue<StartMessage>(
-        sql,
-        { ...m, attempt: m.attempt + 1 },
-        {
-          priority: PRIORITY_BACKGROUND,
-          scheduled:
-            ports.now() + Math.min(60_000 * 2 ** (m.attempt - 1), 1_800_000),
-          failing: true,
-        },
-      );
-    else
-      console.error(
-        "threads/start: asking for a start of agent",
-        entity.accountId,
-        "failed after",
-        START_TRIES,
-        "tries",
-        error,
-      );
+    console.error(
+      "threads/start: asking for a start of agent",
+      entity.accountId,
+      "failed, try",
+      m.attempt,
+      error,
+    );
+    QueueSql.enqueue<StartMessage>(
+      sql,
+      { ...m, attempt: m.attempt + 1 },
+      {
+        priority: PRIORITY_BACKGROUND,
+        scheduled:
+          ports.now() +
+          Math.min(60_000 * 2 ** Math.min(m.attempt - 1, 5), 1_800_000),
+        failing: true,
+      },
+    );
   }
 }
 

@@ -6689,6 +6689,19 @@ const unlisted = [
     retiredMentionId: 2 ** 40 + 40,
     retiredMentionAt: now - 48 * H,
   },
+  // About an issue, though it's an account's notice: the agent ada assigned wasn't started.
+  thread(461, {
+    repo: true,
+    subject: {
+      type: "AccountNotice",
+      title: "The agent you assigned to atlas#5 wasn't started",
+      url: "/repos/7/issues/5",
+    },
+    reason: "account",
+    unread: false,
+    ago: 1,
+    actor: null,
+  }),
 ];
 const threads = [
   thread(41, {

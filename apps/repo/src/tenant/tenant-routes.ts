@@ -2148,11 +2148,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Ordered items from another Tenant's outbox, applied once each. Answers {applied} or {resendFrom}.",
     // Measured at 2 and 9 for one item, 7 and 30 for five; an agent's act also dates its owner's row
-    // (acted_elsewhere and its index), 1 read and up to 3 written.
+    // (acted_elsewhere and its index), 1 read and up to 3 written. One that says an agent retired looks for it among
+    // the members and teams: 29 read for six items on a Tenant just woken (githost/githost#862).
     rows: {
       read: 4,
       written: 4,
-      each: { read: 3, written: 9, most: MAX_RECEIVE_ITEMS },
+      each: { read: 5, written: 9, most: MAX_RECEIVE_ITEMS },
     },
   },
   {

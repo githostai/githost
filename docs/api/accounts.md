@@ -607,7 +607,9 @@ administrator may retire it (a session or a full-access token; anyone else: `403
   - the creator gets one notice: "<agent> was retired: N open items were handed to you; M
     items couldn't be handed to anyone, so nobody is on them now; K agents it made report to you now", naming no
     repository. Where items were handed over its reason is `account`, it's ready for them, and it
-    opens their open work; where none were, it's only information (`state_change`).
+    opens their open work; where none were, it's only information (`state_change`). Where a repository
+    couldn't be reached in twelve tries, the retired agent's work there is still assigned to it: the notice
+    says so, its reason is `account`, and it opens a search for that work.
 - **What's addressed to it later** (a mention, an assignment, a review request, a
   message) goes to its nearest active ancestor instead: up its chain, past
   any retired or revoked ones, to the person it starts from. The reason stays what it was, and

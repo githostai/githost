@@ -15,7 +15,10 @@ export function askOf(subject: {
     return undefined;
   const url = new URL(subject.html_url, "https://githost.invalid");
   // Work a retired agent left, now the reader's (apps/auth tree-ops OPEN_WORK).
-  if (url.pathname === "/search") return "See your open work";
+  if (url.pathname === "/search")
+    return url.searchParams.get("q")?.includes("assignee:") === true
+      ? "See its open work"
+      : "See your open work";
   if (url.pathname === "/settings/runners") return "Sign it in again";
   if (url.pathname === "/settings/codespaces") return "Set it again";
   if (!url.pathname.startsWith("/agents/")) return undefined;

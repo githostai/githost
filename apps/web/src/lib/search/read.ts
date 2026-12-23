@@ -400,7 +400,9 @@ async function namesOf(
       : me(login)
         ? (s.viewerId ?? 0)
         : (found?.accounts.get(login.toLowerCase())?.id ??
-          found?.agents.get(login.toLowerCase())?.id);
+          found?.agents.get(login.toLowerCase())?.id ??
+          // What a retired agent wrote, and what's still assigned to it, is found by its name.
+          found?.retired.get(login.toLowerCase())?.id);
   const ids = {
     author: idOf(q.author),
     assignee: idOf(q.assignee),

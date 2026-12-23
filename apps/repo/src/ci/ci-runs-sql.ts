@@ -92,6 +92,20 @@ function selectWorkflow(
   return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
+/** Whether an issue's or a comment's run of `path` is at `oid`: one range of the commit's own runs. */
+function hasDefaultRunAt(sql: SqlStorage, oid: string, path: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_runs r INDEXED BY ci_runs_head JOIN ci_workflows w ON w.workflow_id = r.workflow_id " +
+          "WHERE r.head_oid = ? AND r.event IN ('issues', 'issue_comment') AND w.path = ? LIMIT 1",
+        oid,
+        path,
+      )
+      .toArray().length > 0
+  );
+}
+
 function workflowAt(
   sql: SqlStorage,
   repoId: number,
@@ -1296,6 +1310,7 @@ export {
   registerWorkflow,
   selectWorkflow,
   workflowAt,
+  hasDefaultRunAt,
   disabledPaths,
   setWorkflowState,
   countWorkflows,

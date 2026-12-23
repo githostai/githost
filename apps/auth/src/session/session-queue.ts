@@ -276,8 +276,10 @@ async function consume<M extends object>(
   accepts: (body: unknown) => body is M,
   handle: Handle<M>,
   kept?: Kept<M>,
+  waits: (attempts: number) => number = kept === undefined
+    ? retryDelay
+    : keptDelay,
 ): Promise<void> {
-  const waits = kept === undefined ? retryDelay : keptDelay;
   for (const message of batch.messages) {
     const { attempts, body } = message;
     if (!accepts(body)) {

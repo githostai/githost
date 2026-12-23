@@ -10,6 +10,9 @@
 // Several agents assigned at once are a message each, so nothing fans out.
 // `issues/assign-start`: the owner's and assigner's logins (directory 1), then the start on
 // githost-mod-start (1) for auth to check at the agent and answer the assigner if it can't.
+import * as AccountNotice from "../notify/account-notice.ts";
+import * as Notify from "../notify/notify.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import { isAgentId } from "@githost/directory/read";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
@@ -152,22 +155,57 @@ async function receiveAssignStart(
           },
         );
       });
-    else
+    else {
       console.error(
         `issues/assign-start: #${String(m.number)}'s start of agent ${String(m.agentId)} failed after ${String(TRIES)} tries: ${messageOf(error)}`,
       );
+      tellGivenUp(context, m, Date.now());
+    }
   }
+}
+
+/** The last try failed: whoever assigned the agent is told, since it stays assigned and nothing else would say so. */
+function tellGivenUp(
+  context: Repo.Context,
+  m: AssignStartMessage,
+  now: number,
+): void {
+  const { entity, storage } = context;
+  const { repoId } = entity;
+  storage.transactionSync(() =>
+    ReplicationOps.inboxOutbox(context, entity, now).put(
+      Notify.inboxDest(m.by),
+      {
+        type: "inbox/delivery",
+        at: now,
+        delivery: AccountNotice.delivery(
+          {
+            event: `assign-start:r${String(repoId)}.${String(m.seq)}`,
+            // The agent's name is among what couldn't be read.
+            title: `The agent you assigned to ${entity.name}#${String(m.number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent and assign it again`,
+            repo: {
+              repoId,
+              tenantId: entity.tenantId,
+              visibility: entity.visibility,
+            },
+            url: `/repos/${String(repoId)}/${m.pull ? "pulls" : "issues"}/${String(m.number)}`,
+          },
+          now,
+        ),
+      },
+    ),
+  );
 }
 
 const assignStartPolicies: Queue.Policies<AssignStartMessage> = {
   "issues/assign-start": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "An assignment of an agent, off the write that made it: the owner's and assigner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry; never throws.",
+    why: "An assignment of an agent, off the write that made it: the owner's and assigner's logins, then the start on githost-mod-start for auth to check at the agent. Schedules its own retry, and tells the assigner after the last; never throws.",
     // The directory 1, the queue 1.
     cost: 2,
-    // Two calls out; a retry's own message is the queue's to count.
-    rows: { read: 0, written: 0 },
+    // Two calls out; a retry's own message is the queue's to count. The last try's notice.
+    rows: { read: 5, written: 5 },
   },
 };
 

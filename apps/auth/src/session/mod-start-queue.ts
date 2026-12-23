@@ -3,7 +3,7 @@
 // 2 calls: the agent's Account starts it or says why not (POST /session/mod), and the answer goes to
 // the repository, which records it on the hook's run (POST /push-hooks/start-answer). Acked once the
 // answer has gone; a repeat is answered as the first was, so a retry starts nothing twice. Retried
-// and dead-lettered as session-queue.ts's consumers are. An assign-start (program#393 J4) is 1: the
+// for over two hours (queue-retry.ts startDelay), then dead-lettered, and whoever asked is told (repo's dead-queue.ts). An assign-start (program#393 J4) is 1: the
 // agent's Account starts it or tells the assigner why not (POST /session/assign), answering no one. A
 // message-start (githost#813) is 1 too (POST /session/first), and so is an asked-start (githost#870; POST
 // /session/asked).
@@ -11,6 +11,7 @@ import type { MessageBatch } from "@cloudflare/workers-types";
 import * as Inbound from "@githost/lib/inbound";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Env } from "../cloudflare.ts";
+import { startDelay } from "../queue-retry.ts";
 import { signService } from "../sign.ts";
 import { consume } from "./session-queue.ts";
 import * as SessionClient from "./session-client.ts";
@@ -137,6 +138,8 @@ async function consumeModStarts(
       Inbound.isMessageStartMessage(v) ||
       Inbound.isAskedStartMessage(v),
     startOne,
+    undefined,
+    startDelay,
   );
 }
 

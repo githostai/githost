@@ -20,6 +20,7 @@ import { routeCodeService } from "./code/code-service.ts";
 import { routeGitService } from "./git/git-service.ts";
 import { engineFromEnv, type EnginePort } from "./packs/engine-port.ts";
 import * as Dead from "./dead/dead-queue.ts";
+import * as LostStarts from "./dead/lost-starts.ts";
 import * as PackJobs from "./packs/jobs-queue.ts";
 import * as Stuck from "./stuck/stuck-queue.ts";
 import * as ModRuns from "./pushhooks/pushhooks-queue.ts";
@@ -240,6 +241,7 @@ class RepoService extends WorkerEntrypoint<Env> {
           batch,
           Dead.lostWakesPort(this.env),
           Dead.putBackPort(this.env),
+          LostStarts.tellPort(this.env),
         );
       default:
         // Retried, so nothing is lost, and dead-lettered past the limit; returning would ack it.

@@ -2903,6 +2903,16 @@ void describe("server rendering", () => {
     });
     assert.equal(notice.status, 303);
     assert.equal(notice.headers.get("location"), "/settings/billing");
+    // One about an issue opens the issue, not its repository.
+    const unstarted = await fetch(`${base}/notifications/461`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    assert.equal(unstarted.status, 303);
+    assert.match(
+      unstarted.headers.get("location") ?? "",
+      /^\/acceptance\/atlas\/issues\/5$/,
+    );
     const gone = await fetch(`${base}/notifications/999`, {
       headers: { cookie: `githost_session=${SESSION}` },
     });

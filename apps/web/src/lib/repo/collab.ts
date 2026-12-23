@@ -894,6 +894,8 @@ export function eventOf(
       return { ...base, issue_type: { name: d.typeName, from: d.fromName } };
     case "base_ref_deleted":
       return { ...base, from: d.ref };
+    case "head_ref_deleted":
+      return d.ref === undefined ? base : { ...base, from: d.ref };
     case "base_ref_changed":
       return { ...base, from: d.from, to: d.to };
     case "automatic_base_change_succeeded":

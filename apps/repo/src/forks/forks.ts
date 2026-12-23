@@ -117,6 +117,8 @@ interface ForkLent {
   readonly keys: readonly string[];
   /** When the loan named a branch (`ref`): its tip here, or null when there's no such branch. */
   readonly tip?: Repo.Oid | null | undefined;
+  /** When a pull opens or reopens from a branch (`track`): who last moved it there, for a pull that follows it. */
+  readonly tipBy?: Acts.Told | undefined;
   /** When the loan named a branch: the packs whole, which a fork lists for good (merge-upstream). */
   readonly packs?: readonly ForkPack[] | undefined;
   /**

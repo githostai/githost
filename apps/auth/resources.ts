@@ -102,8 +102,8 @@ export const resources: ResourcesOf = (mode) => ({
         DEAD,
         perMessage("githost-member-left"),
       ),
-      // A mod's start: retried as the others are, since its answer is kept by key; a lost one is a
-      // hook run that never hears, and dead-lettered past the limit.
+      // A start somebody asked for: tried for over two hours (src/queue-retry.ts startDelay), since its answer is
+      // kept by key; past that githost-dead tells whoever asked, or the hook's run.
       consumer(
         mode,
         "githost-mod-start",
