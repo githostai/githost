@@ -2115,10 +2115,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
     // Each led row costs what one on /agents/listing does (listing-words.test.ts), and picking them reads
-    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead.
+    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead. One on a computer
+    // that's been offline a day reads the caller's newest message to it, by its index.
     rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -2372,6 +2373,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // A message received reads its agent's row, to say it has been written to (listing-sql.ts wroteTo), and ends the
     // questions it answers; one that asks is in three indexes of open and asked ones (timeline-sql.ts endQuestions).
     rows: { read: 60, written: 20 },
+  },
+  {
+    aspect: "timeline",
+    method: "POST",
+    path: "/timeline/answers",
+    accepts: [service(["auth"], "answer-kept")],
+    subrequests: 0,
+    summary:
+      "{id, by, text, via, at, heardAt, session}: what a person answered on githost to a question of the agent's own, for the agent the claim is for. Kept once, by its id, as their message to the agent, heard already. 404 where that agent isn't homed here. 204.",
+    rows: { read: 10, written: 12 },
   },
   {
     aspect: "timeline",
