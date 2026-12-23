@@ -44,8 +44,8 @@ const waitsFor = (sql: SqlStorage, agentId: number): boolean =>
     .toArray().length > 0;
 
 /**
- * The next `limit` waiting agents past `after`, each with the one start to try: its assignment before its message,
- * since an assignment brings a goal ('assign-start' sorts first). `live`: whether it can still be started.
+ * The next `limit` waiting agents past `after`, each with the one start to try: one by hand before its
+ * assignment, and that before its message, as each says more than the next ('asked-start' sorts first). `live`: whether it can still be started.
  */
 function page(
   sql: SqlStorage,
@@ -103,18 +103,50 @@ function list(
   };
 }
 
-/** At the agent: one of its starts waits at its owner. */
-function putHere(sql: SqlStorage, start: WaitingStart.Start): void {
+/** At the agent: one of its starts waits at its owner. `asked`: what one by hand asked. */
+function putHere(
+  sql: SqlStorage,
+  start: WaitingStart.Start,
+  asked: WaitingStart.Asked | undefined,
+): void {
   sql.exec(
-    "INSERT INTO WaitsToStart (kind, key, at) VALUES (?, ?, ?) " +
-      "ON CONFLICT (kind) DO UPDATE SET key = excluded.key, at = excluded.at WHERE excluded.at >= at",
+    "INSERT INTO WaitsToStart (kind, key, at, asked) VALUES (?, ?, ?, ?) " +
+      "ON CONFLICT (kind) DO UPDATE SET key = excluded.key, at = excluded.at, asked = excluded.asked " +
+      "WHERE excluded.at >= at",
     start.kind,
     start.key,
     start.at,
+    asked === undefined ? null : JSON.stringify(asked),
   );
 }
 
-/** At the agent: what of its own waits, the assignment first. */
+/** At the agent: what the start by hand that waits asked, if one does. */
+function selectAsked(sql: SqlStorage): WaitingStart.Asked | undefined {
+  const asked = sql
+    .exec<{ asked: string | null }>(
+      "SELECT asked FROM WaitsToStart WHERE kind = 'asked-start'",
+    )
+    .toArray()[0]?.asked;
+  // Written by putHere, from a body parseStartBody took.
+  return typeof asked === "string"
+    ? (JSON.parse(asked) as WaitingStart.Asked)
+    : undefined;
+}
+
+/** At the agent: `what` was chosen for it since, so the start by hand that waits goes by that. */
+function dropAsked(sql: SqlStorage, what: "model" | "effort"): void {
+  sql.exec(
+    "UPDATE WaitsToStart SET asked = json_remove(asked, ?) WHERE kind = 'asked-start'",
+    "$.body." + what,
+  );
+}
+
+/** At the agent: what waited of `kind` is over, whichever it was. */
+function endKindHere(sql: SqlStorage, kind: WaitingStart.Kind): void {
+  sql.exec("DELETE FROM WaitsToStart WHERE kind = ?", kind);
+}
+
+/** At the agent: what of its own waits, the one to be tried first. */
 function selectHere(sql: SqlStorage): readonly WaitingStart.Here[] {
   return sql
     .exec<{ kind: WaitingStart.Kind; key: string; at: number }>(
@@ -136,13 +168,16 @@ function endHere(sql: SqlStorage, key: string | null): boolean {
 }
 
 export {
+  dropAsked,
   end,
   endHere,
+  endKindHere,
   list,
   migrations,
   page,
   put,
   putHere,
+  selectAsked,
   selectHere,
   waitsAny,
   waitsFor,

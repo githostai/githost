@@ -1083,6 +1083,38 @@ function isMessageStartMessage(v: unknown): v is InboundMessageStartMessage {
   );
 }
 
+/**
+ * Somebody pressed Start on an agent while there was nowhere for it to run, and there may be now (githost#870).
+ * Only auth sends it, to itself: what the start asked stays with the agent, which has at most one waiting. Same
+ * queue as mod-start; answered to no one.
+ */
+interface InboundAskedStartMessage {
+  readonly kind: "asked-start";
+  readonly key: typeof ASKED_KEY;
+  readonly agentId: number;
+  /** Who pressed Start: the start goes as them. */
+  readonly by: InboundModStartPerson;
+  /** When they did. */
+  readonly at: number;
+  readonly waited?: InboundWaited | undefined;
+}
+
+/** An agent's one start by hand that waits: pressed again, the newer takes the older's place. */
+const ASKED_KEY = "asked";
+
+/** Is `v` an asked-start auth's `githost-mod-start` consumer accepts? */
+function isAskedStartMessage(v: unknown): v is InboundAskedStartMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "asked-start" &&
+    v["key"] === ASKED_KEY &&
+    isId(v["agentId"]) &&
+    isPerson(v["by"]) &&
+    isTime(v["at"]) &&
+    isWaited(v["waited"])
+  );
+}
+
 const isBytes = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
@@ -1471,8 +1503,11 @@ export type {
   InboundModStartPerson as ModStartPerson,
   InboundAssignStartMessage as AssignStartMessage,
   InboundMessageStartMessage as MessageStartMessage,
+  InboundAskedStartMessage as AskedStartMessage,
 };
 export {
+  ASKED_KEY,
+  isAskedStartMessage,
   HELD_NAMES,
   NOT_RENEWED,
   LEFT_NAME,

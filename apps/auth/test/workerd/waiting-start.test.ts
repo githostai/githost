@@ -1,4 +1,4 @@
-// A first message or an assignment with nowhere for its agent to run waits at the agent's owner, and starts the agent
+// A first message, an assignment or a start by hand with nowhere for its agent to run waits at the agent's owner, and starts the agent
 // by itself once there's a key, a computer or a codespace (githost#870).
 import type * as Inbound from "@githost/lib/inbound";
 import {
@@ -94,7 +94,33 @@ const assigned = (
 const start = (m: WaitingStart.Start): Promise<void> =>
   m.kind === "message-start"
     ? ModStartQueue.messageStartOne(env, m)
-    : ModStartQueue.assignStartOne(env, m);
+    : m.kind === "asked-start"
+      ? ModStartQueue.askedStartOne(env, m)
+      : ModStartQueue.assignStartOne(env, m);
+
+/** mona presses Start, asking `over`. */
+async function pressed(
+  over: Partial<Session.StartBody> = {},
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  const response = await env.AccountDomain.getByName(
+    Account.objectName({ accountId: AGENT }),
+  ).fetch("https://auth/session", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + (await principalSeal("person", "session")),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      runner: null,
+      goal: { text: "Keep the tide tables right" },
+      message: "Start with the harbor.",
+      fresh: false,
+      resume: true,
+      ...over,
+    }),
+  });
+  return { status: response.status, body: await response.json() };
+}
 
 /** What the owner's queue is to do, by type. */
 const queued = (at: number, type: string): Promise<number> =>
@@ -585,5 +611,158 @@ describe("a start with nowhere to run", () => {
       }
     });
     expect(pages).toHaveLength(2);
+  });
+});
+
+describe("a start by hand with nowhere to run", () => {
+  it("waits with all it asked, says so, and starts by itself on it once a key is saved", async () => {
+    const answer = await pressed({ model: "claude-opus-5-6", effort: "high" });
+    expect(answer).toMatchObject({
+      status: 202,
+      body: { id: null, waitsToStart: expect.any(Number) as number },
+    });
+    expect((answer.body as Session.WaitingStart).why).not.toBe("");
+    expect((await sessions()).waitsToStart).not.toBeNull();
+    expect(await waiting()).toMatchObject({
+      total: 1,
+      starts: [{ login: "mona/scout", by: { login: "mona" }, on: null }],
+    });
+    // They have the answer in front of them.
+    expect(await told()).toEqual([]);
+
+    await savesKey();
+    const sent = await sentAgain();
+    // What they asked stays with the agent.
+    expect(JSON.stringify(sent)).not.toContain("harbor");
+    for (const m of [...sent, ...sent]) await start(m);
+    const { sessions: all, waitsToStart } = await sessions();
+    expect(waitsToStart).toBeNull();
+    expect(all).toMatchObject([
+      {
+        startedBy: OWNER,
+        goal: { text: "Keep the tide tables right" },
+        message: "Start with the harbor.",
+        model: "claude-opus-5-6",
+        effort: "high",
+      },
+    ]);
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it("is what starts the agent, whatever was written before it or since", async () => {
+    await start(wrote());
+    await pressed();
+    await start(wrote({ key: "m2", message: "2", at: Date.now() + 5 }));
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    expect((await sessions()).sessions).toMatchObject([
+      { goal: { text: "Keep the tide tables right" }, wokenFrom: null },
+    ]);
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it("goes by what was pressed last", async () => {
+    await pressed();
+    await pressed({ message: "Start with the bay." });
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    expect((await sessions()).sessions).toMatchObject([
+      { message: "Start with the bay." },
+    ]);
+  });
+
+  it("goes by a model chosen for the agent since", async () => {
+    await pressed({ model: "claude-opus-5-6", effort: "high" });
+    const chose = await env.AccountDomain.getByName(
+      Account.objectName({ accountId: AGENT }),
+    ).fetch("https://auth/session/model", {
+      method: "PUT",
+      headers: {
+        Authorization: "Bearer " + (await principalSeal("person", "session")),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model: "claude-sonnet-5-6" }),
+    });
+    expect(chose.status).toBe(200);
+    await savesKey();
+    await triedAgain();
+    expect((await sessions()).sessions).toMatchObject([
+      { model: "claude-sonnet-5-6", effort: "high" },
+    ]);
+  });
+
+  it("starts nothing once the agent is stopped, even one already on its way", async () => {
+    await pressed();
+    await savesKey();
+    const sent = await sentAgain();
+    expect(sent).toHaveLength(1);
+    await call(AGENT, await principalSeal("person", "session"), "PUT", "/stop");
+    await call(
+      AGENT,
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/stop",
+    );
+    for (const m of sent) await start(m);
+    expect(await sessions()).toMatchObject({
+      sessions: [],
+      waitsToStart: null,
+    });
+    await agentSettles();
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it("tells whoever pressed why it can't start any more, and is over", async () => {
+    await pressed();
+    await Money.inAccount(AGENT, (context) => {
+      Money.spent(context, 20_000_000);
+    });
+    await savesKey();
+    await triedAgain();
+    expect((await sessions()).sessions).toEqual([]);
+    expect(await told()).toEqual([
+      expect.stringMatching(
+        /^mona\/scout wasn't started: .*has nothing left of its \$20\.00/,
+      ),
+    ]);
+    await agentSettles();
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it("starts nothing for somebody who may no longer start the agent", async () => {
+    await pressed();
+    await savesKey();
+    const sent = await sentAgain();
+    await Money.inAccount(AGENT, ({ sql }) => {
+      const asked = WaitingStartSql.selectAsked(sql);
+      if (asked === undefined) throw new Error("nothing waits");
+      WaitingStartSql.putHere(
+        sql,
+        {
+          kind: "asked-start",
+          key: "asked",
+          agentId: AGENT,
+          by: asked.by,
+          at: asked.at,
+        },
+        {
+          ...asked,
+          by: { id: ACCOUNTS.stranger, kind: "user", login: "octo" },
+        },
+      );
+    });
+    for (const m of sent) await start(m);
+    expect(await sessions()).toMatchObject({
+      sessions: [],
+      waitsToStart: null,
+    });
+    expect(await told()).toEqual([]);
+  });
+
+  it("is over once a later press is refused for something a way to run wouldn't change", async () => {
+    await pressed();
+    expect((await pressed({ runner: "no-such-computer" })).status).toBe(422);
+    expect((await sessions()).waitsToStart).toBeNull();
+    expect(await waiting()).toEqual(NONE);
   });
 });

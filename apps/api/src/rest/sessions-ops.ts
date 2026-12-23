@@ -673,13 +673,26 @@ function onOut({ name, codespace, others }: Session.On) {
 /**
  * A start's or renew's answer: the session, recorded as starting, and what's still `pending` (its
  * role's guide to read, its runner's job to queue), which githost does next, 202. The same start
- * asked again while its session is live answers that session, 200.
+ * asked again while its session is live answers that session, 200. A person's start with nowhere for the agent
+ * to run waits, and is made once there is: 202 too, `id` null, with why.
  */
 async function startedOut(
   call: RestCall,
   r: Awaited<ReturnType<typeof resolve>>,
-  s: Session.Started,
+  s: Session.Started | Session.WaitingStart,
 ): Promise<Response> {
+  if (s.id === null)
+    return json(
+      {
+        id: null,
+        agent: r.agent,
+        state: "waiting",
+        waits_to_start: iso(s.waitsToStart),
+        why: s.why,
+        type: s.type,
+      },
+      202,
+    );
   const name = await namesOf(call, [s]);
   return json(
     {

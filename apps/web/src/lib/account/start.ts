@@ -146,8 +146,13 @@ export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
   agent: string,
-  r: Pick<Acted, "place" | "overflowed" | "waits" | "on" | "filesIn">,
+  r: Pick<
+    Acted,
+    "place" | "overflowed" | "waits" | "startWaits" | "on" | "filesIn"
+  >,
 ): string {
+  if (r.startWaits !== null)
+    return `${agent} hasn't started yet: ${r.startWaits.why.replace(/\.$/, "")}. It starts by itself, on what you asked, once that's done.`;
   const began = beganWords(agent, r);
   return r.filesIn === null
     ? began

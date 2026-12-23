@@ -1,5 +1,5 @@
-// A start that waits for somewhere to run (githost#870). Somebody wrote to an agent, or assigned it an issue, and
-// there was no key, computer or codespace for it. Its owner's Account keeps what asked, and sends it again through
+// A start that waits for somewhere to run (githost#870). Somebody wrote to an agent, assigned it an issue or
+// pressed Start, and there was no key, computer or codespace for it. Its owner's Account keeps what asked, and sends it again through
 // the queue it came by (githost-mod-start) once one arrives. So trying again is the same start, judged from the
 // beginning at the agent: whoever asked may still start it, nobody has stopped it, and it has budget left.
 import { HttpError } from "@githost/lib/http-error";

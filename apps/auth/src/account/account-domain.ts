@@ -927,6 +927,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postMod(access, request);
       case "POST /session/assign":
         return await SessionDomain.postAssign(access, request);
+      case "POST /session/asked":
+        return await SessionDomain.postAsked(access, request);
       case "POST /session/first":
         return await SessionDomain.postFirst(access, request);
       case "POST /session/program":

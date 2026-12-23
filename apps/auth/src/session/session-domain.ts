@@ -92,7 +92,11 @@ async function postSession(
   const body = SessionOps.parseStartBody(await AccountOps.readJson(request));
   const started = await SessionOps.startSession(access, body, Date.now());
   // Recorded and still being prepared from its queue: 202. The same start asked again: 200.
-  return AccountOps.json(started, started.again ? 200 : 202);
+  // So is one that waits for somewhere to run (`id` null).
+  return AccountOps.json(
+    started,
+    started.id !== null && started.again ? 200 : 202,
+  );
 }
 
 /** DELETE /session: end the agent's session, and only that: the agent isn't suspended. With ?remoteControl=off, that too. */
@@ -523,6 +527,21 @@ async function postFirst(
   );
 }
 
+/** POST /session/asked: a start by hand that waited, tried again, answered as {key, session, why}. */
+async function postAsked(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isAskedStartMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "An asked-start message",
+    });
+  return Response.json(await SessionOps.startAsked(access, body, Date.now()));
+}
+
 /** POST /session/wake-check. */
 async function postWakeCheck(
   access: Account.ContextAccess,
@@ -585,6 +604,7 @@ export {
   postCovered,
   postHeard,
   postAssign,
+  postAsked,
   postFirst,
   postProgram,
   postMod,
