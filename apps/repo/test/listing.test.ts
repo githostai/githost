@@ -909,6 +909,7 @@ describe("the owner's listing row", () => {
     expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
+      toTry: { offers: [], more: false },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>

@@ -3514,6 +3514,10 @@ jobs:
               !r.html.includes("Some checks were not successful"),
             "the approval hold counted as a failing check",
           );
+          expect(
+            !r.html.includes("All requirements are met"),
+            "a pull request whose checks haven't run is called ready",
+          );
         }
         const v = await audit(path, r.html);
         expect(v.length === 0, v.join("\n    "));

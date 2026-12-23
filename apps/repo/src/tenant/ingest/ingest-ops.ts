@@ -33,7 +33,9 @@ import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsActor from "../reviews/reviews-actor.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import type * as Outcomes from "../outcomes/outcomes.ts";
 import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -391,6 +393,43 @@ function retiredLeaves(
   AccessSetOps.retired(context, accountId, at);
   // And every other organization's that counts it as a member.
   ViewsOps.retired(context, accountId, Date.now());
+}
+
+/** The most candidates one closed issue sends: one a comment, of the last ones (issue-offers.ts). */
+const MAX_OFFERS = 5;
+/** Past these a comment's words, addresses or picture's description are no offer of ours. */
+const MAX_OFFER_WORDS = 400;
+
+/** What a closed issue's comments offer, or null when it isn't that: bounded here too, as it's kept. */
+function offersIn(v: unknown): Outcomes.Offered[] | null {
+  if (!Array.isArray(v) || v.length > MAX_OFFERS) return null;
+  const out: Outcomes.Offered[] = [];
+  for (const o of v) {
+    if (
+      !isObject(o) ||
+      !isInt(o.authorId) ||
+      !isStr(o.words) ||
+      !isStr(o.href) ||
+      o.words.length > MAX_OFFER_WORDS ||
+      o.href.length > ADDRESS_MAX
+    )
+      return null;
+    const { image } = o;
+    const picture =
+      isObject(image) &&
+      isStr(image.src) &&
+      isStr(image.alt) &&
+      image.src.length <= ADDRESS_MAX
+        ? { src: image.src, alt: image.alt.slice(0, MAX_OFFER_WORDS) }
+        : null;
+    out.push({
+      authorId: o.authorId,
+      words: o.words,
+      href: o.href,
+      image: picture,
+    });
+  }
+  return out;
 }
 
 /** One event, or null when it isn't one this version knows how to apply. */
@@ -825,6 +864,26 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     }
+    case "issue/offers": {
+      const offers = offersIn(v.offers);
+      return isInt(v.repoId) &&
+        isInt(v.issue) &&
+        isStr(v.title) &&
+        isInt(v.openedBy) &&
+        isInt(v.closedAt) &&
+        offers !== null
+        ? {
+            ...base,
+            type: v.type,
+            repoId: v.repoId,
+            issue: v.issue,
+            title: v.title,
+            openedBy: v.openedBy,
+            closedAt: v.closedAt,
+            offers,
+          }
+        : null;
+    }
     case "review/upsert": {
       const entry = parseReview(v.entry);
       const added = addedOf(v.added);
@@ -978,6 +1037,7 @@ function applyEvent(
     case "repo/hooks":
     case "feed/event":
     case "feed/reworded":
+    case "issue/offers":
     case "review/people":
     case "review/blocks":
     case "review/removed":
@@ -1408,6 +1468,17 @@ function applyEvent(
           Date.now(),
         );
       return true;
+    case "issue/offers":
+      OutcomesOps.offered(context, {
+        repoId: e.repoId,
+        issue: e.issue,
+        title: e.title,
+        openedBy: e.openedBy,
+        closedAt: e.closedAt,
+        offers: e.offers,
+      });
+      RetentionOps.written(context, Date.now());
+      return true;
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
@@ -1529,6 +1600,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/hooks",
   "feed/event",
   "feed/reworded",
+  "issue/offers",
   "review/upsert",
   "review/people",
   "review/blocks",

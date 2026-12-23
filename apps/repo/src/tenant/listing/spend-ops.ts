@@ -211,6 +211,7 @@ function home(
   return {
     spend: spend(access, bounds, now),
     done: OutcomesOps.done(access, since, now),
+    toTry: OutcomesOps.toTry(access, since, now),
   };
 }
 

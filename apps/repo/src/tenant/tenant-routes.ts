@@ -1804,9 +1804,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/codespaces/use",
     accepts: [service(["auth"], "codespace-use")],
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -2032,10 +2032,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
-    rows: { read: 69, written: 0 },
+    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100.
+    rows: { read: 169, written: 0 },
     summary:
-      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
   },
   {
     aspect: "listing",

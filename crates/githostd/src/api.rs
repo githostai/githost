@@ -157,6 +157,9 @@ pub struct Job {
     /// For `wake`: the session's container ended while it was running, and how, in words.
     #[serde(default)]
     pub cut: Option<String>,
+    /// For `wake`: somebody asked for it just now (Wake, or Start it again), rather than githost by itself.
+    #[serde(default)]
+    pub pressed: bool,
     /// What its role's program gives its agents (kit.rs): with a start, a renew or a resume.
     #[serde(default)]
     pub kit: Option<crate::kit::Kit>,

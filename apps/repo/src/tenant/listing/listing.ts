@@ -133,6 +133,8 @@ interface ListingHome {
   readonly spend: ListingSpending;
   /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
+  /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
+  readonly toTry: Outcomes.ToTry;
 }
 
 /** GET /agents/said's answer: the agents' newest words, and the agents the caller leads, in one call. */
