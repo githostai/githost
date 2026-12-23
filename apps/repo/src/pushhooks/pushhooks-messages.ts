@@ -84,7 +84,7 @@ function schedule(v: unknown, at: string): Schedule {
   return { every: v.every as Schedule["every"], at: str(v.at, at + ".at") };
 }
 
-/** Where it may call: what register.ts may say is checked as it registers (pushhooks-check.ts). */
+/** Where it may call: what a mod may say is checked as it registers (pushhooks-check.ts). */
 const fetchTo = (v: unknown, at: string): FetchTarget[] =>
   list(v, at, (x, i) =>
     isFetchTarget(x) ? x : contract(i + " must be githost or https"),

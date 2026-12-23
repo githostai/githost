@@ -29,6 +29,7 @@ import {
 } from "./contract.ts";
 import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
+import { inTurn } from "./in-turn.ts";
 import { saidOf } from "./failure.ts";
 import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
 import {
@@ -60,17 +61,22 @@ const isolate = (loader: WorkerLoader, b: HooksBundle): WorkerStub =>
 
 /** What `run`, allowed `cpuMs` of CPU, came to, raced against `wallMs`. */
 async function timed(
-  run: () => Promise<unknown>,
+  run: (signal: AbortSignal) => Promise<unknown>,
   wallMs: number,
   cpuMs: number,
 ): Promise<HooksAnswer> {
   const t = Date.now();
+  // One that ran out of time is let go of, or it would keep its place among AT_ONCE.
+  const late = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
-      run(),
+      run(late.signal),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new TimedOut("timed out")), wallMs);
+        timer = setTimeout(() => {
+          reject(new TimedOut("timed out"));
+          late.abort();
+        }, wallMs);
       }),
     ]);
     return { ran: true, result, ms: Date.now() - t };
@@ -100,9 +106,10 @@ function call(
     limits: HOOK_LIMITS,
   });
   return timed(
-    async () => {
+    async (signal) => {
       const res = await entry.fetch(`https://hook${path}`, {
         method: "POST",
+        signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input ?? null),
       });
@@ -238,8 +245,8 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
     const mods = bundlesOf(body);
     if (typeof mods === "string") return json({ message: mods }, 400);
     return json(
-      await Promise.all(
-        mods.map(({ b, input }) => call(env.HookLoader, b, path, input)),
+      await inTurn(mods, ({ b, input }) =>
+        call(env.HookLoader, b, path, input),
       ),
     );
   }

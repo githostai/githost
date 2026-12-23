@@ -3340,7 +3340,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      'githost\'s own: what a register.ts would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
+      'githost\'s own: what a mod would do about one event, or on its schedule, with nothing done (docs/using/mods.md, "Try it"): {file, code or ref, hook, on}. Someone who can write here, with the permissions the file asks for: directory repoByName (1), the Repo (1).',
   },
   {
     aspect: "rest",
@@ -3349,7 +3349,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: which of the repository's Actions secrets its mods may send, each {name, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
+      "githost's own: which of the repository's Actions secrets its mods may send, each {name, mods, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -3358,7 +3358,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+      "githost's own: let the mods in {mods: ['triage.ts']} send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 without such an Actions secret; 422 for a name that's no mod's file, an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",

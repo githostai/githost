@@ -313,10 +313,10 @@ still takes a full credential, since ignoring it writes a mute into your Inbox.
 
 ### Workflows
 
-Workflows and the push hooks run with the repository's secrets, so changing them takes more than
+Workflows and mods can use the repository's secrets, so changing them takes more than
 `contents: write`, as on GitHub. A fine-grained token needs **`workflows: write`**
-to create, change or delete anything under `.github/workflows/` or `.githost/workflows/`, or
-`.githost/register.ts`. That holds on every way of writing: a push, a merge (by the paths it
+to create, change or delete anything under `.github/workflows/`, `.githost/workflows/` or
+`.githost/mods/`. That holds on every way of writing: a push, a merge (by the paths it
 changes), a commit made on the server, and the contents API. Without it the write is refused `403`
 with `code` `token_limit`, words that say which
 permission is missing and who can give it, and `X-Accepted-GitHub-Permissions: workflows=write`. A
@@ -465,6 +465,6 @@ turns itself off and says why. Past 10,000 changed paths, a path-limited merger 
 asked for a smaller pull request. Only path-limited callers pay for the check: one engine call,
 folded into the merge's dry run when it makes one.
 
-**The hooks.** `.githost/register.ts` is a file like any other: a path-limited writer changes it only
-when every grant takes in `.githost/` or names the file, and anyone else who may push to the branch
+**The mods.** A file in `.githost/mods/` is a file like any other: a path-limited writer changes it only
+when every grant takes in its folder or names the file, and anyone else who may push to the branch
 may change it ([Mods](../using/mods.md#who-may-change-hooks)).

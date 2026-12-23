@@ -1,4 +1,4 @@
-// `.githost/register.ts` on `pnpm serve:system`, as docs/using/mods.md teaches it: the page's own
+// The mods in `.githost/mods/` on `pnpm serve:system`, as docs/using/mods.md teaches it: the page's own
 // examples are read from the page and pushed by writers who administer nothing, so an example that
 // stops working fails here. The whole path is real: git, the engine, the sandbox each hook runs in,
 // the repository's queue, and what its readers see.
@@ -71,7 +71,7 @@ function example(text: string): string {
   return found[0] ?? "";
 }
 
-/** The register.ts of a mod a repository is offered (apps/web/src/content/mods). */
+/** The file of a mod a repository is offered (apps/web/src/content/mods). */
 function offered(name: string): string {
   const page = readFileSync(
     join(ROOT, "apps/web/src/content/mods", `${name}.md`),
@@ -327,7 +327,14 @@ before(async () => {
   ana = await agent("ana");
   cy = await agent("cy");
   bo = await agent("bo");
-  for (const name of ["notes", "tracker", "fixes", "calls", "trials"])
+  for (const name of [
+    "notes",
+    "tracker",
+    "fixes",
+    "calls",
+    "trials",
+    "several",
+  ])
     await call(TOKEN, "POST", "/acceptance/repos", {
       name,
       writers: ["ana", "cy"],
@@ -365,13 +372,13 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
+void describe("mods on serve:system, from docs/using/mods.md", () => {
   void it("refuses a push, and once one lands comments as the repository's mods bot and tells a reader", async () => {
     const V3 = "/api/v3/repos/acceptance/notes";
     const anas = await clone("notes", ana);
     const landed = await push(anas, "main", {
       "README.md": "# Notes\n",
-      ".githost/register.ts": example("function dropsSayWhere"),
+      ".githost/mods/migrations.ts": example("function dropsSayWhere"),
     });
     ok(landed.ok, landed.said);
 
@@ -391,7 +398,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
       "migrations/0002-tags.sql": "DROP TABLE tags;\n",
     });
     ok(!refused.ok, refused.said);
-    match(refused.said, /register\.ts's hook dropsSayWhere refused/);
+    match(refused.said, /mod migrations\/dropsSayWhere refused/);
     match(
       refused.said,
       /migrations\/0002-tags\.sql: this drops data, so say where it went/,
@@ -410,7 +417,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/register\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
+      /^<sub>mod \[migrations\/migrationsChanged\]\(http\S+\/blob\/[0-9a-f]{40}\/\.githost\/mods\/migrations\.ts\) in \S+, on push by acceptance-agents\/cy · \S+ answers for it<\/sub>/,
     );
     const notice = await until(
       "notice",
@@ -434,7 +441,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
       `${example("function askAna").replace('"ana"', `"${login("ana")}"`)}}\n`,
     );
     const landed = await push(anas, "main", {
-      ".githost/register.ts": guarded,
+      ".githost/mods/triage.ts": guarded,
     });
     ok(landed.ok, landed.said);
 
@@ -449,34 +456,34 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     strictEqual(field(comment, "user", "login"), "githost-mods[bot]");
     match(
       String(field(comment, "body")),
-      /^<sub>mod \[needsSteps\]\(\S+\) in \S+, on issues\.labeled by acceptance-agents\/cy · acceptance-agents\/ana answers for it<\/sub>/,
+      /^<sub>mod \[triage\/needsSteps\]\(\S+\) in \S+, on issues\.labeled by acceptance-agents\/cy · acceptance-agents\/ana answers for it<\/sub>/,
     );
 
     const cys = await clone("tracker", cy);
     const refused = await push(cys, "main", {
-      ".githost/register.ts": "export function register() {}\n",
+      ".githost/mods/triage.ts": "export function register() {}\n",
     });
     ok(!refused.ok, refused.said);
     match(refused.said, /ana looks after \.githost\//);
     ok(
       list(field(await runsOf("tracker"), "runs")).some(
         (r) =>
-          field(r, "hook") === "askAna" &&
+          field(r, "hook") === "triage/askAna" &&
           field(r, "outcome") === "refuse" &&
           field(r, "ref") === MAIN,
       ),
     );
     const own = await push(anas, "main", {
-      ".githost/register.ts": `// ana's\n${guarded}`,
+      ".githost/mods/triage.ts": `// ana's\n${guarded}`,
     });
     ok(own.ok, own.said);
   });
 
-  void it("keeps a hook's start when its register.ts is pushed, and asks for the start on a label", async () => {
+  void it("keeps a hook's start when its file is pushed, and asks for the start on a label", async () => {
     const V3 = "/api/v3/repos/acceptance/fixes";
     const anas = await clone("fixes", ana);
     const landed = await push(anas, "main", {
-      ".githost/register.ts": example('start: "acme/fixer"').replaceAll(
+      ".githost/mods/fixes.ts": example('start: "acme/fixer"').replaceAll(
         "acme/fixer",
         login("bo"),
       ),
@@ -484,7 +491,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     ok(landed.ok, landed.said);
     // A push's verdict once lost `start`: every run then said its matcher named no agent.
     const hooks = list(
-      field(await runsOf("fixes"), "registration", "hooks"),
+      field(list(field(await runsOf("fixes"), "mods"))[0], "hooks"),
     ).filter((h) => field(h, "start") === login("bo"));
     strictEqual(hooks.length, 2, JSON.stringify(await runsOf("fixes")));
 
@@ -506,6 +513,115 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     );
     match(said, /^(started|didn't start) acceptance-agents\/bo/);
     ok(!said.includes("names no agent"), said);
+  });
+
+  void it("runs several mods side by side, and leaves the others as they were when one changes (githost#573)", async () => {
+    const V3 = "/api/v3/repos/acceptance/several";
+    const anas = await clone("several", ana);
+    const cys = await clone("several", cy);
+    const releases = (word: string): string => `export function register(on) {
+  on("schedule", { every: "week", at: "07:00", on: ["mon"] }, function monday($) { $.log("Monday"); });
+  on("pre-receive", { paths: ["docs/**"] }, function docs($, e, next) {
+    return e.changes.some((c) => c.path === "docs/${word}.md") ? { refuse: "docs: no ${word}" } : next(e);
+  });
+}
+`;
+    const triage = (
+      said: string,
+    ): string => `export const permissions = { issues: "write" };
+export function register(on) {
+  on("issues.opened", function greet($, e) { $.comment(e.issue, "${said}"); });
+  on("pre-receive", { paths: ["docs/**"] }, function docs($, e, next) {
+    return e.changes.some((c) => c.path === "docs/two.md") ? { refuse: "triage: no two" } : next(e);
+  });
+}
+`;
+    /** The mods, by file, without the runs. */
+    const mods = async (): Promise<Record<string, unknown>> =>
+      Object.fromEntries(
+        list(field(await runsOf("several"), "mods")).map((m) => [
+          String(field(m, "file")),
+          m,
+        ]),
+      );
+    const put = async (
+      dir: string,
+      files: Readonly<Record<string, string>>,
+    ): Promise<void> => {
+      const pushed = await push(dir, "main", files);
+      ok(pushed.ok, pushed.said);
+    };
+    await put(anas, { ".githost/mods/releases.ts": releases("one") });
+    const alone = await mods();
+    await put(cys, { ".githost/mods/triage.ts": triage("Hello") });
+
+    // Each has who landed it and what it may do.
+    const both = await mods();
+    deepStrictEqual(Object.keys(both).sort(), ["releases.ts", "triage.ts"]);
+    deepStrictEqual(both["releases.ts"], alone["releases.ts"]);
+    strictEqual(
+      field(both["releases.ts"], "landed", "by", "login"),
+      login("ana"),
+    );
+    strictEqual(field(both["triage.ts"], "landed", "by", "login"), login("cy"));
+    strictEqual(field(both["triage.ts"], "permissions", "issues"), "write");
+    const planned = field(await runsOf("several"), "schedules");
+    strictEqual(list(planned).length, 1, JSON.stringify(planned));
+
+    // Either may refuse a push, whatever the other says.
+    for (const [path, says] of [
+      ["one", /mod releases\/docs refused[\s\S]*docs: no one/],
+      ["two", /mod triage\/docs refused[\s\S]*triage: no two/],
+    ] as const) {
+      const refused = await push(anas, "main", { [`docs/${path}.md`]: "x\n" });
+      ok(!refused.ok, refused.said);
+      match(refused.said, says);
+    }
+    await put(anas, { "docs/three.md": "x\n" });
+
+    // One changes, and the other keeps all it had, its schedule too.
+    await put(cys, { ".githost/mods/triage.ts": triage("Welcome") });
+    const changed = await mods();
+    deepStrictEqual(changed["releases.ts"], alone["releases.ts"]);
+    ok(
+      field(changed["triage.ts"], "sha") !== field(both["triage.ts"], "sha"),
+      JSON.stringify(changed),
+    );
+    deepStrictEqual(field(await runsOf("several"), "schedules"), planned);
+    const issue = field(
+      await call(bo.token, "POST", `${V3}/issues`, { title: "It stops" }),
+      "number",
+    );
+    match(
+      String(field(await commentOn("several", issue, /Welcome/), "body")),
+      /^<sub>mod \[triage\/greet\]\(\S+\/\.githost\/mods\/triage\.ts\)[^\n]*acceptance-agents\/cy answers for it<\/sub>/,
+    );
+
+    // A file that doesn't load is refused by its name, and the mods stay.
+    const broken = await push(cys, "main", {
+      ".githost/mods/broken.ts": "export const nothing = 1;\n",
+    });
+    ok(!broken.ok, broken.said);
+    match(broken.said, /broken\.ts/);
+    deepStrictEqual(await mods(), changed);
+
+    // The place they were before takes no more, and says where to put them.
+    const old = await push(cys, "main", {
+      ".githost/register.ts": triage("Hello"),
+    });
+    ok(!old.ok, old.said);
+    match(old.said, /git mv \.githost\/register\.ts \.githost\/mods\//);
+
+    // Deleting one ends it, and only it.
+    await git(cys, "fetch", "-q", "origin");
+    await git(cys, "checkout", "-q", "-B", "main", "origin/main");
+    await git(cys, "rm", "-q", ".githost/mods/triage.ts");
+    await git(cys, "commit", "-qm", "no triage");
+    const gone = await git(cys, "push", "origin", "HEAD:refs/heads/main");
+    ok(gone.ok, gone.said);
+    deepStrictEqual(await mods(), alone);
+    deepStrictEqual(field(await runsOf("several"), "schedules"), planned);
+    await put(anas, { "docs/two.md": "x\n" });
   });
 
   void it("tries the page's mods before the repository runs them, and does nothing (githost#880)", async () => {
@@ -591,10 +707,11 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
 
     // One that hears a push, read from a branch, on the push that was made above.
     const branch = await push(cys, "mods", {
-      ".githost/register.ts": example("function dropsSayWhere"),
+      ".githost/mods/migrations.ts": example("function dropsSayWhere"),
     });
     ok(branch.ok, branch.said);
     const moved = await tryIt({
+      file: "migrations.ts",
       ref: "mods",
       on: { event: "push", ref: "main" },
     });
@@ -719,7 +836,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
       "e.due_at",
       "new Date().toISOString()",
     );
-    const put = await push(adas, "main", { ".githost/register.ts": now });
+    const put = await push(adas, "main", { ".githost/mods/landed.ts": now });
     ok(put.ok, put.said);
     const written = async (label: string, n: number): Promise<unknown[]> => {
       await call(ada.token, "POST", `${V3}/issues/3/labels`, {
@@ -769,7 +886,7 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     const anas = await clone("calls", ana);
     const landed = await push(anas, "main", {
       "README.md": "# Calls\n",
-      ".githost/register.ts": `export const permissions = { contents: "read", issues: "write", pull_requests: "write" };
+      ".githost/mods/calls.ts": `export const permissions = { contents: "read", issues: "write", pull_requests: "write" };
 export function register(on) {
   for (const [n, calls] of ${JSON.stringify(hooks)}.entries())
     on("issues.labeled", { name: "calls" + n, fetch: ["githost"] }, async ($, e) => {
@@ -799,7 +916,7 @@ export function register(on) {
       "end of every run",
       async () => {
         const all = list(field(await runsOf("calls"), "runs")).filter((r) =>
-          String(field(r, "hook")).startsWith("calls"),
+          String(field(r, "hook")).startsWith("calls/calls"),
         );
         return all.length === hooks.length &&
           all.every((r) => field(r, "outcome") !== "running")
@@ -810,7 +927,7 @@ export function register(on) {
     );
     const said = runs
       .flatMap((r) => String(field(r, "message")).split("\n"))
-      .map((line) => line.replace(/^calls\d+: /, "").trim());
+      .map((line) => line.replace(/^(?:calls\/)?calls\d+: /, "").trim());
     const wrong = said.filter((line) => !/^2\d\d /.test(line));
     deepStrictEqual(wrong, []);
     strictEqual(said.length, hooks.flat().length, said.join("\n"));

@@ -16,6 +16,7 @@ import {
   ROUTES,
   type CallRequest,
   type EventRequest,
+  type RegisterRequest,
 } from "@githost/hooks/contract";
 import { openDoor } from "@githost/hooks/door";
 import { sandboxRuntime, type ProgramModule } from "@githost/hooks/sandbox";
@@ -156,14 +157,14 @@ async function world(): Promise<World> {
   const hooks: HooksService = {
     async fetch(url, init) {
       const path = new URL(url).pathname;
-      const req = JSON.parse(init.body) as EventRequest & Partial<CallRequest>;
-      const mod = modules.get(req.code) ?? {};
+      const req = JSON.parse(init.body) as EventRequest &
+        Partial<CallRequest & RegisterRequest>;
+      // Files are registered several at a time, and an event is one's.
+      const mod = modules.get(req.mods?.[0]?.code ?? req.code) ?? {};
       if (path === ROUTES.register)
-        return Response.json({
-          ran: true,
-          result: await runtime.register(mod),
-          ms: 1,
-        });
+        return Response.json([
+          { ran: true, result: await runtime.register(mod), ms: 1 },
+        ]);
       if (path === ROUTES.event)
         return Response.json({
           ran: true,
@@ -377,7 +378,7 @@ describe("a trial of an event", () => {
     expect(h.comments).toHaveLength(1);
     expect(h.comments[0]).toMatchObject({ on: { issue: 2 }, refused: null });
     expect(h.comments[0]?.body).toMatch(
-      /^<sub>mod greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
+      /^<sub>mod new\/greet in \S+, on issues\.opened by \S+ · octo answers for it<\/sub>\n\nHello\.$/,
     );
     // An earlier one, by the issue it's about; and the same again, by the id a trial gave.
     const first = await w.tried(one("issues.opened", "greet", sayHello), {
@@ -830,7 +831,7 @@ describe("who may try a mod", () => {
     const short = await token({ contents: "write", issues: "read" });
     expect([short.status, short.text]).toEqual([
       403,
-      expect.stringContaining("register.ts's permissions let its hooks"),
+      expect.stringContaining("new.ts's permissions let its hooks"),
     ]);
     expect((await token({ contents: "write", issues: "write" })).status).toBe(
       200,
@@ -872,7 +873,7 @@ describe("who may try a mod", () => {
     });
     expect([bad.status, bad.text]).toEqual([
       422,
-      expect.stringContaining("register.ts"),
+      expect.stringContaining("new.ts"),
     ]);
     const none = await w.ask(OCTO, {}, { on, code: undefined });
     expect([none.status, none.text]).toEqual([

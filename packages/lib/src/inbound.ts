@@ -672,7 +672,7 @@ interface InboundModStartPerson {
  * refuse it (logged and acked, so the hook's run never hears): give the changed shape a new `kind`,
  * which auth learns to read before repo sends it, or a new queue.
  *
- * A register.ts hook asked to start an agent (`$.start`), and the repository has checked what it can
+ * A mod's hook asked to start an agent (`$.start`), and the repository has checked what it can
  * alone: the act was a writer's, and the hook is under its starts an hour. auth checks the rest at the
  * agent and answers on the repository, once per `key`.
  */
@@ -689,9 +689,9 @@ interface InboundModStartMessage {
   };
   /** The hook's run (push_hook_runs.seq) the answer is recorded on. */
   readonly run: number;
-  /** The hook's name in register.ts. */
+  /** The hook's name: its file's, then its own (`triage/unanswered`). */
   readonly hook: string;
-  /** Whoever landed register.ts, who answers for it: they must be able to start the agent by hand. */
+  /** Whoever landed its file, who answers for it: they must be able to start the agent by hand. */
   readonly lander: InboundModStartPerson;
   /**
    * Who chose the agent, when the event named it (`start: {assignee}` or `{reviewer}`): whoever

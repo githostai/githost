@@ -44,6 +44,35 @@ UPDATE push_hook_starts SET hook = 'register/' || hook;
 UPDATE push_hook_calls SET hook = 'register/' || hook;
 UPDATE push_hook_rates SET hook = 'register/' || hook;
 
+-- What waits to run is that file's too, by itself or as a step of a group, so nothing that happened before this
+-- goes unheard.
+UPDATE actor_queue SET payload = CASE json_extract(payload, '$.type')
+      WHEN 'pushhooks/event' THEN json_set(payload, '$.file', 'register.ts')
+      WHEN 'pushhooks/schedule' THEN json_set(payload, '$.file', 'register.ts', '$.due', json((
+        SELECT json_group_array(json_set(d.value, '$.hook', 'register/' || json_extract(d.value, '$.hook')) ORDER BY d.key)
+          FROM json_each(payload, '$.due') d)))
+      WHEN 'pushhooks/landed' THEN json_set(json_remove(payload, '$.bundle'), '$.mods',
+        json_array(json_object('file', 'register.ts', 'bundle', json_extract(payload, '$.bundle'))))
+      ELSE json_set(payload, '$.hook', 'register/' || json_extract(payload, '$.hook'))
+    END
+  WHERE type IN ('pushhooks/event', 'pushhooks/schedule', 'pushhooks/landed', 'pushhooks/effects', 'pushhooks/start');
+UPDATE actor_queue SET payload = json_object('steps', json((
+    SELECT json_group_array(json(CASE WHEN json_extract(s.value, '$.message.type') IN ('pushhooks/event', 'pushhooks/schedule', 'pushhooks/landed', 'pushhooks/effects', 'pushhooks/start')
+      THEN json_set(s.value, '$.message', json(CASE json_extract(json_extract(s.value, '$.message'), '$.type')
+      WHEN 'pushhooks/event' THEN json_set(json_extract(s.value, '$.message'), '$.file', 'register.ts')
+      WHEN 'pushhooks/schedule' THEN json_set(json_extract(s.value, '$.message'), '$.file', 'register.ts', '$.due', json((
+        SELECT json_group_array(json_set(d.value, '$.hook', 'register/' || json_extract(d.value, '$.hook')) ORDER BY d.key)
+          FROM json_each(json_extract(s.value, '$.message'), '$.due') d)))
+      WHEN 'pushhooks/landed' THEN json_set(json_remove(json_extract(s.value, '$.message'), '$.bundle'), '$.mods',
+        json_array(json_object('file', 'register.ts', 'bundle', json_extract(json_extract(s.value, '$.message'), '$.bundle'))))
+      ELSE json_set(json_extract(s.value, '$.message'), '$.hook', 'register/' || json_extract(json_extract(s.value, '$.message'), '$.hook'))
+    END))
+      ELSE s.value END) ORDER BY s.key)
+    FROM json_each(actor_queue.payload, '$.steps') s)))
+  WHERE type = 'queue/group' AND EXISTS (
+    SELECT 1 FROM json_each(actor_queue.payload, '$.steps')
+    WHERE json_extract(value, '$.message.type') IN ('pushhooks/event', 'pushhooks/schedule', 'pushhooks/landed', 'pushhooks/effects', 'pushhooks/start'));
+
 -- The files that may use each secret (JSON): `["triage.ts"]`. A grant made to a repository's one file is that
 -- file's.
 ALTER TABLE push_hook_secrets ADD COLUMN mods TEXT NOT NULL DEFAULT '["register.ts"]';

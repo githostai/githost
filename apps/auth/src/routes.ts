@@ -2298,7 +2298,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 9,
     rows: { read: 10, written: 4 },
     summary:
-      "A repository's mod asked to start this agent (githost-mod-start): started as whoever put its register.ts in place, if they could start it by hand, or refused in a sentence. Answered once per key: {key, session, why}.",
+      "A repository's mod asked to start this agent (githost-mod-start): started as whoever put the mod in place, if they could start it by hand, or refused in a sentence. Answered once per key: {key, session, why}.",
   },
   {
     aspect: "session",

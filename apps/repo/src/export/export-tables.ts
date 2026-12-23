@@ -210,7 +210,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // Push hooks: the registration judges every update, so a restore without it would let pushes past
   // the hooks until the next .githost/ push re-registered them. Its code travels with it. The runs
   // are history. Both name the pusher by login, never by id.
-  push_hook_registration: {},
+  push_hook_mods: {},
   push_hook_runs: {},
 
   // Watches: who watches which paths, and prior versions.
@@ -265,7 +265,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   push_hook_registering:
     "push hooks' registrations per day: a rate limit's count, started afresh on the target",
   push_hook_tried:
-    "the register.ts files tried today: a rate limit's count, started afresh on the target",
+    "the mods tried today: a rate limit's count, started afresh on the target",
   push_hook_spent:
     "what each hook has done about one cause lately: a limit's count, started afresh on the target",
   push_hook_schedules:

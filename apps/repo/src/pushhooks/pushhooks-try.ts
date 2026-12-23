@@ -652,7 +652,7 @@ async function followed(
         : `wouldn't wake ${applied.unwoken.join(", ")}: a hook here has woken as many agents as it may this hour`,
     ].filter((m) => m !== null);
     out.set(i, {
-      hook: reaction.hook,
+      hook: nameIn(reaction.hook),
       event: mod.hooks[i]?.event ?? "",
       ran: true,
       why: null,

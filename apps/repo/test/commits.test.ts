@@ -858,30 +858,31 @@ describe("POST /commits", () => {
       withCollab(async (base) => {
         const w = world(base);
         await first(w);
-        PushHooksSql.writeRegistration(
+        PushHooksSql.writeMods(
           w.access.context.sql,
           {
             ref: "refs/heads/main",
-            registration: {
-              tree: "d".repeat(40),
-              bundle: "e".repeat(40),
-              permissions: null,
-              hooks: [
-                {
-                  module: "register.ts",
-                  name: "no-notes",
-                  event: "pre-receive",
-                  ref: null,
-                  paths: ["**"],
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-              ],
-            },
-            code: "export default 1;",
+            mods: [
+              {
+                file: "triage.ts",
+                bundle: "e".repeat(40),
+                permissions: null,
+                hooks: [
+                  {
+                    name: "triage/no-notes",
+                    event: "pre-receive",
+                    ref: null,
+                    paths: ["**"],
+                    content: false,
+                    partial: false,
+                    work: false,
+                    catches: false,
+                    from: null,
+                  },
+                ],
+                code: "export default 1;",
+              },
+            ],
           },
           {
             act: actOf(OWNER, null, { login: "octo" }),
@@ -900,25 +901,27 @@ describe("POST /commits", () => {
             return {
               ok: true,
               status: 200,
-              json: async () => ({
-                ran: true,
-                ms: 3,
-                result: [
-                  {
-                    ref: "refs/heads/main",
-                    verdict,
-                    runs: [
-                      {
-                        hook: "no-notes",
-                        outcome: verdict === null ? "pass" : "refuse",
-                        message: null,
-                        ms: 1,
-                      },
-                    ],
-                    logs: [],
-                  },
-                ],
-              }),
+              json: async () => [
+                {
+                  ran: true,
+                  ms: 3,
+                  result: [
+                    {
+                      ref: "refs/heads/main",
+                      verdict,
+                      runs: [
+                        {
+                          hook: "no-notes",
+                          outcome: verdict === null ? "pass" : "refuse",
+                          message: null,
+                          ms: 1,
+                        },
+                      ],
+                      logs: [],
+                    },
+                  ],
+                },
+              ],
             };
           },
         };
@@ -996,11 +999,11 @@ describe("POST /commits", () => {
     );
     expect(no.moved).toBe(false);
     expect(no.garbage).toHaveLength(1);
-    expect(no.runs).toEqual([["no-notes", "refuse"]]);
+    expect(no.runs).toEqual([["triage/no-notes", "refuse"]]);
     const yes = await judge(null);
     expect(yes.made.ok).toBe(true);
     expect(yes.moved).toBe(true);
-    expect(yes.runs).toEqual([["no-notes", "pass"]]);
+    expect(yes.runs).toEqual([["triage/no-notes", "pass"]]);
   });
 
   it("tells watches each edited file's blob before and after, so an edit set back can settle as none", async () => {
@@ -1047,30 +1050,31 @@ describe("POST /commits", () => {
       const w = world(base);
       const one = await first(w);
       const { sql } = w.access.context;
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         sql,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: "d".repeat(40),
-            bundle: "e".repeat(40),
-            permissions: null,
-            hooks: [
-              {
-                module: "register.ts",
-                name: "tell",
-                event: "push",
-                ref: null,
-                paths: null,
-                content: false,
-                partial: false,
-                work: false,
-                catches: false,
-                from: null,
-              },
-            ],
-          },
-          code: "export default 1;",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: "e".repeat(40),
+              permissions: null,
+              hooks: [
+                {
+                  name: "triage/tell",
+                  event: "push",
+                  ref: null,
+                  paths: null,
+                  content: false,
+                  partial: false,
+                  work: false,
+                  catches: false,
+                  from: null,
+                },
+              ],
+              code: "export default 1;",
+            },
+          ],
         },
         {
           act: actOf(OWNER, null, { login: "octo" }),
@@ -1520,30 +1524,31 @@ describe("POST /commits", () => {
         });
         await first(w);
         if (hooks)
-          PushHooksSql.writeRegistration(
+          PushHooksSql.writeMods(
             w.access.context.sql,
             {
               ref: "refs/heads/main",
-              registration: {
-                tree: "d".repeat(40),
-                bundle: "e".repeat(40),
-                permissions: null,
-                hooks: [
-                  {
-                    module: "register.ts",
-                    name: "any",
-                    event: "pre-receive",
-                    ref: null,
-                    paths: ["**"],
-                    content: false,
-                    partial: false,
-                    work: false,
-                    catches: false,
-                    from: null,
-                  },
-                ],
-              },
-              code: "export default 1;",
+              mods: [
+                {
+                  file: "triage.ts",
+                  bundle: "e".repeat(40),
+                  permissions: null,
+                  hooks: [
+                    {
+                      name: "triage/any",
+                      event: "pre-receive",
+                      ref: null,
+                      paths: ["**"],
+                      content: false,
+                      partial: false,
+                      work: false,
+                      catches: false,
+                      from: null,
+                    },
+                  ],
+                  code: "export default 1;",
+                },
+              ],
             },
             {
               act: actOf(OWNER, null, { login: "octo" }),
@@ -1568,18 +1573,20 @@ describe("POST /commits", () => {
                   return {
                     ok: true,
                     status: 200,
-                    json: async () => ({
-                      ran: true,
-                      ms: 1,
-                      result: [
-                        {
-                          ref: "refs/heads/main",
-                          verdict: null,
-                          runs: [],
-                          logs: [],
-                        },
-                      ],
-                    }),
+                    json: async () => [
+                      {
+                        ran: true,
+                        ms: 1,
+                        result: [
+                          {
+                            ref: "refs/heads/main",
+                            verdict: null,
+                            runs: [],
+                            logs: [],
+                          },
+                        ],
+                      },
+                    ],
                   };
                 },
               },

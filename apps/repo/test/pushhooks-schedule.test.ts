@@ -5,7 +5,7 @@
 import type * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import type { HooksService } from "@githost/hooks/client";
-import { nextDue, type RegisteredHook } from "@githost/hooks/types";
+import { hookId, nextDue, type RegisteredHook } from "@githost/hooks/types";
 import type { Account } from "@githost/github-shapes/users";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { describe, expect, it } from "vitest";
@@ -58,8 +58,7 @@ const hook = (
   hookAt: string,
   start?: string,
 ): RegisteredHook => ({
-  module: "register.ts",
-  name,
+  name: hookId("triage.ts", name),
   event: "schedule",
   ref: null,
   paths: null,
@@ -73,8 +72,7 @@ const hook = (
 });
 
 const ON_ISSUE: RegisteredHook = {
-  module: "register.ts",
-  name: "triage",
+  name: "triage/triage",
   event: "issues",
   ref: null,
   paths: null,
@@ -85,7 +83,7 @@ const ON_ISSUE: RegisteredHook = {
   from: null,
 };
 
-/** Register `hooks` as register.ts `bundle`, landed by PERSON unless `lander` says otherwise. */
+/** Register `hooks` as triage.ts `bundle`, landed by PERSON unless `lander` says otherwise. */
 function land(
   access: Repo.ContextAccess,
   bundle: string,
@@ -99,13 +97,15 @@ function land(
       context.sql,
       {
         ref: "refs/heads/main",
-        registration: {
-          tree: "d".repeat(40),
-          bundle,
-          permissions: null,
-          hooks: [...hooks],
-        },
-        code: "export function register(on) {}",
+        mods: [
+          {
+            file: "triage.ts",
+            bundle,
+            permissions: null,
+            hooks: [...hooks],
+            code: "export function register(on) {}",
+          },
+        ],
       },
       {
         act,
@@ -132,7 +132,7 @@ const ticks = (access: Repo.ContextAccess) =>
     .map((q) => q.scheduled);
 
 describe("schedule hooks", () => {
-  it("are planned when register.ts lands, and planned again when it changes", async () => {
+  it("are planned when their file lands, and planned again when it changes", async () => {
     await withCollab((access) => {
       const { sql } = access.context;
       land(
@@ -148,8 +148,8 @@ describe("schedule hooks", () => {
       const plan = () =>
         PushHooksSchedule.scheduled(sql).map((s) => [s.hook, iso(s.next)]);
       expect(plan()).toEqual([
-        ["hourly", "2026-12-14T12:30:00.000Z"],
-        ["stale", "2026-12-15T07:00:00.000Z"],
+        ["triage/hourly", "2026-12-14T12:30:00.000Z"],
+        ["triage/stale", "2026-12-15T07:00:00.000Z"],
       ]);
       // One tick waits, for the earliest.
       expect(ticks(access)).toEqual([at("2026-12-14T12:30:00Z")]);
@@ -162,16 +162,16 @@ describe("schedule hooks", () => {
         T0 + 3 * 3_600_000,
       );
       expect(plan()).toEqual([
-        ["stale", "2026-12-15T07:00:00.000Z"],
-        ["weekly", "2026-12-21T09:00:00.000Z"],
+        ["triage/stale", "2026-12-15T07:00:00.000Z"],
+        ["triage/weekly", "2026-12-21T09:00:00.000Z"],
       ]);
       expect(ticks(access)).toEqual([at("2026-12-15T07:00:00Z")]);
 
-      // register.ts removed: nothing is planned, and the tick left finds nothing.
+      // The file removed: nothing is planned, and the tick left finds nothing.
       access.context.storage.transactionSync(() =>
         PushHooksOps.register(
           sql,
-          { ref: "refs/heads/main", registration: null, code: null },
+          { ref: "refs/heads/main", mods: [] },
           {
             act: actOf(PERSON),
             ref: "refs/heads/main",
@@ -274,7 +274,10 @@ describe("schedule hooks", () => {
       );
       expect(runs).toHaveLength(1);
       const m = JSON.parse(runs[0]?.payload ?? "") as ScheduleMessage;
-      expect(m.due.map((d) => d.hook).sort()).toEqual(["hourly", "stale"]);
+      expect(m.due.map((d) => d.hook).sort()).toEqual([
+        "triage/hourly",
+        "triage/stale",
+      ]);
       for (const s of PushHooksSchedule.scheduled(sql))
         expect(s.next).toBeGreaterThan(now);
       expect(ticks(access)).toEqual([
@@ -316,8 +319,8 @@ describe("schedule hooks", () => {
         recorded.map((r) => [r.hook, r.event, r.outcome, r.agent]),
       ).toEqual(
         expect.arrayContaining([
-          ["stale", "schedule", "pass", "ann"],
-          ["hourly", "schedule", "pass", "ann"],
+          ["triage/stale", "schedule", "pass", "ann"],
+          ["triage/hourly", "schedule", "pass", "ann"],
         ]),
       );
       expect(recorded[0]?.cause?.by.login).toBe("ann");
@@ -338,11 +341,11 @@ describe("schedule hooks", () => {
       expect(PushHooksSql.selectRuns(sql, 10, null, true)).toHaveLength(2);
       expect(leaf).toHaveLength(1);
 
-      // A newer register.ts has its own plan: the old run does nothing.
+      // A newer version of the file has its own plan: the old run does nothing.
       land(access, "b2", [hook("stale", "day", "07:00", "acme/clerk")], now);
       await PushHooksSchedule.receiveSchedule(access, {
         ...m,
-        due: [{ hook: "stale", at: now - 60_000 }],
+        due: [{ hook: "triage/stale", at: now - 60_000 }],
       });
       expect(leaf).toHaveLength(1);
     });
@@ -533,7 +536,7 @@ describe("a schedule runs as the repository's mods", () => {
         expect(run).toMatchObject({
           outcome: "skipped",
           agent: "ann/bot",
-          message: `didn't run: ann/bot, who put register.ts in place, ${why}, and its schedules wait until that's lifted or someone else pushes or merges the file`,
+          message: `didn't run: ann/bot, who put triage.ts in place, ${why}, and its schedules wait until that's lifted or someone else pushes or merges the file`,
         });
         standing.stopped = null;
         delete standing.ended;
@@ -543,21 +546,21 @@ describe("a schedule runs as the repository's mods", () => {
     },
   );
 
-  it("doesn't run when githost doesn't know who landed register.ts, asking no one", async () => {
+  it("doesn't run when githost doesn't know who landed the mod, asking no one", async () => {
     await withCollab(async (access0) => {
       const { access, leaf, asked } = standingWorld(access0, {
         role: "write",
         stopped: null,
       });
       const m = landByAgent(access);
-      access.context.sql.exec("UPDATE push_hook_registration SET act = 0");
+      access.context.sql.exec("UPDATE push_hook_mods SET act = 0");
       await PushHooksSchedule.receiveSchedule(access, m);
       expect(leaf).toHaveLength(0);
       expect(asked).toEqual([]);
       const [run] = PushHooksSql.selectRuns(access.context.sql, 1, null, true);
       expect(run?.outcome).toBe("skipped");
       expect(run?.message).toContain(
-        "has no record of who put register.ts in place",
+        "has no record of who put triage.ts in place",
       );
       expect(wrote(access)).toEqual([]);
     });

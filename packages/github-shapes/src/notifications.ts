@@ -1148,8 +1148,8 @@ function whyOf(s: SummaryFacts): string {
       const hook =
         said?.kind === "said"
           ? several
-            ? "register.ts's hooks"
-            : "register.ts's hook " + said.hook
+            ? "Mods here"
+            : "The mod " + said.hook
           : "A hook in this repository";
       const on = said?.kind === "said" ? said.on : null;
       return on === null ? hook : hook + ", " + on;

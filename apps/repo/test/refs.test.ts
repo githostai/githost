@@ -1588,18 +1588,20 @@ describe("refs", () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({
-            ran: true,
-            ms: 1,
-            result: ["refs/heads/topic", "refs/heads/old"].map((ref) => ({
-              ref,
-              verdict: { refuse: "frozen", by: "freeze" },
-              runs: [
-                { hook: "freeze", outcome: "refuse", message: null, ms: 1 },
-              ],
-              logs: [],
-            })),
-          }),
+          json: async () => [
+            {
+              ran: true,
+              ms: 1,
+              result: ["refs/heads/topic", "refs/heads/old"].map((ref) => ({
+                ref,
+                verdict: { refuse: "frozen", by: "freeze" },
+                runs: [
+                  { hook: "freeze", outcome: "refuse", message: null, ms: 1 },
+                ],
+                logs: [],
+              })),
+            },
+          ],
         };
       },
     };
@@ -1643,31 +1645,32 @@ describe("refs", () => {
           2,
           true,
         );
-        PushHooksSql.writeRegistration(
+        PushHooksSql.writeMods(
           sql,
           {
             ref: "refs/heads/main",
-            registration: {
-              tree: D,
-              bundle: E,
-              permissions: null,
-              hooks: [
-                {
-                  module: "register.ts",
-                  name: "freeze",
-                  event: "pre-receive",
-                  ref: null,
-                  // No path filter: every update to any ref, a deletion's too.
-                  paths: null,
-                  content: false,
-                  partial: false,
-                  work: false,
-                  catches: false,
-                  from: null,
-                },
-              ],
-            },
-            code: "export default 1;",
+            mods: [
+              {
+                file: "triage.ts",
+                bundle: E,
+                permissions: null,
+                hooks: [
+                  {
+                    name: "triage/freeze",
+                    event: "pre-receive",
+                    ref: null,
+                    // No path filter: every update to any ref, a deletion's too.
+                    paths: null,
+                    content: false,
+                    partial: false,
+                    work: false,
+                    catches: false,
+                    from: null,
+                  },
+                ],
+                code: "export default 1;",
+              },
+            ],
           },
           {
             act: actOf(11, null, { login: "octo" }),

@@ -332,30 +332,31 @@ describe("MergePath", () => {
           },
         },
       }));
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         w.access.context.sql,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: D,
-            bundle: E,
-            permissions: null,
-            hooks: [
-              {
-                module: "register.ts",
-                name: "no-merges",
-                event: "pre-receive",
-                ref: null,
-                paths: ["**"],
-                content: false,
-                partial: false,
-                work: false,
-                catches: false,
-                from: null,
-              },
-            ],
-          },
-          code: "export default 1;",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: E,
+              permissions: null,
+              hooks: [
+                {
+                  name: "triage/no-merges",
+                  event: "pre-receive",
+                  ref: null,
+                  paths: ["**"],
+                  content: false,
+                  partial: false,
+                  work: false,
+                  catches: false,
+                  from: null,
+                },
+              ],
+              code: "export default 1;",
+            },
+          ],
         },
         {
           act: actOf(OWNER, null, { login: "octo" }),
@@ -370,30 +371,37 @@ describe("MergePath", () => {
       const leaf: HooksService = {
         fetch: async (url, init) => {
           asked.push(new URL(url).pathname);
-          const body = JSON.parse(init.body) as { input: { pusher: unknown } };
-          asked.push(JSON.stringify(body.input.pusher));
+          const body = JSON.parse(init.body) as {
+            mods: { input: { pusher: unknown } }[];
+          };
+          asked.push(JSON.stringify(body.mods[0]?.input.pusher));
           return {
             ok: true,
             status: 200,
-            json: async () => ({
-              ran: true,
-              ms: 4,
-              result: [
-                {
-                  ref: "refs/heads/main",
-                  verdict: { refuse: "no merges on Fridays", by: "no-merges" },
-                  runs: [
-                    {
-                      hook: "no-merges",
-                      outcome: "refuse",
-                      message: null,
-                      ms: 1,
+            json: async () => [
+              {
+                ran: true,
+                ms: 4,
+                result: [
+                  {
+                    ref: "refs/heads/main",
+                    verdict: {
+                      refuse: "no merges on Fridays",
+                      by: "no-merges",
                     },
-                  ],
-                  logs: [],
-                },
-              ],
-            }),
+                    runs: [
+                      {
+                        hook: "no-merges",
+                        outcome: "refuse",
+                        message: null,
+                        ms: 1,
+                      },
+                    ],
+                    logs: [],
+                  },
+                ],
+              },
+            ],
           };
         },
       };
@@ -426,11 +434,11 @@ describe("MergePath", () => {
     expect(out.asked[0]).toBe("/pre-receive");
     expect(out.done).toMatchObject({ ok: false, status: 422, type: "hooks" });
     expect(out.done.ok === false && out.done.message).toContain(
-      "register.ts's hook no-merges refused refs/heads/main:\n  no merges on Fridays",
+      "mod triage/no-merges refused refs/heads/main:\n  no merges on Fridays",
     );
     expect(out.tip).toBe(A);
     expect(out.garbage).toEqual(["merge refused"]);
-    expect(out.runs).toEqual([["no-merges", "refuse", C]]);
+    expect(out.runs).toEqual([["triage/no-merges", "refuse", C]]);
   });
 
   it("computes a stale gate, merges through the engine, and moves the base with its pack in one transaction", async () => {
@@ -1665,13 +1673,19 @@ describe("MergePath", () => {
       refs: [],
       paths: [],
     } as const;
-    const register = { oid: D, source: "export function register() {}" };
+    const mods = [
+      {
+        name: "triage.ts",
+        oid: D,
+        source: "export function register() {}",
+      },
+    ];
     const out = await withCollab(async (base) => {
       const w = world(base, () => merged(), CLEAN, {
         ref: "refs/heads/main",
         tree: "e".repeat(40),
         outside: true,
-        register,
+        mods,
       });
       const { context } = w.access;
       const access: Repo.ContextAccess = {
@@ -1684,25 +1698,27 @@ describe("MergePath", () => {
               fetch: async () => ({
                 ok: true,
                 status: 200,
-                json: async () => ({
-                  ran: true,
-                  ms: 1,
-                  result: {
-                    hooks: [
-                      {
-                        name: "landed",
-                        event: "push",
-                        ref: null,
-                        paths: null,
-                        content: false,
-                        partial: false,
-                        catches: false,
-                        work: false,
-                        from: null,
-                      },
-                    ],
+                json: async () => [
+                  {
+                    ran: true,
+                    ms: 1,
+                    result: {
+                      hooks: [
+                        {
+                          name: "landed",
+                          event: "push",
+                          ref: null,
+                          paths: null,
+                          content: false,
+                          partial: false,
+                          catches: false,
+                          work: false,
+                          from: null,
+                        },
+                      ],
+                    },
                   },
-                }),
+                ],
               }),
             },
           },
@@ -1710,7 +1726,7 @@ describe("MergePath", () => {
       };
       const n = openPull(access);
       const registered = () =>
-        PushHooksSql.selectRegistration(context.sql)?.bundle ?? null;
+        PushHooksSql.selectMod(context.sql, "triage.ts")?.bundle ?? null;
       const ask = {
         number: n,
         base: "main",
@@ -1729,7 +1745,7 @@ describe("MergePath", () => {
         before,
         landed,
         after: registered(),
-        landing: PushHooksSql.selectLanding(context.sql),
+        landing: PushHooksSql.selectLanding(context.sql, "triage.ts"),
         queued: queued(access)
           .map((m) => m.type)
           .filter((t) => t.startsWith("pushhooks/")),

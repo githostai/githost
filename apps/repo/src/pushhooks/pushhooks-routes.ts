@@ -74,7 +74,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     // digest, and a hook's row while it calls out. What the hooks ask for is written and undone.
     rows: { read: 3000, written: 700 },
     summary:
-      "Try a mod with nothing done (contents:write, each permission the file asks for, and reading what the event is about): {file, code or ref, hook?, on: {event, number?, ref?, by?, payload?} | {id} | {schedule: true} | {past: {days, before?}}}. The past: a few events that some hook hears, newest first, and `next` to go on from. Each hook of register.ts: whether it would run, what it said, its comments, notices and start as they'd come out, and the calls it made, up to its first that isn't a read. 422 for a file that couldn't be registered or an event that can't be found or made up; 429 past 100 different files a day, or ten going that call out.",
+      "Try a mod with nothing done (contents:write, each permission the file asks for, and reading what the event is about): {file, code or ref, hook?, on: {event, number?, ref?, by?, payload?} | {id} | {schedule: true} | {past: {days, before?}}}. The past: a few events that some hook hears, newest first, and `next` to go on from. Each hook of the file: whether it would run, what it said, its comments, notices and start as they'd come out, and the calls it made, up to its first that isn't a read. 422 for a file that couldn't be registered or an event that can't be found or made up; 429 past 100 different files a day, or ten going that call out.",
   },
   {
     aspect: "pushhooks",

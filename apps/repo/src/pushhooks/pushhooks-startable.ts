@@ -1,5 +1,5 @@
-// Whether register.ts's starts of the agents it names would be refused now (githost#476): said to
-// whoever put a register.ts in place as it lands, and to whoever reads the mod back, as things stand
+// Whether the mods' starts of the agents it names would be refused now (githost#476): said to
+// whoever put a mod in place as it lands, and to whoever reads the mod back, as things stand
 // then. Nothing is refused for it: an agent can be funded or brought back a minute later, and auth
 // asks it all again when a hook starts one (docs/contributing/mods.md, "Starting and waking agents").
 //
@@ -48,7 +48,7 @@ function clauseOf(
     case "lander":
       return you
         ? `you can't start ${agent} by hand, and a mod starts only an agent that whoever put it in place could`
-        : `${lander}, who put register.ts in place, can't start ${agent} by hand, and a mod starts only an agent that whoever put it in place could`;
+        : `${lander}, who put the mod in place, can't start ${agent} by hand, and a mod starts only an agent that whoever put it in place could`;
     case "retired":
       return `${agent} is retired`;
     case "stopped":

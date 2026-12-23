@@ -3316,7 +3316,7 @@ describe("mods' runs over HTTP", () => {
     const pub = await repo("public", fakes());
     const runs = await call(pub.stub, null, "GET", "/push-hooks");
     expect(runs.status).toBe(200);
-    expect(runs.body).toMatchObject({ registration: null, runs: [] });
+    expect(runs.body).toMatchObject({ mods: [], runs: [] });
     const priv = await repo("private", fakes());
     expect((await call(priv.stub, null, "GET", "/push-hooks")).status).toBe(
       404,
@@ -3347,8 +3347,12 @@ describe("what a repository's mods may send, over HTTP", () => {
       );
     });
     const path = "/push-hooks/secrets/TOKEN";
-    const first = { origins: ["https://api.example.com"] };
+    const first = {
+      mods: ["triage.ts"],
+      origins: ["https://api.example.com"],
+    };
     const wider = {
+      mods: ["triage.ts"],
       origins: ["https://api.example.com", "https://elsewhere.example.com"],
     };
     const origins = async (): Promise<unknown> => {
