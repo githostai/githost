@@ -399,6 +399,7 @@ const parseEnded = (v: unknown): Ended =>
 const runsPolicies: Queue.Policies<RunsMessage | LostMessage> = {
   "pushhooks/runs": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "The runs of hooks that may call out, sent to githost-mod-runs off the transaction that recorded them: one send. Schedules its own retry, and records the runs as failed after the last; never throws.",
     cost: 1,
     // At most 64 hooks (MAX_MATCHERS): read and written only when it gives up.
@@ -406,6 +407,7 @@ const runsPolicies: Queue.Policies<RunsMessage | LostMessage> = {
   },
   "pushhooks/lost": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "A day after runs were queued, ends any still running, which nothing else would: local SQL, in one transaction.",
     cost: 0,
     // At most 64 runs: each run's outcome and try, and a finished one's row, schedule and calls.

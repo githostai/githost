@@ -87,6 +87,7 @@ async function receiveWatchesMessage(
 const watchesPolicies: Queue.Policies<WatchesMessage> = {
   "watches/ring": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "The ring mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would leave every later push's watchers unrung. Paged (≤ RING_PAGE outbox puts a step); one engine read only for an update whose paths its writer didn't know.",
     cost: 1,
     // Measured 2,857 R / 101 W for a push of CHANGED_MAX paths under REPO_GLOBS globs, the most it
@@ -95,6 +96,7 @@ const watchesPolicies: Queue.Policies<WatchesMessage> = {
   },
   "watches/sweep": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "The sweep's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would keep every later version past the window, counted against the payer.",
     cost: 0,
     // A page of SWEEP_PAGE versions: measured 506 R / 104 W beside 150 waiting and 1,000.
@@ -102,6 +104,7 @@ const watchesPolicies: Queue.Policies<WatchesMessage> = {
   },
   "watches/done": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A thing is done once: a lost step would leave whoever waits on it asleep until their watch expires. Paged (≤ TELL_PAGE watches a step), local SQL.",
     cost: 0,
     // A page of TELL_PAGE told, each a delivery on the outbox and its watch removed as a version:
@@ -110,6 +113,7 @@ const watchesPolicies: Queue.Policies<WatchesMessage> = {
   },
   "watches/expire": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "The expiry's mark stays set while a step is queued, so nothing else re-enqueues it: a lost step would leave watches waiting for good, with nothing told.",
     cost: 0,
     // A page of TELL_PAGE told it didn't happen, as a done step tells: measured 1,054 R / 303 W beside 60

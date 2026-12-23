@@ -21,6 +21,7 @@ type BillingMessage = BillingStripeMessage | BillingEndMessage;
 const billingPolicies: Queue.Policies<BillingMessage> = {
   "billing/stripe": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "A paid or lapsed subscription moves the payer's plan only through this: Stripe has its answer already and won't send the event again. Queued because Stripe delivers in no order, so events are applied one at a time from Stripe's current state, and a Stripe outage is retried for as long as Stripe retries its own deliveries.",
     // Stripe's subscription read, and the plan's delivery to the Tenant.
     cost: 2,
@@ -31,6 +32,7 @@ const billingPolicies: Queue.Policies<BillingMessage> = {
   },
   "billing/end": {
     kind: "must-not-be-lost",
+    ifStuck: "money",
     why: "Queued with an organization's deletion: nothing else ends its subscription, and nobody can reach its billing page to do it. It reads what Stripe says first, so running it again ends nothing twice, and it does nothing once the organization is restored.",
     // The subscription read, and ended. 8 R and 2 W measured; more where there's another to end after it.
     cost: 2,

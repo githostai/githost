@@ -29,7 +29,7 @@ A message asked for while it runs goes again afterward, because what it read may
 
 ## Adding a message type
 
-1. **Declare its policy beside it:** its kind (below) and why, the most subrequests one run makes (`cost`), and the rows it reads and writes (`rows`). An alarm runs a message only while its cost still fits the alarm's budget (`ALARM_BUDGETS` in its Worker's `src/routes.ts`). One that costs more than the whole budget would never run, and a test fails (`apps/repo/test/alarms.test.ts`, and auth's `spend.test.ts`).
+1. **Declare its policy beside it:** its kind (below) and why, what it may mean to people if it's stuck (`ifStuck`, for one that must not be lost), the most subrequests one run makes (`cost`), and the rows it reads and writes (`rows`). An alarm runs a message only while its cost still fits the alarm's budget (`ALARM_BUDGETS` in its Worker's `src/routes.ts`). One that costs more than the whole budget would never run, and a test fails (`apps/repo/test/alarms.test.ts`, and auth's `spend.test.ts`).
 2. **End the handler's `switch` in `default: return unknownMessage(message)`,** so a type left out doesn't compile.
 3. **Ship the handler one deploy before anything queues the message.** For a few minutes after a deploy, objects on the old code [run beside the new](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
 4. **Test that running it twice ends the same as running it once.** A handler's writes commit at each await, and its message is deleted only after it returns, so an object that dies between the two runs it again. Where an effect must happen exactly once, call `QueueSql.finish(sql)` last in the transaction that has the effect, and the message goes with it.
@@ -45,14 +45,24 @@ To retire a type, stop queuing it first, and remove its handler a deploy later w
 
 **A throw is consent to be dropped.** A malformed payload or one bad item in a batch fails the same way every time, so check for it. The engine being down, or another object refusing, is something to expect and record. That leaves bugs, and a bug doesn't fix itself in an hour, so the attempts end after about a minute: six of them, the waits doubling from two seconds. Work that must not be lost then gets two more in the next half hour, because a whole minute of attempts can fall inside one deploy. A type whose work is worth a longer wait, such as a bill's, sets its own `retry` and says why.
 
-| What happened                                   | What the queue does                                                                                                                     |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| A handler throws                                | Its lane waits with it: every message of the same aspect, the part of the type before the `/`. Other lanes go on                        |
-| Its last attempt fails, and it may be dropped   | It's dropped, and logged `DROPPED`. If it was asked for again since it first failed, it runs again for that                             |
-| Its last attempt fails, and it must not be lost | It's kept, stops holding its lane, and is tried 5 and 30 minutes later, then every six hours and logged `STUCK` until a deploy fixes it |
-| The object dies while running it                | That counts as an attempt, so a message that runs out of memory every time is bounded too                                               |
-| The running code doesn't know its type          | It's kept, stops holding its lane, and is logged `NEVER RUNS` every six hours until code that knows it is deployed                      |
-| Its cost is over the alarm's whole budget       | It's kept and logged `NEVER RUNS`, and its lane waits with it until a deploy fixes the cost                                             |
+| What happened                                   | What the queue does                                                                                                                                        |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A handler throws                                | Its lane waits with it: every message of the same aspect, the part of the type before the `/`. Other lanes go on                                           |
+| Its last attempt fails, and it may be dropped   | It's dropped, and logged `DROPPED`. If it was asked for again since it first failed, it runs again for that                                                |
+| Its last attempt fails, and it must not be lost | It's kept, stops holding its lane, and is tried 5 and 30 minutes later, then every six hours until a deploy fixes it. Past half an hour it's stuck (below) |
+| The object dies while running it                | That counts as an attempt, so a message that runs out of memory every time is bounded too                                                                  |
+| The running code doesn't know its type          | It's kept, stops holding its lane, and is logged `NEVER RUNS` every six hours until code that knows it is deployed                                         |
+| Its cost is over the alarm's whole budget       | It's kept and logged `NEVER RUNS`, and its lane waits with it until a deploy fixes the cost                                                                |
+
+**A step that has failed for half an hour is stuck, and whoever runs the instance is told.** The queue keeps when each waiting message first failed (`failing`), and the object writes what it has stuck to the directory (`stuck_steps`), with what it may mean to people and no names. It says so again while it lasts and once more when it's over, and each row stops counting by itself, so an object that's gone leaves nothing behind. While nothing is stuck, none of this reads a row or makes a call. A handler that throws needs nothing for this. **One that catches a failure and queues its own next try says so,** or nobody would ever hear of it:
+
+```ts
+QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
+```
+
+- The time of the first failure goes from one try to the next, even when the payload changes.
+- Leave it out for the next page, or for waiting on something that's only slow.
+- `failing: "still"` is for a walk that comes back later to what failed: this step didn't meet it, and it isn't over.
 
 **Order holds within an aspect, never between two.** A handler that needs another aspect's work done reads it again, or is queued by it. Don't loosen this by letting later messages pass a failed one, or by asking each type to say whether its order matters. Both were tried. The answer depends on what every other handler reads, and a wrong one passes the tests and corrupts state only when something fails in production.
 

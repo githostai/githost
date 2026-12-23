@@ -16,6 +16,7 @@ type NoticeMessage = NoticePageMessage;
 const noticePolicies: Queue.Policies<NoticeMessage> = {
   "notice/page": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A failed payment or a lapsed plan reaches the people who pay only through this: nothing else sends it to their Inboxes. Queued because an organization's owners are delivered a page at a time, each page its own message, and an Inbox or Tenant that's away is tried again with backoff. Each delivery is idempotent by the notice's event, so a retried page repeats nothing.",
     cost: NoticeOps.PAGE_COST,
     // 5 s doubling to an hour, about six and a half hours in all: a notice is worth a long wait.

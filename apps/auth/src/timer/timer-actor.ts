@@ -11,6 +11,7 @@ interface TimerLook {
 const timerPolicies: Queue.Policies<TimerLook> = {
   "timer/look": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "Scheduled for when an agent's own timer is due: Claude Code's went with its process as the agent slept, so if this is lost, what the agent told its person it would do doesn't happen and nobody hears. It makes no call: it queues each timer's message, which has its own tries.",
     cost: 0,
     // Every timer the agent has (50 at most), each said: its row, and its message queued.

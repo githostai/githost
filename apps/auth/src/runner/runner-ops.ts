@@ -788,6 +788,7 @@ function queueRemoved(
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_FOREGROUND,
     scheduled,
+    failing: attempt === undefined ? undefined : true,
   });
 }
 
@@ -883,6 +884,7 @@ function adderGoneLater(
     again: false,
   },
   scheduled?: number,
+  failing?: true,
 ): void {
   const message: RunnerActor.AdderGoneMessage = {
     type: "runner/adder-gone",
@@ -893,6 +895,7 @@ function adderGoneLater(
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled,
+    failing,
   });
 }
 
@@ -936,6 +939,7 @@ function adderGoneOrgLater(
       scheduled:
         Date.now() +
         Math.max(ADDER_GONE_RETRY_MS, Runner.removedRetryMs(message.attempt)),
+      failing: true,
     },
   );
 }
@@ -993,6 +997,7 @@ async function adderGoneStep(
         at,
         { after: told, again },
         Date.now() + ADDER_GONE_RETRY_MS,
+        true,
       ),
     );
   }

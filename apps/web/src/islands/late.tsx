@@ -4,7 +4,9 @@
 // the whole island off the page.
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 
-function NotLoaded() {
+/** `shown`: false while the part itself would be out of sight, such as the editor of a file that's being read. */
+function NotLoaded({ shown = true }: { readonly shown?: boolean | undefined }) {
+  if (!shown) return null;
   return (
     <div className="ws-note late-missing" role="status">
       <p>
