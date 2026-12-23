@@ -52,6 +52,25 @@ export default async function walk(w: Walk): Promise<void> {
     "it says who has a role on everything",
     /2 agents are here because they have a role on every repository/,
   );
+  await says("it says who can push to main", /\d+ can push to main\./);
+  await says(
+    "and what holds them there",
+    /main has no rule, so what they push there lands at once|What main's rule asks:/,
+  );
+  await press(/^See who$/);
+  check(
+    "See who asks for main's",
+    new URL(page.url()).searchParams.get("main") === "1",
+    page.url(),
+  );
+  check(
+    "and its heading says how many",
+    /^\d+ can push to main$/.test(
+      await page.locator("main #direct-h").innerText(),
+    ),
+  );
+  await four("collaborators-main");
+  await open("/harbor/host/settings/access");
   await press(/^See them$/);
   await says(
     "and shows them",

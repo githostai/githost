@@ -40,7 +40,7 @@ interface SpentAgent extends Sum {
   readonly on: readonly SpentGoal[];
 }
 
-/** GET /agents/spent's answer, in micro-dollars. */
+/** GET /agents/spent's answer, in micro-dollars. With `of`, `agents` and `goals` are of that day alone. */
 interface Spent {
   /** The whole team's. */
   readonly team: Sum;
@@ -50,6 +50,14 @@ interface Spent {
   readonly agents: readonly SpentAgent[];
   /** What most was spent on, over the whole team, the most first; the rest is the team's less theirs. */
   readonly goals: readonly SpentGoal[];
+}
+
+/** What some agents spent since an instant, and since when that's counted: later than asked, or null, where less is kept. */
+interface SpentSince {
+  readonly microUsd: number;
+  /** What each agent listed spent of it itself, in the list's order: the rest is by those it doesn't list. */
+  readonly own: readonly number[];
+  readonly since: number | null;
 }
 
 /** A row's goals as it keeps them. */
@@ -81,5 +89,12 @@ function shared(
   return left > 0 ? [...out, { goal: UNNAMED, microUsd: left }] : out;
 }
 
-export type { On, Spent as Val, SpentAgent as Agent, SpentGoal as Goal, Sum };
+export type {
+  On,
+  Spent as Val,
+  SpentAgent as Agent,
+  SpentGoal as Goal,
+  SpentSince as Since,
+  Sum,
+};
 export { MAX_GOAL, MAX_TOLD, UNNAMED, onOf, shared };

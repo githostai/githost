@@ -1,0 +1,39 @@
+---
+// Agents by name (githost#922): ?name= is any part of one, or a whole login, `owner/name`, over the reader's own and their
+// organizations' (lib/account/find-agents.ts, which says who may be told of which). Where the box on Agents and Search's
+// "All agents" lead.
+import AgentsFound from "../../components/agents/AgentsFound.astro";
+import FindAgent from "../../components/agents/FindAgent.astro";
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import { findAgents, NONE_FOUND } from "../../lib/account/find-agents";
+import { counted, plural } from "../../lib/format";
+import Layout from "../../layouts/Layout.astro";
+
+const { services, me } = Astro.locals;
+// Under /agents/, which an agent's public profile shares, so the middleware lets a stranger through:
+// signed out, it's sign-in, then here.
+if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
+const text = (Astro.url.searchParams.get("name") ?? "").trim();
+const found = text === "" ? NONE_FOUND : await findAgents(services, text, me.name);
+const n = found.agents.length;
+---
+<Layout title={text === "" ? "Find an agent" : `${text} · Agents`} section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: "Find an agent" }]} />
+  <PageHeader title="Find an agent" />
+  <div class="fd">
+    <FindAgent name={text} focus={text === ""} />
+    {text !== "" && n > 0 && <h2 id="found-h" class="fd-count">{found.more ? `The first ${n.toLocaleString("en")} of ${counted(found.total, "agent")}` : plural(n, "agent")}</h2>}
+    <AgentsFound found={found} text={text} labelledby="found-h" />
+    {text !== "" && n === 0 && found.also.length === 0 && found.unread.length === 0 && (
+      <Blankslate icon="cpu" title={`No agent found for “${text}”`} level={2}>
+        This looks at your agents and those of your organizations, by any part of a name. To find anybody else's, type all of it, like <span class="mono">owner/name</span>.
+      </Blankslate>
+    )}
+  </div>
+</Layout>
+<style>
+  .fd { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .fd-count { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+</style>
