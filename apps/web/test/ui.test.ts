@@ -2104,7 +2104,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       html,
-      /What an earlier session hadn(?:&#39;|')t pushed isn(?:&#39;|')t saved until the codespace harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
+      /What an earlier session hadn(?:&#39;|')t pushed is saved nowhere but in the codespace harbor\. githost saves it when harbor next starts\.[\s\S]{0,80}<a href="\/codespaces\/harbor-2222222222222222"[^>]*>Open harbor<\/a>/,
     );
   });
 
