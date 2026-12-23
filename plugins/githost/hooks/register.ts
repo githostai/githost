@@ -2617,7 +2617,7 @@ export function renderQuestions(
   return [
     "githost: these questions of yours were open on githost when your last turn ended:",
     ...each,
-    "githost doesn't hear what's typed here. If this answers one, take it back where you asked, with `asks: false`, or your page goes on saying that you wait.",
+    "githost doesn't hear what's typed here. If what was just typed answers one, take it back where you asked, with `asks: false`, or your page goes on saying that you wait.",
   ].join("\n");
 }
 
