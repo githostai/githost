@@ -9,6 +9,8 @@ import type * as Inbox from "../inbox.ts";
 import type { Settled } from "../slots/slots-ops.ts";
 
 const TITLE_MAX = 40;
+/** An account notice's heading names an agent, whose login may be long: a phone wraps it. */
+const HEADING_MAX = 80;
 const BODY_MAX = 140;
 
 const cut = (s: string, n: number): string =>
@@ -216,8 +218,12 @@ function bodyOf(s: Settled): string {
 function linkOf(s: Settled): string {
   if (s.subject.type === "Message")
     return "/notifications/" + String(s.threadId);
+  return pathOf(s.subject.url);
+}
+
+function pathOf(url: string): string {
   try {
-    const u = new URL(s.subject.url, "https://githost.invalid");
+    const u = new URL(url, "https://githost.invalid");
     return u.pathname + u.search + u.hash;
   } catch {
     return "/notifications";
@@ -232,6 +238,16 @@ function pushOf(s: Settled): Push {
     url: linkOf(s),
     threadId: s.threadId,
     at: s.at,
+  };
+}
+
+/** An account notice's: its own heading, above what its line says. */
+function noticePush(p: Push): Push {
+  return {
+    ...p,
+    title: cut(p.title, HEADING_MAX),
+    body: cut(p.body, BODY_MAX),
+    url: pathOf(p.url),
   };
 }
 
@@ -259,4 +275,4 @@ function testPush(deviceName: string, now: number): Push {
   };
 }
 
-export { bodyOf, pushOf, summaryOf, testPush, titleOf };
+export { bodyOf, noticePush, pushOf, summaryOf, testPush, titleOf };
