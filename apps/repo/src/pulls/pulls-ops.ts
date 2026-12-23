@@ -40,6 +40,7 @@ import * as PullsCommits from "./pulls-commits.ts";
 import * as PullsFiles from "./pulls-files.ts";
 import * as PullsLines from "./pulls-lines.ts";
 import * as PullsApplied from "./pulls-applied.ts";
+import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
@@ -729,23 +730,48 @@ interface PullEdit {
  * push whose auto-merge lands there.
  */
 function mayJudge(acting: Issues.Acting, base: string): boolean {
-  return acting.act.credential.refs.every((list) =>
+  return reaches(acting.act, base);
+}
+
+/** Whether every list of branches `act` was held to has `base`. */
+function reaches(act: Pick<Acts.Val, "credential">, base: string): boolean {
+  return act.credential.refs.every((list) =>
     matchesAny("refs/heads/" + base, list),
   );
 }
 
-/** A new base: what was approved was another change, so each approval is dismissed, kept as a version. */
+/**
+ * Whether merging a pull request into its new base changes what it did on the old, for whoever approved it there or
+ * set it to merge (merge-same-change.ts). "unknown" where that can't be told, and counts as a change they didn't see.
+ */
+type SameChange = "same" | "different" | "unknown";
+
+/** Pull `row`'s approvals, on any of its commits. */
+const approvalsOf = (
+  sql: SqlStorage,
+  row: PullsSql.PullRow,
+): PullsSql.ReviewRow[] =>
+  PullsSql.selectStaleApprovals(sql, row.number, row.revision + 1);
+
+/**
+ * A new base, `base`: what was approved was another change, so each approval is dismissed, kept as a version. One
+ * of the `same` change stays, unless whoever gave it is held to branches `base` isn't one of. What became of
+ * them; undefined when there were none.
+ */
 function dismissApprovals(
   access: Repo.ContextAccess,
   row: PullsSql.PullRow,
+  base: Pulls.Branch,
+  same: SameChange,
   now: number,
-): void {
+): Issues.ApprovalsMoved | undefined {
   const { sql } = access.context;
-  for (const r of PullsSql.selectStaleApprovals(
-    sql,
-    row.number,
-    row.revision + 1,
-  )) {
+  const approvals = approvalsOf(sql, row);
+  const gone =
+    same === "same"
+      ? approvals.filter((r) => !reaches(ActsSql.select(sql, r.act), base.ref))
+      : approvals;
+  for (const r of gone) {
     keep(
       access,
       null,
@@ -757,6 +783,9 @@ function dismissApprovals(
     PullsSql.updateReview(sql, r.reviewId, "DISMISSED", r.body, undefined, now);
   }
   decide(access, row.number);
+  if (approvals.length === 0) return undefined;
+  if (same !== "same") return same;
+  return gone.length < approvals.length ? "kept" : "limited";
 }
 
 /** Why the pull can't have `base`, which it couldn't have been opened into (openPull's rules); null when it can. */
@@ -799,13 +828,17 @@ function whyNotInto(
   return taken ? "a pull request already exists for " + row.headRef : null;
 }
 
-/** Give the pull another base: the old one is kept, and its approvals, given to what it changed there, go. */
+/**
+ * Give the pull another base: the old one is kept, and its approvals, given to what it changed there, go unless
+ * it's the `same` change here. `data` is told what became of them.
+ */
 function changeBase(
   access: Repo.ContextAccess,
   acting: Issues.Acting | null,
   row: PullsSql.PullRow,
   base: Pulls.Branch,
-  data: Issues.EventData,
+  same: SameChange,
+  data: (approvals: Issues.ApprovalsMoved | undefined) => Issues.EventData,
   now: number,
 ): void {
   keep(
@@ -819,8 +852,15 @@ function changeBase(
   PullsSql.update(access.context.sql, { number: row.number, base });
   PullsLines.want(access.context.sql, row.number);
   PullsFiles.want(access.context.sql, row.number);
-  dismissApprovals(access, row, now);
-  happened(access, acting, row.number, data, "pulls.base_changed", now);
+  const approvals = dismissApprovals(access, row, base, same, now);
+  happened(
+    access,
+    acting,
+    row.number,
+    data(approvals),
+    "pulls.base_changed",
+    now,
+  );
 }
 
 /** Where a pull request goes when its base branch is deleted: where pull request `pull` merged that branch. */
@@ -831,13 +871,14 @@ interface Onward {
 
 /**
  * `number`'s base branch was deleted, by `by`: it moves `onward`, or closes when there's nowhere, or when
- * it couldn't have been opened there. The base it has now, or null once it's closed.
+ * it couldn't have been opened there. `same`: whether it's the same change there. The base it has now, or null once it's closed.
  */
 function baseDeleted(
   access: Repo.ContextAccess,
   by: Issues.Acting | null,
   number: number,
   onward: Onward | null,
+  same: SameChange,
   now: number,
 ): string | null {
   const { sql, entity } = access.context;
@@ -869,12 +910,14 @@ function baseDeleted(
       by,
       row,
       to.base,
-      {
+      same,
+      (approvals) => ({
         event: "automatic_base_change_succeeded",
         from: row.baseRef,
         to: to.base.ref,
         pull: to.pull,
-      },
+        ...(approvals === undefined ? {} : { approvals }),
+      }),
       now,
     );
     touch(access, number, now);
@@ -997,7 +1040,8 @@ function editPull(
         acting,
         row,
         base,
-        { event: "base_ref_changed", from: row.baseRef, to: base.ref },
+        "different",
+        () => ({ event: "base_ref_changed", from: row.baseRef, to: base.ref }),
         now,
       );
     if (patch.draft !== undefined && patch.draft !== (row.draft !== 0)) {
@@ -1953,6 +1997,11 @@ function submitReview(
       invalid(
         "a review that comments or requests changes needs a body or comments",
       );
+    PullsBaseRead.mustBeRead(sql, acting.actor.accountId, row, {
+      event: create.event,
+      commitOid,
+      base: create.base,
+    });
     const reviewId = PullsSql.nextId(sql, "review");
     const tell = reviewTell();
     writeComments(
@@ -2236,6 +2285,8 @@ function submitPending(
   } = { mentions: [] },
   /** The reviewer's teams, which an approval keeps (code owners). */
   teams: readonly number[] = [],
+  /** The base their page showed (Pulls.ReviewCreate). */
+  base?: string,
 ): Pulls.ReviewVal {
   const { context } = access;
   return context.storage.transactionSync(() => {
@@ -2274,6 +2325,11 @@ function submitPending(
       invalid(
         "a review that comments or requests changes needs a body or comments",
       );
+    PullsBaseRead.mustBeRead(sql, acting.actor.accountId, row, {
+      event,
+      commitOid: p.commitOid,
+      base,
+    });
     const ids = PullsSql.selectPendingCommentIds(sql, p.reviewId);
     PullsSql.deletePendingReview(sql, p.reviewId);
     writeComments(
@@ -3488,6 +3544,7 @@ function readPullPage(
 
 export type {
   Onward,
+  SameChange,
   SweepStep,
   PullOpen as Open,
   PullEdit as Edit,
@@ -3511,6 +3568,7 @@ export {
   openPull,
   openProposal,
   editPull,
+  approvalsOf,
   baseDeleted,
   branchDeleted,
   mayJudge,

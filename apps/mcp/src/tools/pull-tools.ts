@@ -13,6 +13,7 @@
 // transaction, so a head can't move between reading it and opening (collab-port/4). A fork's head
 // (`owner:branch`) is read here, from the fork's own object, and a base change on
 // update_pull_request likewise, since PATCH takes the base's commit.
+import { authorIds } from "@githost/github-shapes/people";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
@@ -34,6 +35,7 @@ import {
   isResult,
   iso,
   loginOf,
+  nameOf,
   mentionLogins,
   pageOf,
   positive,
@@ -71,7 +73,7 @@ const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** The ids a pull names, for one directory batch. */
 function pullIds(p: Pulls.Stored): number[] {
   return [
-    p.issue.author.accountId,
+    ...authorIds(p.issue.author),
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
@@ -90,7 +92,7 @@ function pullView(
     body: p.issue.body,
     state: p.issue.state,
     draft: p.draft,
-    author: loginOf(named, p.issue.author.accountId),
+    author: nameOf(named, p.issue.author),
     ...viaField(p.issue.author),
     head: { ref: p.head.ref, sha: p.head.oid, repo_id: p.head.repoId },
     // A fork's head this repository has no copy of, and why: the pull request needs its fork.

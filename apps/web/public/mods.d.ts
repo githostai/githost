@@ -476,7 +476,7 @@ export type Issue =
         | null;
       title: string;
       body: string | null;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -503,7 +503,7 @@ export type Issue =
       closed_at: string | null;
       created_at: string | null;
       updated_at: string | null;
-      closed_by: Person | null;
+      closed_by: Mannequin | Person | null;
       author_association:
         | "COLLABORATOR"
         | "CONTRIBUTOR"
@@ -557,7 +557,7 @@ export type Issue =
         | null;
       title: string;
       body: string | null;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -584,7 +584,7 @@ export type Issue =
       closed_at: string | null;
       created_at: string | null;
       updated_at: string | null;
-      closed_by: Person | null;
+      closed_by: Mannequin | Person | null;
       author_association:
         | "COLLABORATOR"
         | "CONTRIBUTOR"
@@ -618,6 +618,14 @@ export type Issue =
       };
       parent_issue_url?: string | null;
     };
+/**
+ * Someone who wrote it on GitHub, before it was copied here, as GitHub's simple user: of the type GitHub gives
+ * the people an import of its own names. Their `id` is theirs there, below zero. `html_url` is their page
+ * there; every other address is here, and answers 404.
+ */
+export interface Mannequin extends Omit<SimpleUser, "type"> {
+  type: "Mannequin";
+}
 /** One end of a link between two issues: all null when that issue is in another repository. */
 export interface SubIssues {
   readonly parent_issue_id: number | null;
@@ -648,7 +656,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -691,7 +699,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -740,7 +748,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -789,7 +797,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -832,7 +840,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -875,7 +883,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -924,7 +932,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -973,7 +981,7 @@ export type Comment =
       html_url: string;
       issue_url: string;
       body: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -1028,7 +1036,7 @@ export type PullRequest = {
   state: "closed" | "open";
   locked: boolean;
   title: string;
-  user: Person;
+  user: Mannequin | Person;
   performed_via_github_app: {
     id: number;
     node_id: string;
@@ -1067,6 +1075,20 @@ export type PullRequest = {
     members_count: number | null;
   }[];
   head:
+    | {
+        label: string;
+        ref: string;
+        sha: string;
+        user: Mannequin | Person;
+        repo: {
+          name: string;
+          full_name: string;
+          url: string;
+          html_url: string;
+          private: boolean;
+          fork: boolean;
+        };
+      }
     | { label: string; ref: string; sha: string; user: null; repo: null }
     | {
         label: string;
@@ -1120,7 +1142,7 @@ export type PullRequest = {
   mergeable: boolean | null;
   rebaseable: null;
   mergeable_state: string;
-  merged_by: Person | null;
+  merged_by: Mannequin | Person | null;
   comments: number;
   review_comments: number;
   maintainer_can_modify: boolean;
@@ -1165,7 +1187,7 @@ export type PullRequest = {
     truncated: boolean;
   };
   auto_merge: {
-    enabled_by: Person;
+    enabled_by: Mannequin | Person;
     merge_method: MergeMethod;
     commit_title: string | null;
     commit_message: string | null;
@@ -1181,7 +1203,7 @@ export type PullRequest = {
           | "MERGEABLE"
           | "QUEUED"
           | "UNMERGEABLE";
-        enqueuer: Person;
+        enqueuer: Mannequin | Person;
         jump: boolean;
         enqueued_at: string | null;
         base_ref: string;
@@ -1215,7 +1237,7 @@ export type Review =
       reach?: never;
       id: number;
       node_id: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -1249,7 +1271,7 @@ export type Review =
       reach: { agent: string; act: "now" }[];
       id: number;
       node_id: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -1297,7 +1319,7 @@ export type ReviewComment =
       path: string;
       commit_id: string;
       original_commit_id: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -1354,7 +1376,7 @@ export type ReviewComment =
       path: string;
       commit_id: string;
       original_commit_id: string;
-      user: Person;
+      user: Mannequin | Person;
       performed_via_github_app: {
         id: number;
         node_id: string;
@@ -1551,7 +1573,7 @@ export type Milestone = {
   state: "closed" | "open";
   title: string;
   description: string | null;
-  creator: Person;
+  creator: Mannequin | Person;
   open_issues: number;
   closed_issues: number;
   created_at: string | null;
@@ -2064,7 +2086,7 @@ export type ThreadShape = {
   commit_id: string;
   is_outdated: boolean;
   is_resolved: boolean;
-  resolved_by: Person | null;
+  resolved_by: Mannequin | Person | null;
   resolved_at: string | null;
   comments: ReviewComment[];
   total_comments: number;
