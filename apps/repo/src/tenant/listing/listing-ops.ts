@@ -16,6 +16,8 @@ import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Status from "../status/status.ts";
+import * as SpentOps from "../spent/spent-ops.ts";
+import * as SpentSql from "../spent/spent-sql.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -56,6 +58,9 @@ function queryOf(params: URLSearchParams): Listing.Query {
   const ready = readyText === "1";
   if (below !== null && sort !== "tree")
     throw invalid("below: in tree order only");
+  const spentText = params.get("spent_since");
+  if (spentText !== null && sort !== "tree")
+    throw invalid("spent_since: in tree order only");
   if (ready && sort !== "changed")
     throw invalid("ready: in changed order only");
   if (creator !== null && sort !== "status" && sort !== "stopped")
@@ -74,6 +79,8 @@ function queryOf(params: URLSearchParams): Listing.Query {
     sort,
     incident: cause === null || about === null ? null : { cause, about },
     below,
+    spentSince:
+      spentText === null ? undefined : SpentOps.sinceOf(spentText, Date.now()),
     ready,
     creator,
     repo,
@@ -434,6 +441,17 @@ async function list(
               String(last.accountId)
         : null,
     total: creator?.created ?? null,
+    ...(q.spentSince !== undefined &&
+    StatusOps.answersFor(access, root?.accountId ?? null)
+      ? {
+          spent: SpentOps.spentSince(
+            sql,
+            root?.accountId ?? SpentSql.TEAM,
+            shown.map((r) => r.accountId),
+            q.spentSince,
+          ),
+        }
+      : {}),
   };
 }
 
