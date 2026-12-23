@@ -44,7 +44,10 @@ const judgeCodes = (
   Object.fromEntries(
     mods
       .filter((m) => m.hooks.some((h) => h.event === "pre-receive"))
-      .map((m) => [m.file, PushHooksSql.selectCode(sql, m.file) ?? ""]),
+      .flatMap((m) => {
+        const code = PushHooksSql.selectCode(sql, m.file);
+        return code === null ? [] : [[m.file, code]];
+      }),
   );
 
 /** What start hands RepoService: the mods to judge by, and what the judge needs of the pusher. */

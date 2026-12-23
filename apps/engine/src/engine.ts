@@ -299,8 +299,8 @@ export interface HookGithost {
         error?: string | undefined;
       }[]
     | undefined;
-  /** `.githost/register.ts`, where mods were before (githost#573): `changed` by this push, or not. */
-  register?: "same" | "changed" | undefined;
+  /** `.githost/register.ts`, where mods were before (githost#573), and whether this push put it there or changed it. */
+  register?: { oid: string; changed: boolean } | undefined;
   /** `.githost/config`, parsed (config.rs); absent: no config file. */
   config?: { [k: string]: unknown } | undefined;
 }

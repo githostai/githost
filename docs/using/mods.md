@@ -62,7 +62,7 @@ Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 
 ## Write one: a file in .githost/mods/
 
-**Each `.ts` file in `.githost/mods/` is one mod,** at most 8 in a repository. Give each thing you want done a file of its own:
+**Each `.ts` file in `.githost/mods/` is one mod,** at most 30 in a repository. Give each thing you want done a file of its own:
 
 ```
 .githost/mods/triage.ts     labels new issues, and asks for what's missing
@@ -940,7 +940,9 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   push past 1 MiB of text or 1,000 paths), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself.
-- **Size:** a repository has at most 8 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
+- **Size:** a repository has at most 30 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
+- **Mods that judge pushes:** at most 8 may have a `pre-receive` hook. Each runs in a sandbox of its own while the pusher waits, and
+  Cloudflare limits how many one request may start.
 - **Names and answers:** a mod's file name is at most 64 characters of letters, digits, `.`, `_` and `-`. A hook's name is at most 100
   characters, and can't be `githost`. Ref globs come to at most 4,096 characters over a file's hooks. A
   refusal is at most 2,000 characters, and a push shows at most 20 log lines of 200; what's cut
