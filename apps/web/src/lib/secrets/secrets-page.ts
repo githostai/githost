@@ -171,6 +171,25 @@ export const holdsBack = (p: Place, name: string) =>
   p.level.kind !== "repository" &&
   STANDARD_NAMES.has(name);
 
+/**
+ * Whether the form asks only for the key: a new Claude API key with every other answer as githost starts it, so there's
+ * nothing else to ask, and the form says those answers with a way to change them (githost#870). A link that asks for
+ * anything else, an answer already changed and one that's refused each get the whole form.
+ */
+export const asksOnlyForKey = (p: Place, v: FormView): boolean =>
+  v.typed.was === undefined &&
+  v.typed.name === "ANTHROPIC_API_KEY" &&
+  holdsBack(p, v.typed.name) &&
+  v.typed.held &&
+  v.typed.hosts === MODEL_LOGIN_HOSTS.join("\n") &&
+  v.typed.thread === "" &&
+  v.typed.repoIds.length === 0 &&
+  (v.typed.repoNames ?? []).length === 0 &&
+  (choosesAgents(p)
+    ? v.typed.agents === "all"
+    : v.typed.visibility === "private") &&
+  Object.keys(v.problems).every((k) => k === "value" || k === "form");
+
 /** A conversation's address as a link gives it: `owner/repo#N`. */
 const THREAD = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#([1-9]\d*)$/;
 

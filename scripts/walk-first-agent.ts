@@ -220,11 +220,15 @@ export default async function walk(w: Walk): Promise<void> {
     /tide-reader starts by itself once a key for it is saved\..*Save and start tide-reader/,
     "names-key",
   );
+  await page.getByText("Change who can use it").click();
   await page.locator('input[name="agents"][value="selected"]').check();
   check(
     "and doesn't once the key is only for chosen agents",
-    (await page.getByRole("button", { name: "Add secret" }).count()) === 1,
+    (await page.getByRole("button", { name: "Save key" }).count()) === 1,
   );
+  await page
+    .getByText("No agent can use this key until you choose one.")
+    .waitFor();
   // A computer, joined as githost-runner joins one, as far as the yes here; then it's turned away.
   await page.goto(`${base}/settings/runners`);
   await page.getByRole("button", { name: /^Add a computer$/ }).click();
