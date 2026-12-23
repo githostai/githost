@@ -114,7 +114,7 @@ issue stays assigned and [Notifications](notifications.md) says why it wasn't st
 made with a fine-grained token starts nothing.
 
 **With nowhere to run yet, the start waits.** Press Start on an agent, assign it an issue, or write to one that has
-never run, before there's a Claude API key, a computer or a codespace for it, and it starts by itself once there is, as
+never run, before there's a Claude API key, a computer or a codespace signed in to Claude for it, and it starts by itself once there is, as
 you, on what you asked. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
 you must still be allowed to start it. Pressing Start again
 replaces what you asked before. Stop or retire the agent to call it off. An issue that's closed or given to

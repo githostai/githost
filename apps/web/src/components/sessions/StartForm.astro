@@ -94,7 +94,7 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
-const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner });
+const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, waits });
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
 const waiting = ways !== null && waits;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.

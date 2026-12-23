@@ -1417,7 +1417,13 @@ const mayUseContainer = (
   (contained ||
     (body.runner === null &&
       goesToGithost(
-        nextPlace(context, body.agentId, body.ran ?? null, body.by).next,
+        nextPlace(
+          context,
+          body.agentId,
+          body.ran ?? null,
+          body.by,
+          body.start !== undefined,
+        ).next,
       )));
 
 /**
@@ -1441,9 +1447,16 @@ function decide(
     holds,
     next: to,
     ran,
-  } = nextPlace(context, body.agentId, body.ran ?? null, body.by);
+    signedInOnly,
+  } = nextPlace(
+    context,
+    body.agentId,
+    body.ran ?? null,
+    body.by,
+    body.start !== undefined,
+  );
   const container = credential?.has === true;
-  const { every, loads, shut } = startLoads(context);
+  const { every, loads, shut } = startLoads(context, signedInOnly);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
   // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
@@ -1740,7 +1753,12 @@ async function pickRunner(
     if (start === undefined) return pick;
     if (Runner.isNowhere(pick) && context.entity.revokedAt === null) {
       WaitingStartQueue.say(context, true);
-      return { ...pick, startWaits: true };
+      const signInAt = signInAtOf(context, body);
+      return {
+        ...pick,
+        startWaits: true,
+        ...(signInAt === undefined ? {} : { signInAt }),
+      };
     }
     WaitingStartSql.end(sql, body.agentId, start.key, start.at);
     WaitingStartQueue.say(context, false);
@@ -1763,6 +1781,24 @@ async function pickRunner(
           codespace: { name: codespace.name, signedIn: codespace.signedIn },
         }),
   };
+}
+
+/**
+ * Where its person could sign in to Claude for the start that waits: a codespace of theirs where agents may work. Which
+ * codespaces they have is theirs alone to hear. One whose place somebody chose waits for that place instead.
+ */
+function signInAtOf(
+  context: Account.Context,
+  body: Runner.PickBody,
+): string | undefined {
+  if (body.by !== context.entity.accountId) return undefined;
+  if (
+    !nextPlace(context, body.agentId, body.ran ?? null, body.by, true)
+      .signedInOnly
+  )
+    return undefined;
+  return codespacesOf(context).find((c) => c.standingBy && c.signedIn !== true)
+    ?.displayName;
 }
 
 /** Whether a codespace isn't up, as its queue judges it (repo's MachineOps.isDown). */
@@ -1928,12 +1964,15 @@ function nextPlace(
   last: Runner.LastRan | null,
   /** Who starts it; null where nobody is about to, as on its page. */
   by: number | null,
+  /** With nowhere to go, the start waits for a way to run (Runner.PickBody `start`). */
+  mayWait = false,
 ): {
   readonly holds: Place.Choice | null;
   readonly ran: Place.Ran | null;
   readonly next: Place.Choice | typeof Place.NO_COMPUTER;
+  /** A codespace counts for this start only once Claude is signed in there. */
+  readonly signedInOnly: boolean;
 } {
-  const { every, loads } = startLoads(context);
   // By its kind alone: one that can't be used now is still a codespace, and never becomes a computer.
   const holds = Place.holds(
     PlaceSql.selectUp(context.sql, agentId),
@@ -1944,6 +1983,10 @@ function nextPlace(
       })?.kind === "codespace",
   );
   const ran = ranOn(context, agentId, last);
+  // Held in a codespace nobody has signed in to Claude in, a first start would miss the key or computer that comes
+  // instead, and be lost with the codespace. So it waits here, and the sign-in is one more way to run (githost#870).
+  const signedInOnly = mayWait && holds === null && ran === null;
+  const { every, loads } = startLoads(context, signedInOnly);
   // One chosen counts alone: a codespace of theirs is there while they have it, standing by or not, and a start
   // goes there and waits, or brings it up when its person asks (program#474).
   const chosen = holds?.runner ?? null;
@@ -1954,6 +1997,7 @@ function nextPlace(
   return {
     holds,
     ran,
+    signedInOnly,
     next: Place.nextOf({
       holds,
       ran,
@@ -1969,9 +2013,12 @@ function nextPlace(
  * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
  * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
  * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
- * say agents may work. `shut` has the codespaces that are no place now, for a start that names one to say why.
+ * say agents may work, and with `signedInOnly` those where nobody is signed in to Claude, as far as they've said. `shut` has the codespaces that are no place now, for a start that names one to say why.
  */
-function startLoads(context: Account.Context): {
+function startLoads(
+  context: Account.Context,
+  signedInOnly = false,
+): {
   readonly every: readonly Runner.Load[];
   readonly loads: readonly Runner.Load[];
   readonly shut: readonly ShutLoad[];
@@ -1987,7 +2034,12 @@ function startLoads(context: Account.Context): {
   const open = [...records].flatMap(([load, c]) =>
     c === undefined || Codespace.shutBy(c) !== undefined
       ? []
-      : [{ load: { ...load, shown: c.displayName }, offered: c.standingBy }],
+      : [
+          {
+            load: { ...load, shown: c.displayName },
+            offered: c.standingBy && (!signedInOnly || c.signedIn === true),
+          },
+        ],
   );
   const codespaces = open.map(({ load }) => load);
   const offered = open.flatMap(({ load, offered }) => (offered ? [load] : []));

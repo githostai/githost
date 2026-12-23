@@ -2,6 +2,7 @@
 // start form (components/sessions/WaysToRun.astro), and on its page and message box while it hasn't started.
 
 import type { InCodespaces } from "@githost/lib/held-words";
+import { ownCodespacePath } from "./format.ts";
 import {
   whereChoices,
   type ClaudeHere,
@@ -55,6 +56,20 @@ export const nowhereToRun = (h: Places): boolean =>
   whereChoices({ ...h, whose: "", maySet: false, starting: true }).length === 0;
 
 /**
+ * Whether an agent's first start, where nobody chose a place, would wait: none of the viewer's codespaces is signed in to
+ * Claude where agents may work, and there's nothing else (auth's nextPlace `signedInOnly`).
+ */
+export const waitsForAWay = (h: Places): boolean =>
+  !h.codespaces.some((c) => c.standingBy && c.signedIn === true) &&
+  nowhereToRun({ ...h, codespaces: [], inCodespaces: null });
+
+/** The codespace where signing in to Claude would start an agent that waits so; undefined: none. */
+export const signInAt = (
+  codespaces: readonly WhereCodespace[],
+): WhereCodespace | undefined =>
+  codespaces.find((c) => c.standingBy && c.signedIn !== true);
+
+/**
  * The ways open to the viewer, the likeliest first: most people have a Claude plan and no API key, and a plan works
  * only where they sign in themselves. A codespace goes before their own computer: nothing has to be installed, and it can
  * be made from a phone. Null where the agent has somewhere to run already, or where githost can't tell; none where only
@@ -62,6 +77,8 @@ export const nowhereToRun = (h: Places): boolean =>
  */
 export function waysFor(
   h: Places & {
+    /** Its first start waits already, so a codespace nobody has signed in to Claude in is a way to set up, not a place. */
+    readonly waits?: boolean;
     /** Whether the viewer may set the owner's Claude key. */
     readonly maySet: boolean;
     readonly owner: {
@@ -72,7 +89,11 @@ export function waysFor(
   },
 ): readonly Way[] | null {
   const { owner, claude, maySet } = h;
-  if (claude === null || !nowhereToRun(h)) return null;
+  if (
+    claude === null ||
+    !(h.waits === true ? waitsForAWay(h) : nowhereToRun(h))
+  )
+    return null;
   if (!owner.mine && !maySet) return owner.org ? [] : null;
   const org = `/orgs/${encodeURIComponent(owner.login)}/settings`;
   const computer: Way = owner.org
@@ -91,17 +112,28 @@ export function waysFor(
         act: "Connect a computer",
       };
   // A codespace is one person's, so only their own agents work in it.
+  const made = signInAt(h.codespaces);
   const codespace: readonly Way[] = owner.org
     ? []
-    : [
-        {
-          icon: "terminal",
-          where: "In a codespace of yours",
-          how: "A computer in the cloud, where you sign in to Claude with your plan.",
-          href: "/codespaces/new?agents=1",
-          act: "Make a codespace",
-        },
-      ];
+    : made !== undefined
+      ? [
+          {
+            icon: "terminal",
+            where: `In ${made.displayName}`,
+            how: "Sign in to Claude in its terminal, with your plan.",
+            href: ownCodespacePath(made.name),
+            act: `Open ${made.displayName}`,
+          },
+        ]
+      : [
+          {
+            icon: "terminal",
+            where: "In a codespace of yours",
+            how: "A computer in the cloud, where you sign in to Claude with your plan.",
+            href: "/codespaces/new?agents=1",
+            act: "Make a codespace",
+          },
+        ];
   return [...codespace, computer, ...keyWay(owner, claude, maySet, org)];
 }
 

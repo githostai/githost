@@ -289,7 +289,8 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 **A start with nowhere to run waits at the agent's owner** (`apps/auth/src/waiting-start`, [#870](https://githost.ai/githost/githost/issues/870)): a first message, an assignment, or a person pressing Start. What to know before changing it:
 
 - **The owner keeps it before it reads what there is to run on** (`RunnerOps.pickRunner`), so a key saved in between finds it there.
-- **Whatever brings a way to run looks at what waits** (`WaitingStartQueue.look`): a Claude secret saved, a computer joined, a codespace let in, another place chosen. A new way has to do the same, or nothing tries the starts that wait for it.
+- **Whatever brings a way to run looks at what waits** (`WaitingStartQueue.look`): a Claude secret saved, a computer joined, a codespace let in or signed in to Claude, another place chosen. A new way has to do the same, or nothing tries the starts that wait for it.
+- **A codespace counts for a first start only once Claude is signed in there** (`nextPlace`'s `signedInOnly`), where nobody chose a place. Placed there before, the start would miss the key or computer that came instead, and be lost with the codespace. One that somebody sends to a codespace by name is held in it, and says so. The refusal and the agent's page name the codespace to sign in at, to its person alone.
 - **Trying again is the same start, sent through `githost-mod-start`.** The agent judges it from the beginning, as whoever asked: whether they may, whether it's stopped, its budget. So nothing is decided from what was true when it began to wait.
 - **A start by hand leaves what it asked with the agent,** in `WaitsToStart`. Whatever ends the wait clears that row, so a try that arrives late starts nothing. The owner has only who asked, when, and on which issue.
 - **An end says until when.** It may arrive late, and mustn't end a start asked for since.

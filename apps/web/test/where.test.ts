@@ -26,7 +26,12 @@ import {
   neverTaken,
   type InCodespaces,
 } from "@githost/lib/held-words";
-import { nowhereToRun, waysFor } from "../src/lib/ways.ts";
+import {
+  nowhereToRun,
+  signInAt,
+  waitsForAWay,
+  waysFor,
+} from "../src/lib/ways.ts";
 
 const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   id,
@@ -710,6 +715,30 @@ void describe("the ways an agent with nothing to run on could use Claude (githos
       two,
     );
     assert.deepEqual(acts({ maySet: false }), two);
+  });
+
+  void it("sends a person whose start waits to the codespace they haven't signed in to Claude in, and keeps the other ways", () => {
+    const made = { ...wren, standingBy: true, signedIn: false };
+    const h = {
+      runners: [],
+      codespaces: [made],
+      inCodespaces: null,
+      claude: none,
+    };
+    assert.equal(waitsForAWay(h), true);
+    assert.equal(signInAt([made])?.id, made.id);
+    assert.deepEqual(acts({ codespaces: [made], waits: true }), [
+      `Open ${made.displayName}`,
+      "Connect a computer",
+      "Add an API key",
+    ]);
+    // Before Start is pressed, it's a place to choose.
+    assert.equal(ways({ codespaces: [made] }), null);
+    const signed = { ...made, signedIn: true };
+    assert.equal(waitsForAWay({ ...h, codespaces: [made, signed] }), false);
+    assert.equal(ways({ codespaces: [signed], waits: true }), null);
+    assert.equal(waitsForAWay({ ...h, claude: kept }), false);
+    assert.equal(waitsForAWay({ ...h, runners: [studio] }), false);
   });
 
   void it("says nothing once there's somewhere to run, or where githost can't tell", () => {

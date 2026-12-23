@@ -264,10 +264,11 @@ async function formView(
   chosen: Chosen = NONE_CHOSEN,
 ): Promise<FormView> {
   const s = astro.locals.services;
+  // On a new one whose name is still to be typed, it may become Claude's, and the form then says whom that starts.
   const startsAgents =
     p.kind === "codespaces" &&
     p.level.kind !== "repository" &&
-    MODEL_LOGIN_NAMES.has(typed.name);
+    (typed.was === undefined || MODEL_LOGIN_NAMES.has(typed.name));
   const [key, repos, agents, waiting] = await Promise.all([
     publicKey(s, p),
     choosesRepos(p) ? repoChoices(s, p.level) : Promise.resolve([]),
