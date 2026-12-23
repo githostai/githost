@@ -30,6 +30,7 @@ void describe("machine door", () => {
         isMachineOp("ports") &&
         isMachineOp("watch") &&
         isMachineOp("follow") &&
+        isMachineOp("view") &&
         isMachineOp("unpushed"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
@@ -56,6 +57,10 @@ void describe("machine door", () => {
     assert.equal(
       doorUrl("clear", new URLSearchParams("retired=o/n&looked=5&codespace=c")),
       "http://door/clear?retired=o%2Fn&looked=5",
+    );
+    assert.equal(
+      doorUrl("view", new URLSearchParams("port=3000&path=/a?b&width=700&x=1")),
+      "http://door/view?path=%2Fa%3Fb&port=3000&width=700",
     );
     // Whose work is followed, where agents share a machine.
     assert.equal(
@@ -292,7 +297,7 @@ void describe("machine door", () => {
     let url = "";
     let touch = (): void => undefined;
     const open = async (
-      op: "shell" | "tunnel" | "watch" | "follow",
+      op: "shell" | "tunnel" | "watch" | "follow" | "view",
     ): Promise<() => void> => {
       let ended = (): void => undefined;
       // A 101 with a socket, which only a Worker's Response can be.
@@ -335,6 +340,11 @@ void describe("machine door", () => {
     await open("follow");
     assert.equal(sent.get("upgrade"), "websocket");
     assert.equal(sent.get("x-githost-by"), "7");
+    // An app's pictures are nobody doing anything, however many come.
+    await open("view");
+    assert.equal(sent.get("upgrade"), "websocket");
+    touch();
+    assert.ok(!visits.under(VISIT_IDLE_MS));
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
     assert.equal(sent.get("x-githost-by"), "7");

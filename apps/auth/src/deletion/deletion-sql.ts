@@ -3,12 +3,14 @@
 
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../migrations/deletion/0001-tables.sql";
+import migration0002 from "../../migrations/deletion/0002-removal.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deletion from "./deletion.ts";
 
 /** The deletion aspect's migrations, spread into the Domain's list. Append only. */
 const deletionMigrations: readonly Migration[] = [
   { aspect: "deletion", version: 1, name: "tables", sql: migration0001 },
+  { aspect: "deletion", version: 2, name: "removal", sql: migration0002 },
 ];
 
 /** The mark, or undefined while the organization stands. */
@@ -192,7 +194,66 @@ function deleteRevoked(sql: SqlStorage, agentId: number): void {
   sql.exec("DELETE FROM OrgDeletionRevoked WHERE agentId = ?", agentId);
 }
 
+/** Begin a part. Whether it began now: a repeat changes nothing. */
+function beginPart(
+  sql: SqlStorage,
+  part: Deletion.RemovalPart,
+  now: number,
+): boolean {
+  return (
+    sql.exec(
+      "INSERT INTO OrgRemovalPart (part, startedAt) VALUES (?, ?) ON CONFLICT (part) DO NOTHING",
+      part,
+      now,
+    ).rowsWritten > 0
+  );
+}
+
+function selectPart(
+  sql: SqlStorage,
+  part: Deletion.RemovalPart,
+): Deletion.RemovalProgress | undefined {
+  return sql
+    .exec<{
+      after: number;
+      rounds: number;
+      startedAt: number;
+      doneAt: number | null;
+    }>(
+      "SELECT after, rounds, startedAt, doneAt FROM OrgRemovalPart WHERE part = ?",
+      part,
+    )
+    .toArray()[0];
+}
+
+function movePart(
+  sql: SqlStorage,
+  part: Deletion.RemovalPart,
+  after: number,
+  rounds: number,
+): void {
+  sql.exec(
+    "UPDATE OrgRemovalPart SET after = ?, rounds = ? WHERE part = ?",
+    after,
+    rounds,
+    part,
+  );
+}
+
+/** Nothing of it is left. */
+function finishPart(
+  sql: SqlStorage,
+  part: Deletion.RemovalPart,
+  now: number,
+): void {
+  sql.exec("UPDATE OrgRemovalPart SET doneAt = ? WHERE part = ?", now, part);
+}
+
 export {
+  beginPart,
+  selectPart,
+  movePart,
+  finishPart,
   deletionMigrations as migrations,
   selectMark,
   insertMark,

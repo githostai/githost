@@ -22,8 +22,10 @@
 // subrequests under the limit, which only production enforces), or when a changed file imports the directory's
 // modules, whose one-writer rule it holds (a read of directory/d1 from packages/rest reached main past every check).
 //
-// What it can't see: a test that reaches a changed route over HTTP and doesn't import it, and the suites that
-// serve githost. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
+// A test that quotes a sentence the change removed runs too, though it imports nothing of it (scripts/quoted.ts).
+//
+// What it can't see: a test that reaches a changed route over HTTP and neither imports it nor quotes it, and the suites
+// that serve githost, though it names one that quotes a removed sentence. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
 // nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
@@ -32,6 +34,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { quoting } from "./quoted.ts";
 
 const root = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -81,7 +84,9 @@ if (
   console.log(
     "check: on GitHub's machines, where anyone can read it. --here checks on this one.",
   );
-  const there = `node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
+  // That machine is told which files changed and has no base to read the change itself against.
+  const quoted = quoting(root, process.env.GATE_BASE ?? "origin/main");
+  const there = `GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
   const run = spawn(process.execPath, [away, "--", there], {
     cwd: root,
     stdio: "inherit",
@@ -308,6 +313,18 @@ if (
     pagesReached(root, changed).pages.length > 0)
 )
   chosen.add("apps/web/test/ui.test.ts");
+// GATE_QUOTED: chosen already, where the base is.
+const quoted = noTests
+  ? []
+  : (process.env.GATE_QUOTED?.split(",") ?? quoting(root, base)).filter(
+      (t) => t !== "",
+    );
+const suites = quoted.filter((t) => t.startsWith("tests/"));
+for (const t of quoted) if (!suites.includes(t)) chosen.add(t);
+if (suites.length > 0)
+  console.log(
+    `check: this removes words that ${suites.join(", ")} quote${suites.length === 1 ? "s" : ""}. No check of a change runs those: look, and correct what they expect.`,
+  );
 
 /** Whether a package's test file runs in the Workers runtime (vitest), or under node --test. */
 const inWorkerd = (dir: string, file: string): boolean => {

@@ -6,6 +6,9 @@ pub mod api;
 // The machine door's `/port`: only githost's containers serve it.
 #[cfg(unix)]
 mod app_port;
+// Its `/view`, likewise.
+#[cfg(unix)]
+mod app_view;
 pub mod cause;
 pub mod changes;
 pub mod choice;

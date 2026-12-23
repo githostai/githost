@@ -66,6 +66,8 @@ type AuditWhy =
   /** An organization or an account removed for good, with the keys and secrets it kept. */
   | "account-purged"
   | "repository-transferred"
+  /** An organization's time to be restored was over, and what it held went for good (githost#862). */
+  | "organization-over"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
   /** A person's codespace, asleep for as long as they keep one; it's deleted. */

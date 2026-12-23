@@ -56,7 +56,13 @@ import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
 import { list, reason } from "./machine-calls.ts";
 import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
-import { type PortPressed, Running, type ShowApp } from "./Running.tsx";
+import { AppView } from "./AppView.tsx";
+import {
+  type AppHere,
+  type PortPressed,
+  Running,
+  type ShowApp,
+} from "./Running.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 import { usePaced, type Looked } from "./usePaced.ts";
@@ -266,6 +272,11 @@ export default function Workspace({
   const [dockTall, setDockTall] = useState(260);
   /** The port in the machine's own address last pressed in a terminal, and which press it was. */
   const [pressed, setPressed] = useState<PortPressed | undefined>();
+  /** The app shown beside the files. On a phone, where one thing shows at a time, `appFront` says it's the one. */
+  const [app, setApp] = useState<AppHere | undefined>();
+  const [appFront, setAppFront] = useState(false);
+  // An agent's own machine shows none yet (auth's openMachine).
+  const showsApps = whose.agent === undefined;
   const [everShell, setEverShell] = useState(dock);
   /**
    * They asked for a terminal. In a codespace of their own, coming is asking; on an agent's machine it's on the
@@ -931,11 +942,12 @@ export default function Workspace({
     );
 
   const terminalShows = onlyTerminal || dock;
-  const shows = onlyTerminal ? "terminal" : side;
+  const shows =
+    app !== undefined && appFront ? "app" : onlyTerminal ? "terminal" : side;
   return (
     <div
       ref={root}
-      className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}${following ? " ws-follows" : ""}`}
+      className={`ws${onlyTerminal ? " ws-terminal" : ""}${on === undefined ? "" : " ws-reading"}${following ? " ws-follows" : ""}${app === undefined ? "" : appFront ? " ws-with-app ws-app-front" : " ws-with-app"}`}
       data-workspace=""
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setDrag(undefined);
@@ -952,6 +964,7 @@ export default function Workspace({
               void saveAll();
               // Their choice of the one thing that shows: the agent's next step doesn't take it away.
               onTheirOwn?.();
+              setAppFront(false);
               if (v === "terminal") {
                 showTerminal();
                 return;
@@ -959,7 +972,7 @@ export default function Workspace({
               onOnlyTerminal(false);
               setSide(v);
               // To its list, except from a terminal back to what was there before it.
-              if (!onlyTerminal || v !== side) setOn(undefined);
+              if ((!onlyTerminal && !appFront) || v !== side) setOn(undefined);
               if (v === "search") setSearchFocus((n) => n + 1);
             }}
           >
@@ -969,6 +982,19 @@ export default function Workspace({
             )}
           </button>
         ))}
+        {app !== undefined && (
+          <button
+            type="button"
+            aria-pressed={shows === "app"}
+            onClick={() => {
+              void saveAll();
+              onTheirOwn?.();
+              setAppFront(true);
+            }}
+          >
+            App
+          </button>
+        )}
       </div>
       <aside className="ws-side" aria-label="Files, search and changes">
         <div className="ws-side-h">
@@ -1362,6 +1388,17 @@ export default function Workspace({
                     held={held}
                     showApp={showApp}
                     pressed={pressed}
+                    showing={app?.port}
+                    onShow={
+                      showsApps
+                        ? (next) => {
+                            // Pressed again, it's put away, as anything else that opens from a button.
+                            const away = app?.port === next.port && !narrow();
+                            setApp(away ? undefined : next);
+                            setAppFront(!away);
+                          }
+                        : undefined
+                    }
                   />
                 }
                 onLocal={(port) =>
@@ -1389,6 +1426,19 @@ export default function Workspace({
           </button>
         )}
       </div>
+
+      {app !== undefined && (
+        <AppView
+          key={app.port}
+          whose={whose}
+          app={app}
+          reach={reach}
+          onClose={() => {
+            setApp(undefined);
+            setAppFront(false);
+          }}
+        />
+      )}
 
       {menu !== undefined && (
         <RowMenu
