@@ -1601,7 +1601,7 @@ jobs:
       [
         "Atlas 1.0",
         "atlas-linux.tar.gz",
-        "2.0 KB",
+        "2 kB",
         "Source code (zip)",
         "<strong>Quote-aware</strong>",
         "Initial commit",
