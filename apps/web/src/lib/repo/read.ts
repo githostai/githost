@@ -190,6 +190,7 @@ export async function readRepo(s: Services, handle: string): Promise<RepoRead> {
       ".git",
     archived: view.repo.settings.archived,
     archivedAt: view.repo.archivedAt,
+    blocked: view.blocked === true,
     role: roleOf(p),
     permissions: permissionsOf(p),
     // The pages read the default branch as its full ref.

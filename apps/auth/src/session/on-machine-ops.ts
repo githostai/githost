@@ -237,7 +237,7 @@ async function beginOrLeave(
     if (live !== undefined)
       endMachineSession(context, live, MOVED_THERE, now, "moved");
     // At work now, by its person's own hand: nothing waits to start it.
-    WaitingStartQueue.end(context, null);
+    WaitingStartQueue.end(context, null, Date.now());
     const back = SessionSql.selectNewestEndedAs(
       sql,
       accountId,

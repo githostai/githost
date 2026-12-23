@@ -9,6 +9,7 @@ import migration0008 from "../../migrations/forks/0008-tables.sql";
 import migration0009 from "../../migrations/forks/0009-recount.sql";
 import migration0010 from "../../migrations/forks/0010-recounted.sql";
 import migration0011 from "../../migrations/forks/0011-with-parent.sql";
+import migration0012 from "../../migrations/forks/0012-tellings.sql";
 import pullHeads0001 from "../../migrations/fork-pull-heads/0001-fork-pull-heads.sql";
 import pullHeads0002 from "../../migrations/fork-pull-heads/0002-roots-log.sql";
 import type * as Pulls from "../pulls/pulls.ts";
@@ -20,6 +21,7 @@ const forksMigrations: readonly Migration[] = [
   { aspect: "forks", version: 9, name: "recount", sql: migration0009 },
   { aspect: "forks", version: 10, name: "recounted", sql: migration0010 },
   { aspect: "forks", version: 11, name: "with-parent", sql: migration0011 },
+  { aspect: "forks", version: 12, name: "tellings", sql: migration0012 },
   {
     aspect: "fork-pull-heads",
     version: 1,
@@ -309,6 +311,37 @@ function selectGoing(
     more: rows.length > GOING_SCAN,
     first: going.slice(0, named).map((r) => r.repoId),
   };
+}
+
+/** What this repository last told its forks. */
+interface Telling {
+  readonly seq: number;
+  /** When its organization was last deleted or restored; 0: never. */
+  readonly orgAt: number;
+  /** Who deleted its organization, while it's deleted. */
+  readonly orgBy: number | null;
+}
+
+const NEVER_TOLD: Telling = { seq: 0, orgAt: 0, orgBy: null };
+
+function selectTelling(sql: SqlStorage): Telling {
+  return (
+    sql
+      .exec<{ seq: number; orgAt: number; orgBy: number | null }>(
+        "SELECT seq, org_at AS orgAt, org_by AS orgBy FROM fork_tellings WHERE one = 1",
+      )
+      .toArray()[0] ?? NEVER_TOLD
+  );
+}
+
+function putTelling(sql: SqlStorage, t: Telling): void {
+  sql.exec(
+    "INSERT INTO fork_tellings (one, seq, org_at, org_by) VALUES (1, ?1, ?2, ?3) " +
+      "ON CONFLICT (one) DO UPDATE SET seq = ?1, org_at = ?2, org_by = ?3",
+    t.seq,
+    t.orgAt,
+    t.orgBy,
+  );
 }
 
 type ParentToldRow = {
@@ -634,6 +667,8 @@ export {
   selectForksAfter,
   selectGoing,
   selectParentTold,
+  selectTelling,
+  putTelling,
   putParentTold,
   ownFate,
   hearHead,

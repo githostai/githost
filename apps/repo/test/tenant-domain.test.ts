@@ -23599,6 +23599,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
     expect(await ok(t(), "GET", "/usage/deletion", as("person"))).toMatchObject(
       {
         repositories: 1,
+        notPublic: 1,
         agents: 5,
         working: 3,
         stopping: 1,

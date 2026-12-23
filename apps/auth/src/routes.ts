@@ -1615,7 +1615,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 6, written: 5 },
     summary:
-      "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped). An assignment that's over leaves its message to be tried. 204.",
+      "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped), as far as it was asked for by `?until`. An assignment that's over leaves its message to be tried. 204.",
   },
   {
     aspect: "session-apps",

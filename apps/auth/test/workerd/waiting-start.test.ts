@@ -13,6 +13,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as ModStartQueue from "../../src/session/mod-start-queue.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
+import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import type * as Session from "../../src/session/session.ts";
 import * as WaitingStartActor from "../../src/waiting-start/waiting-start-actor.ts";
@@ -486,7 +487,7 @@ describe("a start with nowhere to run", () => {
       await start({ ...again, waited: undefined });
       // Its refusal was lost on the way back, and the agent was started some other way since.
       await Money.inAccount(AGENT, ({ sql }) => {
-        WaitingStartSql.endHere(sql, null);
+        WaitingStartSql.endHere(sql, null, null);
       });
       await Money.inAccount(OWNER, ({ sql }) => {
         WaitingStartSql.put(sql, again);
@@ -583,8 +584,14 @@ describe("a start with nowhere to run", () => {
       for: ACCOUNTS.stranger,
     });
     expect(
-      (await call(OWNER, other, "DELETE", "/waiting-starts/" + String(AGENT)))
-        .status,
+      (
+        await call(
+          OWNER,
+          other,
+          "DELETE",
+          "/waiting-starts/" + String(AGENT) + "?until=" + String(Date.now()),
+        )
+      ).status,
     ).toBe(403);
     expect((await waiting()).total).toBe(1);
   });
@@ -659,6 +666,21 @@ describe("a start by hand with nowhere to run", () => {
       { goal: { text: "Keep the tide tables right" }, wokenFrom: null },
     ]);
     expect(await waiting()).toEqual(NONE);
+  });
+
+  it("names the issue it was pressed on, to its owner", async () => {
+    await runInDurableObject(
+      env.RepoDomain.getByName("r" + String(REPO)),
+      async (_instance, state) => {
+        await state.storage.put("answers:GET /starts/transcripts", [
+          { status: 200, body: { days: null } },
+        ]);
+      },
+    );
+    await pressed({ goal: { repo: "mona/site", number: 7 } });
+    expect((await waiting()).starts).toMatchObject([
+      { on: { repo: "mona/site", number: 7, pull: false } },
+    ]);
   });
 
   it("goes by what was pressed last", async () => {
@@ -742,6 +764,7 @@ describe("a start by hand with nowhere to run", () => {
           kind: "asked-start",
           key: "asked",
           agentId: AGENT,
+          on: null,
           by: asked.by,
           at: asked.at,
         },
@@ -800,5 +823,76 @@ describe("a start by hand with nowhere to run", () => {
     const [session] = (await sessions()).sessions;
     expect(session).toMatchObject({ message: "Read the issue." });
     expect(await press()).toEqual({ session: session?.id });
+  });
+
+  it("stays called off when the stop comes while its owner is asked where it could run", async () => {
+    const mona = await principalSeal("person", "session");
+    const judged = async (
+      judge: (access: Account.ContextAccess) => Promise<Session.ModStart>,
+    ): Promise<void> => {
+      await Money.inAccount(AGENT, async (context) => {
+        const owners = context.env.AccountDomain;
+        // Its owner has answered that it waits, and mona stops it before the answer is here.
+        const AccountDomain = new Proxy(owners, {
+          get: (_, name) =>
+            name === "getByName"
+              ? (at: string) => ({
+                  fetch: async (url: string, init: RequestInit) => {
+                    const answer = await owners.getByName(at).fetch(url, init);
+                    if (new URL(url).pathname === "/runners/pick")
+                      expect(
+                        (await call(AGENT, mona, "PUT", "/stop")).status,
+                      ).toBe(200);
+                    return answer;
+                  },
+                })
+              : (Reflect.get(owners, name) as unknown),
+        });
+        const { why } = await judge({
+          context: { ...context, env: { ...context.env, AccountDomain } },
+          caller: { kind: "anonymous" },
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        });
+        expect(why).toContain("suspended");
+        expect(WaitingStartSql.selectHere(context.sql)).toEqual([]);
+      });
+      expect((await call(AGENT, mona, "DELETE", "/stop")).status).toBeLessThan(
+        300,
+      );
+    };
+
+    await judged((access) =>
+      SessionOps.startByMessage(access, wrote(), Date.now()),
+    );
+    await agentSettles();
+    expect(await waiting()).toEqual(NONE);
+
+    await pressed();
+    await savesKey();
+    const [again] = await sentAgain();
+    if (again?.kind !== "asked-start") throw new Error("nothing was sent");
+    await keeps({ kept: false });
+    await judged((access) => SessionOps.startAsked(access, again, Date.now()));
+    await agentSettles();
+    expect(await waiting()).toEqual(NONE);
+  });
+
+  it("isn't ended by a stop from before it that reaches its owner late", async () => {
+    await pressed();
+    const since = (await sessions()).waitsToStart ?? 0;
+    const seal = await serviceSeal("auth", "session", { for: AGENT });
+    const end = (until: number, key: string): Promise<Response> =>
+      call(
+        OWNER,
+        seal,
+        "DELETE",
+        `/waiting-starts/${String(AGENT)}?until=${String(until)}${key}`,
+      );
+    expect((await end(since - 1, "")).status).toBe(204);
+    expect((await end(since - 1, "&key=asked")).status).toBe(204);
+    expect((await waiting()).total).toBe(1);
+    expect((await end(since, "&key=asked")).status).toBe(204);
+    expect(await waiting()).toEqual(NONE);
   });
 });

@@ -12,15 +12,17 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as AuditActs from "../src/audit/audit-acts.ts";
 import type * as Forks from "../src/forks/forks.ts";
+import { FORKS_ROUTES } from "../src/forks/forks-routes.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import * as RepoOps from "../src/repo/repo-ops.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Tenant from "../src/repo/tenant-port.ts";
 import { handleRepoService } from "../src/service.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { rowsIn } from "./rows-of.ts";
+import { rowsIn, rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const DAY = 24 * 3600_000;
@@ -607,5 +609,239 @@ describe("a private repository's forks", () => {
     );
     expect(late).toEqual({ goes: false });
     expect(await stateOf(w, fork)).toBe("live");
+  });
+});
+
+/** The parent's organization, as its Tenant tells it (org-stands-actor.ts): deleted by `by`, or restored. */
+async function orgStands(
+  w: World,
+  parent: number,
+  stands: Forks.OwnerStands,
+  status = 204,
+): Promise<void> {
+  await within(w, parent, () => undefined);
+  const res = await domain(parent).fetch("https://repo/forks/owner-stands", {
+    method: "POST",
+    headers: {
+      authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "roles", anonymous: true },
+        })),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(stands),
+  });
+  expect(res.status).toBe(status);
+}
+
+describe("a deleted organization's private repositories' forks (githost/githost#862)", () => {
+  const until = Date.UTC(2027, 2, 22, 21);
+  const deleted = (
+    org: Person,
+    by: Person | { readonly id: number },
+    at = 1_000,
+  ): Forks.OwnerStands => ({
+    org: org.id,
+    at,
+    deletion: { by: by.id, until },
+  });
+
+  it("go with it and come back with it, though the repository itself stays as it was, and their owner hears whom to ask", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    const mona = await person("mona");
+    await orgStands(w, parent, deleted(host, mona));
+    await settle(w, parent, fork);
+    expect(await stateOf(w, parent)).toBe("live");
+    expect(await stateOf(w, fork)).toBe("deleted");
+    expect(
+      await within(
+        w,
+        fork,
+        (_i, s) => RepoSql.selectDeletion(s.storage.sql)?.restorableUntil,
+      ),
+    ).toBe(until);
+    const it = `${ines.login}/harbor`;
+    expect(heardBy(w, ines)).toEqual([
+      `${it} was deleted along with ${host.login}/host, the private repository it was forked from, when ${mona.login} deleted the ${host.login} organization. ${it} comes back if an owner restores ${host.login} by March 22, 2027. If you need it, ask ${mona.login}.`,
+    ]);
+    const alone = await send(w, fork, "POST", "/restore", ines);
+    expect(alone.status).toBe(409);
+
+    // Told again, as after an answer that was lost, nothing more happens.
+    await orgStands(w, parent, deleted(host, mona));
+    await settle(w, parent, fork);
+    expect(heardBy(w, ines)).toHaveLength(1);
+
+    await orgStands(w, parent, { org: host.id, at: 2_000, deletion: null });
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+    expect(heardBy(w, ines).at(-1)).toBe(
+      `${it} is back: ${host.login} was restored, and with it ${host.login}/host, the private repository it was forked from.`,
+    );
+    // A telling that comes late changes nothing.
+    await orgStands(w, parent, deleted(host, mona));
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+
+    // The repository's own deletion after it is heard too: its number is above the organization's.
+    await send(w, parent, "DELETE", "/", host);
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("deleted");
+    await send(w, parent, "POST", "/restore", host);
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+    // And the organization's again, with no event here since.
+    await orgStands(w, parent, deleted(host, mona, 3_000));
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("deleted");
+  });
+
+  it("wait for it past their own window, and go for good when it does", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await orgStands(w, parent, deleted(host, { id: 987_654 }));
+    await settle(w, parent, fork);
+    // Whoever deleted it has no account any more.
+    expect(heardBy(w, ines).at(-1)).toContain(
+      `when the ${host.login} organization was deleted.`,
+    );
+    expect(heardBy(w, ines).at(-1)).toContain(`ask an owner of ${host.login}.`);
+    await within(w, fork, async (instance, state) => {
+      state.storage.sql.exec("UPDATE repo_deletion SET restorable_until = 1");
+      state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+      await instance.alarm();
+    });
+    expect(await stateOf(w, fork)).toBe("deleted");
+    // The organization's removal takes each repository as its own deletion and purge.
+    await send(w, parent, "DELETE", "/", host);
+    await send(w, parent, "POST", "/purge", host);
+    await settle(w, parent, fork);
+    expect(["deleting", "none"]).toContain(await stateOf(w, fork));
+    expect(heardBy(w, ines).at(-1)).toBe(
+      `${ines.login}/harbor is gone for good, with ${host.login}/host, the private repository it was forked from. Nobody restored ${host.login} in time.`,
+    );
+  });
+
+  it("hear its organization's name when an agent's repository goes for good, not the agent's", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await orgStands(w, parent, deleted(host, host));
+    await settle(w, parent, fork);
+    await send(w, parent, "DELETE", "/", host);
+    await settle(w, parent, fork);
+    await within(w, parent, (instance, state) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no repository");
+      const now = Date.now();
+      AuditActs.byNobody(context, { now }, () => {
+        state.storage.sql.exec("UPDATE repo SET owner_id = ?", 2 ** 30 + 863);
+        const current = RepoSql.select(state.storage.sql);
+        if (current === undefined) throw new Error("no repository");
+        context.entity = current;
+        return RepoOps.beginPurge(context, null, now);
+      });
+      instance.context = undefined;
+    });
+    await settle(w, parent, fork);
+    expect(heardBy(w, ines).at(-1)).toContain(
+      `Nobody restored ${host.login} in time.`,
+    );
+  });
+
+  it("don't hear of it from one deleted by itself just before, which keeps no word of it", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    // Its Tenant hasn't heard of its own deletion yet, so the walk still finds it.
+    await send(w, parent, "DELETE", "/", host);
+    await orgStands(w, parent, deleted(host, host), 404);
+    await settle(w, parent, fork);
+    await send(w, parent, "POST", "/purge", host);
+    await settle(w, parent, fork);
+    expect(heardBy(w, ines)).toHaveLength(2);
+    expect(heardBy(w, ines).join(" ")).not.toContain("organization");
+    expect(heardBy(w, ines).join(" ")).not.toContain("Nobody restored");
+  });
+
+  it("stay when they're public, when the repository is, when they live in it too, and when it's restored though they never heard it was deleted", async () => {
+    for (const [ofParent, ofFork] of [
+      ["private", "public"],
+      ["public", "private"],
+    ] as const) {
+      const w = world();
+      const { host, ines, parent, fork } = await forked(w, ofParent, ofFork);
+      await orgStands(w, parent, deleted(host, host));
+      await settle(w, parent, fork);
+      expect(await stateOf(w, fork)).toBe("live");
+      expect(heardBy(w, ines)).toEqual([]);
+    }
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await orgStands(w, parent, { org: host.id, at: 500, deletion: null });
+    await settle(w, parent, fork);
+    // An organization that's the fork's own payer, though one of its agents owns the fork.
+    await within(w, fork, (instance, state) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no repository");
+      AuditActs.byNobody(context, { now: Date.now() }, () => {
+        state.storage.sql.exec("UPDATE repo SET owner_id = ?", 2 ** 30 + 862);
+      });
+      instance.context = undefined;
+    });
+    await orgStands(w, parent, deleted(ines, host));
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+    expect(heardBy(w, ines)).toEqual([]);
+  });
+
+  it("bring back a fork of theirs that lives in the organization, whichever hears first", async () => {
+    for (const first of ["fork", "inside"] as const) {
+      const w = world();
+      const { host, ines, parent, fork } = await forked(w, "private", "public");
+      const inside = await make(w, "/forks", host, {
+        parent: { id: fork },
+        owner: { id: host.id },
+        name: "again",
+      });
+      await settle(w, fork, inside);
+      await reveal(w, fork, "private");
+      await reveal(w, inside, "private");
+      const order =
+        first === "fork" ? [parent, fork, inside] : [inside, fork, parent];
+      // The walk tells what's listed: the one inside too, unless it went with its parent already.
+      const tell = async (stands: Forks.OwnerStands): Promise<void> => {
+        for (const id of order)
+          if (id !== fork && (await stateOf(w, id)) === "live") {
+            await orgStands(w, id, stands);
+            await settle(w, ...order);
+          }
+      };
+      await tell(deleted(host, host));
+      expect(await stateOf(w, fork)).toBe("deleted");
+      expect(await stateOf(w, inside)).toBe("deleted");
+      await tell({ org: host.id, at: 2_000, deletion: null });
+      expect(await stateOf(w, fork)).toBe("live");
+      expect(await stateOf(w, inside)).toBe("live");
+      // It names the fork it was made from, which its people know, and not the organization.
+      expect(heardBy(w, host).at(-1)).toContain(
+        `is back, with ${ines.login}/harbor`,
+      );
+    }
+  });
+
+  it("is told within the rows its route declares", async () => {
+    const w = world();
+    const { host, parent } = await forked(w, "private", "private");
+    await within(w, parent, () => undefined);
+    const used = await rowsOf(domain(parent), () =>
+      orgStands(w, parent, deleted(host, host)),
+    );
+    const route = FORKS_ROUTES.find((r) => r.path === "/forks/owner-stands");
+    console.log(`POST /forks/owner-stands: ${JSON.stringify(used)}`);
+    expect(used.read).toBeLessThanOrEqual(route?.rows?.read ?? 0);
+    expect(used.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
   });
 });

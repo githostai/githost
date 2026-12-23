@@ -2376,6 +2376,10 @@ async function startAs(
             key: Inbound.ASKED_KEY,
             agentId: accountId,
             by: was.waits.by,
+            on:
+              body.goal !== null && "repo" in body.goal
+                ? { repo: body.goal.repo, number: body.goal.number }
+                : null,
             at: was.waits.at,
             waited: was.waited,
           },
@@ -3578,7 +3582,7 @@ const waitedElsewhere = (
 
 /** What asked for `m` has its answer, so nothing of it waits: here, nor at its owner if it's a second try. */
 const waitOver = (context: Account.Context, m: WaitingStart.Start): void => {
-  WaitingStartQueue.end(context, m.key, m.waited?.ownerId);
+  WaitingStartQueue.end(context, m.key, m.at, m.waited?.ownerId);
 };
 
 /** A start refused for want of anywhere to run, with what asked for it waiting at the agent's owner (githost#870). */
@@ -3591,6 +3595,31 @@ const waitsLine = (login: string, on: string, why: string): string =>
   on +
   " yet, and starts by itself once it can: " +
   why;
+
+/**
+ * Its owner said that `start` waits, and what would have ended a wait came while it was asked: the agent was stopped,
+ * revoked or retired, or began some other way. That stands, so this one is over there too.
+ */
+function requireWaitsStill(
+  context: Account.Context,
+  agent: Account.BotDef,
+  start: WaitingStart.Start,
+): void {
+  const now = refreshAgent(context);
+  const mark = StopOps.markOf(context);
+  const gone = now.revokedAt !== null || now.retiredAt !== null;
+  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  if (mark === undefined && !gone && live === undefined) return;
+  WaitingStartQueue.end(context, start.key, start.at, agent.ownerId);
+  if (mark !== undefined) throw suspended(mark);
+  if (gone)
+    throw new HttpError({
+      status: 422,
+      type: "revoked",
+      message: "This agent is revoked or retired",
+    });
+  throw busy();
+}
 
 /**
  * Whether somebody pressed Start and that waits for somewhere to run: it's what starts the agent, with the goal and
@@ -3616,11 +3645,12 @@ async function startAsked(
 ): Promise<Session.ModStart> {
   const { context } = access;
   const { sql, entity } = context;
+  const asked = WaitingStartSql.selectAsked(sql);
   const left = (why: string): Session.ModStart => {
-    waitOver(context, m);
+    // The press that was judged, and not one made meanwhile.
+    waitOver(context, { ...m, at: asked?.at ?? m.at });
     return { key: m.key, session: null, why };
   };
-  const asked = WaitingStartSql.selectAsked(sql);
   if (asked === undefined) return left("it was called off");
   if (waitedElsewhere(context, m)) return left("it has another owner now");
   const { by: person, body, program } = asked;
@@ -3629,7 +3659,7 @@ async function startAsked(
     return left("whoever pressed Start can't start it");
   const key = await startKey(by, body);
   const began = (session: string): Session.ModStart => {
-    WaitingStartSql.endHere(sql, null);
+    WaitingStartSql.endHere(sql, null, null);
     if (program !== undefined)
       SessionSql.insertModStart(
         sql,
@@ -4752,17 +4782,20 @@ async function pickRunner(
     if (ask.start === undefined) throw refused;
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.
-      WaitingStartSql.endKindHere(context.sql, ask.start.kind);
+      WaitingStartSql.endKindHere(context.sql, ask.start.kind, ask.start.at);
       throw refused;
     }
-    WaitingStartSql.putHere(context.sql, ask.start, asked);
+    requireWaitsStill(context, agent, ask.start);
+    // Tried again, it's here already, or was called off while its owner looked.
+    if (ask.start.waited === undefined)
+      WaitingStartSql.putHere(context.sql, ask.start, asked);
     const { status, type, message } = refused;
     throw new StartWaits({ status, type, message });
   }
   // Its owner has forgotten what waited, as it found this place. One by hand tried again keeps what it asked until
   // it has started (startAsked): a try that dies on the way is made again from it.
   if (ask.start?.kind !== "asked-start" || ask.start.waited === undefined)
-    WaitingStartSql.endHere(context.sql, null);
+    WaitingStartSql.endHere(context.sql, null, null);
   const { id, container, stoppedIn } = picked;
   const at = { id, container, stoppedIn };
   // On another computer than its conversation's, which is offline, or back on githost, its computer
