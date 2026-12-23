@@ -5310,6 +5310,38 @@ describe("the order of comment lists (githost#840)", () => {
       });
       expect(used.read, direction + cursor).toBeLessThan(100);
     }
+    // In the order they were made, what changed since a time: the last ten made, and an old one edited.
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE issue_comments SET updated_at = 2995 WHERE comment_id = 101",
+      );
+      state.storage.sql.exec(
+        "UPDATE issue_comments SET created_at = 0 WHERE comment_id = 1",
+      );
+    });
+    const listed = async (query: string) => {
+      let ids: number[] = [];
+      const used = await rowsOf(stub, async () => {
+        const { body } = await call(
+          stub,
+          MEMBER,
+          "GET",
+          "/issues/comments?limit=5&" + query,
+        );
+        ids = (body as { items: { commentId: number }[] }).items.map(
+          (c) => c.commentId,
+        );
+      });
+      expect(used.read, query).toBeLessThan(150);
+      return ids;
+    };
+    expect(await listed("since=2991")).toEqual([101, 2992, 2993, 2994, 2995]);
+    expect(await listed("since=2991&cursor=2998")).toEqual([2999, 3000, 3001]);
+    expect(
+      await listed("since=2991&sort=created&direction=desc&cursor=2993"),
+    ).toEqual([2992, 101]);
+    // Most of them changed since: by id, from the first.
+    expect(await listed("since=10")).toEqual([11, 12, 13, 14, 15]);
   });
 });
 

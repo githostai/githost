@@ -11,7 +11,8 @@ import {
   type Whose,
 } from "../../lib/machine-view";
 import type { ChangedFile, Clone } from "../MachineChanges.tsx";
-import { Commit } from "./Commit.tsx";
+import { commitPath } from "../../lib/format";
+import { Commit, type Went } from "./Commit.tsx";
 
 const many = (n: number, one: string): string =>
   `${String(n)} ${one}${n === 1 ? "" : "s"}`;
@@ -92,6 +93,7 @@ export function Changes({
   short,
   mine,
   pushes,
+  repo,
   before,
   onCommitted,
   clones,
@@ -107,6 +109,8 @@ export function Changes({
   mine: ReadonlySet<string>;
   /** Whether a commit can go out from here as this person. */
   pushes: boolean;
+  /** One's own codespace: its repository, `owner/name`, cloned at the folder's top. */
+  repo: string | undefined;
   before: (paths: readonly string[]) => Promise<string | undefined>;
   onCommitted: () => void;
   /** Undefined until they've been read once. */
@@ -120,11 +124,28 @@ export function Changes({
   const [picked, setPicked] = useState<ReadonlyMap<string, boolean>>(
     () => new Map(),
   );
+  /** The last commit or push made here, until the next. */
+  const [went, setWent] = useState<Went | undefined>();
   const some = (clones ?? []).filter(
     (c) => c.files.length > 0 || c.commits.length > 0,
   );
   return (
     <section className="ws-changes" aria-label="Changes" hidden={!shown}>
+      <div role="status">
+        {went !== undefined && (
+          <p className="ws-good">
+            {went.text}{" "}
+            {went.commit !== null &&
+              (went.pushed && repo !== undefined && went.clone === "" ? (
+                <a className="link" href={commitPath(repo, went.commit)}>
+                  See commit {went.commit.slice(0, 7)}
+                </a>
+              ) : (
+                <code>{went.commit.slice(0, 7)}</code>
+              ))}
+          </p>
+        )}
+      </div>
       {clones === undefined ? (
         <p role="status">
           {failed
@@ -138,7 +159,11 @@ export function Changes({
           with. Files lists what's here.
         </p>
       ) : some.length === 0 ? (
-        <p>Nothing has changed here since the default branch.</p>
+        <p>
+          {went === undefined
+            ? "Nothing has changed here since the default branch."
+            : "Nothing else has changed here."}
+        </p>
       ) : isLeft(whose) ? (
         <p>
           These are the files {short} left. What you commit here is under your
@@ -180,6 +205,7 @@ export function Changes({
               waiting={waiting.length}
               pushes={pushes}
               before={() => before(going.map(at))}
+              onWent={setWent}
               onDone={onCommitted}
             />
             <h2>
