@@ -17,6 +17,7 @@ import { contract, readObject } from "../tenant/tenant-parse.ts";
 import type * as Keys from "./keys.ts";
 import * as Audit from "@githost/lib/audit";
 import * as AsksTell from "./keys-asks-tell.ts";
+import * as KeysAlarm from "./keys-alarm.ts";
 import * as KeysAudit from "./keys-audit.ts";
 import * as KeysHomes from "./keys-homes.ts";
 import * as KeysOps from "./keys-ops.ts";
@@ -24,6 +25,7 @@ import * as KeysParse from "./keys-parse.ts";
 import { KEYS_ROUTES } from "./keys-routes.ts";
 import * as KeysSql from "./keys-sql.ts";
 import { Shared } from "./shared.ts";
+import * as AlarmStuck from "../alarm-stuck.ts";
 import * as Codespaces from "../codespaces/codespaces.ts";
 import * as CodespacesHttp from "../codespaces/codespaces-http.ts";
 import { CODESPACES_ROUTES } from "../codespaces/codespaces-routes.ts";
@@ -302,6 +304,43 @@ class KeysDomain extends DurableObject<Env> {
       await KeysHomes.sendWords(this.env, storage, this.name());
     if (this.keysSchema.built())
       await AsksTell.sendOver(this.env, storage, this.name());
+    await this.sayStuck();
+  }
+
+  /** What of the alarm's has been failing for half an hour, told to the directory. */
+  private async sayStuck(): Promise<void> {
+    const { storage } = this.ctx;
+    const scope = Codespaces.scopeOf(this.name());
+    if (scope === undefined) return;
+    await AlarmStuck.sayStuck(
+      storage,
+      this.env.directory,
+      scope.kind === "repository"
+        ? { kind: "repository", number: scope.repoId }
+        : { kind: "account", number: scope.accountId },
+      this.ctx.id.toString(),
+      [
+        // The Tenant starts the agents that wait for a Claude secret by these, besides keeping the record.
+        {
+          type: "keys/audit",
+          means: "waiting",
+          failing: KeysAudit.failing(storage),
+        },
+        {
+          type: "keys/homes",
+          means: "tidying",
+          failing: KeysHomes.failing(storage),
+        },
+        // The agent that asked may be waiting to hear.
+        {
+          type: "keys/ask-over",
+          means: "waiting",
+          failing: this.keysSchema.built() && KeysSql.tellFailing(storage.sql),
+        },
+      ],
+      KeysAlarm.RETRY_CAP_MS,
+      Date.now(),
+    );
   }
 
   /** What a request left to send: the alarm set for it. Every request asks, so what a migration left goes too. */

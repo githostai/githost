@@ -177,15 +177,15 @@ const ALARM_BUDGETS = {
    * A page of its audit log's copies to the owner's Tenant (projects-audit.ts) 1, the people
    * auto-archive's filter names 1, the directory told what it may not have (projects-ops.ts relist) 1,
    * and the found() retry of the alarm's one Reads (it has no queue: the whole alarm is one
-   * unit).
+   * unit); and the directory told what's stuck (alarm-stuck.ts).
    */
-  ProjectDomain: 3 + FOUND_RETRIES,
+  ProjectDomain: 3 + FOUND_RETRIES + TELL_STUCK_COST,
   /**
    * A page of its audit log's copies to the owner's Tenant (keys-audit.ts) 1, what a home hasn't heard of its
    * agents' keys (keys-homes.ts) 1, and how one ask ended (keys-asks-tell.ts): each person told, their home, who said
-   * no, with found()'s retry, and the agent.
+   * no, with found()'s retry, and the agent; and the directory told what's stuck (alarm-stuck.ts).
    */
-  KeysDomain: 2 + Keys.MAX_LINES + 3 + FOUND_RETRIES,
+  KeysDomain: 2 + Keys.MAX_LINES + 3 + FOUND_RETRIES + TELL_STUCK_COST,
 } as const satisfies Readonly<Record<string, number>>;
 
 /** The Beacon entrypoint's own invocation, on a miss: the directory's name lookup and RepoDomain's read. */

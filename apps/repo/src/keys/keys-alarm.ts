@@ -5,6 +5,9 @@
 // waits an hour to try again holds up nothing the others have.
 import type { DurableObjectStorage } from "@cloudflare/workers-types";
 
+/** The longest any of the three waits between its tries. */
+const RETRY_CAP_MS = 3_600_000;
+
 /** An alarm no later than `at`. */
 async function by(storage: DurableObjectStorage, at: number): Promise<void> {
   const set = await storage.getAlarm();
@@ -25,4 +28,4 @@ async function soon(
     await storage.setAlarm(Date.now());
 }
 
-export { by, soon };
+export { RETRY_CAP_MS, by, soon };
