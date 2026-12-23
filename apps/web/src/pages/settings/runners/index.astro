@@ -48,30 +48,31 @@ const note = flash(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={named.runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you" />
-    {read[2].length > 0 && (
-      <section aria-labelledby="transcripts-h" class="set-sec">
-        <div class="set-head">
-          <h2 id="transcripts-h">Used with Claude Code</h2>
-        </div>
-        <p class="tr-intro">Computers where your agents worked in a Claude Code window, through githost's plugin. <strong>If you don't recognize one,</strong> open it to see which agents were used on it and cut them off. githost can't start anything on these computers. On each, you also choose whether its transcripts come to githost.</p>
-        <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
-          {read[2].map((m) => (
-            <li class="set-row">
-              <div class="set-who">
-                <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
-                <div class="set-row-main">
-                  <p class="set-row-h"><a href={`${here}/computers/${encodeURIComponent(m.machineId)}`} class="tr-name">{m.name}</a></p>
-                  <MachineFacts machine={m} last={m.used.slice(0, 1).map((u) => ({ at: u.at, by: named.nameOf(u.agentId) }))[0]}>
-                    <div><dt>Transcripts</dt><dd>{kept[m.answer]}</dd></div>
-                  </MachineFacts>
+    <RunnerList runners={named.runners} removed={read[0].removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose="you">
+      {read[2].length > 0 && (
+        <section aria-labelledby="transcripts-h" class="set-sec">
+          <div class="set-head">
+            <h2 id="transcripts-h">Used with Claude Code</h2>
+          </div>
+          <p class="tr-intro">Computers where your agents worked in a Claude Code window, through githost's plugin. <strong>If you don't recognize one,</strong> open it to see which agents were used on it and cut them off. githost can't start anything on these computers. On each, you also choose whether its transcripts come to githost.</p>
+          <ul class="set-sheet set-rows" aria-labelledby="transcripts-h">
+            {read[2].map((m) => (
+              <li class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h"><a href={`${here}/computers/${encodeURIComponent(m.machineId)}`} class="tr-name">{m.name}</a></p>
+                    <MachineFacts machine={m} last={m.used.slice(0, 1).map((u) => ({ at: u.at, by: named.nameOf(u.agentId) }))[0]}>
+                      <div><dt>Transcripts</dt><dd>{kept[m.answer]}</dd></div>
+                    </MachineFacts>
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-    )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </RunnerList>
   </div>
 </SettingsLayout>
 )}

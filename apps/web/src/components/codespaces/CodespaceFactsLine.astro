@@ -8,7 +8,7 @@
  * @example <CodespaceFactsLine c={codespace} lock={false} />  where what stopped it is said above it, once for several
  * @example <CodespaceFactsLine c={codespace} why={false} />  where the reason it couldn't start is said above it, once for several
  */
-import { leftNames } from "@githost/auth/codespace";
+import { leftNames, savedOn } from "@githost/auth/codespace";
 import { machineOf } from "@githost/lib/codespace-machines";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
@@ -32,6 +32,8 @@ const waits = heldLine(c.held, c.standingBy ? undefined : "agents here");
 /** When it goes once access ended: its own expiry (later while saving its work fails), else the week's grace. */
 const ended = c.accessEnded === null ? null : (c.expiresAt ?? c.accessEnded + ACCESS_GRACE_MS);
 const where = c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name;
+/** When what's on its branch was saved, which may be before this access ended: nothing was changed since. */
+const saved = c.savedAs === null ? undefined : savedOn(c.savedAs);
 const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expiresAt : null;
 ---
 <p class="cs-facts">
@@ -49,7 +51,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
     <p class="cs-note">It won't open, because your access to {where} ended. Given access again before <Time at={ended} format="date" />, you'll find it as you left it.</p>
     {c.savedAs !== null && (
       <>
-        <p class="cs-note">What you hadn't pushed is saved there, for its owners, on the branch</p>
+        <p class="cs-note">What you hadn't pushed was saved there{saved !== undefined && <> on <Time at={saved} format="date" /></>}, for its owners, on the branch</p>
         <p class="cs-note"><code class="cs-branch">{c.savedAs}</code></p>
       </>
     )}

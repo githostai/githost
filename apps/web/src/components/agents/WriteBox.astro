@@ -126,7 +126,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
     )}
     <div class="field">
       <label for="write-text" class="sr-only">{isMessage ? `Your message to ${short}` : thread !== null ? `Your comment on ${named}` : "What it's to do"}</label>
-      <textarea id="write-text" name="text" rows={2} required maxlength="16384" placeholder={isMessage ? `Write to ${short}…` : thread !== null ? `Comment on ${cut}` : "What it's to do…"} aria-describedby="write-who" data-write data-placeholder-message={`Write to ${short}…`} data-placeholder-comment={thread !== null ? `Comment on ${cut}` : "What it's to do…"}>{draft}</textarea>
+      <textarea id="write-text" name="text" rows={4} required maxlength="16384" placeholder={isMessage ? `Write to ${short}…` : thread !== null ? `Comment on ${cut}` : "What it's to do…"} aria-describedby="write-who" data-write data-placeholder-message={`Write to ${short}…`} data-placeholder-comment={thread !== null ? `Comment on ${cut}` : "What it's to do…"}>{draft}</textarea>
       {/* The one line that tells the two apart: who can read it. */}
       <span class="hint" id="write-who">
         <span data-for="message" hidden={!isMessage}><ReadersLine short={short} above={above} writerAgent={writerAgent} /></span>
@@ -184,14 +184,8 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   .write-only { border: 0; margin: 0; padding: 0; min-width: 0; }
   .write-fields { display: flex; flex-direction: column; gap: var(--space-parts); }
   [data-for][hidden] { display: none !important; }
-  /* Above its stream, the box stays two rows tall until it's written in, so the stream starts on
-     the first screen of a phone. */
-  .write-box textarea { min-height: 0; transition: min-height 0.15s ease; }
-  .write-box textarea:focus,
-  .write-box textarea:not(:placeholder-shown) { min-height: 7.5rem; }
-  @media (prefers-reduced-motion: reduce) {
-    .write-box textarea { transition: none; }
-  }
+  /* The box is as tall before it's written in as after (components.css), so Send stays where it was
+     from the first press (githost#388). */
   .write-keys { display: none; }
   @media (hover: hover) and (pointer: fine) {
     .write-keys { display: inline; }

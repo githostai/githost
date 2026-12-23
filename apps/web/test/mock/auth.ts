@@ -69,6 +69,14 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     can: ["no"],
   },
   off: { hidden: "off", input: "", can: [] },
+  steps: {
+    input: JSON.stringify({
+      command: `sed -i 's/teh harbor/the harbor/' README.md && git diff --stat && git add README.md && git -c user.name="mara/scout" -c user.email="1+mara.scout@noreply.githost.ai" commit -q -m "Fix typo: teh -> the in README
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" && git push origin HEAD:main 2>&1 && git push origin --delete old-notes 2>&1; git ls-remote --heads origin`,
+      description: "Fix the typo and push to main",
+    }),
+  },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
 let answer: { yes: boolean; at: number; id: string } | null = null;
@@ -92,7 +100,12 @@ function askedList(which: string): Question.List {
     through: null,
     answeredAt: null,
     takenAt: null,
+    session: "5c8d15a04e8d25ff3c7a",
     missedAt: null,
+    held: true,
+    rule: null,
+    goodUntil: null,
+    saidNo: null,
     ended: null,
     endedAt: null,
     state: "open",
@@ -408,7 +421,7 @@ function ownCodespaces(
               }
             : {
                 savedAs:
-                  "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
+                  "refs/heads/ended/ada/ledger-5555555555555555/20261219T090000Z",
                 save: {
                   failed: null,
                   unkept: ["grace/scratch-notes"],

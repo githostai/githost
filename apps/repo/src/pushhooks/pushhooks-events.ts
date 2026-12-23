@@ -1,10 +1,10 @@
-// register.ts's hooks on what happens in the repository (docs/using/mods.md, "React to what happens";
+// Mods' hooks on what happens in the repository (docs/using/mods.md, "React to what happens";
 // docs/contributing/mods.md): each of the events a webhook could be sent sets off
-// the registration's hooks that react to it, off the write that made it, from this Domain's actor
+// each mod's hooks that react to it, off the write that made it, from this Domain's actor
 // queue. A hook sees the body the webhook would have (webhooks-body.ts), so whatever githost can tell
 // a webhook it tells a hook, by the same names, and an event added for one reaches both.
 //
-// `pushhooks/event`, one event: the body (names 1, engine ≤ 2), a push's changed paths (engine 1),
+// `pushhooks/event`, one event and one mod: the body (names 1, engine ≤ 2), a push's changed paths (engine 1),
 // for a hook with `work: true` the other work's pushers' logins (directory 1, only when there's
 // work; the work itself is the overlaps rows', local SQL), the leaf's /event (1). A draft release's
 // asks whether whoever landed the file may see it (1). Each hook's run is recorded once however often this runs, and what it
@@ -27,6 +27,7 @@ import {
 } from "@githost/hooks/contract";
 import {
   isHookEvent,
+  nameIn,
   PUSHED_PULLS,
   PUSHED_WORK,
   PUSHED_WORK_PATHS,
@@ -34,7 +35,7 @@ import {
   type PushedPull,
   type PushedWorkList,
   type RegisteredHook,
-  type Registration,
+  type Mod,
   type Run,
   type RunCause,
   type SandboxEventInput,
@@ -73,6 +74,8 @@ const HEADS = "refs/heads/";
 
 interface EventMessage {
   readonly type: "pushhooks/event";
+  /** The mod that hears it, by its file. */
+  readonly file: string;
   /** The event, in the repository's log. */
   readonly seq: number;
   /** Which of GitHub's events it is: one of the repository's can be several (a branch made is a push too). */
@@ -162,26 +165,31 @@ interface Changed {
   readonly changes: EngineChange[];
   /** The hooks (by index) some of whose changes were left out. */
   readonly cut: readonly number[];
+  /** Its commits aren't stored here any longer, so nobody can say what it changed. */
+  readonly gone: boolean;
 }
 
 /** What a push changed that `hooks` cover, when one of them reads paths (1); a deletion changes none. */
 async function changesOf(
   context: Repo.Context,
-  reg: Registration,
+  mod: Mod,
   hooks: readonly number[],
   moved: Moved,
 ): Promise<Changed> {
   const reads = hooks.some((i) => {
-    const h = reg.hooks[i];
+    const h = mod.hooks[i];
     return h !== undefined && (h.paths !== null || h.content || h.work);
   });
-  if (!reads || moved.new === ZERO_OID) return { changes: [], cut: [] };
+  if (!reads || moved.new === ZERO_OID)
+    return { changes: [], cut: [], gone: false };
   const got = await context.ports.engine.code<HookChanges>(
     await grantWith(context, null, "code", []),
     "push-hooks",
     {
       spec: encodeURIComponent(
-        JSON.stringify(PushHooksJudge.specOf(reg, "push")),
+        JSON.stringify({
+          m: PushHooksJudge.matchers(mod, "push"),
+        }),
       ),
       commands: [[moved.ref, moved.old, moved.new]],
     },
@@ -189,7 +197,11 @@ async function changesOf(
   if (!got.ok)
     throw new Error(`githost couldn't read the push (${got.message})`);
   const r = got.value.refs?.find((x) => x.ref === moved.ref);
-  return { changes: r?.changes ?? [], cut: r?.cut ?? [] };
+  return {
+    changes: r?.changes ?? [],
+    cut: r?.cut ?? [],
+    gone: r?.gone === true,
+  };
 }
 
 /**
@@ -200,13 +212,13 @@ async function changesOf(
  */
 async function workOf(
   context: Repo.Context,
-  reg: Registration,
+  mod: Mod,
   hooks: readonly number[],
   moved: Moved,
   changed: Changed,
   actor: Repo.Actor,
 ): Promise<Record<number, PushedWorkList> | undefined> {
-  const asking = hooks.filter((i) => reg.hooks[i]?.work === true);
+  const asking = hooks.filter((i) => mod.hooks[i]?.work === true);
   if (asking.length === 0) return undefined;
   const pathsOf = (i: number): Set<string> =>
     new Set(
@@ -298,15 +310,16 @@ function sandboxInput(
   };
 }
 
-/** The call to the leaf: this repository's register.ts, and what its hooks see. */
+/** The call to the leaf: the mod's code, and what its hooks see. */
 const requestOf = (
   context: Repo.Context,
-  reg: { readonly bundle: string },
+  mod: Pick<Mod, "file" | "bundle">,
   code: string,
   input: SandboxEventInput,
 ): EventRequest => ({
   key: storageKey(context.entity.repoId),
-  bundle: reg.bundle,
+  file: mod.file,
+  bundle: mod.bundle,
   code,
   input,
 });
@@ -328,12 +341,13 @@ function readAnswer(
           )
         : nothing(hook, "threw", answer.message, answer.ms),
     );
-  const checked = checkReactions(answer.result, names, wallMs);
+  // In its sandbox a hook goes by its own name, without its file's.
+  const checked = checkReactions(answer.result, names.map(nameIn), wallMs);
   // A reaction has no `remote:` lines: what a hook logged is its run's message, when nothing else is.
-  return checked.runs.map((r0) => {
-    const r = { ...r0, ms: answer.ms };
+  return checked.runs.map((r0, i) => {
+    const r = { ...r0, hook: names[i] ?? r0.hook, ms: answer.ms };
     if (r.message !== null) return r;
-    const said = checked.logs.filter((l) => l.startsWith(`${r.hook}: `));
+    const said = checked.logs.filter((l) => l.startsWith(`${r0.hook}: `));
     return said.length === 0 ? r : { ...r, message: said.join("\n") };
   });
 }
@@ -341,16 +355,16 @@ function readAnswer(
 /** Run `hooks` on the event: the leaf, its answer checked (1). */
 async function react(
   context: Repo.Context,
-  reg: Registration & { readonly bundle: string },
+  mod: Mod,
   code: string,
   hooks: readonly number[],
   input: LeafInput,
 ): Promise<CheckedReaction[]> {
   if (hooks.length === 0) return [];
-  const names = hooks.map((i) => reg.hooks[i]?.name ?? `#${String(i)}`);
+  const names = hooks.map((i) => mod.hooks[i]?.name ?? `#${String(i)}`);
   const answer = await leafReact(
     context.ports.hooks ?? hooksService(context.env.HooksService),
-    requestOf(context, reg, code, sandboxInput(hooks, input)),
+    requestOf(context, mod, code, sandboxInput(hooks, input)),
   );
   return readAnswer(answer, names, HOOKS_WALL_MS);
 }
@@ -382,9 +396,9 @@ function isWritersOnly(ev: Events.Val): boolean {
 }
 
 /** Why hooks here aren't told of `ev`, whatever they listen to; null: they are. */
-const hiddenFrom = (ev: Events.Val, reg: Registration): string | null =>
-  isWritersOnly(ev) && PushHooksLanding.permissionsOf(reg).contents !== "write"
-    ? `only those who can write here see ${isDraft(ev) ? "a draft release" : "who collaborates here"}, and register.ts's permissions don't include contents: write`
+const hiddenFrom = (ev: Events.Val, mod: Mod): string | null =>
+  isWritersOnly(ev) && PushHooksLanding.permissionsOf(mod).contents !== "write"
+    ? `only those who can write here see ${isDraft(ev) ? "a draft release" : "who collaborates here"}, and ${mod.file}'s permissions don't include contents: write`
     : null;
 
 interface Happening {
@@ -430,12 +444,12 @@ async function factsOf(
 
 /** Which of `hooks` run on the push, and which couldn't see all of it. */
 function coveredBy(
-  reg: Registration,
+  mod: Mod,
   hooks: readonly number[],
   changed: Changed | null,
 ): { readonly run: number[]; readonly cut: number[] } {
   const cut = hooks.filter(
-    (i) => changed?.cut.includes(i) === true && reg.hooks[i]?.partial !== true,
+    (i) => changed?.cut.includes(i) === true && mod.hooks[i]?.partial !== true,
   );
   return {
     cut,
@@ -443,7 +457,7 @@ function coveredBy(
       (i) =>
         !cut.includes(i) &&
         (changed === null ||
-          (reg.hooks[i]?.paths ?? null) === null ||
+          (mod.hooks[i]?.paths ?? null) === null ||
           changed.changes.some((c) => c.m.includes(i))),
     ),
   };
@@ -455,7 +469,7 @@ const CUT =
 /** What `hooks` are given of the event: for a push that one with `work` hears, the logins (1). */
 async function inputOf(
   context: Repo.Context,
-  reg: Registration,
+  mod: Mod,
   hooks: readonly number[],
   e: Happening,
   facts: Facts,
@@ -473,7 +487,7 @@ async function inputOf(
     work:
       moved === null || changed === null
         ? undefined
-        : await workOf(context, reg, hooks, moved, changed, e.by),
+        : await workOf(context, mod, hooks, moved, changed, e.by),
   };
 }
 
@@ -532,12 +546,12 @@ const hears = (standing: Events.Standing, h: RegisteredHook): boolean =>
 
 /**
  * One hook's run on an event, from the queue (pushhooks-runs.ts): what it sees now, judged again by the
- * register.ts there is now. The event's body (3), a push's changed paths (1) and the other work's
+ * file there is now. The event's body (3), a push's changed paths (1) and the other work's
  * pushers' logins (1). Throws when one fails.
  */
 async function prepareEvent(
   access: Repo.ContextAccess,
-  reg: Registration,
+  mod: Mod,
   now: PushHooksRuns.Now,
   of: Extract<PushHooksRuns.RunOf, { kind: "event" }>,
 ): Promise<PushHooksRuns.Prepared> {
@@ -548,27 +562,27 @@ async function prepareEvent(
   const moved = e.w.event === "push" ? movedBy(e.ev) : null;
   const standing = EventsSql.standingOf(context.sql, of);
   if (
-    !PushHooksJudge.hearers(reg, nameOf(e.w), moved?.ref ?? null).includes(i) ||
+    !PushHooksJudge.hearers(mod, nameOf(e.w), moved?.ref ?? null).includes(i) ||
     !hears(standing, hook)
   )
     return {
-      why: "register.ts has changed since, and this hook doesn't hear of it now",
+      why: "its file has changed since, and this hook doesn't hear of it now",
     };
-  const hidden = hiddenFrom(e.ev, reg);
+  const hidden = hiddenFrom(e.ev, mod);
   if (hidden !== null) return { why: hidden };
   const facts = await factsOf(access, e, landed);
   const changed =
-    moved === null ? null : await changesOf(context, reg, [i], moved);
-  const { run, cut } = coveredBy(reg, [i], changed);
+    moved === null ? null : await changesOf(context, mod, [i], moved);
+  const { run, cut } = coveredBy(mod, [i], changed);
   if (cut.length > 0) return { why: CUT };
   if (run.length === 0)
     return {
-      why: "register.ts has changed since, and this hook doesn't cover it now",
+      why: "its file has changed since, and this hook doesn't cover it now",
     };
   return {
     input: sandboxInput(
       run,
-      await inputOf(context, reg, run, e, facts, moved, changed),
+      await inputOf(context, mod, run, e, facts, moved, changed),
     ),
     after: afterEvent(
       context,
@@ -590,16 +604,15 @@ async function receiveEvent(
   const { context } = access;
   const { sql } = context;
   const e = eventAt(context, m);
-  const reg = PushHooksSql.selectRegistration(sql);
-  const code = PushHooksSql.selectCode(sql);
-  if (e === null || reg === null || code === null) return;
-  const { bundle } = reg;
-  if (bundle === null) return;
+  const mod = PushHooksSql.selectMod(sql, m.file);
+  const code = PushHooksSql.selectCode(sql, m.file);
+  if (e === null || mod === null || code === null) return;
+  const { bundle } = mod;
   const name = nameOf(e.w);
   if (!isHookEvent(name)) return;
   const moved = e.w.event === "push" ? movedBy(e.ev) : null;
-  const matched = PushHooksJudge.hearers(reg, name, moved?.ref ?? null);
-  const hookOf = (i: number): string => reg.hooks[i]?.name ?? `#${String(i)}`;
+  const matched = PushHooksJudge.hearers(mod, name, moved?.ref ?? null);
+  const hookOf = (i: number): string => mod.hooks[i]?.name ?? `#${String(i)}`;
   // Said once, not at each thing a stranger does: it would push every other run out.
   const skip = (is: readonly number[], why: string): CheckedReaction[] => {
     if (is.length === 0) return [];
@@ -610,12 +623,12 @@ async function receiveEvent(
   };
   const standing = EventsSql.standingOf(sql, m);
   const hooks = matched.filter((i) => {
-    const h = reg.hooks[i];
+    const h = mod.hooks[i];
     return h !== undefined && hears(standing, h);
   });
   const deaf = matched.filter((i) => !hooks.includes(i));
   if (hooks.length === 0 && skip(deaf, "").length === 0) return;
-  const landed = PushHooksSql.selectLanding(sql);
+  const landed = PushHooksSql.selectLanding(sql, m.file);
   const landing = landed?.act.id ?? Acts.NOBODY;
   let facts: Facts | null = null;
   let runs: CheckedReaction[];
@@ -630,14 +643,14 @@ async function receiveEvent(
           ? `${sender} can't write here, so this hook didn't hear of it: add from: "anyone" to hear of what anyone does`
           : `this build runs code from someone who can't write here, so this hook didn't hear of it: add from: "anyone" to hear of anyone's`,
     );
-    const hidden = hiddenFrom(e.ev, reg);
+    const hidden = hiddenFrom(e.ev, mod);
     if (hidden !== null) runs = [...stranger, ...skip(hooks, hidden)];
     else {
       const changed =
-        moved === null ? null : await changesOf(context, reg, hooks, moved);
-      const { run, cut } = coveredBy(reg, hooks, changed);
+        moved === null ? null : await changesOf(context, mod, hooks, moved);
+      const { run, cut } = coveredBy(mod, hooks, changed);
       // One that may call out runs by itself (pushhooks-runs.ts); the rest here, together.
-      const own = run.filter((i) => reg.hooks[i]?.fetch !== undefined);
+      const own = run.filter((i) => mod.hooks[i]?.fetch !== undefined);
       const here = run.filter((i) => !own.includes(i));
       runs = [
         ...stranger,
@@ -647,10 +660,10 @@ async function receiveEvent(
           ? []
           : await react(
               context,
-              { ...reg, bundle },
+              mod,
               code,
               here,
-              await inputOf(context, reg, here, e, facts, moved, changed),
+              await inputOf(context, mod, here, e, facts, moved, changed),
             )),
       ];
     }
@@ -714,7 +727,7 @@ async function receiveEvent(
           run,
           {
             name: r.hook,
-            start: reg.hooks.find((h) => h.name === r.hook)?.start,
+            start: mod.hooks.find((h) => h.name === r.hook)?.start,
           },
           r.effects,
           after,
@@ -733,7 +746,7 @@ const eventPolicies: Queue.Policies<EventMessage> = {
   "pushhooks/event": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "register.ts's hooks' reaction to one event, off the write that made it: the webhook's body for it, a push's changed paths, and the leaf's /event; then each hook's run, with what it asked for queued as its own message. Records a failure on the hook's runs and schedules its own retry; never throws.",
+    why: "One mod's hooks' reaction to one event, off the write that made it: the webhook's body for it, a push's changed paths, and the leaf's /event; then each hook's run, with what it asked for queued as its own message. Records a failure on the hook's runs and schedules its own retry; never throws.",
     // A push: the body 3, its changed paths 1, the other work's pushers' logins 1 (a hook with
     // `work: true`, when there's work), the leaf 1.
     cost: 6,

@@ -1,5 +1,5 @@
 // The hooks Worker, built as it deploys (`cf build`) and run in Miniflare with a real Worker
-// Loader: its three routes load register.ts beside the runtime and answer what it said; a call
+// Loader: its routes load a mod beside the runtime and answer what it said; a call
 // that can't run says why.
 import { execFileSync } from "node:child_process";
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
@@ -107,17 +107,37 @@ const pushInput = {
   ],
 };
 
-async function post(
+async function ask(
   mf: Miniflare,
   path: string,
   body: unknown,
-): Promise<{ status: number; answer: HooksAnswer }> {
+): Promise<{ status: number; answer: unknown }> {
   const res = await mf.dispatchFetch(`http://hooks.local${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { status: res.status, answer: (await res.json()) as HooksAnswer };
+  return { status: res.status, answer: await res.json() };
+}
+
+/** Ask of the mod triage.ts, alone where a route takes a list. */
+async function post(
+  mf: Miniflare,
+  path: string,
+  { key, ...mod }: { readonly key: string } & Readonly<Record<string, unknown>>,
+): Promise<{ status: number; answer: HooksAnswer }> {
+  const file = "triage.ts";
+  const { status, answer } = await ask(
+    mf,
+    path,
+    path === "/register" || path === "/pre-receive"
+      ? { key, mods: [{ file, ...mod }] }
+      : { key, file, ...mod },
+  );
+  return {
+    status,
+    answer: (Array.isArray(answer) ? answer[0] : answer) as HooksAnswer,
+  };
 }
 
 before(() => {
@@ -134,7 +154,7 @@ void describe("with hooks on", () => {
   });
   after(() => mf.dispose());
 
-  void it("registers what register.ts registers", async () => {
+  void it("registers what a file registers", async () => {
     const { status, answer } = await post(mf, "/register", {
       key: "r1",
       bundle: "b1",
@@ -163,6 +183,72 @@ void describe("with hooks on", () => {
     }[];
     strictEqual(main?.ref, "refs/heads/main");
     strictEqual(main.verdict?.refuse, "not today");
+  });
+
+  void it("keeps files apart: each answers for itself, and what one leaves in the global scope no other sees", async () => {
+    // The same content, but for the last: what one file is, its name says as much as its blob.
+    const same = `const n = (globalThis.n = (globalThis.n ?? 0) + 1);
+      export function register(on) { on("push", { name: "seen" + n }, () => {}); }`;
+    const { status, answer } = await ask(mf, "/register", {
+      key: "r7",
+      mods: [
+        { file: "one.ts", bundle: "b7", code: same },
+        { file: "two.ts", bundle: "b7", code: same },
+        { file: "bad.ts", bundle: "b8", code: `throw new Error("broken");` },
+      ],
+    });
+    strictEqual(status, 200);
+    const answers = answer as HooksAnswer[];
+    const names = answers.map((a) => {
+      ok(a.ran, JSON.stringify(a));
+      const { hooks, error } = a.result as {
+        hooks?: { name: string }[];
+        error?: string;
+      };
+      return hooks?.map((h) => h.name) ?? String(error);
+    });
+    deepStrictEqual(names.slice(0, 2), [["seen1"], ["seen1"]]);
+    ok(names[2]?.includes("broken") === true, JSON.stringify(names));
+  });
+
+  void it("registers more than eight at once, each answering for itself, and none left in what runs", async () => {
+    const mods = Array.from({ length: 30 }, (_, i) => ({
+      file: `m${String(i)}.ts`,
+      bundle: `b30-${String(i)}`,
+      code:
+        i === 5
+          ? `throw new Error("broken");`
+          : `export function register(on) { on("push", { name: "h${String(i)}" }, () => {}); }`,
+    }));
+    const { status, answer } = await ask(mf, "/register", { key: "r30", mods });
+    strictEqual(status, 200);
+    deepStrictEqual(
+      (answer as HooksAnswer[]).map((a) => {
+        ok(a.ran, JSON.stringify(a));
+        const { hooks, error } = a.result as {
+          hooks?: { name: string }[];
+          error?: string;
+        };
+        return hooks?.[0]?.name ?? String(error).includes("broken");
+      }),
+      mods.map((_, i) => (i === 5 ? true : `h${String(i)}`)),
+    );
+  });
+
+  void it("takes the one mod a repository had, as repo asked before there were several", async () => {
+    const one = {
+      key: "r9",
+      bundle: "b9",
+      code: `export function register(on) { on("pre-receive", function no() { return { refuse: "no" }; }); }`,
+    };
+    const made = await ask(mf, "/register", one);
+    strictEqual(made.status, 200);
+    ok((made.answer as HooksAnswer).ran, JSON.stringify(made));
+    const judged = await ask(mf, "/pre-receive", { ...one, input: pushInput });
+    ok(
+      JSON.stringify(judged.answer).includes('"by":"no"'),
+      JSON.stringify(judged),
+    );
   });
 
   void it("reacts to an issue: what the hook asks for comes back, and nothing of the others'", async () => {
@@ -317,7 +403,7 @@ void describe("with hooks on", () => {
     ok(!none.includes('"release.published"'));
   });
 
-  void it("a register.ts that throws is the runtime's answer, not a failed call", async () => {
+  void it("a file that throws is the runtime's answer, not a failed call", async () => {
     const { answer } = await post(mf, "/register", {
       key: "r3",
       bundle: "b3",
@@ -719,7 +805,7 @@ void describe("with hooks on", () => {
     strictEqual((await post(mf, "/pre-receive", { key: "" })).status, 400);
     const bundle = { key: "r9", bundle: "b9", code: "" };
     strictEqual((await post(mf, "/call", bundle)).status, 400);
-    strictEqual((await post(mf, "/elsewhere", {})).status, 404);
+    strictEqual((await ask(mf, "/elsewhere", {})).status, 404);
     const get = await mf.dispatchFetch("http://hooks.local/pre-receive");
     strictEqual(get.status, 405);
   });

@@ -319,7 +319,7 @@ describe("keeping its work once its person's access ended", () => {
         "token",
       ),
     ).toBeNull();
-    // Only its own runner answers (the route takes nothing else), and only of a ref under its own.
+    // Only its own runner answers (the route takes nothing else), and only of a ref under ended/.
     for (const bearer of [
       await principalSeal("person", "session"),
       await principalSeal("admin", "session"),
@@ -333,6 +333,7 @@ describe("keeping its work once its person's access ended", () => {
     ).toBe(422);
     // Nor one git wouldn't take, or longer than a notice can say.
     for (const bad of [
+      "refs/heads/ended/mona/no-time",
       ref + "-a b",
       ref + "-a\nb",
       ref + "-" + "a".repeat(512),
@@ -595,6 +596,84 @@ describe("keeping its work once its person's access ended", () => {
       files: 5,
       named: ["model/weights.bin", "b.bin", "c.bin"],
     });
+  });
+
+  it("takes a clone unchanged since an earlier save as saved there, once access came back and ended again (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const first = await keepAsked();
+    const own = { path: "/w", repository: "octo-org/r33", own: true };
+    const agents = { ...own, path: "/agents/a/r33" };
+    // Its name is its second, and the test's two saves may be in one: the first is given an older one.
+    const was = String(first["ref"]).replace(/[^/]+$/, "20201223T120000Z");
+    await sql((s) => s.exec("UPDATE CodespaceKeep SET ref = ?", was));
+    const a = { ...own, kept: { ref: was, sha: "c0ffee" } };
+    const b = { ...agents, kept: { ref: was + "-r33", sha: "beef" } };
+    expect(await kept(String(first["id"]), { clones: [a, b] })).toBe(204);
+    await mayUse(true);
+    await mayUse(false);
+    await settle();
+    const again = await keepAsked();
+    const id = String(again["id"]);
+    expect(id).not.toBe(first["id"]);
+    // Nobody hears of a branch twice, but its people were told since that this save failed: each hears it has it all.
+    expect(await kept(id, { clones: [], failed: "refused" })).toBe(204);
+    const ref = String(again["ref"]);
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(0);
+    await settle();
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(1);
+    expect(await kept(id, { clones: [a, b] })).toBe(204);
+    await settle();
+    const [told] = await noticed("person", "codespace-kept:" + id);
+    expect(told?.title).toContain(
+      "What you hadn't pushed had already been saved at " +
+        was.slice("refs/heads/".length) +
+        " in octo-org/r33.",
+    );
+    const owners = await runInDurableObject(stubOf("org"), (_i, state) =>
+      state.storage.sql
+        .exec<{ title: string }>(
+          "SELECT title FROM Notice WHERE noticeKey LIKE '%:already:%'",
+        )
+        .toArray(),
+    );
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.title).toContain(
+      "had already been saved to it at " +
+        was.slice("refs/heads/".length) +
+        " and 1 more branch.",
+    );
+    expect((await read())?.savedAs).toBe(was);
+  });
+
+  it("names the new branch first where one clone changed since an earlier save and another didn't (githost#904)", async () => {
+    await world();
+    await mayUse(false);
+    await settle();
+    const asked = await keepAsked();
+    const id = String(asked["id"]);
+    const ref = String(asked["ref"]) + "-w";
+    const own = { path: "/w", repository: "octo-org/r33", own: true };
+    // An organization's agent saved its own, as it ended here.
+    const agents = "refs/heads/ended/other-org/scout/20201223T120000Z";
+    expect(
+      await kept(id, {
+        clones: [
+          { ...own, path: "/a", kept: { ref: agents, sha: "beef" } },
+          { ...own, kept: { ref, sha: "f00d" } },
+        ],
+      }),
+    ).toBe(204);
+    const [told] = await noticed("person", "codespace-kept:" + id);
+    expect(told?.title).toContain(
+      "was saved at " + ref.slice("refs/heads/".length) + " in",
+    );
+    expect((await read())?.savedAs).toBe(ref);
   });
 
   it("is asked again later each time its work still isn't saved, up to a day, as each ask starts its machine (githost#904)", async () => {
