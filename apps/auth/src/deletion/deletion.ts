@@ -42,7 +42,7 @@ interface DeletionAgentAnswer {
 }
 
 /** What a deleted organization held that's removed for good on its own, once nobody can restore it (deletion-end.ts). */
-type RemovalPart = "repositories";
+type RemovalPart = "repositories" | "projects";
 
 /** How far a part is. */
 interface RemovalProgress {

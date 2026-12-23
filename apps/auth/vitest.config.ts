@@ -76,6 +76,7 @@ export default defineConfig({
           TenantDomain: { className: "FakeTenantDomain", useSQLite: true },
           InboxDomain: { className: "FakeInboxDomain", useSQLite: true },
           RepoDomain: { className: "FakeRepoDomain", useSQLite: true },
+          ProjectDomain: { className: "FakeProjectDomain", useSQLite: true },
           RunnerQueueDomain: {
             className: "FakeRunnerQueueDomain",
             useSQLite: true,

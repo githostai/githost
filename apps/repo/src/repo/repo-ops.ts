@@ -51,6 +51,7 @@ import { can } from "./can.ts";
 import { personOwner } from "./person-owner.ts";
 import type * as Repo from "./repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
+import * as OrgRemoved from "../tenant/org-removed.ts";
 import * as RepoSql from "./repo-sql.ts";
 import { overLimit } from "./over-limit.ts";
 
@@ -833,17 +834,17 @@ async function purgeRepo(
  */
 function goWithOrg(
   context: Repo.Context,
-  removed: Repo.OrgRemoved,
+  removed: OrgRemoved.Told,
   mark: { readonly at: number; readonly until: number } | null,
   now: number,
 ): Repo.OrgRemovedAnswer {
   if (context.entity.tenantId !== removed.org) return { answer: "not-its" };
-  if (mark === null || mark.at !== removed.at || now < mark.until) {
-    console.error(
-      `org-removed: r${String(context.entity.repoId)} stays: its Tenant doesn't say that organization ${String(removed.org)}, deleted at ${String(removed.at)}, is over`,
-    );
-    return conflict("the organization's time to be restored isn't over");
-  }
+  OrgRemoved.requireOver(
+    "r" + String(context.entity.repoId),
+    removed,
+    mark,
+    now,
+  );
   return AuditActs.byNobody(
     context,
     { now, from: { act: null, why: "organization-over" } },

@@ -1275,6 +1275,11 @@ interface ProjectVal {
   readonly updatedAt: number;
 }
 
+/** Whether the Project is gone with its organization, waits for its audit log's copies, or isn't its. */
+interface ProjectOrgRemovedAnswer {
+  readonly answer: "gone" | "copying" | "not-its";
+}
+
 /** POST /: the Project as its owner's Tenant made it. */
 interface ProjectCreate {
   readonly id: number;
@@ -2189,6 +2194,7 @@ const ZONE_HEADER = "githost-zone";
 export { ZONE_HEADER };
 
 export type {
+  ProjectOrgRemovedAnswer as OrgRemovedAnswer,
   AutoClose,
   StatusTold,
   IssueState,
