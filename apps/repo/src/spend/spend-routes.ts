@@ -30,8 +30,8 @@ const SPEND_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "auth, acting for an agent after it spent: what it has spent on one issue here from one budget so far ({ownerId, budgetId, chain, issue: {number}, microUsd, at}; `chain` from auth's own record of the agent, at most 8), kept as the larger, so a retry changes nothing. Kept only when the issue exists here and the agent can read this repository now (canNow(issues:read) for the claim's agent with that chain, as its own seal would, 1); otherwise `accepted: false`, and auth counts that money as not said. Never exported, and read only by the standing page and the issue sidebar.",
-    // The issue, and the agent's row kept as the larger: 3 R, 3 W, however many rows are kept.
-    rows: { read: 10, written: 5 },
+    // The issue, the agent's row kept as the larger, and when it was last at work here, however many rows are kept.
+    rows: { read: 12, written: 7 },
   },
   {
     aspect: "spend",

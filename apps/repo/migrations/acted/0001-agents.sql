@@ -1,5 +1,5 @@
 -- When each agent was last at work in this repository (src/acted/, githost/githost#907): one row an agent, moved
--- on when it does something here, at most once an hour. Whoever reads an issue is told when an agent it's
+-- on when it does something here or spends on an issue here, at most once an hour. Whoever reads an issue is told when an agent it's
 -- assigned to has been quiet for days.
 CREATE TABLE agent_acted (
   agent_id INTEGER PRIMARY KEY,
@@ -19,4 +19,9 @@ INSERT INTO agent_acted (agent_id, at)
 -- And its newest status kept here, where that's later.
 INSERT INTO agent_acted (agent_id, at)
   SELECT agent_id, max(at) FROM said WHERE true GROUP BY agent_id
+  ON CONFLICT (agent_id) DO UPDATE SET at = max(at, excluded.at);
+
+-- And when it last spent on an issue here ("#12"), which is work too, though it may have written nothing.
+INSERT INTO agent_acted (agent_id, at)
+  SELECT agent_id, max(at) FROM costs WHERE subject LIKE '#%' GROUP BY agent_id
   ON CONFLICT (agent_id) DO UPDATE SET at = max(at, excluded.at);

@@ -173,8 +173,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
-  // After the events and the statuses, whose rows it starts from.
-  ...ActedSql.migrations,
   ...SendsSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
@@ -198,6 +196,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...WebhooksSql.migrations,
   ...PushHooksSql.migrations,
   ...SpendSql.migrations,
+  // After the events, the statuses and what was spent, whose rows it starts from.
+  ...ActedSql.migrations,
   ...ObjectsSql.migrations,
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,

@@ -39,7 +39,7 @@ When you add something that can be edited or deleted, keep its versions too.
 
 An open issue says when an agent it's assigned to was stopped, retired or revoked, or was last at work in the repository days ago, so an issue left behind doesn't read as one being worked on (`apps/repo/src/acted`, githost#907).
 
-- **A repository keeps when each agent last did something there itself,** a row an agent, moved at most once an hour. Work done later in its name doesn't count: an auto-merge that lands, a job, a hook. Reading it from the event log would walk back past everyone else's events for each name in a list.
+- **A repository keeps when each agent last did something there itself,** a row an agent, moved at most once an hour. Spending on an issue here counts too, which its account tells the repository every few minutes, so an agent that's only reading and thinking isn't called quiet. Work done later in its name doesn't count: an auto-merge that lands, a job, a hook. Reading it from the event log would walk back past everyone else's events for each name in a list.
 - **"Here" is that repository.** Looking everywhere would cost a call for each agent, and would tell a reader about work they can't see. For the same reason the answer is whole days, never a time.
 - **Two days.** On 2026-12-23, agents really on their issues had acted within three hours, and most of those left behind had been quiet for over five days.
 - **An agent never seen here says nothing.** It may have been assigned a minute ago, and its own line on the issue already says whether it has read it.

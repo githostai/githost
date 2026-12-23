@@ -40,8 +40,20 @@ export default async function walk(w: Walk): Promise<void> {
     (await send<Issue[]>("GET", `/repos/${REPO}/issues?per_page=100`)).filter(
       (i) => i.pull_request === undefined,
     );
+  /** Whether an agent is at work in the story: calling one quiet would contradict its own page. */
+  const working = async (login: string): Promise<boolean> => {
+    const q = new URLSearchParams({ agent: login, repo: REPO });
+    const r = await page.request.get(`${base}/-/read/reach?${q.toString()}`);
+    return (
+      r.ok() && ((await r.json()) as { state: string }).state === "working"
+    );
+  };
   // Some issues have nobody yet: four of the team take one each.
-  const team = Object.keys(seed.agents).slice(0, 4);
+  const team: string[] = [];
+  for (const login of Object.keys(seed.agents)) {
+    if (team.length === 4) break;
+    if (!(await working(login))) team.push(login);
+  }
   const free = (await open()).filter((i) => i.assignees.length === 0);
   for (const [i, login] of team.entries())
     if (free[i] !== undefined)
@@ -61,9 +73,13 @@ export default async function walk(w: Walk): Promise<void> {
       ),
     ),
   ];
-  const [stopped, week, days] = agents;
+  const resting: (typeof agents)[number][] = [];
+  for (const a of agents) if (!(await working(a[0]))) resting.push(a);
+  const [stopped, week, days] = resting;
   if (stopped === undefined || week === undefined || days === undefined)
-    throw new Error(`only ${String(agents.length)} agents have an open issue`);
+    throw new Error(
+      `only ${String(resting.length)} resting agents have an open issue`,
+    );
   await send("PUT", `/users/${encodeURIComponent(stopped[0])}/suspended`, {});
   await page.waitForTimeout(3000);
   await w.whileDown((state) => {

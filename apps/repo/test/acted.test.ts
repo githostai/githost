@@ -142,6 +142,18 @@ describe("when an agent was last at work here", () => {
       said(1, AGENT, T0 + 5);
       said(2, BUSY, T0 + 25);
       said(3, NEVER, T0 + 1);
+      // Spent on an issue here, later than anything it wrote; and on a rule's, which isn't an issue here.
+      const spent = (subject: string, agent: number, at: number) =>
+        sql.exec(
+          "INSERT INTO costs (subject, agent_id, budget_id, owner_id, micro_usd, at) VALUES (?, ?, ?, ?, 1, ?)",
+          subject,
+          agent,
+          agent,
+          OWNER,
+          at,
+        );
+      spent("#1", NEVER, T0 + 40);
+      spent("mod/r0", BUSY, T0 + 50);
       sql.exec("DROP TABLE agent_acted");
       sql.exec(migrationAgents);
       expect(
@@ -151,7 +163,7 @@ describe("when an agent was last at work here", () => {
       ).toEqual([
         { id: AGENT, at: T0 + 10 },
         { id: BUSY, at: T0 + 25 },
-        { id: NEVER, at: T0 + 1 },
+        { id: NEVER, at: T0 + 40 },
       ]);
     });
   });
