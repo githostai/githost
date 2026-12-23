@@ -2,7 +2,8 @@
 // and the keyboard is never left nowhere. Each key's landing is said, and one that's wrong fails the walk.
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     WALK_IDLE_SECS=60 GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-codespace-keys.ts
-import { chromium } from "playwright-core";
+// WALK_BROWSER=webkit walks it in Safari's engine.
+import { chromium, webkit } from "playwright-core";
 import { field, machineWalk } from "./walk-machine.ts";
 
 const HERE = `(() => {
@@ -64,7 +65,9 @@ await machineWalk(async (w) => {
   }
   w.step("the codespace", { name, own });
 
-  const browser = await chromium.launch();
+  const browser = await (
+    process.env["WALK_BROWSER"] === "webkit" ? webkit : chromium
+  ).launch();
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
   });

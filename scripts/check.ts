@@ -304,6 +304,12 @@ if (!noTests)
     if (app !== undefined && existsSync(join(root, contract)))
       chosen.add(contract);
   }
+// The web's pages against the web suite's ceilings and requests, from the files alone, in under a second.
+if (
+  !noTests &&
+  changed.some((f) => /^(?:apps\/web\/src\/pages\/|tests\/web\/)/.test(f))
+)
+  chosen.add("tests/build/pages-asked.test.ts");
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
 // or api dropping one the docs name (157f1d3365 did, and main went red past every check). The web's docs suite
 // takes a few seconds, so it runs whatever changed; mcp's, which reads the tool list against the docs, runs when
