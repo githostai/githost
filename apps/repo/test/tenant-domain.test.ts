@@ -9425,6 +9425,9 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Theirs as its owner: no role was given there to change.
+      mayChange: false,
     };
     const whole = {
       every: null,
@@ -9435,8 +9438,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: false,
+          mayChange: false,
         },
-        { repoId: 509, tenantId: A.person, role: "admin", effective: true },
+        {
+          repoId: 509,
+          tenantId: A.person,
+          role: "admin",
+          effective: true,
+          isPublic: false,
+          mayChange: false,
+        },
       ],
       next: null,
     };
@@ -9507,6 +9519,8 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: true,
+          mayChange: false,
         },
       ],
       next: null,
@@ -9555,12 +9569,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Given there, and read by somebody who administers it.
+      mayChange: true,
     };
     const granted = {
       repoId: REPOS.orgRepo,
       tenantId: A.org,
       role: "write",
       effective: false,
+      isPublic: false,
+      mayChange: false,
     };
     // Its person's repository, with the role it acts with; org's, as granted.
     expect(await repos("person", "")).toEqual({
@@ -9620,7 +9639,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     ]);
     expect(await repos("member", "")).toEqual({
       every: null,
-      repos: [{ ...mine, role: "read" }, granted],
+      repos: [{ ...mine, role: "read", mayChange: false }, granted],
       next: null,
     });
     // A role on all of its person's repositories is said once, for those made later too (githost#734).
@@ -11356,6 +11375,64 @@ describe("the audit log, read (GET /audit)", () => {
     expect(none.status).toBe(400);
   });
 
+  it("a page of nothing but keys stays in its rows, with each key and its repository named", async () => {
+    const n = AuditSql.MAX_PAGE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "k904",
+      copies: Array.from({ length: n }, (_, i) => {
+        const key = `r904.${String(i + 1)}`;
+        return {
+          seq: i + 1,
+          entry: JSON.stringify({
+            ...(JSON.parse(made(904, 9_000 + i)) as object),
+            from: null,
+            what: "key-use",
+            who: { kind: "account", id: 2 ** 40 + 7_000 + i },
+            on: { kind: "key", id: key },
+            before: null,
+            after: { givenBy: A.person, givenAt: 9_000 + i },
+          }),
+          names: [
+            { id: A.person, name: "mona" },
+            { id: 2 ** 40 + 7_000 + i, name: `mona/a${String(i)}` },
+          ],
+          key: { id: key, name: `KEY_${String(i + 1)}` },
+        };
+      }),
+    });
+    const { page, read } = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_d: unknown, { storage: { sql } }: DurableObjectState) => {
+        AuditSql.noteName(sql, "repository", 904, "orbit", 1);
+        const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+        const page = AuditSql.selectPage(sql, {
+          before: undefined,
+          limit: n,
+          what: "key-use",
+          why: undefined,
+        });
+        Reflect.deleteProperty(sql, "exec");
+        return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };
+      },
+    );
+    expect(page?.entries.map((l) => l.key)).toEqual(
+      Array.from({ length: n }, (_, i) => `KEY_${String(n - i)}`),
+    );
+    expect(page?.entries.every((l) => l.repository === "orbit")).toBe(true);
+    console.log("audit page of keys, rows read: " + String(read));
+    // Beside the 1,000 entries a page may look at, within the route's ceiling (tenant-routes.ts).
+    expect(read).toBeLessThanOrEqual(1_250);
+  });
+
   it("names the agents and teams its entries name, where nothing sent their names: an agent by its login, a team by its slug, as now", async () => {
     const scribe = 2 ** 40 + 5_000;
     await env.directory.batch([
@@ -12363,7 +12440,6 @@ describe("the feed and reviews, as a reader sees them", () => {
           role,
         );
       }
-      grant(sql, THERE_READS, "read");
     });
     const api = {
       kind: "service" as const,
@@ -12374,16 +12450,46 @@ describe("the feed and reviews, as a reader sees them", () => {
     const all = [HERE, READS, THERE, THERE_READS, UNKNOWN];
     const ask = (among: readonly number[] = all) =>
       ok(home, "GET", "/views/writes?among=" + among.join(","), api);
+    // The one it writes in, whatever else it only reads (githost#938).
     expect(await ask()).toEqual({
       among: [HERE],
       first: [HERE],
       several: false,
+      only: HERE,
     });
+    // Writing nowhere: the only one it reads, here or at another owner's, and none of two.
+    const writesHere = (role: string) =>
+      at((sql) =>
+        sql.exec(
+          "UPDATE access SET role = ? WHERE repo_id = ? AND account_id = ?",
+          role,
+          HERE,
+          agent,
+        ),
+      );
+    await writesHere("read");
+    expect(await ask()).toMatchObject({ first: [], only: null });
+    await at((sql) =>
+      sql.exec("DELETE FROM access WHERE account_id = ?", agent),
+    );
+    expect(await ask()).toMatchObject({ first: [], only: null });
+    await at((sql) => grant(sql, THERE_READS, "read"));
+    expect(await ask()).toMatchObject({ first: [], only: THERE_READS });
+    await at((sql) =>
+      sql.exec(
+        "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write'), (?, ?, 'read')",
+        HERE,
+        agent,
+        READS,
+        agent,
+      ),
+    );
     await at((sql) => grant(sql, THERE, "write"));
     expect(await ask()).toEqual({
       among: [HERE, THERE],
       first: [HERE, THERE],
       several: false,
+      only: null,
     });
     expect(await ask([])).toMatchObject({ among: [], first: [HERE, THERE] });
     // auth asks too, as a repository it has a role on is deleted (githost#628).
@@ -12394,6 +12500,14 @@ describe("the feed and reviews, as a reader sees them", () => {
         purpose: "repo-stands",
       }),
     ).toMatchObject({ first: [HERE, THERE], several: false });
+    // And as it starts with no repository named.
+    expect(
+      await ok(home, "GET", "/views/writes?among=", {
+        ...api,
+        iss: "auth",
+        purpose: "session",
+      }),
+    ).toMatchObject({ only: null });
     // "All of" counts as several, however many there are.
     await at((sql) =>
       sql.exec(
@@ -12401,7 +12515,11 @@ describe("the feed and reviews, as a reader sees them", () => {
         agent,
       ),
     );
-    expect(await ask([HERE])).toMatchObject({ among: [HERE], several: true });
+    expect(await ask([HERE])).toMatchObject({
+      among: [HERE],
+      several: true,
+      only: null,
+    });
     for (const caller of [as("person"), { ...api, purpose: "newest-status" }]) {
       const refused = await call(home, "GET", "/views/writes", caller);
       expect(refused.status).toBeGreaterThanOrEqual(400);

@@ -1358,6 +1358,9 @@ async function runnerRoutes(
   };
   const studio = {
     ...desktop,
+    // old-bot, revoked since, was the only one there.
+    used: [{ agentId: 2 ** 40 + 3, at: Date.now() - 60 * 60_000 }],
+    usedAll: true,
     machineId: "studio-0001",
     name: "Ada's studio",
     pictures: true,

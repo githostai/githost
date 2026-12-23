@@ -263,13 +263,19 @@ export async function withAdders(
 ): Promise<{
   readonly runners: Runner[];
   readonly nameOf: (id: number) => string | null;
+  /** How an agent's access ended, so that no token of its works; null where it hasn't, or githost doesn't know. */
+  readonly endedOf: (id: number) => "revoked" | "retired" | null;
 }> {
   const ids = [...new Set([...list.addedBy.values(), ...also])].slice(
     0,
     MAX_NAMED,
   );
   if (ids.length === 0)
-    return { runners: [...list.runners], nameOf: () => null };
+    return {
+      runners: [...list.runners],
+      nameOf: () => null,
+      endedOf: () => null,
+    };
   s.budget.spend("directory names by id");
   const named = await namedByIds(await s.directory(), ids);
   const nameOf = (id: number): string | null =>
@@ -280,6 +286,12 @@ export async function withAdders(
       return { ...r, createdBy: by === undefined ? null : nameOf(by) };
     }),
     nameOf,
+    endedOf: (id) => {
+      const agent = named.agents.get(id);
+      if (agent === undefined) return null;
+      if (agent.retiredAt !== undefined) return "retired";
+      return agent.revoked ? "revoked" : null;
+    },
   };
 }
 
