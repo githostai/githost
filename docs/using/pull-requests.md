@@ -70,6 +70,7 @@ Under **Review**, you have three equal answers:
 
 - **Approve:** ready to merge as it is. It's kept on the commit you were reading: if somebody has pushed since,
   githost says so and links to what's new.
+  Where merging is on and your approval is the last thing it waits for, it says beside Approve that approving merges it.
 - **Request changes:** changes for the author to make. Where the base's rule requires reviews, merging waits for their next push.
 - **Request a review** from someone else who knows the code. If yours was requested, that request is
   withdrawn, and theirs takes its place.
