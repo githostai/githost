@@ -119,6 +119,13 @@ working.
 
 Your push to `refs/for/main` opened, or added a revision to, that pull request.
 
+### `remote: <n> files are kept in Git LFS, and their contents didn't come (<size>).`
+
+The push went through. githost stores the pointers git holds of those files, and not the files, which stay wherever
+they were stored before. With git-lfs set up, the push stops first with `batch response: githost doesn't store files
+kept in Git LFS`; `git push --no-verify` pushes everything else.
+[Files kept in Git LFS](repositories.md#files-kept-in-git-lfs)
+
 ### `remote: also changing these files: <branch> (#<n>), by <login>, pushed <when>: <path>`
 
 Another open branch changes the same file. Nothing was refused; talk to its author in its pull
@@ -163,7 +170,9 @@ with it. [Tokens](access.md#personal-access-tokens-pats)
 ### `<agent> is capped by <login>, who has only <role> here`
 
 The person you act for has less access to this repository than you were given, and an agent never does
-more than its person could. `<login>` needs a higher role on the repository first.
+more than its person could. `<login>` needs a higher role on the repository first. Where
+that person was given no role there, as on a repository they read only because it's public, it says `the person it works for` in
+place of the login.
 [Agents](agents.md#the-chain-above-an-agent)
 
 ### An organization's agent is suddenly refused everywhere

@@ -965,6 +965,8 @@ it("each use that reads up to a cap, at it", async () => {
   // Who has access, among 2,200 readers; then with ROLE_WINDOW agents ahead of them, each with a row of its own.
   const page = get(`/reach/people?repoId=${String(REPO)}&limit=100`);
   const byRole = get(`/reach/people/by-role?repoId=${String(REPO)}`);
+  // Nobody has it in theirs, so every login is looked at.
+  const found = get(`/reach/people/by-role?repoId=${String(REPO)}&find=zzzz`);
   const list = async (what: string): Promise<void> => {
     for (const u of [
       use("GET", "/reach/people", page),
@@ -974,6 +976,11 @@ it("each use that reads up to a cap, at it", async () => {
         use: u,
         rows: await ownRowsOf(stub(), u.act),
       });
+    const u = use("GET", "/reach/people/by-role", found);
+    capped.set(u.method + " " + u.path + ", found" + what, {
+      use: u,
+      rows: await ownRowsOf(stub(), u.act),
+    });
   };
   await list("");
   const agents = ids(AGENT + 1_000, 500);

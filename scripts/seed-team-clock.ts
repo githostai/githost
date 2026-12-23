@@ -87,6 +87,11 @@ for (const f of files) {
       .all() as { name: string }[]
   ).map((t) => t.name);
   db.exec("BEGIN");
+  // A trigger writes the audit log from the act under way, and there's none here: a moved time is nobody's act.
+  const triggers = db
+    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+    .all() as { name: string; sql: string }[];
+  for (const t of triggers) db.exec(`DROP TRIGGER "${t.name}"`);
   for (const { name } of tables) {
     if (
       SKIP_TABLE.test(name) ||
@@ -157,6 +162,7 @@ for (const f of files) {
       moved += 1;
     }
   }
+  for (const t of triggers) db.exec(t.sql);
   db.exec("COMMIT");
   db.close();
 }

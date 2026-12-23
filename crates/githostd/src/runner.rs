@@ -895,6 +895,9 @@ const CLONE_STALL: Duration = Duration::from_secs(1200);
 /// before each try again (that times the try).
 const CLONE_TRIES: u32 = 5;
 const CLONE_BACKOFF: Duration = Duration::from_secs(10);
+/// The largest wiki cloned beside an agent's code unasked: a wiki is text, and one past this is mostly files
+/// attached to it, which few agents need and every start would bring.
+const WIKI_MOST: u64 = 50_000_000;
 
 /// Whether a failed clone may go through if tried again: githost said so, or the connection broke
 /// or timed out on the way. Refusals (not found, no access) won't.
@@ -920,8 +923,9 @@ fn clone_may_pass(err: &str) -> bool {
         .any(|w| e.contains(w))
 }
 
-/// How long one launched with words may be listed with no process before it counts as gone: a busy
-/// machine took more than `LAUNCH_SECS`, and the words were lost with the container.
+/// How long one launched with words, or woken, may be listed with no process before it counts as gone: a busy
+/// machine took more than `LAUNCH_SECS`, and the words, or the turn it was woken for, were lost with the
+/// container.
 const BEGIN_LISTED_SECS: i64 = 60;
 
 /// Tries in a row without an answer before a report says so: about half a minute of them.
@@ -1230,6 +1234,8 @@ pub struct Runner {
     apps_told: Mutex<HashMap<String, AppsTold>>,
     /// Per session: since when it has stayed up only for an app its agent left listening, until its next turn.
     up_since: Mutex<HashMap<String, i64>>,
+    /// Per session: when its process was last listed as alive (`coming_up`).
+    listed_alive: Mutex<HashMap<String, i64>>,
     /// Per sleeping session: the app it stayed up for before that, until it's woken.
     stayed_up: Mutex<HashMap<String, crate::cause::KeptUp>>,
     /// A turn has ended since the last save, in a container.
@@ -2336,14 +2342,27 @@ const HELD: &str = "Your last turn ended on an error before you were done";
 
 /// What a session woken after its last turn failed on something that has since been put right, or may have, is
 /// told (githost#744). Resumed without a word, Claude Code waits: a turn that failed is over, to it, and what
-/// began the turn counts as heard. None for a failure that would only come again.
-fn held(cause: Cause) -> Option<String> {
-    let why = match cause {
+/// began the turn counts as heard. A failure that would only come again gives githost's own wake nothing to
+/// say, or it would send the session into it over and over. Somebody who pressed Wake (`pressed`) wants
+/// another try (githost#844). They may not know why the turn failed, so nothing here says that they do.
+fn held(end: &crate::harness::TurnEnd, pressed: bool) -> Option<String> {
+    let why = match end.cause {
         Cause::Limit => "Claude's usage limit was reached",
         Cause::ProviderAway => "Claude's API kept failing",
         Cause::BudgetSpent => "your budget was spent",
         Cause::NoKey => "there was no Claude key that you could use",
         Cause::Credential => "Claude refused the key or sign-in you run on",
+        Cause::NoModel if pressed => "there was no model by the name you run on",
+        _ if pressed => {
+            return Some(format!(
+                "{HELD}: Claude refused it, saying \u{201c}{}\u{201d}. Somebody pressed Wake, so try \
+                 again, in the same conversation. If something you sent caused it, such as a file or a picture \
+                 that's too large, go on without it. Say what went wrong to whoever you \
+                 answer to if it matters to them, and carry on from where you stopped. If you had finished, end \
+                 your turn.",
+                end.text.trim()
+            ));
+        }
         _ => return None,
     };
     Some(format!(
@@ -2351,6 +2370,12 @@ fn held(cause: Cause) -> Option<String> {
          stopped. If you had finished, end your turn."
     ))
 }
+
+/// What a session is told that somebody woke with nothing wrong and nothing else to say: resumed without a word,
+/// it would sit there until it slept again (githost#844).
+const PRESSED: &str = "Somebody pressed Wake, so you're started again, in the same conversation. Look at whether anything has changed for \
+     you, and carry on with what's left to do. If you're still waiting for something, or had finished, say so in \
+     a sentence and end your turn.";
 
 /// What a session is said to wait for (`note_asking`) where nobody is signed in to Claude on its computer, beside
 /// Claude Code's own kinds of question.
@@ -2839,6 +2864,7 @@ impl Runner {
             #[cfg(unix)]
             apps_told: Mutex::default(),
             up_since: Mutex::default(),
+            listed_alive: Mutex::default(),
             stayed_up: Mutex::default(),
             save_now: AtomicBool::new(false),
             looked: Mutex::default(),
@@ -5639,6 +5665,23 @@ impl Runner {
         });
     }
 
+    /// Whether a session woken lately may still be on its way up: its process hasn't been listed as alive since,
+    /// and it hasn't finished a turn. A wake for a message says nothing to it (its plugin fetches the message),
+    /// so it has no words to be waited for by. Once seen up, it's gone as soon as it's listed as gone.
+    fn coming_up(&self, s: &Session, listed_at: i64) -> bool {
+        let seen = self
+            .listed_alive
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&s.session)
+            .is_some_and(|at| *at >= s.woken);
+        let finished = || {
+            self.transcript_path(s)
+                .is_some_and(|p| answered_since(&p, s.turn_from) && !crate::harness::mid_turn(&p))
+        };
+        s.woken + BEGIN_LISTED_SECS > listed_at && !seen && !finished()
+    }
+
     /// What a session was launched with and hasn't answered, as its conversation has it.
     fn unheard<'a>(&self, s: &'a Session) -> Option<&'a Words> {
         s.unheard.as_ref().filter(|w| {
@@ -6761,10 +6804,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, true);
+            behind.clones.extend(wiki);
             let l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             record(
@@ -7045,6 +7090,64 @@ impl Runner {
             },
             note,
         ))
+    }
+
+    /// The repository's wiki, to clone beside its code once the session runs, and what the agent is told of it
+    /// (githost/program#477). Nothing about it can fail a start. `begins`: a conversation begins, which hasn't heard of
+    /// a wiki that's there already, or too large to clone; one that goes on has.
+    fn wiki_beside(&self, s: &Session, job: &Job, begins: bool) -> (Option<Coming>, String) {
+        let Some(wiki) = &job.wiki else {
+            return (None, String::new());
+        };
+        let name = repo_dir(&crate::api::Repo {
+            url: wiki.url.clone(),
+            dir: None,
+        });
+        if name.is_empty() || name.contains("..") {
+            return (None, String::new());
+        }
+        let dest = s.workdir.join(&name);
+        let at = dest.display();
+        let coming = self
+            .coming
+            .as_ref()
+            .is_some_and(|c| c.paths().contains(&dest));
+        let what = "This repository's wiki, where its people and agents write down what they know about it,";
+        if !coming && crate::clones::unfinished(&dest) {
+            let _ = std::fs::remove_dir_all(&dest);
+        }
+        if coming || dest.exists() {
+            let said = format!(
+                "\n\n{what} is in {at}, as an earlier session of yours left it: `git pull` there refreshes it."
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        if wiki.bytes > WIKI_MOST {
+            let said = format!(
+                "\n\n{what} is {} MB, so it isn't cloned for you: `git clone {} {at}` gets it.",
+                wiki.bytes.div_ceil(1_000_000),
+                wiki.url
+            );
+            return (None, if begins { said } else { String::new() });
+        }
+        let _ = std::fs::remove_file(failed_note(&dest));
+        let t = stamp(now());
+        let said = format!(
+            "\n\n{what} is being cloned into {at} in the background, as it is now ({}-{}-{} {}:{} UTC): \
+             `git pull` there refreshes it, and if it can't be cloned, {} says why.",
+            &t[..4],
+            &t[4..6],
+            &t[6..8],
+            &t[9..11],
+            &t[11..13],
+            failed_note(&dest).display()
+        );
+        let clone = Coming {
+            name,
+            url: wiki.url.clone(),
+            dest,
+        };
+        (Some(clone), said)
     }
 
     /// Put back the clones the memory's restore left, one after another, on a thread of their own:
@@ -7707,10 +7810,12 @@ impl Runner {
         let r = (|| {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
-            let (behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
+            let (wiki, beside) = self.wiki_beside(&s, job, false);
+            behind.clones.extend(wiki);
             let mut l = self.launch(
                 &s,
-                self.telling(&session, self.prompt(job)) + &note,
+                self.telling(&session, self.prompt(job) + &beside) + &note,
                 &secrets,
             )?;
             l.rechosen = rechosen;
@@ -7860,7 +7965,10 @@ impl Runner {
                 self.own.is_some(),
                 s.went_back,
             );
-        } else if let Some(words) = self.ended_without_answer(&s).and_then(|e| held(e.cause)) {
+        } else if let Some(words) = self
+            .ended_without_answer(&s)
+            .and_then(|e| held(&e, job.pressed))
+        {
             told = words;
         }
         // `cut_off` says it itself.
@@ -7871,8 +7979,11 @@ impl Runner {
             let words = commands_stopped(&s.commands_stopped, self.on_own_computer());
             told = format!("{told}\n\n{words}").trim_start().to_string();
         }
+        if told.is_empty() && job.pressed {
+            told = PRESSED.to_string();
+        }
         match self.unheard(&s).filter(|w| {
-            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK]
+            ![CUT_OFF, CRASHED, SIGNED_IN, HELD, WENT_BACK, PRESSED]
                 .iter()
                 .any(|t| w.text.starts_with(t))
         }) {
@@ -9381,6 +9492,12 @@ impl Runner {
                         || (!s.native.id.is_empty() && r.id.as_deref() == Some(&s.native.id))
                 });
                 let mut alive = row.map(|r| r.alive()).unwrap_or(false);
+                if alive {
+                    self.listed_alive
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(s.session.clone(), listed_at);
+                }
                 // Claude Code can show idle for a while before its first turn begins, longer on a
                 // busy machine. Stopped then, what it was told would be lost, its job answered ok.
                 let unheard = self.unheard(&s);
@@ -9399,7 +9516,8 @@ impl Runner {
                 // githostd started (`note_cut_off`): its process is known to be gone.
                 let launching = !s.cut
                     && (s.launched_at.is_some_and(|at| at + LAUNCH_SECS > listed_at)
-                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at));
+                        || unheard_at.is_some_and(|at| at + BEGIN_LISTED_SECS > listed_at)
+                        || self.coming_up(&s, listed_at));
                 let mut gave_up = false;
                 // Not while githostd stops: what it ran is going with it.
                 if s.state == "running"

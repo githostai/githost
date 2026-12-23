@@ -1,21 +1,25 @@
 ---
 /**
- * The sheet under "What it may do" on an agent's page (lib/account/may-do.ts): the role it has in each repository, and
- * whether it starts agents, and on what. Nothing else decides what it may do (githost#734).
+ * The sheet under "What it may do" on an agent's page (lib/account/may-do.ts): the role it has in each repository, the
+ * saved keys it has, and whether it starts agents, and on what. Nothing else decides what it may do (githost#734).
  *
  * Whoever manages it adds a repository in place (githost#665): a link to the same page with the form open, then a post
  * that gives it write there. Each repository it has a role in is taken away after a confirmation in place
  * (`?confirm=take-away&repo=<name>`): its role there goes, as removing a collaborator does, and the agents below it
  * lose it too, as the confirmation says. Whether it starts agents is changed the same way, by whoever holds its switch.
  *
- * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} />
+ * Each key links to its own page, where it's changed, and "Take away…" to the question there (githost#902).
+ *
+ * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
-import { MAY_REPOS, type MayDo } from "../../lib/account/may-do";
+import type { AgentKeys } from "../../lib/account/agent-keys";
+import { MAY_REPOS, writes, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
 import Confirm from "../Confirm.astro";
-import { repoPath } from "../../lib/format";
+import Time from "../Time.astro";
+import { dateValue, longDate, repoPath } from "../../lib/format";
 import Button from "../Button.astro";
 import Sentence from "./MaySentence.astro";
 
@@ -46,8 +50,17 @@ interface Props {
    */
   adding: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[] } | null;
   org: string | null;
+  /** Its saved keys; `keys: null` where the viewer may not see them. */
+  keys: AgentKeys;
+  /** Where the viewer saves another for it; null where they save none. */
+  giveKey: string | null;
+  agentId: number;
 }
-const { short, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org } = Astro.props;
+const { short, may, rows, labelledby, repositories, hasBelow, page, manages, switches, open, adding, org, keys: uses, giveKey, agentId } = Astro.props;
+const { keys } = uses;
+// Nothing to list, and nowhere left to look.
+const none = keys?.length === 0 && uses.next === null && !uses.moreAccounts;
+const writesSomewhere = rows.some((r) => writes(r.role));
 const DOES: Record<AgentRepoRow["role"], string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
 const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
@@ -79,7 +92,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
         <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here${role === "write" ? "" : ", where it then writes"}.`}
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If {r} is public, anyone can still read it.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here${role === "write" ? "" : ", where it then writes"}.`}
       </Confirm>
     </li>
   ) : (
@@ -115,6 +128,29 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
       </form>
     </li>
   )}
+  {keys !== null && (
+    <li class="set-row may-row" id="may-keys">
+      <div class="set-row-main">
+        <p class="may-says">{none ? "Has no saved key of its own." : "Uses these saved keys, without ever holding them."}</p>
+        {org !== null && writesSomewhere && <p class="set-row-d">{none ? "It has" : "It also has"} any key {org} gave a repository it writes in, while it works there.</p>}
+      </div>
+      {giveKey !== null && <div class="set-row-side"><Button size="sm" href={giveKey} aria-label={`Give ${short} a key…`}>Give it a key…</Button></div>}
+    </li>
+  )}
+  {keys?.map((k) => {
+    const where = k.account !== undefined ? `${k.account ?? "an account that's gone"}'s, wherever it works` : `in ${k.repository ?? "a repository that's gone"}`;
+    return (
+      <li class="set-row may-row">
+        <div class="set-row-main">
+          <p class="may-key">{k.href === null ? <span class="mono may-repo">{k.name}</span> : <a class="mono may-repo" href={k.href}>{k.name}</a>} <span class="may-role">{where}</span></p>
+          <p class="set-row-d">{k.givenBy !== null && <>Given by {k.givenBy === Astro.locals.me?.name ? "you" : k.givenBy} · </>}{k.lastUsedAt === null ? "Never used" : <>Last used <Time at={k.lastUsedAt} /></>}{k.until !== null && <> · Until <time datetime={dateValue(k.until)}>{longDate(k.until)}</time></>}</p>
+        </div>
+        {k.href !== null && k.mayTakeAway !== false && <div class="set-row-side"><Button size="sm" href={`${k.href}?${new URLSearchParams({ confirm: "take", agent: String(agentId) })}#take`} aria-label={`Take away… ${k.name}, ${where}, from ${short}`}>Take away…</Button></div>}
+      </li>
+    );
+  })}
+  {keys !== null && uses.moreAccounts && <li class="set-row"><p class="set-row-d">It may have more, given by other people or organizations than these. Each one's own Settings › Keys says which agents have their keys.</p></li>}
+  {keys !== null && uses.next !== null && <li class="set-row"><p class="set-row-d">It may have more, in repositories past these. Each repository's Settings › Keys says who has its keys.</p></li>}
   {starts !== null && !form && (
     <li class="set-row may-row">
       <div class="set-row-main">
@@ -143,6 +179,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
 </ul>
 <style>
   .may-row { align-items: flex-start; }
+  .may-key { margin: 0; }
   .may-says { margin: 0; overflow-wrap: anywhere; }
   .set-row-d { overflow-wrap: anywhere; }
   .may-choices { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-inline); }

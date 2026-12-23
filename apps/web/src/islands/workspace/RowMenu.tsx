@@ -41,8 +41,14 @@ export function RowMenu({
         from instanceof HTMLElement &&
         (document.activeElement === document.body ||
           m.contains(document.activeElement))
-      )
+      ) {
+        // A row's "…" shows only while the keyboard or the pointer is in the row, and can't take focus until then.
+        from
+          .closest(".mc-row")
+          ?.querySelector<HTMLElement>(".mc-row-open")
+          ?.focus();
         from.focus();
+      }
     };
   }, [at]);
   const act = (what: RowAct, words: string): ReactNode => (

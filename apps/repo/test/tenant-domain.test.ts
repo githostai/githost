@@ -4635,6 +4635,18 @@ describe("lists", () => {
         ),
       ),
     ).toEqual([{ role: "admin", ids: [A.orgAgent], next: null }]);
+    // By part of a login, in any case, each still under the role it acts with; and who has a role on everything.
+    expect(await byRole("member")).toMatchObject({ everywhere: 1 });
+    expect(groups(await byRole("member", "&find=IS"))).toEqual([
+      { role: "write", ids: [A.member], next: null },
+    ]);
+    expect(await byRole("member", "&find=nobody")).toMatchObject({
+      groups: [],
+      everywhere: 0,
+    });
+    expect(groups(await byRole("member", "&everywhere=1"))).toEqual([
+      { role: "admin", ids: [A.orgAgent], next: null },
+    ]);
     // Trimmed as /reach/people is: direct grants alone.
     expect(groups(await byRole("stranger"))).toEqual([
       { role: "read", ids: [A.stranger], next: null },
@@ -4683,6 +4695,7 @@ describe("lists", () => {
           "direct",
           "none",
           null,
+          { find: undefined, everywhere: false },
           10,
         ).filter((k) => [PERSON, NEW_AGENT, OLD_AGENT].includes(k.accountId));
       },

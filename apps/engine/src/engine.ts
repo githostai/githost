@@ -186,6 +186,8 @@ export interface ReceiveResult extends Forgotten {
   sessions_truncated?: boolean | undefined;
   /** Trailers that failed the session rule, ignored. */
   sessions_ignored?: number | undefined;
+  /** The files the pack's Git LFS pointers stand for, which a pack never holds (lfs.rs); absent: none. */
+  lfs?: LfsTold | undefined;
   /** Per update (not creations or deletions): force push and merge checks (protect.rs). */
   protected?: ProtectCheck[] | undefined;
   /** Per pushed branch (and refs/for into the default branch): the paths it changes (overlap.rs). */
@@ -204,6 +206,14 @@ export interface ReceiveResult extends Forgotten {
   /** Other services' keys that refused the push (outside.rs), at most 32, and whether there were more. */
   outside_found?: OutsideFound[] | undefined;
   outside_more?: boolean | undefined;
+}
+
+/** Files kept in Git LFS that a push named: how many distinct ones, and their bytes together, as their pointers say. */
+export interface LfsTold {
+  files: number;
+  bytes: number;
+  /** Which: each one's SHA-256 and size, at most 10,000 (lfs.rs MAX_NAMED). */
+  named: (readonly [oid: string, size: number])[];
 }
 
 /** Another service's key found in a push (crates/engine outside.rs Found): its type, hash and place; never its text. */

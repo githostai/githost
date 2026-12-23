@@ -348,6 +348,15 @@ interface PullFailingCheck {
   readonly url: string | null;
 }
 
+/** A commit's check runs and statuses in one word: failing over running over passing. */
+type PullChecksState = "success" | "failure" | "pending";
+
+/** Whether an approved pull is ready in truth: a check at its head may still run, or have failed, that no rule requires. */
+interface PullApprovedChecks {
+  /** Null: it isn't approved, nothing reported there, or the caller may not read checks. */
+  readonly approvedChecks: PullChecksState | null;
+}
+
 /** The whole pull: its stored part, and its auto-merge and queue entry (the merge aspect's). */
 interface PullVal extends PullStored {
   readonly autoMerge: PullAutoMerge | null;
@@ -636,14 +645,22 @@ interface PullVerdicts {
  * merge box (merge aspect), files and commits (the code aspect) are read beside it.
  */
 interface PullPageRead {
-  readonly pull: PullStored;
+  readonly pull: PullStored & Partial<PullApprovedChecks>;
   readonly viewer: PullViewer;
   readonly timeline: Issues.TimelineWindow;
+  readonly fresh: Issues.Fresh | null;
+  /** The conversation's pinned comments, oldest first. */
+  readonly pinned: readonly Issues.Pinned[];
   readonly reviews: readonly ReviewVal[];
   /** The sidebar's reviewers: each one's standing review, whatever the timeline window holds. */
   readonly verdicts: PullVerdicts;
   /** The newest PAGE_THREADS, oldest first; `next` is set when older ones are left out. */
   readonly threads: Repo.Page<ReviewThreadVal>;
+  /**
+   * How many comments others have left on lines since `since`, at most Issues.FRESH_MOST: replies, and those in no
+   * review. A review's own are in it, and `fresh` counts that. 0 when it wasn't asked.
+   */
+  readonly freshLines: number;
   /** Every unresolved thread, shown or not, so a reader learns of those left out. */
   readonly unresolved: number;
   /** The caller's own pending review, if they have one. */
@@ -695,6 +712,8 @@ export type {
   PullDef as Def,
   PullStored as Stored,
   PullListed as Listed,
+  PullApprovedChecks as ApprovedChecks,
+  PullChecksState as ChecksState,
   PullListedChecks as ListedChecks,
   PullListedStatus as ListedStatus,
   PullStanding as Standing,

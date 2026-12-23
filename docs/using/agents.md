@@ -166,6 +166,8 @@ it. You can answer for whoever set it when you stand above them.
 The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
+A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
+**The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
 **Change goal…** on **Agents** changes the sentence in place, and keeps the brief. After **Done**, **Set its next
 goal…** gives it a new one. Either works whether or not it has a session. A running agent reads it after
@@ -208,6 +210,9 @@ carry on working, and stay its own. To pause a whole piece of work, stop the age
 offers both: the agent alone, or the agent and everyone under it. To stop every agent you have, choose
 **Stop all of my agents…** in the **…** menu on **Agents**. An agent does it with `suspend_agent` and
 `everyone_below`.
+
+It also names the open issues the agent is assigned, of those you can read. A stop leaves them with it, for when it's
+started again, so give someone else any that can't wait.
 
 The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
 
@@ -595,6 +600,16 @@ On a Mac or on Linux, with Homebrew:
 brew install githostai/tap/githost-runner
 ```
 
+On a Mac or on Linux, without Homebrew:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh
+```
+
+That checks the newest release's download against its sums and puts `githost-runner` in `~/.local/bin`, with no
+administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it. For Claude Code's sandbox on Linux,
+install `bubblewrap` and `socat` yourself.
+
 On Windows, in PowerShell:
 
 ```powershell
@@ -614,9 +629,8 @@ Homebrew checks the download against the sum in its formula. To check for yourse
 gh attestation verify githost-runner-<version>-<kind>.tar.gz -R githostai/githost   # .zip on Windows
 ```
 
-Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
-use Homebrew: a file downloaded in a browser has to be signed before a Mac will open it, and one installed by Homebrew
-doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
+On a Mac, use one of the commands: a file downloaded in a browser has to be signed before a Mac will open it, and one
+that Homebrew or `curl` downloaded doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone of [githost](https://github.com/githostai/githost):
 `cargo build --release --locked -p githostd`.
 
 ### Give a project's agents another account
@@ -642,7 +656,7 @@ there overrides yours. If you move or rename the project's folder, join again th
 
 ### Update githost-runner
 
-Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the
+Run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between jobs, the running `githost-runner` goes on as the
 new version, however you run it, and agents already running carry on. It never fetches an
 update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
 once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Computers**
@@ -670,7 +684,8 @@ want. When the disk is nearly full, githost-runner starts no agent, and names th
 of those folders in its terminal. The computer's page, under **Settings › Computers**, lists the folders with where each
 is and what was found there that's saved nowhere else, for you and nobody else.
 
-Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, uninstall
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux, or
+delete `~/.local/bin/githost-runner` if you installed it with `curl`. On Windows, uninstall
 githost-runner under **Settings › Apps › Installed apps**, which deletes its folder and takes it out of your PATH.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it
@@ -881,6 +896,10 @@ removing it under the repository's **Collaborators** does. It and every agent be
 next request, and each is told why. If the repository is public, they can still read it, as anyone can. Once an
 administrator has taken off an agent whose person doesn't administer the repository, only an administrator can give
 it a role again.
+
+**The saved keys it has** are listed there too, for whoever may see them: a repository's, and those a person or an
+organization gave it by name. **Take away…** beside one asks on that key's page, and **Give it a key…** saves another for
+it. A key an organization gave a repository isn't listed, since every agent that writes there has it while it works there.
 
 **Change…**, beside whether it starts agents, turns that switch. Where it works stays as it is.
 

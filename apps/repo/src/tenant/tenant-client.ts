@@ -514,6 +514,14 @@ const accountKeys = {
         body,
       )
     ).json<AccountKeys.View>(),
+  /** Several uses at once, or everyone's of one key; those gone already stay gone. */
+  takeUses: async (
+    access: Tenant.DomainAccess,
+    ref: Tenant.Ref,
+    uses: readonly Keys.TakeRef[],
+  ): Promise<void> => {
+    await callTenant(access, ref, "POST", "/account-keys/take", { uses });
+  },
   takeRepo: async (
     access: Tenant.DomainAccess,
     ref: Tenant.Ref,
@@ -1369,6 +1377,8 @@ async function tenantPeopleByRole(
         query({
           repoId: q.repoId,
           role: q.role === undefined ? null : (q.role ?? "none"),
+          find: q.find ?? null,
+          everywhere: q.everywhere === true ? "1" : null,
           after: q.after,
           limit: q.limit,
         }),

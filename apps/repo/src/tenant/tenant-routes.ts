@@ -29,6 +29,8 @@ import {
 const AUDIT_COPIES = 100;
 /** `GET /reach/agent-keys/:accountId/uses`: how many repositories one page asks, at most. */
 const KEY_REPOS = 8;
+/** And how many people's and organizations' keys its first page asks: the agent's owner, and whoever it has answered to. */
+const KEY_ACCOUNTS = 4;
 
 /** At most this many events in one delivery (and under DO SQL's 100 KB statement limit, applied per event). */
 const MAX_DELIVER_EVENTS = 100;
@@ -420,9 +422,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/reach/agent-keys/:accountId/uses",
     accepts: [principal],
-    subrequests: KEY_REPOS + 1,
+    subrequests: KEY_REPOS + KEY_ACCOUNTS + 1,
     summary:
-      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), each key with when the agent last used it; the repositories and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave a repository out.",
+      "The saved keys an agent has, at its home (?after=<repoId>): Reach.AgentKeyUses, by repository, from each one's keys object (at most 8 a page), and on the first page by the person or organization that gave it one by name (at most 4, and `moreAccounts` when there are others), each key with when the agent last used it; the repositories, those accounts and who gave each key named by the directory (1), with whether the reader may take them away. For the agent, its chain or the Tenant's owners, on a full credential. 503 rather than leave one out.",
     // Measured 12 read with 5 repositories and 16 with 120 (a page of KEY_REPOS), none of whose keys objects
     // had a key for it; each of the page's repositories that has one also has the reader's role on it judged
     // (about 10 rows), so 8 of them at most.
@@ -1111,7 +1113,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // 16,279 with ROLE_WINDOW agents.
     rows: { read: 20_000, written: 0 },
     summary:
-      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&after=&limit=): highest role first, people before agents, each by login; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
+      "Members' groups (?repoId=&role=admin|maintain|write|triage|read|none&find=&everywhere=1&after=&limit=): highest role first, people before agents, each by login, `find` only logins it's in, `everywhere` only agents with a role on every repository of the owner's, whose number is said; without role, each group's first 20 and a cursor for the rest. Reads one window of 500 people in that order (about 30 rows each: their sources, grant and chain), so a group may be short with `next`. Who may ask, as /reach/people.",
   },
   {
     aspect: "reach",
@@ -1690,6 +1692,16 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "account-keys",
+    method: "POST",
+    path: "/account-keys/take",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Take several uses away at once: {uses: [{number, user}]}, `user` an agent's id, or everyone, alone: every agent and repository that has the key. One that's gone already is no refusal. 204.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "account-keys",
     method: "GET",
     path: "/account-keys/:key",
     accepts: [principal],
@@ -1804,9 +1816,9 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/codespaces/use",
     accepts: [service(["auth"], "codespace-use")],
-    subrequests: 4,
+    subrequests: 7,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where it's their own or an organization's they're a member of, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -2032,10 +2044,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, and what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44.
-    rows: { read: 69, written: 0 },
+    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100.
+    rows: { read: 169, written: 0 },
     summary:
-      "Home's read 2 and what a merge got done since, in one call: {spend, done}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry}, `spend` as GET /agents/spend?at= answers it. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2476,4 +2489,10 @@ const TENANT_ROUTES: readonly Route[] = [
   },
 ];
 
-export { KEY_REPOS, MAX_DELIVER_EVENTS, MAX_RECEIVE_ITEMS, TENANT_ROUTES };
+export {
+  KEY_ACCOUNTS,
+  KEY_REPOS,
+  MAX_DELIVER_EVENTS,
+  MAX_RECEIVE_ITEMS,
+  TENANT_ROUTES,
+};

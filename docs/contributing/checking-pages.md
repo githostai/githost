@@ -15,6 +15,7 @@ run and leaving out the ones at work.
 | Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
 | Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
 | Do that on githost.ai                        | `node scripts/live.ts <file.ts>`                |
+| Watch somebody new use it                    | `scripts/newcomer.ts`, below                    |
 | Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
 | Check its layout                             | `pnpm ui:rule --paths /agents`                  |
 | Check its accessibility and its subrequests  | `pnpm test:web`                                 |
@@ -29,6 +30,10 @@ list and ceilings in `tests/web`.
 `harbor`, and the agents who build `harbor/host`. Every state a page has to show is in it: agents working, resting, stopped,
 out of budget and failed, a long transcript, a failing main with someone on it and one with nobody, and a repository that
 only mara can read. The script's header lists them. All of it is made up, so its logs and pictures can be public.
+
+**With `SEED_ACCESS=1`** it also has people and agents in every role, limited and not, keys given to many, to one and to
+nobody, and names and statuses as long as they get, for a page about who can do what. It's behind a variable because
+some walks expect an organization with no keys.
 
 Pages quote what agents write, so seeded agents write as good ones should. A seed that writes badly makes every page look
 wrong.
@@ -45,6 +50,41 @@ moved still makes a picture, of whatever is at its old address, so look at each 
 **Two variables name a browser to connect to,** for a machine where the scripts can't start one. `$PROGRAM_BROWSER` is the
 DevTools address of a running Chrome, such as one started with `--remote-debugging-port`. `$PROGRAM_WEBKIT` is the address of
 a Playwright WebKit server.
+
+## Somebody new to it
+
+Whoever builds a page can't see what's hard to find on it. An agent that has never seen githost can, and an hour of that has found what days
+of walking hadn't. `scripts/newcomer.ts` opens a window for one, signed in, on the made-up team or on a deployed githost. They work it by its pictures
+alone, with a pointer and a keyboard.
+
+```sh
+NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/newcomer.ts
+```
+
+When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
+each, are in `<folder>/trail`.
+
+`SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
+them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where).
+
+`LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
+
+The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
+of them can leave most out with `SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20`: about 30 agents, 15 pull requests and 15 issues.
+
+- **Give them something to get done, and never a page to look at.** "Your page says feet and should say meters. Put it right, so that the others have
+  it." Say who they are and what they know, as a person would have it in mind.
+- **Don't say where anything is, or what it's called here.** A word from the page in what you ask is an answer. Don't say that it's a test of the
+  site, either.
+- **Ask for a short report when they've finished:** what they did, what they found, and what on the page got in the way. Don't ask for their
+  thinking or a running account of it. Claude's safeguards can take that for a request for its internal reasoning, and stop the agent. The
+  trail has every step.
+- **Hold them to the window.** An agent will read the source or call the API if it can reach them.
+- **Then look at the pictures yourself.** They say what cost them time, and the picture says why.
+- **Take a new one after you've fixed it.** The last one knows now.
+
+It isn't a person. It reads every word on a page, it isn't tired, and it knows what a commit is. So what stops it would stop a person, and what it
+gets through may not be easy.
 
 ## Walking a deployed githost
 

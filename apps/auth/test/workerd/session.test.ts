@@ -5716,11 +5716,41 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
       const again = await start(AGAIN);
       expect(again.status, JSON.stringify(again.body)).toBe(202);
       expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      // Somebody pressed for it, which is what has its computer tell it to carry on (githost#844).
       expect((await jobs()).slice(queued)).toMatchObject([
-        { spec: { kind: "wake", session: id } },
+        { spec: { kind: "wake", session: id, pressed: true } },
       ]);
     },
   );
+
+  it("its page's Wake says that somebody pressed it, and a wake githost makes in somebody's name doesn't", async () => {
+    const id = await stoppedOn("turn-refused");
+    const woken = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woken.status, JSON.stringify(woken.body)).toBeLessThan(300);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "wake", session: id, by: "mona", pressed: true },
+    });
+    // Told of another goal, it hears of that itself.
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    const set = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { text: "The docs build." }, message: null },
+    );
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const last = (await jobs()).at(-1);
+    expect(last).toMatchObject({ spec: { kind: "wake", session: id } });
+    expect(JSON.stringify(last)).not.toContain("pressed");
+  });
 
   it("hears what the start says, and keeps the goal it has", async () => {
     const id = await stoppedOn("turn-refused");
@@ -8415,9 +8445,11 @@ describe("what a move writes (#373)", () => {
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
     // columns and the event, and the delivery's message when none waits (2). Asleep, it also reads whether its
     // next wake is held on its person (program#474).
+    // Every pass looks for an open question too (githost#841), 1 row: a taken one's words go when the session does,
+    // and the session's own row doesn't say there is one.
     expect([toldAsleep, toldRunning]).toEqual([
-      { read: 18, written: 5 },
-      { read: 18, written: 3 },
+      { read: 19, written: 5 },
+      { read: 19, written: 3 },
     ]);
     // A failed turn, then an end nobody asked for: each its row and its messages. Until timeline_session
     // went, each also recorded a moment's event: 13 R / 6 W and 16 R / 8 W, and a row at its home (#373).
@@ -8481,7 +8513,7 @@ describe("what a move writes (#373)", () => {
     await runDurableObjectAlarm(stubOf("agent"));
     expect((await runs()).slice(toldStart)).toHaveLength(2);
     // Two flags cleared, the state row, two events and the delivery's message (2).
-    expect(pass).toEqual({ read: 24, written: 7 });
+    expect(pass).toEqual({ read: 25, written: 7 });
   });
 });
 

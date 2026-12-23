@@ -27,13 +27,16 @@
 // Interleaving: start awaits the Tenant twice. Requests run meanwhile; nothing here is read across
 // those awaits except the live packs and HEAD, read after the last one.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { formatBytes } from "@githost/lib/plan-config";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type {
   GrantScope,
   Command as EngineCommand,
+  LfsTold,
   TokensFound,
 } from "@githost/engine/contract";
+import { countItems } from "@githost/lib/row-meter-part";
 import { requireService } from "@githost/lib/claims";
 import { HttpError, type RefusalCode } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
@@ -104,6 +107,7 @@ import {
   type Report,
   refusalOf,
 } from "./git.ts";
+import * as LfsSql from "../lfs/lfs-sql.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
@@ -1429,6 +1433,12 @@ function applyReceive(
               String(o.sessionsIgnored) +
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
+    const took = applied.length + proposed.heads.length > 0;
+    if (o.lfs !== null && took) {
+      countItems(o.lfs.named.length);
+      LfsSql.noteMissing(sql, o.lfs.named);
+    }
+    const lfs = lfsLines(o.lfs, took);
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
     // What a ref that moved went past of its branch's rule, said to whoever pushed it.
     const bypassed = bypassLines(applied, unmetAt);
@@ -1450,6 +1460,7 @@ function applyReceive(
         told.lines.length +
         fanout.lines.length +
         ignored.length +
+        lfs.length +
         gone.length ===
       0
         ? {}
@@ -1461,6 +1472,7 @@ function applyReceive(
               ...hookLines,
               ...fanout.lines,
               ...ignored,
+              ...lfs,
               ...told.lines,
             ],
           }),
@@ -1468,6 +1480,25 @@ function applyReceive(
       ...(links.length === 0 ? {} : { links }),
     };
   }
+}
+
+/** The files the push keeps in Git LFS, whose contents git never sends, said to whoever `took` pushed them. */
+function lfsLines(lfs: LfsTold | null, took: boolean): string[] {
+  if (lfs === null || !took) return [];
+  const one = lfs.files === 1;
+  return [
+    (one ? "1 file is" : String(lfs.files) + " files are") +
+      " kept in Git LFS, and " +
+      (one ? "its contents" : "their contents") +
+      " didn't come (" +
+      formatBytes(lfs.bytes) +
+      ").",
+    "githost doesn't store files kept in Git LFS. " +
+      (one ? "It's" : "They're") +
+      " still wherever " +
+      (one ? "it was" : "they were") +
+      " stored before.",
+  ];
 }
 
 /** Pull requests of one deleted branch named to whoever deleted it. */

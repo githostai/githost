@@ -23,6 +23,9 @@
   "-/read/agent.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "-/read/agents.ts": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
   "-/read/changelog.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -43,6 +46,9 @@
   ],
   "-/read/reach.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "-/read/reached.ts": [
+    "left off: a conversation opens at the first comment after where its reader got to, and says how many are new"
   ],
   "-/read/roles.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
@@ -637,6 +643,9 @@
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
   "agents/[...name]/codespace.astro": [
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "agents/[...name]/goals.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/[...name]/left.ts": [

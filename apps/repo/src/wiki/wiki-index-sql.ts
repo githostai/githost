@@ -39,6 +39,11 @@ function setIndexed(sql: SqlStorage, i: Indexed): void {
   );
 }
 
+/** Whether any page is indexed. */
+function hasPages(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM wiki_pages LIMIT 1").toArray().length > 0;
+}
+
 /** Each indexed page's file and its blob. */
 function selectBlobs(sql: SqlStorage): Map<string, Repo.Oid> {
   return new Map(
@@ -200,6 +205,7 @@ function selectFiles(
 
 export type { ToShare };
 export {
+  hasPages,
   wikiIndexMigrations as migrations,
   clear,
   clearShared,

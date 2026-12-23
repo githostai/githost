@@ -83,6 +83,7 @@ import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
+import * as LfsSql from "../src/lfs/lfs-sql.ts";
 import { handleRepoService } from "../src/service.ts";
 import { wikiPort } from "../src/wiki/wiki-port.ts";
 import type * as Wiki from "../src/wiki/wiki.ts";
@@ -294,6 +295,7 @@ async function repository(
         teamMembers: async () => ({ members: [], next: null }),
         approvers: () => Promise.resolve([]),
         owns: async () => false,
+        hasMember: async () => false,
         issueTypes: async () => [],
       },
       engine: noEngine,
@@ -2990,6 +2992,66 @@ describe("RepoService POST /git/receive", () => {
       "provenance: sessions_ignored=2 (Agent-Session trailers that aren't valid session URLs)",
     );
     expect(await said(undefined, A, B)).not.toContain("sessions_ignored");
+  });
+
+  it("tells the pusher how many files are kept in Git LFS, once a ref moved, and says nothing without any", async () => {
+    const r = await repository("private");
+    const said = async (
+      lfs:
+        | { files: number; bytes: number; named: [string, number][] }
+        | undefined,
+      old: string,
+      oid: string,
+    ) => {
+      const { engine } = fakeEngine((h) => stored(h, { commits: [oid], lfs }));
+      const got = await push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref: "refs/heads/topic", old, new: oid }],
+        engine,
+      );
+      return JSON.stringify(got);
+    };
+    const [one, other] = ["1".repeat(64), "2".repeat(64)];
+    const missing = () => sql(r.repoId, (s) => LfsSql.countMissing(s));
+    const many = {
+      files: 12,
+      bytes: 48_000_000,
+      named: [
+        [one, 40_000_000],
+        [other, 8_000_000],
+      ] as [string, number][],
+    };
+    expect(await said(many, ZERO_OID, A)).toContain(
+      "12 files are kept in Git LFS, and their contents didn't come (48 MB).",
+    );
+    expect(await missing()).toEqual({
+      files: 2,
+      bytes: 48_000_000,
+      more: false,
+    });
+    // One that has arrived since is named again by a later push, and isn't missing for it.
+    await sql(r.repoId, (s) => {
+      const file = { oid: one, bytes: 40_000_000 };
+      const key = "lfs/r" + String(r.repoId) + "/k/0";
+      LfsSql.expect(s, file, key, { accountId: 1, ownerId: null }, 1);
+      LfsSql.markHere(s, { ...file, key }, 1);
+    });
+    expect(
+      await said({ files: 1, bytes: 5_000, named: [[one, 40_000_000]] }, A, B),
+    ).toContain(
+      "1 file is kept in Git LFS, and its contents didn't come (5 kB).",
+    );
+    expect(await missing()).toEqual({
+      files: 1,
+      bytes: 8_000_000,
+      more: false,
+    });
+    // Refused: nothing came at all, so there's nothing to say of its files.
+    const never: [string, number][] = [["3".repeat(64), 1]];
+    expect(await said({ ...many, named: never }, A, C)).not.toContain("LFS");
+    expect((await missing()).files).toBe(1);
+    expect(await said(undefined, B, C)).not.toContain("LFS");
   });
 
   it("marks a pack that holds a refused ref's commits, so no fetch streams it, until a ref reaches them", async () => {
@@ -6095,7 +6157,10 @@ describe("RepoService /imports", () => {
     const r = await repository("private");
     const claim = await importClaim(OWNER);
     const main = { ref: "refs/heads/main", oid: A };
-    const { engine, calls } = importEngine((req) => bundled(req, [main]));
+    const { engine, calls } = importEngine((req) => ({
+      ...bundled(req, [main]),
+      lfs: { files: 2, bytes: 7_000_000, named: [] },
+    }));
     const started = await imports(
       claim,
       `acme/${r.name}`,
@@ -6143,6 +6208,10 @@ describe("RepoService /imports", () => {
     expect(done.status, await done.clone().text()).toBe(200);
     expect(await done.json()).toEqual({
       results: [{ ref: "refs/heads/main", old: ZERO_OID, new: A, error: null }],
+      messages: [
+        "2 files are kept in Git LFS, and their contents didn't come (7.0 MB).",
+        "githost doesn't store files kept in Git LFS. They're still wherever they were stored before.",
+      ],
     });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.object).toBe(`r${String(r.repoId)}/${id}`);

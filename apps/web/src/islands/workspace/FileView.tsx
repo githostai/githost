@@ -104,7 +104,13 @@ export function FileView(p: Props): ReactNode {
   return typedIn(p.path) ? (
     <TextFile {...p} />
   ) : (
-    <Viewed ref={p.ref} whose={p.whose} path={p.path} shown={p.shown} />
+    <Viewed
+      ref={p.ref}
+      whose={p.whose}
+      path={p.path}
+      shown={p.shown}
+      focus={p.focus}
+    />
   );
 }
 
@@ -171,7 +177,11 @@ function TextFile({
       )
         r = await readFile(whose, path, "again");
       heard.current = undefined;
-      if (!run.gone) setRead(r);
+      if (run.gone) return;
+      setRead(r);
+      // Nothing to read yet, as in one just made: it opens to be typed in.
+      if (r.kind === "text" && r.text === "")
+        setView((v) => (v === "read" ? "edit" : v));
     })();
     return () => {
       run.gone = true;
@@ -191,9 +201,17 @@ function TextFile({
   useEffect(() => {
     if (elsewhere !== undefined) setView("edit");
   }, [elsewhere]);
+  const drawn = useRef<HTMLElement>(null);
+  /** The last time the keyboard was asked in that has been answered: choosing Read later isn't asking. */
+  const focused = useRef(0);
+  const ready = read?.kind === "text";
   useEffect(() => {
-    if (focus > 0) editor.current?.focus();
-  }, [focus]);
+    if (focus === focused.current || !ready) return;
+    focused.current = focus;
+    // An editor that's still on its way takes the keyboard by itself as it opens.
+    if (reading) drawn.current?.focus();
+    else editor.current?.focus();
+  }, [focus, ready, reading]);
   useImperativeHandle(
     ref,
     () => ({
@@ -302,7 +320,12 @@ function TextFile({
       {read?.kind === "text" && (
         <>
           {reading && (
-            <Drawn whose={whose} path={path} text={text ?? read.text} />
+            <Drawn
+              whose={whose}
+              path={path}
+              text={text ?? read.text}
+              drawn={drawn}
+            />
           )}
           <Suspense
             fallback={
@@ -344,15 +367,22 @@ export function Viewed({
   whose,
   path,
   shown,
+  focus = 0,
   ref,
 }: {
   whose: Whose;
   path: string;
   shown: boolean;
+  /** Counts up each time the keyboard is to go to it. */
+  focus?: number | undefined;
   ref: Ref<FileHandle>;
 }): ReactNode {
   const look = lookOf(path);
   const { name } = splitPath(path);
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focus > 0) root.current?.focus();
+  }, [focus]);
   const [state, setState] = useState<
     | { readonly kind: "loading" }
     | { readonly kind: "failed"; readonly why: string }
@@ -529,7 +559,13 @@ export function Viewed({
   if (lines.at(-1) === "") lines.pop();
 
   return (
-    <section className="ws-viewed" aria-label={name} hidden={!shown}>
+    <section
+      ref={root}
+      className="ws-viewed"
+      aria-label={name}
+      hidden={!shown}
+      tabIndex={-1}
+    >
       <div className="ws-fhead">
         <Crumb path={path} />
         {state.kind !== "loading" && state.kind !== "failed" && (

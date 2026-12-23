@@ -95,6 +95,8 @@ interface GoalVal extends GoalWords {
   readonly acts: number;
   readonly claim: GoalClaim | null;
   readonly lastCall: GoalLastCall | null;
+  /** When the agent read it as it is now; 0: not yet; null: set before githost kept this. */
+  readonly heardAt: number | null;
 }
 
 /** An act of its history: a set says the goal as set, null when it was cleared. */
@@ -192,6 +194,8 @@ interface GoalAsk extends Pick<Session.RestOn, "on" | "repoId" | "thing"> {
 /** POST /goal/answered: what others wrote that a delivery just handed the agent. */
 interface GoalAnsweredBody {
   readonly wrote: readonly Inbound.WakeWrote[];
+  /** When the newest change of its goal that the delivery tells it of was made; null where it tells of none. */
+  readonly goalAt: number | null;
 }
 
 /** GET /goal. */
@@ -207,6 +211,8 @@ interface GoalView {
         readonly claim: GoalClaim | null;
         /** The agent has had a session here. False: its goal is set, and nothing works on it yet. */
         readonly started: boolean;
+        /** Whether the agent has read it as it is now, and when. Null: not known, or not this reader's to know. */
+        readonly heard: { readonly at: number | null } | null;
       })
     | null;
   /** The last call; with no goal now, only one that judged the goal it last had. */

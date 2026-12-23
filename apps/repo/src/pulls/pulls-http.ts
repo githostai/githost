@@ -205,6 +205,19 @@ async function readsChecks(access: Repo.ContextAccess): Promise<boolean> {
   }
 }
 
+/** An approved pull's head checks in a word, so nobody is told it's ready while one runs. At most 5 rows. */
+async function approvedChecks(
+  access: Repo.ContextAccess,
+  pull: Pulls.Stored,
+): Promise<Pulls.ApprovedChecks> {
+  return {
+    approvedChecks:
+      pull.waitingOn.kind === "merger" && (await readsChecks(access))
+        ? CiSql.headState(access.context.sql, pull.head.oid)
+        : null,
+  };
+}
+
 /** GET /pulls/:n/view's answer for `stored`, read after pulls:read was allowed. */
 async function pullView(
   access: Repo.ContextAccess,
@@ -378,9 +391,11 @@ async function routePulls(
         MergeQueuePath.domainPath,
         number(),
       );
-      return json(
-        MergeQueueOps.pullVal(access, PullsOps.mustPull(access, number())),
-      );
+      const pull = PullsOps.mustPull(access, number());
+      return json({
+        ...MergeQueueOps.pullVal(access, pull),
+        ...(await approvedChecks(access, pull)),
+      });
     }
     case "GET /pulls/:number(\\d+)/view": {
       await allows(access, "pulls:read");
@@ -416,12 +431,17 @@ async function routePulls(
               ? undefined
               : (url.searchParams.get("timeline_after") ?? undefined),
           timelineFrom: Parse.queryInt(url, "timeline_from"),
+          since: Parse.queryInt(url, "since"),
         },
       );
+      const known = {
+        ...page,
+        pull: { ...page.pull, ...(await approvedChecks(access, page.pull)) },
+      };
       const placed =
         url.searchParams.get("placed") === "1"
           ? {
-              ...page,
+              ...known,
               threads: {
                 ...page.threads,
                 items: await PullsLines.placeThreads(
@@ -432,7 +452,7 @@ async function routePulls(
                 ),
               },
             }
-          : page;
+          : known;
       return json(
         await PullsSessions.page(
           access,

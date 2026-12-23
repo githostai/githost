@@ -145,6 +145,12 @@ Use `LoginBox` wherever a page asks for a person's or an agent's login. It sugge
 under it says who the login is, because giving access to the wrong one is the costly mistake. "Not in harbor yet." is said only
 when githost asked about that one account and the answer was no (`/-/read/who`), never because a list stopped short of them.
 
+Where a page asks for an agent, give `LoginBox` its `agents`: `{ in: "harbor/host" }` for those who can work in a repository
+(`readers: true` for whoever has any access), or `{ of: "harbor" }` for an account's own. The box then offers those alone, each
+with what it last said it's doing: whoever's work changed last before anything is typed, then those with what's typed in their name. A plain list of names is no use past a handful: "bench-1" to
+"bench-14" tells nobody which is the right one, and the wrong one gets a key or a job. The page still refuses an agent who
+isn't one of them, and keeps what was typed.
+
 Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which hold the parts that are easy to get wrong. Nothing is
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.
@@ -324,6 +330,11 @@ have to reload to learn what became of it, or meet a page still saying what was 
 - **A conversation gains what became of the thing itself.** A pull request's list is marked `data-live-adds`, and the lines
   its merge box says too, such as "took this out of the merge queue", `data-live-line`: each is added at the end as it
   comes. What people write waits for the next load, so nothing's slipped in while somebody reads.
+- **A list of things to press stays put while somebody's on it.** Mark its part `data-live-still`, and each row
+  `data-live-row` with the name it goes by, and `data-live-waits` while it waits for the reader. Each row then says what's
+  so now in the place it had, and none comes, goes or moves. A button over the foot of the screen says what's held back,
+  first who has begun to wait for the reader ("pack-upkeep is waiting for you"), else "3 changed", and puts the list in
+  order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
   it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
 - **An answer goes once it isn't so.** It's in the page's address (`?done=`), so a page that follows, or is reloaded, draws it

@@ -1,0 +1,122 @@
+// The Agents page stays put while somebody's on it (githost#388): a row says what's so now where it was, a button says
+// what's held back, naming who has begun to wait for the reader, and puts the list in order when it's pressed.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-list-stays.ts
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const held = page.locator(".live-held button");
+  const names = async (): Promise<string[]> =>
+    await page.evaluate<string[]>(
+      `[...document.querySelectorAll("[data-live-row]")].map((r) => r.dataset.liveKey)`,
+    );
+  const say = async (agent: string, text: string): Promise<number> =>
+    (
+      await fetch(`${base}/api/v3/user/statuses`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.agents[agent] ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ text }),
+      })
+    ).status;
+  let round = 0;
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      round += 1;
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents`);
+      await page.locator("[data-live-page][data-live]").waitFor();
+      const before = await names();
+      // One from the middle speaks: it belongs near the top now.
+      const quiet = before[Math.floor(before.length / 2) - round] ?? "";
+      const words = `Round ${String(round)}: the list stays where it is.`;
+      const answered = await say(quiet, words);
+      const row = page.locator(`[data-live-key="${quiet}"]`);
+      await row.filter({ hasText: words }).waitFor();
+      check(
+        "its row says so where it was",
+        JSON.stringify(await names()) === JSON.stringify(before),
+        { answered, quiet },
+      );
+      await held.waitFor();
+      check(
+        "and the button says that something changed",
+        /^\d+ changed$/.test(await held.innerText()),
+        await held.innerText(),
+      );
+      await shot(`changed-${String(width)}-${colorScheme}`);
+      const at = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`it fits ${String(width)}`, at <= 0, at);
+      if (round === 4) {
+        // By keyboard, and somebody new waits for her.
+        const asker = before.find(
+          (n) => n !== quiet && /worker|docs|pages|keys/.test(n),
+        );
+        const sent = await fetch(`${base}/mcp`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${seed.agents[asker ?? ""] ?? ""}`,
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "comment",
+              arguments: {
+                repo: "harbor/host",
+                number: seed.issues["floor"],
+                markdown: "@mara Shall I go on with the second half?",
+                asks: true,
+              },
+            },
+          }),
+        }).then(async (r) => (await r.text()).slice(0, 300));
+        const until = Date.now() + 90_000;
+        while (
+          Date.now() < until &&
+          !(await held.innerText()).includes("waiting for you")
+        )
+          await page.waitForTimeout(1_000);
+        const said = await held.innerText();
+        check(
+          "one that begins to wait is named",
+          said === `${(asker ?? "").split("/")[1] ?? ""} is waiting for you`,
+          { said, asker, sent },
+        );
+        await shot("waiting-1440-dark");
+        await held.focus();
+        await page.keyboard.press("Enter");
+        check(
+          "pressed, its row has the keyboard",
+          (await page.evaluate<string | null>(
+            `document.activeElement.dataset.liveKey ?? null`,
+          )) === asker,
+        );
+        await shot("pressed-waiting-1440-dark");
+      } else {
+        await held.click();
+        const after = await names();
+        check(
+          "pressed, the list is in its new order",
+          after.indexOf(quiet) < before.indexOf(quiet),
+          [before.indexOf(quiet), after.indexOf(quiet)],
+        );
+        const on = await page.evaluate<string | null>(
+          `document.activeElement.dataset.liveKey ?? null`,
+        );
+        check("and it's at the row that changed", on === quiet, { on, quiet });
+        await shot(`pressed-${String(width)}-${colorScheme}`);
+      }
+      check("and the button's gone", !(await held.isVisible()));
+    }
+}

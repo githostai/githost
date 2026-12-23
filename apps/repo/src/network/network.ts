@@ -18,9 +18,9 @@ interface NetworkReleased {
 /** The object's name for network `networkId`. */
 const networkName = (networkId: number): string => "n" + String(networkId);
 
-/** The repository whose prefix holds `key` (`r<id>/…`), or undefined for a key that isn't a pack's. */
+/** The repository whose prefix holds `key` (`r<id>/…`, or `lfs/r<id>/…`), or undefined for a key that is neither a pack's nor a Git LFS file's. */
 function ownerOf(key: string): number | undefined {
-  const m = /^r(\d+)\//.exec(key);
+  const m = /^(?:lfs\/)?r(\d+)\//.exec(key);
   return m?.[1] === undefined ? undefined : Number(m[1]);
 }
 
