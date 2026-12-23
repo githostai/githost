@@ -566,7 +566,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
       const t = Date.now();
       try {
         // A reaction's function is ($, e): called as one.
-        const got = await Promise.race([
+        const got: unknown = await Promise.race([
           Reflect.apply(h.fn, undefined, [$, e]),
           halted,
         ]);
@@ -589,7 +589,7 @@ export function sandboxRuntime(events: readonly string[]): Runtime {
         let said: string | null = `threw: ${message(err)}`;
         if (h.onError !== null)
           try {
-            const got = await Promise.race([
+            const got: unknown = await Promise.race([
               Reflect.apply(h.onError, undefined, [err, $, e]),
               halted,
             ]);

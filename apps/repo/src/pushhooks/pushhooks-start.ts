@@ -352,10 +352,7 @@ type Whom =
  * The directory's two calls for a start: the named agent's login to its id, then ids to logins (the owner,
  * whoever landed the file, and the candidates and who chose them). Throws when one fails.
  */
-async function whomOf(
-  context: Repo.Context,
-  m: Asked,
-): Promise<Whom> {
+async function whomOf(context: Repo.Context, m: Asked): Promise<Whom> {
   const { sql, entity } = context;
   const { pick } = m;
   const ids =

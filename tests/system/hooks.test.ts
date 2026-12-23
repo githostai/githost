@@ -283,7 +283,7 @@ before(async () => {
   ana = await agent("ana");
   cy = await agent("cy");
   bo = await agent("bo");
-  for (const name of ["notes", "tracker", "fixes", "calls"])
+  for (const name of ["notes", "tracker", "fixes", "calls", "trials"])
     await call(TOKEN, "POST", "/acceptance/repos", {
       name,
       writers: ["ana", "cy"],
@@ -442,6 +442,118 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     );
     match(said, /^(started|didn't start) acceptance-agents\/bo/);
     ok(!said.includes("names no agent"), said);
+  });
+
+  void it("tries the page's mods before the repository runs them, and does nothing (githost#880)", async () => {
+    const V3 = "/api/v3/repos/acceptance/trials";
+    const tryIt = (body: unknown) =>
+      call(ana.token, "POST", `${V3}/mods/try`, body);
+    const hookOf = (trial: unknown, name: string): unknown => {
+      const found = list(field(trial, "hooks")).find(
+        (h) => field(h, "hook") === name,
+      );
+      ok(found !== undefined, JSON.stringify(trial));
+      return found;
+    };
+    const cys = await clone("trials", cy);
+    const first = await push(cys, "main", {
+      "migrations/0001-notes.sql": "CREATE TABLE notes (id INTEGER);\n",
+    });
+    ok(first.ok, first.said);
+    await call(cy.token, "POST", `${V3}/issues`, { title: "It stops" });
+
+    // One that comments, on a label nobody has put on yet.
+    const steps = hookOf(
+      await tryIt({
+        code: example("function needsSteps"),
+        on: {
+          event: "issues.labeled",
+          number: 1,
+          payload: { label: { name: "bug" } },
+        },
+      }),
+      "needsSteps",
+    );
+    strictEqual(field(steps, "outcome"), "pass", JSON.stringify(steps));
+    match(
+      String(field(list(field(steps, "comments"))[0], "body")),
+      /answers for it<\/sub>\n\nWhat are the steps to reproduce it\?$/,
+    );
+
+    // One that reacts to somebody else, who can only read here.
+    const theirs = await tryIt({
+      code: example("function needsSteps"),
+      on: { event: "issues.opened", number: 1, by: login("bo") },
+    });
+    strictEqual(field(theirs, "on", "from"), "made-up");
+    strictEqual(field(theirs, "on", "by", "can_write"), false);
+    strictEqual(field(hookOf(theirs, "tellBo"), "ran"), true);
+
+    // One on a schedule, whose agent isn't there to start.
+    const stale = hookOf(
+      await tryIt({
+        code: example("function staleStatus"),
+        on: { schedule: true },
+      }),
+      "staleStatus",
+    );
+    strictEqual(
+      field(stale, "start", "agent"),
+      "acme/clerk",
+      JSON.stringify(stale),
+    );
+    ok(typeof field(stale, "start", "refused") === "string");
+
+    // One that calls githost: read for real, then stopped at the label it would put on.
+    const triage = hookOf(
+      await tryIt({
+        code: example("function triage"),
+        on: { event: "issues.opened" },
+      }),
+      "triage",
+    );
+    strictEqual(field(triage, "outcome"), "stopped", JSON.stringify(triage));
+    deepStrictEqual(
+      list(field(triage, "calls")).map((c) => [
+        field(c, "method"),
+        field(c, "status"),
+        field(c, "message"),
+      ]),
+      [
+        ["GET", 200, null],
+        ["POST", 409, "allowed, and not done: this is a trial"],
+      ],
+    );
+
+    // One that hears a push, read from a branch, on the push that was made above.
+    const branch = await push(cys, "mods", {
+      ".githost/register.ts": example("function dropsSayWhere"),
+    });
+    ok(branch.ok, branch.said);
+    const moved = await tryIt({
+      ref: "mods",
+      on: { event: "push", ref: "main" },
+    });
+    strictEqual(field(moved, "on", "from"), "past");
+    const changed = hookOf(moved, "migrationsChanged");
+    strictEqual(field(changed, "outcome"), "pass", JSON.stringify(changed));
+    match(
+      String(field(list(field(changed, "notices"))[0], "text")),
+      /changed migrations\/0001-notes\.sql$/,
+    );
+    match(
+      String(field(hookOf(moved, "dropsSayWhere"), "why_not")),
+      /tried yet/,
+    );
+
+    // Nothing was said, labeled, told or run.
+    deepStrictEqual(
+      list(await call(ana.token, "GET", `${V3}/issues/1/comments`)),
+      [],
+    );
+    const issue = await call(ana.token, "GET", `${V3}/issues/1`);
+    deepStrictEqual(list(field(issue, "labels")), []);
+    deepStrictEqual(list(field(await runsOf("trials"), "runs")), []);
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {

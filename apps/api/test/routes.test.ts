@@ -1412,6 +1412,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
   ],
+  [
+    "POST",
+    R_ + "/mods/try",
+    PIN_ + "/mods/try",
+    { on: { event: "issues.opened" } },
+  ],
   ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
   [
     "PUT",
@@ -6482,6 +6488,8 @@ describe("each route's subrequest bound", () => {
         CALLER + CommitsRest.BOUNDS.getCommit,
       "GET /api/v3/repos/:owner/:repo/provenance/:ref":
         CALLER + CommitsRest.BOUNDS.getProvenance,
+      "POST /api/v3/repos/:owner/:repo/mods/try":
+        CALLER + PushHooksRest.BOUNDS.tryMod,
       "GET /api/v3/repos/:owner/:repo/push-hooks":
         CALLER + PushHooksRest.BOUNDS.listPushHooks,
       "GET /api/v3/repos/:owner/:repo/commits":

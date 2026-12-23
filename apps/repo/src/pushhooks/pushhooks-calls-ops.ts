@@ -84,7 +84,9 @@ function signed(access: Repo.ContextAccess, body: string): string {
 }
 
 /** Whether the caller is a trial's hook: what it asks for that isn't a read is stopped (pushhooks-stop.ts). */
-function isTrial(access: Pick<Repo.ContextAccess, "claims" | "context">): boolean {
+function isTrial(
+  access: Pick<Repo.ContextAccess, "claims" | "context">,
+): boolean {
   const c = decidingClaims(access.claims);
   const { entity, sql } = access.context;
   return (

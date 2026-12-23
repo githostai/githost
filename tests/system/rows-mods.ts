@@ -192,6 +192,13 @@ export async function modsActions(w: ModsWorld): Promise<readonly Action[]> {
       act: () => rest("GET", `${api}/push-hooks`, writer.token),
     },
     {
+      name: "mods: the hooks tried on the newest issue, with nothing done",
+      act: () =>
+        rest("POST", `${api}/mods/try`, writer.token, {
+          on: { event: "issues.opened" },
+        }),
+    },
+    {
       name: "mods: a schedule's run (once, when it's due)",
       act: async () => {
         const end = Date.now() + WAIT_MS;

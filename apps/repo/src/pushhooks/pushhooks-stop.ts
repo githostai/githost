@@ -6,7 +6,10 @@
 // transaction throws before it begins, and so does a statement outside one that isn't a read. So a route
 // opened to mods that forgets to ask can(), or writes before it does, still changes nothing.
 // mod-call.test.ts asks every route open to mods as a trial and compares the tables.
-import type { DurableObjectStorage, SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Repo from "../repo/repo.ts";
 
@@ -41,7 +44,7 @@ function over<T extends object>(target: T, own: Partial<T>): T {
 /** `context` for a trial's request that isn't a read: nothing it's handed can write here. */
 function stopping(context: Repo.Context): Repo.Context {
   const { sql, storage } = context;
-  const exec: SqlStorage["exec"] = (query, ...bindings) =>
+  const exec: SqlStorage["exec"] = (query, ...bindings: unknown[]) =>
     reads(query) ? sql.exec(query, ...bindings) : stopHere();
   const readOnly = over<SqlStorage>(sql, { exec });
   const refuse = {
