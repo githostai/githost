@@ -1404,6 +1404,25 @@ struct Behind {
     devcontainer: bool,
 }
 
+/// How long a start waits for its repository's newest commits. Past it, the session begins in the agent's folder and the
+/// clone is made behind it: githost gives a start 15 minutes, which whole clones of a large repository have used up.
+const FILES_WITHIN: Duration = Duration::from_secs(150);
+/// Whether `dir` is a clone of `url`, by the address it fetches from.
+fn clone_of(dir: &Path, url: &str) -> bool {
+    let plain = |u: &str| {
+        u.trim()
+            .trim_end_matches('/')
+            .trim_end_matches(".git")
+            .to_lowercase()
+    };
+    crate::clones::git(
+        &dir.join(".git"),
+        &["config", "--get", "remote.origin.url"],
+        &[],
+        None,
+    )
+    .is_ok_and(|at| plain(&String::from_utf8_lossy(&at)) == plain(url))
+}
 /// In the `.git` of a clone a session began in with its newest commits alone: where the rest comes from, until it's here.
 const HISTORY_TO_COME: &str = "githost-history";
 /// What its agent is told meanwhile.
@@ -5199,52 +5218,60 @@ impl Runner {
         to: &Path,
         live: &dyn Fn() -> bool,
     ) -> Res<crate::own_codespace::Cloned> {
+        match self.newest_commits(&url, env, branch, to, live) {
+            Ok(cloned) => return Ok(cloned),
+            Err(e) if !live() => return Err(e),
+            Err(e) => record(
+                &self.home,
+                json!({ "clone_failed": url, "depth": 2, "why": e }),
+            ),
+        }
+        let mut args: Vec<String> = vec!["clone".into(), "-q".into()];
+        args.extend(branch.map(|b| format!("--branch={b}")));
+        args.extend(["--".into(), url, to.display().to_string()]);
+        clone_tried(&args, env, to, live).map(|()| crate::own_codespace::Cloned::Whole)
+    }
+
+    /// The newest commits of `url`, cloned to `to` in one try: `Whole` where that's all there is.
+    fn newest_commits(
+        &self,
+        url: &str,
+        env: &[(String, String)],
+        branch: Option<&str>,
+        to: &Path,
+        live: &dyn Fn() -> bool,
+    ) -> Res<crate::own_codespace::Cloned> {
         use crate::own_codespace::Cloned;
-        let mut args = vec![];
+        let _ = std::fs::remove_dir_all(to);
+        let to_said = to.display().to_string();
         // A repository with nothing in it has no branch to name, and opens as an empty clone on the
         // branch the person chose, so their first push makes it.
-        if is_empty_repository(&url, env) {
+        if is_empty_repository(url, env) {
+            let mut args: Vec<String> = vec![];
             if let Some(branch) = branch {
                 args.extend(["-c".into(), format!("init.defaultBranch={branch}")]);
             }
-            args.extend(["clone".into(), "-q".into()]);
-        } else {
-            args.extend(["clone".into(), "-q".into()]);
-            args.extend(branch.map(|b| format!("--branch={b}")));
-            let mut files = args.clone();
-            files.extend([
-                "--depth=2".into(),
-                "--".into(),
-                url.clone(),
-                to.display().to_string(),
-            ]);
-            let _ = std::fs::remove_dir_all(to);
-            match clone_watched(&files, env, to, CLONE_STALL, live) {
-                Ok(()) => {
-                    // A depth narrows what later fetches bring to this one branch.
-                    let every = [
-                        "config",
-                        "remote.origin.fetch",
-                        crate::history::EVERY_BRANCH,
-                    ];
-                    let git_dir = to.join(".git");
-                    crate::clones::git(&git_dir, &every, &[], None)?;
-                    if git_dir.join("shallow").exists() {
-                        return Ok(Cloned::Files);
-                    }
-                    // That was all of this branch: only the others and the tags are still to come.
-                    crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], env, None)?;
-                    return Ok(Cloned::Whole);
-                }
-                Err(e) if !live() => return Err(e),
-                Err(e) => record(
-                    &self.home,
-                    json!({ "clone_failed": url, "depth": 2, "why": e }),
-                ),
-            }
+            args.extend(["clone", "-q", "--", url, &to_said].map(String::from));
+            return clone_tried(&args, env, to, live).map(|()| Cloned::Whole);
         }
-        args.extend(["--".into(), url, to.display().to_string()]);
-        clone_tried(&args, env, to, live).map(|()| Cloned::Whole)
+        let mut args: Vec<String> = vec!["clone".into(), "-q".into()];
+        args.extend(branch.map(|b| format!("--branch={b}")));
+        args.extend(["--depth=2", "--", url, &to_said].map(String::from));
+        clone_watched(&args, env, to, CLONE_STALL, live)?;
+        // A depth narrows what later fetches bring to this one branch.
+        let every = [
+            "config",
+            "remote.origin.fetch",
+            crate::history::EVERY_BRANCH,
+        ];
+        let git_dir = to.join(".git");
+        crate::clones::git(&git_dir, &every, &[], None)?;
+        if git_dir.join("shallow").exists() {
+            return Ok(Cloned::Files);
+        }
+        // That was all of this branch: only the others and the tags are still to come.
+        crate::clones::git(&git_dir, &["fetch", "-q", "--tags", "origin"], env, None)?;
+        Ok(Cloned::Whole)
     }
 
     /// The rest of a codespace's repository, brought into its clone at `work` as whoever cloned it: a whole clone at
@@ -7784,14 +7811,24 @@ impl Runner {
         }
         if !dest.exists() {
             let began = Instant::now();
-            if let Err(e) = self.files_into(s, &of.url, &name, &dest, &live) {
+            let in_time = || live() && began.elapsed() < FILES_WITHIN;
+            let made = self.files_into(s, &of.url, &name, &dest, &in_time);
+            if let Err(e) = made {
+                let e = if began.elapsed() < FILES_WITHIN {
+                    e
+                } else {
+                    format!(
+                        "its newest files hadn't come after {} minutes",
+                        FILES_WITHIN.as_secs() / 60
+                    )
+                };
                 record(
                     &self.home,
                     json!({ "session": s.session, "not_begun_in": of.url, "why": e }),
                 );
                 return format!(
                     "\n\nYou begin in your own folder, without this repository's Claude Code settings and \
-                     instructions, because it couldn't be cloned: {e}"
+                     instructions, because it couldn't be cloned in time: {e}"
                 );
             }
             record(
@@ -7799,8 +7836,13 @@ impl Runner {
                 json!({ "session": s.session, "begins_in": of.url, "secs": began.elapsed().as_secs() }),
             );
         }
-        if !dest.join(".git").exists() {
-            return String::new();
+        // What an agent once cloned here itself can have the same name, and githost's yes isn't for that one.
+        if !clone_of(&dest, &of.url) {
+            return format!(
+                "\n\nYou begin in your own folder, without this repository's Claude Code settings and instructions, \
+                 because what's in {} isn't a clone of it.",
+                dest.display()
+            );
         }
         s.begins_in = Some(dest.clone());
         self.with_state(|st| {
@@ -7830,7 +7872,7 @@ impl Runner {
         let up = staging.parent().ok_or("no folder to clone in")?;
         std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
         let made = self
-            .files_first(url.to_string(), &self.git_as(s), None, &staging, live)
+            .newest_commits(url, &self.git_as(s), None, &staging, live)
             .and_then(|cloned| {
                 if cloned == crate::own_codespace::Cloned::Files {
                     std::fs::write(staging.join(".git").join(HISTORY_TO_COME), url)
@@ -8177,7 +8219,9 @@ impl Runner {
             let secrets = self.ready_to_launch(&s, SECRETS_WAIT)?;
             self.keep_devcontainer(job, &workdir);
             // Where the conversation began, while its clone is there: a repository given since doesn't move it.
-            let begins = if s.begins_in.is_some() && s.cwd() != s.workdir {
+            // Not where githost now says its files are a stranger's: that's asked again at each start.
+            let refused = job.begins_in.as_ref().is_some_and(|b| b.stranger.is_some());
+            let begins = if !refused && s.cwd() != s.workdir {
                 String::new()
             } else {
                 self.begin_in_clone(&mut s, job)
