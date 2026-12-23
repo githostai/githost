@@ -382,7 +382,7 @@ instead, as is a site administrator's of somebody else's agent, and one that set
 
 The answer says where it went: `place` is `githost` in githost's own container, `codespace` in a person's own codespace, or `computer`, and `waits` is `offline` or `full`
 when its computer can't run it yet, or what stops every agent from starting there, as its `githost-runner` last reported it
-(`cannot_start`): `claude-missing`, `not-trusted` or `signing-in`. Its computer's queue holds the start then, still handing
+(`cannot_start`): `claude-missing` where Claude Code is missing, too old or won't start, `not-trusted` or `signing-in`. Its computer's queue holds the start then, still handing
 over stops and retires, and lets it go as soon as a report no longer says so. Otherwise it's null. In a person's codespace it's `full`, `sign-in` while nobody is signed
 in to Claude there, `not-standing-by` where the person has stopped agents, `stopped` where they stopped the codespace, or `limit` where it's asleep and a [limit for the month](billing.md#get-apiv3usermachine-time-put-limit_usd) on their cloud machines keeps it from starting. A session on githost because its computer couldn't take
 it has `overflowed`: `offline`, `full`, `claude-missing` or `not-trusted`. So does one on another computer than its conversation's, which was

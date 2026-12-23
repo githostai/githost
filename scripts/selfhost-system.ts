@@ -1070,7 +1070,7 @@ if (newImages.size > 0 && !keepImages)
         const built = await newestBuilt(reg, repo, tag);
         if (built === undefined && newImages.has(c.key))
           fail(
-            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it daily, or by hand for this commit with only=${c.key}). Run it, then deploy again.`,
+            `--new-images ${c.key}: the registry has no ${repo}:${tag}-<base> (CI's images.yml builds it, started for this commit with only=${c.key}). Run it, then deploy again.`,
           );
         if (built === undefined) {
           say(
@@ -1098,7 +1098,7 @@ if (newImages.size > 0 && !keepImages)
       let m = await reg.manifest(repo, named);
       if (m === null && keepImages)
         fail(
-          `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it on main). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
+          `--keep-images: ${workerName(w.role)} runs no ${c.key} image live, and the registry has no ${repo}:${tag} (CI's images.yml builds it, started for that commit). Deploy without --keep-images from a machine with Docker, or once CI has pushed it.`,
         );
       if (m === null) {
         say(
