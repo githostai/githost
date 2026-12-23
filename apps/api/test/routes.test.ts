@@ -6530,6 +6530,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Archived.BOUNDS.removeArchived,
       "POST /api/v3/repos/:owner/:repo/archived-refs/restore":
         CALLER + Archived.BOUNDS.restoreArchived,
+      "DELETE /api/v3/repos/:owner/:repo/lfs/files/:oid":
+        CALLER + Archived.BOUNDS.removeLfsFile,
       "DELETE /api/v3/repos/:owner/:repo/git/refs/*ref":
         CALLER + Archived.BOUNDS.deleteGitRef,
       "POST /api/v3/repos/:owner/:repo/provenance/sessions":

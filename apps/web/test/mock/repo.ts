@@ -896,6 +896,8 @@ oid sha256:${"4d7a2146".repeat(8)}
 size 4404019
 `;
 
+/** One an administrator removed. */
+const LFS_REMOVED = "0badf11e".repeat(8);
 /** Another, a picture whose contents are here. */
 const LFS_HERE = "5e0c91b3".repeat(8);
 
@@ -907,6 +909,7 @@ function blob(p: Record<string, unknown>): Response {
     p.path !== "assets/film.md" &&
     p.path !== "assets/photo.png" &&
     p.path !== "assets/set.csv" &&
+    p.path !== "assets/keys.zip" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -923,7 +926,9 @@ function blob(p: Record<string, unknown>): Response {
               ? LFS_POINTER
               : p.path === "assets/photo.png" || p.path === "assets/set.csv"
                 ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
-                : README,
+                : p.path === "assets/keys.zip"
+                  ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_REMOVED)
+                  : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1283,7 +1288,11 @@ export default {
         files: files.map((f) =>
           f.oid === LFS_HERE
             ? { ...f, is: "here", from: "through" }
-            : { ...f, is: "missing" },
+            : {
+                ...f,
+                is: "missing",
+                ...(f.oid === LFS_REMOVED ? { removed: now - 2 * H } : {}),
+              },
         ),
       });
     }

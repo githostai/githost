@@ -3680,7 +3680,7 @@ void describe("server rendering", () => {
     assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
     assert.match(photo, />Download</);
     assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
-    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    assert.ok(!photo.includes("oid sha256:"), "the pointer's text isn't shown");
     const data = await (await get("blob?path=assets%2Fset.csv")).text();
     assert.match(data, />Download it</);
     const picture = await get("raw?path=assets%2Fphoto.png");
@@ -3689,6 +3689,16 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
+    // An administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    assert.ok(ask !== undefined, "a way to remove it");
+    const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    assert.match(await removing.text(), />\s*Remove its contents/);
+    const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
+    assert.match(removed, /An administrator removed them/);
+    assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });

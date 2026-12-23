@@ -1,0 +1,66 @@
+---
+/**
+ * Remove a file kept in Git LFS: an administrator removes one version's contents for good, reached from
+ * the file's page (docs/api/archived-refs.md, "Removing a file kept in Git LFS"). `?file=` is its
+ * SHA-256, `?path=` and `?ref=` the page it's returned to.
+ *
+ * Subrequests, at most (besides the middleware's): a GET 2, the repository (2); a POST 3, the
+ * repository (2) and the removal (1), then the redirect.
+ */
+import { HttpError } from "@githost/lib/http-error";
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
+import PageHeader from "../../../../../components/PageHeader.astro";
+import Layout from "../../../../../layouts/Layout.astro";
+import { viewerCan } from "../../../../../lib/can";
+import { blobPath, repoParam } from "../../../../../lib/format";
+import { repoPage } from "../../../../../lib/repo/page";
+import { removeLfsFile } from "../../../../../lib/repo/removal";
+
+const name = repoParam(Astro.params);
+const file = Astro.url.searchParams.get("file") ?? "";
+const path = Astro.url.searchParams.get("path") ?? "";
+const ref = Astro.url.searchParams.get("ref") ?? "";
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repo = found.detail;
+if (!viewerCan(repo, "members:admin") || !/^[0-9a-f]{64}$/.test(file) || path === "") return Astro.rewrite("/404");
+const back = blobPath(name, ref, path);
+
+let problem: string | null = null;
+if (Astro.request.method === "POST") {
+  try {
+    await removeLfsFile(Astro.locals.services, found.repoId, file);
+    return Astro.redirect(back, 303);
+  } catch (e) {
+    // 404: somebody removed it already, or it never came.
+    if (!(e instanceof HttpError) || e.status !== 404) throw e;
+    problem = "Its contents aren't on githost anymore.";
+    Astro.response.status = 422;
+  }
+}
+---
+<Layout title={`Remove a file's contents · ${name}`} repo={{ name, tab: "code", code: "activity", detail: repo, openPulls: found.openPulls }}>
+  <PageHeader title="Remove this file's contents for good">
+    <Fragment slot="description"><code>{path}</code>, as this version of it is kept in Git LFS. It can't be undone.</Fragment>
+  </PageHeader>
+  <form method="post" class="rf stack">
+    {problem !== null && <Flash variant="danger" title="Not removed." live>{problem}</Flash>}
+    <p><strong>If it held a secret, change the secret first.</strong> Anyone who fetched the file already has it.</p>
+    <ul>
+      <li>Nobody can open or download this version here from now on, on any branch. Its commits stay, with a pointer to it.</li>
+      <li>It stops counting in the storage of the repository's owner.</li>
+      <li>A fork keeps the copy it has. Its owner removes it there.</li>
+      <li>Someone who has the file can send it again with <code>git lfs push</code>.</li>
+    </ul>
+    <div class="rf-foot">
+      <Button href={back}>Cancel</Button>
+      <Button type="submit" variant="danger">Remove its contents</Button>
+    </div>
+  </form>
+</Layout>
+<style>
+  .rf { max-inline-size: 48rem; }
+  .rf p, .rf ul { margin: 0; }
+  .rf-foot { display: flex; gap: var(--space-inline); justify-content: flex-end; }
+</style>

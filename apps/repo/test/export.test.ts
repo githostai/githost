@@ -924,6 +924,7 @@ describe("RepoService /export", () => {
     await env.packs.put("ci/" + key + "/logs-zip/5/1", "derived");
     const image = crypto.randomUUID();
     await env.packs.put("images/" + String(r.repoId) + "/" + image, "IMG");
+    await env.packs.put("lfs/" + key + "/" + image + "/0", "a film");
     const m = await body<Manifest>(await call(r.name, "POST", ""), 201);
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=0`)),
@@ -942,9 +943,15 @@ describe("RepoService /export", () => {
     });
     expect(
       await body(await call(r.name, "GET", `/${m.id}/objects?prefix=3`)),
+    ).toEqual({
+      objects: [{ path: "lfs/{key}/" + image + "/0", size: 6 }],
+      cursor: null,
+    });
+    expect(
+      await body(await call(r.name, "GET", `/${m.id}/objects?prefix=4`)),
     ).toEqual({ objects: [], cursor: null });
     expect(
-      (await call(r.name, "GET", `/${m.id}/objects?prefix=4`)).status,
+      (await call(r.name, "GET", `/${m.id}/objects?prefix=5`)).status,
     ).toBe(400);
     const object = (path: string): Promise<Response> =>
       call(r.name, "GET", `/${m.id}/object?path=${encodeURIComponent(path)}`);

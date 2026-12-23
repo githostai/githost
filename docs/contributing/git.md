@@ -56,6 +56,18 @@ Everything else is built as it's asked for: fetches, shallow and partial clones.
 
 **Heavy work waits its turn for memory.** Every build, fetch, push and background job takes a permit for what it's expected to hold, in one of three lanes, so a pull never waits behind a whole clone (`crates/engine/src/flight.rs`). A shallow clone goes in the pulls' lane too: it holds what its tree does, however long the history is. Whatever turns out to bring a long history, such as `git fetch --unshallow`, takes a clone's permit before it's counted. Work you add that holds memory in proportion to a repository takes one too. Without permits, thirty clones after a deploy ran the Container out of memory and ended every one of them.
 
+## Files kept in Git LFS
+
+Git holds a pointer, and git-lfs sends the contents apart from git, by their SHA-256 (`apps/repo/src/lfs/`, and `apps/git/src/lfs.ts` for its API). The bytes go straight between the client and R2, at addresses the repository's Worker signs, so a file of several GB passes through no Worker. A template's copy and a download from a page do stream through one.
+
+- **A signed address isn't a stored file.** A row is `expected` until R2 is seen to hold the file, at the size and SHA-256 its pointer names. Only one that's `here` is ever served or taken as sent.
+- **A key is never written twice.** Each batch of uploads has a folder of its own, and nobody is given an address that writes to a file that's here.
+- **Whoever may read the repository may read its files.** Sending takes what a push takes. A batch looks only at this repository's own rows, and never says that a file is on githost somewhere else.
+- **Storage is reserved before an address is signed,** the whole batch together, and given back a day later for whatever never came.
+- **A fork borrows,** as it does packs: its row names a key of the repository the file came from, held in the network's ledger. A pull request's files come to the base the same way, and count there only once it's merged.
+- **Letting go waits.** A key is deleted from R2 once no address signed for it works, and once no fork borrows it.
+- **The engine names the files a push's pointers stand for** (`crates/engine/src/lfs.rs`), so the repository knows which are missing. Clean-up of packs never touches them: a file is let go of by [an administrator](../api/archived-refs.md#removing-a-file-kept-in-git-lfs), or with the repository.
+
 ## Repacking
 
 A repack joins small packs and removes duplicates. It never drops an object, even one nothing reaches, so a push in progress can rely on what it saw. Nor does it change what can be read by its id: a pack pushed since the last scan vouches for what it holds, so it's merged only with others that do, and an object stays in the merge when the only other copy is one nobody may be given, such as one the scan found unreachable. The next scan settles those copies. Two limits keep a repack's cost down:
