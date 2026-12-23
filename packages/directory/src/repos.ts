@@ -34,16 +34,33 @@ const statement = <T>(q: Query<T>): Query<T> => q;
 
 // ---- queries ----
 
-function settleQuery(
+/**
+ * Settle rows by id. The write that makes a row ready ends the redirect at its name, and no other write does.
+ */
+function settleQueries(
   ids: readonly number[],
   at: number,
-): Query<{ id: number }[]> {
-  return {
-    sql:
-      "UPDATE repos SET state = 'ready', at = ? " +
-      "WHERE id IN (SELECT value FROM json_each(?)) AND state = 'pending' RETURNING id",
-    params: [at, JSON.stringify(ids)],
-  };
+): readonly [Query<{ repo_id: number }[]>, Query<{ id: number }[]>] {
+  const pending =
+    "id IN (SELECT value FROM json_each(?)) AND state = 'pending'";
+  const json = JSON.stringify(ids);
+  return [
+    {
+      sql:
+        "DELETE FROM repo_redirects WHERE (owner_id, name_lc) IN " +
+        "(SELECT owner_id, name_lc FROM repos WHERE " +
+        pending +
+        ") RETURNING repo_id",
+      params: [json],
+    },
+    {
+      sql:
+        "UPDATE repos SET state = 'ready', at = ? WHERE " +
+        pending +
+        " RETURNING id",
+      params: [at, json],
+    },
+  ];
 }
 
 /**
@@ -91,7 +108,7 @@ export type ClaimRefused = { readonly error: "no owner" | "limit" };
 /**
  * Claim `name` under `ownerId` for a new repository, `pending` (invisible to reads) until its Repo
  * DO is set up and `settleRepo` makes it ready. Its tenant is the owner's, read from
- * account_tenants in the same statement; a redirect at the name ends. `max` (the owner's plan) is
+ * account_tenants in the same statement; a redirect at the name leads on until `settleRepo`. `max` (the owner's plan) is
  * counted in the insert itself, so two concurrent claims can't both pass it. One subrequest.
  * Throws Conflict (on repos.owner_id, repos.name_lc) when the name is taken, with nothing written.
  */
@@ -101,7 +118,7 @@ export async function claimRepo(
   at = Date.now(),
 ): Promise<{ id: number; tenant: number } | ClaimRefused> {
   const n = lc(c.name);
-  const [[made], [t], , [owner]] = await write(w, [
+  const [[made], [t], [owner]] = await write(w, [
     statement<{ id: number }[]>({
       sql:
         "INSERT INTO repos (owner_id, name, name_lc, created_at, state, at) " +
@@ -118,14 +135,6 @@ export async function claimRepo(
         CLAIMED +
         ") r LEFT JOIN account_tenants t ON t.id = r.owner_id RETURNING id, tenant",
       params: [c.ownerId, n],
-    }),
-    // Only once the claim is in, so a refused claim leaves the redirect.
-    statement<{ repo_id: number }[]>({
-      sql:
-        "DELETE FROM repo_redirects WHERE owner_id = ? AND name_lc = ? AND EXISTS (" +
-        CLAIMED +
-        ") RETURNING repo_id",
-      params: [c.ownerId, n, c.ownerId, n],
     }),
     statement<{ live: number }[]>({
       sql: "SELECT count(*) AS live FROM accounts WHERE id = ? AND retired_at IS NULL",
@@ -147,7 +156,7 @@ export interface WikiRow {
  * Claim the wiki of ready repository `parentId` (program#395): a row named `<its name>.wiki` under
  * its owner, `pending` until its Repo DO is set up (settleRepo), paid for by the parent's tenant,
  * and `wiki_of` the parent. Its name and owner are the parent's as the directory holds them now,
- * read in the insert itself. A redirect at the name ends. One subrequest. Undefined when the parent
+ * read in the insert itself. A redirect at the name leads on until settleRepo. One subrequest. Undefined when the parent
  * isn't a ready repository (or is itself a wiki). Throws Conflict when it already has a wiki (read
  * it with wikiOf), with nothing written.
  */
@@ -176,14 +185,6 @@ export async function claimWiki(
         ") RETURNING id, tenant",
       params: [parentId, at],
     }),
-    statement<{ repo_id: number }[]>({
-      sql:
-        "DELETE FROM repo_redirects WHERE (owner_id, name_lc) IN " +
-        "(SELECT owner_id, name_lc FROM repos WHERE id IN (" +
-        mine +
-        ")) RETURNING repo_id",
-      params: [parentId, at],
-    }),
   ] as const);
   if (made === undefined || t === undefined) return undefined;
   return { id: made.id, tenant: t.tenant, name: made.name };
@@ -203,13 +204,13 @@ export async function wikiOf(
   return rows[0];
 }
 
-/** The Repo DO is set up: pending becomes ready. One subrequest. Whether it changed. */
+/** The Repo DO is set up: pending becomes ready, and a redirect at its name ends. One subrequest. Whether it changed. */
 export async function settleRepo(
   w: Writer,
   id: number,
   at = Date.now(),
 ): Promise<boolean> {
-  const [rows] = await write(w, [settleQuery([id], at)]);
+  const [, rows] = await write(w, settleQueries([id], at));
   return rows.length > 0;
 }
 
@@ -275,6 +276,8 @@ export interface TakenRepo {
   readonly id: number;
   readonly state: "pending" | "ready" | "deleting" | "deleted";
   readonly at: number;
+  /** The owner's tenant, as a claim would have found it. */
+  readonly tenant: number;
 }
 
 /**
@@ -289,14 +292,17 @@ export async function takenRepo(
 ): Promise<TakenRepo | undefined> {
   const [rows] = await primary(r, [
     statement<TakenRepo[]>({
-      sql: "SELECT id, state, at FROM repos WHERE owner_id = ? AND name_lc = ?",
+      sql:
+        "SELECT r.id, r.state, r.at, coalesce(t.tenant, r.owner_id) AS tenant " +
+        "FROM repos r LEFT JOIN account_tenants t ON t.id = r.owner_id " +
+        "WHERE r.owner_id = ? AND r.name_lc = ?",
       params: [ownerId, lc(name)],
     }),
   ] as const);
   const row = rows[0];
   return row === undefined
     ? undefined
-    : { id: row.id, state: row.state, at: row.at };
+    : { id: row.id, state: row.state, at: row.at, tenant: row.tenant };
 }
 
 /** The Repo DO refused to delete (busy): the repository stands, ready again. One subrequest. Whether it changed. */
@@ -520,7 +526,7 @@ export async function finishRepos(
   at = Date.now(),
 ): Promise<void> {
   if (settle.length === 0 && release.length === 0) return;
-  await write(w, [settleQuery(settle, at), ...releaseQueries(release)]);
+  await write(w, [...settleQueries(settle, at), ...releaseQueries(release)]);
 }
 
 /** The Repo DO calls the sweep makes, one per row (repo's scheduled handler wires them). */
