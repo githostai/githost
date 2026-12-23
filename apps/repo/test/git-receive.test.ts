@@ -80,6 +80,7 @@ import * as GitSql from "../src/git/git-sql.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
+import * as ForksSql from "../src/forks/forks-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
@@ -5739,6 +5740,40 @@ describe("a stopped agent's push", () => {
     });
     expect(await sql(r.repoId, (q) => RefsSql.select(q, KEPT))).toBeDefined();
     expect(await started(r.repoId)).toEqual([]);
+    // What's too big for one push goes on in the next (githost#904), on its own branches alone.
+    for (const [ref, old] of [
+      [KEPT, A],
+      [OTHER, B],
+    ] as const)
+      expect(
+        await push(
+          await pushClaim(keep),
+          r.name,
+          [{ ref, old, new: C }],
+          engine,
+        ),
+      ).toMatchObject({ report: { refs: [{ ref, ok: true }] } });
+    await push(
+      await pushClaim(stopped),
+      r.name,
+      [{ ref: SAVED, old: ZERO_OID, new: A }],
+      engine,
+    );
+    for (const [ref, next] of [
+      [SAVED, B],
+      [KEPT, ZERO_OID],
+    ] as const)
+      expect(
+        await push(
+          await pushClaim(keep),
+          r.name,
+          [{ ref, old: ref === KEPT ? C : A, new: next }],
+          engine,
+        ),
+        ref,
+      ).toMatchObject({
+        report: { refs: [{ ref, error: expect.any(String) as unknown }] },
+      });
     // Nothing but its own: not another ended/ ref, nor a branch.
     for (const ref of [
       "refs/heads/ended/mona/other/20261221T000000Z",
@@ -5758,41 +5793,178 @@ describe("a stopped agent's push", () => {
     expect(await started(r.repoId)).toEqual([]);
   });
 
-  it("keeps saved work as it was: no update or deletion of it, stopped or running", async () => {
+  /** A push that moves SAVED, and what's there afterward. */
+  const adding = (
+    r: { readonly repoId: number; readonly name: string },
+    engine: EnginePort,
+  ) => ({
+    move: async (
+      who: Principal,
+      old: string,
+      next: string,
+      ref = SAVED,
+    ): Promise<unknown> =>
+      push(await pushClaim(who), r.name, [{ ref, old, new: next }], engine),
+    tip: async (ref = SAVED): Promise<string | undefined> =>
+      sql(r.repoId, (q) => RefsSql.select(q, ref)?.oid),
+  });
+  const refusedWith = (words: string, ref = SAVED): object => ({
+    report: {
+      refs: [{ ref, error: expect.stringContaining(words) as unknown }],
+    },
+  });
+
+  it("takes a save too big for one push in several, each on the last, and never deletes it (githost#904)", async () => {
     const r = await registered();
     const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    for (const [who, old, next] of [
+      [stopped, A, B],
+      [helper, B, C],
+    ] as const)
+      expect(await move(who, old, next)).toMatchObject({
+        report: { unpack: "ok", refs: [{ ref: SAVED, ok: true }] },
+      });
+    expect(await started(r.repoId)).toEqual([]);
+    for (const who of [stopped, helper])
+      expect(await move(who, C, ZERO_OID)).toMatchObject(
+        refusedWith("never deleted"),
+      );
+    // Another agent's, whoever they are.
+    expect(
+      await move({ ...stopped, login: "other-helper" }, C, A),
+    ).toMatchObject(refusedWith("agent's own ended work"));
+    expect(await tip()).toBe(C);
+  });
+
+  it("adds to saved work only what builds on it: a forced push, or one the engine couldn't say of, is refused", async () => {
+    const r = await registered();
+    let forced: boolean | undefined = true;
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        protected: h.commands.flatMap((c) =>
+          c.old === ZERO_OID || forced === undefined
+            ? []
+            : [{ ref: c.ref, forced, merges: false }],
+        ),
+      }),
+    );
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    forced = undefined;
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("kept as it was"),
+    );
+    expect(await tip()).toBe(A);
+  });
+
+  it("adds nothing to saved work once a pull request was opened from it, here or from a fork, open or closed", async () => {
+    const r = await repository("private", [
+      ["refs/heads/main", "c".repeat(40)],
+    ]);
+    const { engine } = fakeEngine((h) =>
+      stored(h, {
+        tips: h.commands.map((c) => ({
+          oid: c.new,
+          kind: "commit",
+          peeled: null,
+          subject: "Add the thing",
+        })),
+      }),
+    );
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const branch = SAVED.slice("refs/heads/".length);
+    await sql(r.repoId, (q) => {
+      ForksSql.trackOutgoing(q, branch, 77);
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("pull request"),
+    );
+    // Its base has no open one now, which a fork finds out only as an administrator moves the branch.
+    await sql(r.repoId, (q) => {
+      ForksSql.dropOutgoing(q, branch, 77);
+      q.exec(
+        "INSERT INTO ref_log (ref, old, new, agent_id, agent_owner_id, act, at) " +
+          "SELECT ref, new, new, ?, NULL, act, at FROM ref_log WHERE ref = ?",
+        OWNER_ID,
+        SAVED,
+      );
+    });
+    expect(await move(stopped, A, B)).toMatchObject(
+      refusedWith("pull request"),
+    );
+    expect(await tip()).toBe(A);
+
+    const other = SAVED.replace(/\d{6}Z$/, "235959Z");
+    await move(stopped, ZERO_OID, A, other);
     await push(
-      await pushClaim(stopped),
+      await pushClaim(OWNER),
       r.name,
-      [{ ref: SAVED, old: ZERO_OID, new: A }],
+      [{ ref: "refs/for/main", old: ZERO_OID, new: "d".repeat(40) }],
       engine,
     );
-    // An update (forced or not: either way it isn't a new ref) and a deletion.
-    for (const who of [stopped, helper])
-      for (const next of [B, ZERO_OID])
-        expect(
-          await push(
-            await pushClaim(who),
-            r.name,
-            [{ ref: SAVED, old: A, new: next }],
-            engine,
-          ),
-          `${who.stopped === undefined ? "running" : "stopped"} ${next}`,
-        ).toMatchObject({
-          report: {
-            refs: [
-              {
-                ref: SAVED,
-                error: expect.stringContaining(
-                  "never updated or deleted",
-                ) as unknown,
-              },
-            ],
-          },
-        });
-    expect(await sql(r.repoId, (q) => RefsSql.select(q, SAVED))).toMatchObject({
-      oid: A,
+    await sql(r.repoId, (q) => {
+      q.exec(
+        "UPDATE pulls SET head_ref = ?",
+        other.slice("refs/heads/".length),
+      );
+      expect(q.exec("SELECT 1 FROM pulls").toArray()).toHaveLength(1);
     });
+    for (const state of ["open", "closed"]) {
+      await sql(r.repoId, (q) => {
+        q.exec("UPDATE issues SET state = ?", state);
+      });
+      expect(await move(stopped, A, B, other), state).toMatchObject(
+        refusedWith("pull request", other),
+      );
+    }
+    expect(await tip(other)).toBe(A);
+  });
+
+  it("adds nothing to saved work a day after its branch was made, whatever its name says", async () => {
+    const r = await registered();
+    const { engine } = fakeEngine((h) => stored(h));
+    const { move, tip } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const back = (ms: number): Promise<void> =>
+      sql(r.repoId, (q) => {
+        q.exec("UPDATE ref_log SET at = at - ? WHERE ref = ?", ms, SAVED);
+      });
+    await back(23 * 3_600_000);
+    expect(await move(stopped, A, B)).toMatchObject({
+      report: { refs: [{ ref: SAVED, ok: true }] },
+    });
+    await back(2 * 3_600_000);
+    expect(await move(stopped, B, C)).toMatchObject(refusedWith("for a day"));
+    expect(await tip()).toBe(B);
+  });
+
+  it("checks what a public repository's save adds against the hidden packs it's in, and hides it too", async () => {
+    const r = await repository("public", [["refs/heads/main", "c".repeat(40)]]);
+    const { engine, calls } = fakeEngine((h) => stored(h));
+    const { move } = adding(r, engine);
+    await move(stopped, ZERO_OID, A);
+    const [first] = await sql(r.repoId, (q) =>
+      PacksSql.select(q).flatMap((p) => (p.hidden ? [p.key] : [])),
+    );
+    expect(first).toBeDefined();
+    await move(stopped, A, B);
+    expect(calls.at(-1)?.head.scope.keys).toContain(first);
+    expect(
+      await sql(r.repoId, (q) =>
+        PacksSql.select(q)
+          .slice(-2)
+          .map((p) => ({ hidden: p.hidden, stray: p.stray })),
+      ),
+    ).toEqual([
+      { hidden: true, stray: undefined },
+      { hidden: true, stray: undefined },
+    ]);
   });
 
   it("is an administrator's to force or delete, and the audit log names it ended_work", async () => {

@@ -78,6 +78,13 @@ interface CanParams {
   readonly delete?: boolean | undefined;
   /** The ref doesn't exist yet (a push's old id is zero): what `refs/heads/ended/*` takes, and block_creations refuses. */
   readonly create?: boolean | undefined;
+  /**
+   * A git push of an ended/ branch that's there already: whoever could make it may add to it, since work
+   * too big for one push is saved in several (githost#904). Set only by git's own push (git-receive.ts
+   * refCheck), whose commit then holds it to what saving needs (growRefusal): no other write says it, so
+   * none moves one.
+   */
+  readonly grows?: boolean | undefined;
   /** A deleted repository's own routes (restore, purge): its `deleted` state passes the gate. */
   readonly deleted?: boolean | undefined;
   /** The write replaces the ref's tip with one that doesn't contain it (allow_force_pushes). */
@@ -913,7 +920,8 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
 /**
  * An agent's ended work (docs/contributing/runners.md): when its session stops,
  * the runner keeps what wasn't pushed at `refs/heads/ended/<login>/<time>`. An agent may only create
- * its own there, never update, force or delete one, and only where it may write at all; there its
+ * its own there, or add to it in a git push while it's being saved (CanParams.grows), never force or
+ * delete one, and only where it may write at all; there its
  * grants' ref limits here don't apply (a fine-grained token's own refs, branch protection and
  * path grants do).
  */
@@ -946,11 +954,14 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
       hint,
       "ref_reserved",
     );
-  if (params.create !== true || params.delete === true)
+  if (
+    (params.create !== true && params.grows !== true) ||
+    params.delete === true
+  )
     refuse(
       403,
       "forbidden",
-      `ended work is kept as it was: ${ENDED}* is never updated or deleted`,
+      `ended work is kept as it was: ${ENDED}* is only added to, by the push that saves it, and never deleted`,
       hint,
       "ref_reserved",
     );
@@ -958,7 +969,7 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 
 /**
  * What a keep's seal may do here (program#474, 1302-1307): create refs under its token's one ref, `ref` or
- * `<ref>-<folder>`, which is always under ended/ (auth's codespace-keep-ops.ts), and nothing else, reads
+ * `<ref>-<folder>`, and add to them in a git push (CanParams.grows), which is always under ended/ (auth's codespace-keep-ops.ts), and nothing else, reads
  * included. In its codespace's repository it pushes as one who may write, whatever its person's role now:
  * their access ended, and the work goes back to the repository's owners. In another, a clone of which the
  * codespace held, only where its person may still write: their own work, going back where they reach. A retired
@@ -985,7 +996,7 @@ function keepRole(
     (ref === undefined
       ? f.sealed
       : (ref === at || ref.startsWith(at + "-")) &&
-        params.create === true &&
+        (params.create === true || params.grows === true) &&
         params.delete !== true)
   )
     return "write";
@@ -1000,8 +1011,8 @@ function keepRole(
 }
 
 /**
- * What a stopped agent may do here, as a list of what's allowed: save its work to a new ended/
- * branch (checkEnded, at each ref), which its runner does with its token as the session ends.
+ * What a stopped agent may do here, as a list of what's allowed: save its work to an ended/
+ * branch of its own (checkEnded, at each ref), which its runner does with its token as the session ends.
  * Anything else is refused, whatever its role, reads included: a stop ends what its tokens can do
  * at once, wherever they are. Saving needs no read: receive-pack's advertisement is a write.
  */
