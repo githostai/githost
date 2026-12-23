@@ -164,6 +164,8 @@ export interface Written {
   mentionsYou: boolean;
   /** Its author is the agent's own person, or can't write in the repository; undefined for anybody else, and where githost couldn't check. */
   from: "your_person" | "cannot_write" | undefined;
+  /** Somebody other than its author changed the words since. */
+  changedByAnother: boolean;
   url: string;
   /** When it was written; undefined where githost doesn't say. */
   at: number | undefined;
@@ -229,6 +231,7 @@ function parseSaid(x: unknown): Written[] {
           s.from === "your_person" || s.from === "cannot_write"
             ? s.from
             : undefined,
+        changedByAnother: s.changed_by_another === true,
         url,
         at: timeOf(s, "at"),
       },
@@ -648,14 +651,16 @@ export function renderSaid(
       ? [`  > (${earlier} earlier ${earlier === 1 ? "one" : "ones"}${at})`]
       : []),
     ...shown.map((s) => {
-      const stands =
-        s.from === "your_person"
-          ? " (your person)"
-          : s.from === "cannot_write"
-            ? " (can't write here)"
-            : "";
+      const stands = [
+        // Never on words somebody else changed: "your person" gives them that person's weight.
+        s.from === "your_person" && !s.changedByAnother ? "your person" : "",
+        s.from === "cannot_write" ? "can't write here" : "",
+        s.changedByAnother ? "changed by somebody else" : "",
+      ].filter((x) => x !== "");
       const who =
-        flat(s.author, 60) + stands + (s.mentionsYou ? ", naming you" : "");
+        flat(s.author, 60) +
+        (stands.length === 0 ? "" : ` (${stands.join(", ")})`) +
+        (s.mentionsYou ? ", naming you" : "");
       const kind = s.kind === "comment" ? "" : ` (${flat(s.kind, 20)})`;
       const time = s.at === undefined ? "" : when(s.at);
       // Cut short: its own link has the rest.

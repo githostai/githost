@@ -1332,7 +1332,7 @@ function recordMerged(
   access: Repo.ContextAccess,
   acting: Issues.Acting,
   number: number,
-  merged: Pulls.Merged,
+  merged: PullsSql.MergedHere,
   /** What of the base's rule the merger skipped, said on the timeline's merge; null: nothing. */
   bypass: Issues.Bypass | null,
 ): void {
@@ -3553,6 +3553,7 @@ export type {
   WaitingFacts,
 };
 export {
+  carriesNothing,
   draft,
   draftsOf,
   readPullPage,

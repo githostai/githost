@@ -1,0 +1,155 @@
+---
+/**
+ * Where an agent's page shows the question it waits on (AskToRun), and nothing while there's none: always on the page,
+ * so one asked while it's open is written in here (KeepsUp).
+ *
+ * The question shown stays the one it is: the script puts its id in the address, which KeepsUp reads again, and another
+ * comes only by a press of its own. When what stands here changes while the page is open, presses are held back for a
+ * moment and the card keeps its height, so a finger already on its way down lands on nothing (githost/githost#841).
+ *
+ * githost lets go of the words once a question is over. This page still shows what was asked, and what its reader wrote
+ * with a no, until it's left or loaded again: only the tab has them, for the one load that a press takes.
+ *
+ * @example <AskedHere asked={asked} short="scout" on="studio" about={null} at={null} action="/agents/ines/scout" />
+ */
+import AskToRun from "./AskToRun.astro";
+import type { Asked } from "../../lib/account/asked-to-run";
+
+interface Props {
+  asked: Asked | null;
+  short: string;
+  on: string | null;
+  about: string | null;
+  at: string | null;
+  action: string;
+}
+const { asked, ...rest } = Astro.props;
+---
+{/* However the page was opened: a press on another of its forms may have brought them here, still tapping. */}
+{asked !== null && <span hidden data-asked-at-open></span>}
+<div class="live-bit asked-here" data-live-part="question">{asked !== null && <AskToRun ask={asked.ask} more={asked.more} away={asked.away} {...rest} />}</div>
+<script>
+  /** How long presses are held back after what stands here has changed by itself. */
+  const HOLD_MS = 700;
+  const cardOf = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-question]");
+  /** What was asked, as text, and the words given with a no. */
+  interface Kept {
+    readonly id: string;
+    readonly said: readonly { readonly text: string; readonly whole: boolean }[];
+    readonly words: string;
+  }
+  const KEPT = "githost:asked";
+  const keptFrom = (card: HTMLElement, words: string): Kept | undefined => {
+    const id = card.dataset["question"];
+    const body = card.querySelector(".ask-body:not([data-kept])");
+    if (id === undefined || body === null) return undefined;
+    // A quotation's marks are drawn by the page's style, which its text alone doesn't have.
+    const shown = body.cloneNode(true);
+    if (!(shown instanceof Element)) return undefined;
+    for (const q of shown.querySelectorAll("q")) q.textContent = `\u201C${q.textContent}\u201D`;
+    const said = [...shown.children].map((part) => {
+      const lines = part.querySelectorAll(".sw-line");
+      return lines.length === 0
+        ? { text: part.textContent.trim(), whole: false }
+        : { text: [...lines].map((l) => l.textContent).join("\n"), whole: true };
+    });
+    return { id, said, words };
+  };
+  const isKept = (v: unknown): v is Kept =>
+    typeof v === "object" && v !== null && typeof Reflect.get(v, "id") === "string" && typeof Reflect.get(v, "words") === "string" && Array.isArray(Reflect.get(v, "said"));
+  /** What the page before this one kept as its answer was sent: read once, so a page loaded again has none. */
+  const taken = (): Kept | undefined => {
+    try {
+      const text = sessionStorage.getItem(KEPT);
+      sessionStorage.removeItem(KEPT);
+      const v: unknown = text === null ? null : JSON.parse(text);
+      return isKept(v) ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  let kept = taken();
+  const line = (tag: "p" | "pre", text: string): HTMLElement => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+  };
+  /** What it was about, under what became of it, where the page as read no longer says. */
+  const remind = (card: HTMLElement | null): void => {
+    if (card === null) return;
+    const words = kept !== undefined && kept.id === card.dataset["question"] ? kept.words : "";
+    kept = keptFrom(card, words) ?? kept;
+    if (kept === undefined || kept.id !== card.dataset["question"]) return;
+    const parts = card.querySelector(".ask-body") === null ? kept.said.map((x) => line(x.whole ? "pre" : "p", x.text)) : [];
+    if (kept.words !== "" && !card.hasAttribute("data-awaits")) parts.push(line("p", `You wrote: \u201C${kept.words}\u201D`));
+    if (parts.length === 0) return;
+    const box = document.createElement("div");
+    box.className = "ask-body ask-kept";
+    box.dataset["kept"] = "";
+    box.append(...parts);
+    // Under Next question, so that one stands where neither answer did.
+    const body = card.querySelector(".ask-body");
+    if (body === null) card.append(box);
+    else body.after(box);
+  };
+  document.addEventListener("submit", (e) => {
+    const form = e.target;
+    const card = form instanceof HTMLFormElement ? form.closest<HTMLElement>("[data-question]") : null;
+    if (card === null || !(form instanceof HTMLFormElement)) return;
+    const words = form.querySelector<HTMLTextAreaElement>("textarea[name=words]")?.value.trim() ?? "";
+    try {
+      sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words)));
+    } catch {
+      // No room, or none allowed: the page after says what became of it all the same.
+    }
+  });
+  /** What a press here would mean, and where on the page: a finger on its way down was meant for the last one. */
+  const standing = (card: HTMLElement | null): string => {
+    if (card === null) return "";
+    const top = (card.querySelector(".ask-acts") ?? card).getBoundingClientRect().top + window.scrollY;
+    return `${card.dataset["liveKey"] ?? ""} ${String(Math.round(top))}`;
+  };
+  let last = cardOf();
+  remind(last);
+  let stood = standing(last);
+  let height = last?.offsetHeight ?? 0;
+  let timer = 0;
+  /** The address names the question that's shown, so the page read again shows the same one; none, once none is. */
+  const name = (card: HTMLElement | null): void => {
+    const url = new URL(location.href);
+    const id = card?.dataset["question"];
+    if (url.searchParams.get("question") === (id ?? null)) return;
+    if (id === undefined) url.searchParams.delete("question");
+    else url.searchParams.set("question", id);
+    url.searchParams.delete("tried");
+    history.replaceState(history.state, "", url);
+  };
+  /** The whole page: what's under the card has moved too. */
+  const hold = (): void => {
+    document.body.dataset["held"] = "";
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => delete document.body.dataset["held"], HOLD_MS);
+  };
+  name(last);
+  document.addEventListener("githost:page-written", () => {
+    const card = cardOf();
+    name(card);
+    remind(card);
+    if (card !== null && last?.dataset["question"] === card.dataset["question"] && card.offsetHeight < height) card.style.minHeight = `${String(height)}px`;
+    const stands = standing(card);
+    if (card !== null && stands !== stood) hold();
+    stood = stands;
+    last = card;
+    height = card?.offsetHeight ?? 0;
+  });
+</script>
+<style>
+  .asked-here:empty { display: none; }
+  :global(.ask-kept) { display: flex; flex-direction: column; gap: var(--space-parts); padding: 0 var(--pad-inline) var(--gap-rows); font-size: var(--text-sm); color: var(--fg-muted); }
+  :global(.ask-kept > *) { margin: 0; overflow-wrap: anywhere; }
+  :global(.ask-kept > pre) { white-space: pre-wrap; padding: var(--space-parts); border-radius: var(--radius-control); background: var(--bg-inset); font-family: var(--font-mono); font-size: var(--text-sm); }
+  :global(body[data-held] main) { pointer-events: none; }
+  /* From the first paint, before any script, for as long as the script holds. */
+  :global(main:has([data-asked-at-open])) { animation: asked-held 700ms step-end !important; }
+  @keyframes asked-held { from { pointer-events: none; } to { pointer-events: auto; } }
+</style>

@@ -3,7 +3,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GitEvent } from "../src/lib/api.ts";
-import { excerpt, feedRows, gist, ownersIn } from "../src/lib/feedrows.ts";
+import {
+  byDay,
+  excerpt,
+  feedRows,
+  gist,
+  ownersIn,
+} from "../src/lib/feedrows.ts";
 
 const push = (
   id: number,
@@ -105,5 +111,27 @@ void test("a comment's excerpt reads as words, whole or cut short", () => {
   assert.equal(
     excerpt("`merge_commit_sha` and head_repo_id, 2 * 3 * 4, [x] done"),
     "merge_commit_sha and head_repo_id, 2 * 3 * 4, [x] done",
+  );
+});
+
+void test("a run of pushes ends with its day, and each day has its own rows", () => {
+  const dayOf = (at: number): string => (at > 997 ? "today" : "yesterday");
+  const days = byDay(
+    feedRows(
+      [1, 2, 3, 4].map((n) => push(n)),
+      dayOf,
+    ),
+    dayOf,
+  );
+  assert.deepEqual(
+    days.map((d) => [
+      d.day,
+      d.at,
+      d.rows.map((r) => ("run" in r ? r.run.map((e) => e.id) : [r.one.id])),
+    ]),
+    [
+      ["today", 999, [[1, 2]]],
+      ["yesterday", 997, [[3, 4]]],
+    ],
   );
 });

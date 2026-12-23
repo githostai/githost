@@ -379,7 +379,9 @@ function mergedByPush(
         ? headMove
         : baseMove;
     // Opened already reachable (no push since made it so), or moved by githost for nobody.
-    if (move === undefined || move.at < issue.createdAt) return false;
+    const openedAt =
+      PullsSql.selectOpenedHereAt(sql, number) ?? issue.createdAt;
+    if (move === undefined || move.at < openedAt) return false;
     const by = move.by;
     if (by === undefined) return false;
     const acting: Issues.Acting = recorded({

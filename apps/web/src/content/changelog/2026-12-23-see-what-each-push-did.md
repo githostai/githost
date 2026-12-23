@@ -1,0 +1,12 @@
+---
+title: "See what each push did"
+date: "2026-12-23"
+order: 5
+added: "2026-12-23T16:50:00Z"
+docs:
+  label: "Clone and push"
+  href: "/docs/using/repositories#clone-and-push"
+---
+
+A repository's **Activity** now says what each push did, in the words of its newest commit, and lists everything under
+its day. One press shows only what reached the default branch. Pushes from before this update don't have those words.

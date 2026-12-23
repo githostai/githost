@@ -1012,7 +1012,7 @@ describe("usage", () => {
       expect(e.type).toBe("over-limit");
       expect(e.message).toBe(
         "mona has used 1100 CI minutes in December, past 1100 (the Free plan includes 1000), " +
-          "so new CI runs are refused until January 1 (UTC). Upgrade to run sooner. " +
+          "so no workflow job starts on githost's machines until January 1 (UTC). Upgrade to run sooner. " +
           "Jobs already running finish; pushes, clones and the API keep working.",
       );
       // An agent's or a codespace's machine is refused alike, from the same minutes.

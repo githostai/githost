@@ -45,10 +45,11 @@ const { agent, at, until, answers } = Astro.props;
       `/-/read/agent?${new URLSearchParams({ agent: say.dataset["keepsUp"] ?? "", ...(of === "" ? {} : { of }) })}`;
     const num = (el: HTMLElement | null, k: string): number => Number(el?.dataset[k] ?? "0");
     const state = (): string => document.querySelector("#ah-state")?.textContent?.trim() ?? "";
-    /** How long until the next ask. */
+    /** How long until the next ask: no later than what the header says stops being so. */
     const pace = (): number => {
       const ms = paceMs(Date.now() - moved);
-      return state() === "Working" ? Math.min(WORKING_MS, ms) : ms;
+      const due = until - Date.now();
+      return Math.min(ms, state() === "Working" ? WORKING_MS : ms, due > 0 ? Math.max(1_000, due) : ms);
     };
     let stamp: string | null = null;
     let since = num(say, "atRead") - LAG_MS;

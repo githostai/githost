@@ -84,12 +84,20 @@ type ViewItem =
       readonly standing: Needs.Standing;
     }
   | Reworded
-  | IssueStands;
+  | IssueStands
+  | TitlesCleared;
 
 /** An issue where the sender's agents acted was deleted, restored or deleted for good (deleted-issues). */
 interface IssueStands extends DeletedIssues.Ref {
   readonly kind: "issue";
   readonly state: DeletedIssues.State;
+}
+
+/** A repository of the sender's forgot what its pushes were titled, up to a row of the sender's feed (feed-titles.ts). */
+interface TitlesCleared {
+  readonly kind: "titles-cleared";
+  readonly repoId: number;
+  readonly upTo: number;
 }
 
 /** The account's comment or review says something else now, or nothing: its activity follows. */
@@ -282,6 +290,7 @@ export {
   PUBLIC_WORKED,
 };
 export type {
+  TitlesCleared,
   Writes,
   ViewItem as Item,
   Reworded,

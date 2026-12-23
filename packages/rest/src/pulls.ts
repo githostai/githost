@@ -412,15 +412,11 @@ function forksOf(seen: PullsSeen): (repoId: number) => ForkNaming | undefined {
 const forkIdsOf = (d: DirectoryRepo, p: Pulls.Stored): number[] =>
   p.head.repoId === d.id ? [] : [p.head.repoId];
 
-/** The ids an actor names: the account, and an agent's owner. */
-export const actorIds = (a: Pulls.ReviewVal["author"]): number[] =>
-  a.ownerId === null ? [a.accountId] : [a.accountId, a.ownerId];
-
 /** A review's or line comment's author, and the agents it asked to look now. */
 export const saidIds = (
   v: Pick<Pulls.ReviewVal | Pulls.ReviewCommentVal, "author" | "reach">,
 ): number[] => [
-  ...actorIds(v.author),
+  ...authorIds(v.author),
   ...(v.reach ?? []).map((m) => m.accountId),
 ];
 
@@ -533,7 +529,10 @@ export async function getPull(
 ) {
   const d = await repoNamed(deps, owner, name);
   const pull = await pullNow(deps, d, number);
-  return await withOneBody(deps, d, pull, pull.body, media);
+  // Somebody on GitHub wrote it: its names are theirs.
+  const body =
+    pull.user.type === "Mannequin" ? { github: pull.body ?? "" } : pull.body;
+  return await withOneBody(deps, d, pull, body, media);
 }
 
 /** getPull's answer in a repository already looked up. One call fewer. */
@@ -1153,7 +1152,7 @@ export async function threadsOf(
     [],
     threads.flatMap((t) => [
       ...t.comments.flatMap((m) => saidIds(m)),
-      ...(t.resolved === null ? [] : actorIds(t.resolved.by)),
+      ...(t.resolved === null ? [] : authorIds(t.resolved.by)),
     ]),
   );
   const s = shapingOf(deps, d, names);
@@ -1189,7 +1188,7 @@ export async function enqueuePull(
   };
   const d = await repoNamed(deps, owner, name);
   const e = await enqueue(deps.collab, d.id, number, ask);
-  const names = await namesAfter(deps, [], actorIds(e.enqueuer));
+  const names = await namesAfter(deps, [], authorIds(e.enqueuer));
   return queueEntryShape(shapingOf(deps, d, names), e);
 }
 
@@ -1220,7 +1219,7 @@ export async function mergeQueue(
   const names = await namesOf(
     deps,
     [],
-    q.entries.flatMap((e) => actorIds(e.enqueuer)),
+    q.entries.flatMap((e) => authorIds(e.enqueuer)),
   );
   const s = shapingOf(deps, d, names);
   return {
