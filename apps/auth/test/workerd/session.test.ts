@@ -2444,7 +2444,8 @@ describe("starting", () => {
     await world();
     const lost = await started({
       runner: "r1",
-      repos: ["mona/site", "mona/tools"],
+      // Its goal is in mona/site, which another of that name would keep out of its folder.
+      repos: ["mona/tools", "hubot/site"],
     });
     await move(moveOf(lost, 1, "running"));
     await move(
@@ -2470,6 +2471,7 @@ describe("starting", () => {
         { url: matching(/\/mona\/tools\.git$/) },
       ],
     });
+    expect(field(began.at(-1), "repos")).toHaveLength(2);
     expect((await jobs()).at(-1)).toMatchObject({
       spec: { kind: "stop", session: lost, moved: true },
     });

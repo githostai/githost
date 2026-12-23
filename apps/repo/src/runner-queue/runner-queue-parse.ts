@@ -267,6 +267,7 @@ function movedFromOf(v: unknown): JobSpec["moved_from"] {
     message: optStr(v, "message", MAX_TOLD),
     saves: v.saves === "now" || v.saves === "next-start" ? v.saves : undefined,
     saved: savedOf(v.saved),
+    unsaved: v.unsaved === true ? true : undefined,
     deleted: deletedWithOf(v.deleted),
   };
 }

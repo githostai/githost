@@ -72,6 +72,9 @@ pub struct MovedFrom {
     /// The branches it was saved on as that session ended.
     #[serde(default)]
     pub saved: Vec<SavedOn>,
+    /// Some of it couldn't be saved then, and is still in the agent's folder there.
+    #[serde(default)]
+    pub unsaved: bool,
     /// It was a codespace, which was deleted.
     #[serde(default)]
     pub deleted: Option<DeletedWith>,

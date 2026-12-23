@@ -1645,6 +1645,21 @@ function refusalOf(error: unknown): unknown {
   }
 }
 
+/**
+ * The repositories a session goes on with from its last one, its goal's first: it may have been given that goal since.
+ * One whose folder another has already is left out, as the runner would clone only the first (parseRepos). None stays none.
+ */
+function withGoals(
+  kept: readonly string[],
+  goal: Session.Goal | null,
+): readonly string[] {
+  const repo = goal === null ? undefined : Session.goalRepo(goal);
+  if (repo === undefined || kept.length === 0) return kept;
+  const folder = (r: string): string =>
+    r.slice(r.indexOf("/") + 1).toLowerCase();
+  return [repo, ...kept.filter((r) => folder(r) !== folder(repo))];
+}
+
 /** The repositories a job clones, as this instance serves them: those named, else the goal's. */
 function reposOf(
   named: readonly string[] | undefined,
@@ -2677,16 +2692,25 @@ async function startAs(
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
           saved: savedOf(leftWork),
+          unsaved:
+            leftWork.kept?.some((k) => k.result === "failed") === true
+              ? (true as const)
+              : undefined,
           deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
   // Given nothing new to do, it goes on with the repositories its last session was started with: in a new folder,
-  // on another machine, it has none of them until they're cloned there (githost#237).
+  // on another machine, it has none of them until they're cloned there (githost#237). Taken over since, it's told
+  // nothing that session was started with (githost#835). A renew keeps the list for a move after it.
+  const kept =
+    body.goal === null && before !== undefined && !theirs
+      ? SessionSql.selectRepos(sql, before)
+      : undefined;
   const repos =
     body.repos ??
-    (body.goal === null && last !== undefined
-      ? SessionSql.selectRepos(sql, last)
-      : undefined);
+    (last === undefined || resumes !== undefined || kept === undefined
+      ? undefined
+      : withGoals(kept, goal));
   const job: PrepareJob = {
     spec: {
       kind:
@@ -2710,7 +2734,7 @@ async function startAs(
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
       // Resumed, it's in the folder it has, with the clones it kept there.
-      repos: reposOf(resumes === undefined ? repos : body.repos, goal, origin),
+      repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
     },
@@ -2794,7 +2818,8 @@ async function startAs(
       },
       now,
     );
-    if (repos !== undefined) SessionSql.setRepos(sql, ref, repos);
+    const named = body.repos ?? kept;
+    if (named !== undefined) SessionSql.setRepos(sql, ref, named);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (tellsNotYet && agentGoal !== undefined)
       SessionSql.setGoal(sql, ref, {
@@ -4860,8 +4885,6 @@ const isGithosts = (place: Session.Val["place"]): boolean =>
  * next starts (leaveFolder). Undefined where its end saved it, or it's on a computer. `resting`: it was asleep in a
  * codespace its person stopped (leaveLost).
  */
-const MAX_SAVED_TOLD = 10;
-
 const savesOf = (
   from: Session.Val,
   resting: boolean,
@@ -4871,7 +4894,10 @@ const savesOf = (
   return from.place === "githost" ? "now" : "next-start";
 };
 
-/** The branches what it hadn't pushed there was saved on as it ended; undefined for none. A job's words name a few. */
+/** The most branches a start's job names, as its queue takes them (runner-queue-parse.ts). */
+const MAX_SAVED_TOLD = 10;
+
+/** The branches its session's end there saved work on; undefined for none. */
 function savedOf(
   from: Session.Val,
 ): readonly { readonly repo: string; readonly ref: string }[] | undefined {

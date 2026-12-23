@@ -12227,9 +12227,14 @@ fn stopped_line(from: &crate::api::MovedFrom, login: &str) -> String {
             .map(|s| format!("`{}` in {}", s.branch, s.repo))
             .collect();
         format!(
-            "What you hadn't pushed is saved, and not merged anywhere: {}. Look there, and at what else is \
-             pushed, before you do anything again.",
-            on.join(", ")
+            "Work you hadn't pushed was saved as you were stopped, and isn't merged anywhere: {}.{} Look there, \
+             and at what else is pushed, before you do anything again.",
+            on.join(", "),
+            if from.unsaved {
+                " Some of it couldn't be saved, and is only in your folder on that machine."
+            } else {
+                ""
+            }
         )
     } else {
         format!(
@@ -12804,9 +12809,22 @@ mod tests {
         );
         assert!(
             named.contains(
-                "is saved, and not merged anywhere: `ended/ada/wren/1` in ada/site, `ended/ada/wren/2` in ada/docs."
+                "isn't merged anywhere: `ended/ada/wren/1` in ada/site, `ended/ada/wren/2` in ada/docs. Look"
             ),
             "{named}"
+        );
+        let partly = stopped_line(
+            &serde_json::from_value(json!({ "session": "s1", "unsaved": true, "saved": [
+                { "repo": "ada/site", "ref": "ended/ada/wren/1" },
+            ] }))
+            .unwrap(),
+            "ada/wren",
+        );
+        assert!(
+            partly.contains(
+                "Some of it couldn't be saved, and is only in your folder on that machine."
+            ),
+            "{partly}"
         );
         assert!(!named.contains("<time>"), "{named}");
         // What its machine still has is on no branch yet, so it isn't sent to look for one.

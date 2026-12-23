@@ -1169,11 +1169,11 @@ describe("jobs", () => {
     await queue({
       kind: "start",
       session: "s-2",
-      stopped_on: { session: "s-1", saved },
+      stopped_on: { session: "s-1", saved, unsaved: true },
     });
     expect(await handed()).toMatchObject({
       kind: "start",
-      stopped_on: { session: "s-1", saved },
+      stopped_on: { session: "s-1", saved, unsaved: true },
     });
   });
 

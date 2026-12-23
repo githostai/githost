@@ -389,6 +389,8 @@ interface JobMovedFrom {
    * codespace next starts. Absent where its session's end saved it.
    */
   readonly saves?: "now" | "next-start" | undefined;
+  /** Some of it couldn't be saved as that session ended, and is still in its folder there. */
+  readonly unsaved?: true | undefined;
   /** The branches that session's end saved it on, by repository. */
   readonly saved?:
     | readonly { readonly repo: string; readonly ref: string }[]
