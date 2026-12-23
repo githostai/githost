@@ -4138,6 +4138,7 @@ fn a_wake_goes_on_before_a_large_history_is_back_and_loses_none_of_it() {
         git(&seed, &["commit", "-q", "--allow-empty", "-m", n]);
     }
     git(&seed, &["push", "-q", "origin", "main"]);
+    std::fs::remove_dir_all(&seed).unwrap();
     fake.agent("wren", "x");
     let c = Contained::start(&fake, &home());
     let agent = json!({ "login": "wren", "name": "Wren", "email": "7+a@noreply.githost.test" });
