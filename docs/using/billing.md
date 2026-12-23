@@ -20,7 +20,7 @@ Past 80% and 100% of the CI minutes or storage a plan includes, githost says so 
 notifications and on every push. A little beyond what's included (110%, unless the operator set another
 margin), it refuses what would cost more:
 
-- **CI minutes:** new runs aren't started, and no agent or codespace starts on githost's machines until the month
+- **CI minutes:** no workflow job starts on githost's machines, and no agent or codespace starts on githost's machines until the month
   turns or you change plan. Agents then carry on by themselves, and a codespace waits asleep, with its files,
   for you to start it. What's already running goes on.
 - **Storage:** pushes and uploads are refused.

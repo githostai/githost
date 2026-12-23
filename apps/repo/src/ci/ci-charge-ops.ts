@@ -1,24 +1,28 @@
-// CI minutes, charged to the repository's payer (its Tenant) when a run attempt finishes, as main's
-// plans-ci did. The charge is queued (ci/charge) in the transaction that finishes the attempt, so it
-// is never lost and never sent for an attempt that didn't finish; the queue's step sends it, one
-// Tenant call, and the Tenant applies it once by its key (a resend after a failure is a no-op).
-// What the charge is worth is CiRunsSql.selectAttemptMinutes: each job that ran, rounded up to a
-// minute on its own. An attempt no runner ran charges nothing and queues nothing.
+// What a workflow's job used, charged to the repository's payer (its Tenant) as it ends. The charge is
+// queued (ci/charge) in the transaction that ends the job, however it ends, so it is never lost and never
+// sent for one that didn't; the queue's step sends it, one Tenant call, and the Tenant applies it once by
+// its key (a resend after a failure is a no-op). Whoever owns the repository as it's sent pays.
+//
+// It counts from when the job's machine was first heard from to when it ended, by githost's own clock:
+// what a runner says of its times decides nothing here. In the plan's minutes that's rounded up to a
+// minute, as GitHub does; in money it's as long as it was, at the size githost started. A job whose
+// machine never came, or that ran on somebody's own computer, charges nothing.
+import { DEFAULT_JOB_SIZE } from "@githost/lib/agent-size";
 import { isAgentId } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type * as Ci from "./ci.ts";
-import * as CiRunsSql from "./ci-runs-sql.ts";
+import * as CiPlansSql from "./ci-plans-sql.ts";
 
-/** ci/charge: one finished attempt's charge, as the Tenant takes it. */
+/** ci/charge: one finished job's charge, as the Tenant takes it. */
 interface CiChargeMessage extends Usage.CiChargeBody {
   readonly type: "ci/charge";
 }
 
 /**
- * ci/caused: the same attempt's CI, for the home of the agent that set it going (githost#456). A message of
+ * ci/caused: the same job's CI, for the home of the agent that set it going (githost#456). A message of
  * its own, so neither telling waits on the other. It says who, since a re-run writes over the run's.
  */
 interface CiCausedMessage {
@@ -30,11 +34,9 @@ interface CiCausedMessage {
   readonly seconds: number;
 }
 
-/** The run attempt a charge is for, by repository, run and attempt: the Tenant's once-only key. */
-function chargeKey(repoId: number, runId: number, attempt: number): string {
-  return (
-    "ci:" + String(repoId) + ":run:" + String(runId) + ":" + String(attempt)
-  );
+/** The job a charge is for, by repository and job: the Tenant's once-only key. A job run again is another. */
+function chargeKey(repoId: number, jobId: number): string {
+  return "ci:" + String(repoId) + ":job:" + String(jobId);
 }
 
 /** The month a charge lands in, as the Tenant keys its periods: "YYYY-MM", UTC. */
@@ -42,20 +44,33 @@ function periodOf(now: number): string {
   return new Date(now).toISOString().slice(0, 7);
 }
 
-/**
- * Queue the charge for `run`'s latest attempt, which just finished. Inside the caller's
- * transaction; no subrequests.
- */
-function queueCharge(context: Repo.Context, run: Ci.RunVal, now: number): void {
+/** Queue the charge for `run`'s job `jobId`, which just ended. Inside the caller's transaction; no subrequests. */
+function queueCharge(
+  context: Repo.Context,
+  run: Ci.RunVal,
+  jobId: number,
+  now: number,
+): void {
   const { sql } = context;
-  const { runId, attempt, triggeringActor } = run;
-  const minutes = CiRunsSql.selectAttemptMinutes(sql, runId, attempt);
-  if (minutes === 0) return;
+  const { repoId } = context.entity;
+  const { attempt, triggeringActor } = run;
+  const job = CiPlansSql.selectJob(sql, jobId);
+  const ranAt = job?.ranAt ?? null;
+  if (job === undefined || ranAt === null || job.computerAsks !== undefined)
+    return;
+  const ms = Math.max(0, now - ranAt);
   const message: CiChargeMessage = {
     type: "ci/charge",
-    chargeKey: chargeKey(context.entity.repoId, runId, attempt),
+    chargeKey: chargeKey(repoId, jobId),
     period: periodOf(now),
-    seconds: minutes * 60,
+    seconds: Math.max(1, Math.ceil(ms / 60_000)) * 60,
+    workflow: {
+      repoId,
+      path: run.workflowPath,
+      name: run.workflowName,
+      size: job.instance ?? DEFAULT_JOB_SIZE,
+      ms,
+    },
   };
   QueueSql.enqueue(sql, message, { priority: Queue.PRIORITY_BACKGROUND });
   const { accountId, ownerId } = triggeringActor;
@@ -77,11 +92,8 @@ async function sendCharge(
   context: Repo.Context,
   message: CiChargeMessage,
 ): Promise<void> {
-  await context.ports.tenant.chargeCi(context.entity.tenantId, {
-    chargeKey: message.chargeKey,
-    period: message.period,
-    seconds: message.seconds,
-  });
+  const { type: _type, ...charge } = message;
+  await context.ports.tenant.chargeCi(context.entity.tenantId, charge);
 }
 
 /** ci/caused's step: tell the agent's home. One subrequest. */

@@ -579,16 +579,35 @@ void describe("the message", () => {
               quote("bo", "something newer"),
             ],
           },
+          {
+            ...issue(13),
+            said: [
+              { ...quote("maya", "your_person"), changed_by_another: true },
+              {
+                ...quote("passerby", "cannot_write"),
+                changed_by_another: true,
+              },
+              { ...quote("bo"), changed_by_another: true },
+            ],
+          },
         ],
         more: 0,
       },
     });
     assert.ok(d !== null && d !== undefined);
-    assert.deepEqual(render(d).split("\n").slice(2), [
-      "  > maya (your person), naming you: Hi.",
-      "  > passerby (can't write here): Hi.",
-      "  > bo: Hi.",
-    ]);
+    assert.deepEqual(
+      render(d)
+        .split("\n")
+        .filter((l) => l.startsWith("  > ")),
+      [
+        "  > maya (your person), naming you: Hi.",
+        "  > passerby (can't write here): Hi.",
+        "  > bo: Hi.",
+        "  > maya (changed by somebody else): Hi.",
+        "  > passerby (can't write here, changed by somebody else): Hi.",
+        "  > bo (changed by somebody else): Hi.",
+      ],
+    );
   });
 
   void test("one header naming the delivery, then one pointer per subject", () => {

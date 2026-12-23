@@ -1,6 +1,7 @@
 // A payer's plan refusing new storage or a repository (tenant-port.ts), as the error a route throws:
 // the Tenant's words, and the numbers the API answers as `plan_limit`.
 import { HttpError } from "@githost/lib/http-error";
+import type * as MachineTime from "../tenant/machine-time/machine-time.ts";
 import type * as TenantPort from "./tenant-port.ts";
 
 function overLimit(held: TenantPort.OverLimit): HttpError {
@@ -16,9 +17,22 @@ function overLimit(held: TenantPort.OverLimit): HttpError {
  * The refusal for someone reading plain words with no `hint` beside them (git's `remote:` lines, a
  * check's summary): where to raise the plan comes last.
  */
-function overLimitWords(held: TenantPort.OverLimit): string {
+function overLimitWords(
+  held: Pick<TenantPort.OverLimit, "message" | "limit">,
+): string {
   const page = held.limit?.page ?? null;
   return page === null ? held.message : held.message + " Billing: " + page;
 }
 
-export { overLimit, overLimitWords };
+/** What a workflow job that a limit for the month keeps from starting says, as its check shows it. */
+const atLimit = (
+  held: Pick<TenantPort.OverLimit, "message" | "limit"> | MachineTime.Refused,
+): { readonly title: string; readonly why: string } => ({
+  title:
+    held.limit?.code === "machine_time_limit"
+      ? "Not started: this month's machine limit is reached"
+      : "Not started: CI minutes used up",
+  why: overLimitWords(held),
+});
+
+export { atLimit, overLimit, overLimitWords };

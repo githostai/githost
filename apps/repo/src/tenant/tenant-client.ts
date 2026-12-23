@@ -2,6 +2,7 @@
 // each one DO subrequest. The caller mints the seal for the route's purpose (tenant-routes.ts names
 // it) and passes it as `access.token`; a principal's route takes the principal's seal.
 
+import type { Older } from "@githost/lib/older";
 import type { Token as ClaimsToken } from "@githost/lib/claims";
 import {
   pathSegment as seg,
@@ -2226,9 +2227,14 @@ async function tenantHome(
       "GET",
       "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
     )
-  ).json<Omit<Listing.Home, "toTry"> & Partial<Listing.Home>>();
-  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
-  return { ...home, toTry: home.toTry ?? { offers: [], more: false } };
+  ).json<Older<Listing.Home, "toTry" | "machines">>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without them. Nothing
+  // used is said as nothing.
+  return {
+    ...home,
+    toTry: home.toTry ?? { offers: [], more: false },
+    machines: home.machines ?? { period: "", usedMicros: 0 },
+  };
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */

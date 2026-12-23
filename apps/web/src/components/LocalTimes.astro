@@ -20,10 +20,12 @@ const zone = Astro.locals.me?.zone;
     keepTrue,
     keepZone,
     localizeAll,
+    regroup,
     rememberZone,
   } from "../lib/local-times";
   rememberZone();
   keepZone();
+  regroup(document);
   localizeAll(document);
   keepTrue(document);
   new MutationObserver((records) => {
