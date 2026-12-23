@@ -59,6 +59,9 @@ interface Place {
   readonly y: number;
 }
 
+/** Tries, a second apart and then longer, before a view that never began is given up. */
+const NEVER = 3;
+
 const LATE: Readonly<Record<string, string>> = {
   press: "your press wasn't done",
   typed: "the last of what you typed didn't go in",
@@ -158,6 +161,8 @@ export function AppView({
     }
     let over = false;
     let tries = 0;
+    /** Whether the machine has said anything yet. */
+    let joined = false;
     let again = 0;
     let away = 0;
     let asked = true;
@@ -224,7 +229,17 @@ export function AppView({
         window.clearTimeout(silent);
         doing.current.dropped();
         setStopped(true);
-        setState({ is: "lost" });
+        // A codespace that has run since before a deploy has the githostd of then, which may know no view.
+        if (!joined && tries >= NEVER) {
+          over = true;
+          setState({
+            is: "ended",
+            why: "The codespace doesn't answer for this view. If your connection is fine, it's running an older githost: put it to sleep, then open it again.",
+            again: true,
+          });
+          return;
+        }
+        setState({ is: joined ? "lost" : "opening" });
         again = window.setTimeout(
           () => {
             if (seen()) connect();
@@ -245,6 +260,7 @@ export function AppView({
       hears();
       ws.onmessage = (m) => {
         tries = 0;
+        joined = true;
         hears();
         if (m.data instanceof ArrayBuffer) {
           void draw(m.data);
