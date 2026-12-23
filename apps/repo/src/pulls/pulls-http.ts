@@ -459,6 +459,10 @@ async function routePulls(
         patch.maintainerCanModify === true
           ? await mayTakeMaintainers(access, acting, number())
           : patch.maintainerCanModify;
+      const tip =
+        patch.state === "open"
+          ? await ForksOps.reopening(access.context, number())
+          : undefined;
       const edited = tx(() => {
         const before = PullsSql.selectRow(sql, number())?.baseRef;
         const e = PullsOps.editPull(
@@ -487,6 +491,7 @@ async function routePulls(
         );
         if (patch.state === "open")
           ForksCopy.askCopy(access.context, e.number, now);
+        ForksOps.reopened(access.context, e.number, tip);
         return e;
       });
       return json(edited);

@@ -671,7 +671,12 @@ type IssueEventData =
       readonly before: Repo.Oid;
       readonly after: Repo.Oid;
     }
-  | { readonly event: "head_ref_deleted" | "head_ref_restored" }
+  | {
+      readonly event: "head_ref_deleted";
+      /** The branch, when that's what was deleted; without it, the fork that held it was. */
+      readonly ref?: string;
+    }
+  | { readonly event: "head_ref_restored" }
   | {
       /** A review thread settled or reopened (PullsOps.resolveThread), by the event's actor. */
       readonly event: "review_thread_resolved" | "review_thread_unresolved";

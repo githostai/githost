@@ -884,6 +884,23 @@ describe("MergePath", () => {
       );
     });
     expect(moved.feature).toBe("d".repeat(40));
+    // Another open pull request comes from it: deleting the branch would close that one, so it stays.
+    const shared = await run(true, (access) => {
+      PullsOps.openPull(
+        access,
+        acting(AGENT, "write", OWNER),
+        {
+          create: {
+            title: "Into the last release too",
+            head: { ref: "feature", oid: B, repoId: 1001 },
+            base: { ref: "release", oid: A, repoId: 1001 },
+          },
+          mentions: [],
+        },
+        T0,
+      );
+    });
+    expect(shared.feature).toBe(B);
     // Another pull request is into it: it goes all the same, and that one moves (merge-base-gone.ts).
     const based = await run(true, (access) => {
       PullsOps.openPull(

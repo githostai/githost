@@ -76,8 +76,9 @@ async function until<T>(
 
 const run = promisify(execFile);
 
-async function git(cwd: string, ...args: string[]): Promise<void> {
-  await run("git", args, {
+/** Runs git; what it said, on either stream. */
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const { stdout, stderr } = await run("git", args, {
     cwd,
     env: {
       ...process.env,
@@ -91,6 +92,7 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
     },
     timeout: 120_000,
   });
+  return stdout + stderr;
 }
 
 before(async () => {
@@ -377,5 +379,60 @@ void describe("merging a pull request on serve:system", () => {
       "base_ref_deleted",
       "closed",
     ]);
+  });
+
+  void it("closes the pull request from a deleted branch, says so to whoever deletes it, and reopens it once the branch is back", async () => {
+    const work = join(tmp, "atlas");
+    const url = `${base.replace("://", `://ines:${token}@`)}/geo/atlas.git`;
+    await git(work, "checkout", "-q", "-B", "dropped");
+    writeFileSync(join(work, "dropped.txt"), "dropped\n");
+    await git(work, "add", "-A");
+    await git(work, "commit", "-qm", "Add dropped");
+    await git(work, "push", "-q", url, "dropped");
+    const number = String(
+      field(
+        await api("POST", `${REPO}/pulls`, {
+          title: "Add dropped",
+          head: "dropped",
+          base: "main",
+        }),
+        "number",
+      ),
+    );
+    const pull = `${REPO}/pulls/${number}`;
+    const state = async (): Promise<unknown> =>
+      field(await api("GET", pull), "state");
+    const told = await git(work, "push", url, "--delete", "dropped");
+    ok(told.includes(`closing #${number}, which came from dropped.`), told);
+    await until("closed", 60, async () =>
+      (await state()) === "closed" ? true : undefined,
+    );
+    const said = list(await api("GET", `${REPO}/issues/${number}/events`));
+    deepStrictEqual(
+      said
+        .slice(-2)
+        .map((e) => [field(e, "event"), field(field(e, "actor"), "login")]),
+      [
+        ["head_ref_deleted", "ines"],
+        ["closed", "ines"],
+      ],
+    );
+    const refused = await fetch(base + pull, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ state: "open" }),
+    });
+    deepStrictEqual(refused.status, 422);
+    await git(work, "commit", "-q", "--amend", "-m", "Add dropped again");
+    await git(work, "push", "-q", url, "dropped");
+    await api("PATCH", pull, { state: "open" });
+    const back = await api("GET", pull);
+    deepStrictEqual(
+      [field(back, "state"), field(field(back, "head"), "sha")],
+      ["open", (await git(work, "rev-parse", "HEAD")).trim()],
+    );
   });
 });

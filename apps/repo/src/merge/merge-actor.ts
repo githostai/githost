@@ -4,6 +4,8 @@
 //   and the Tenant's team lookup.
 // - merge/base: a base branch moved; pages its open pulls into merge/compute, or, deleted, moves or closes
 //   them (merge-base-gone.ts).
+// - merge/head-gone: a branch was deleted, here or in a fork; closes the open pulls from it, a page a step
+//   (merge-head-gone.ts).
 // - merge/auto: a pull with auto-merge may be ready; merges it through MergePath as its enabler, or,
 //   on a base with a merge queue, enters it in the queue as its enabler.
 // - merge/sweep: auto-merge's kept versions past the restore window, a bounded page a step.
@@ -25,6 +27,7 @@ import { computeNow } from "./merge-compute.ts";
 import * as MergeOps from "./merge-ops.ts";
 import { REBASE_COMMITS } from "./merge-routes.ts";
 import * as MergeSql from "./merge-sql.ts";
+import * as MergeHeadGone from "./merge-head-gone.ts";
 import { walkStep } from "./merge-walk.ts";
 import * as MergePath from "./merge-path.ts";
 import * as MergeReviewers from "./merge-reviewers.ts";
@@ -64,6 +67,7 @@ interface MergeSweepMessage {
 type MergeMessage =
   | MergeComputeMessage
   | MergeBaseMessage
+  | MergeHeadGone.Message
   | MergeAutoMessage
   | MergeSweepMessage;
 
@@ -306,6 +310,8 @@ async function receiveMergeMessage(
       return;
     case "merge/base":
       return walkStep(access, message.baseRef, Date.now());
+    case "merge/head-gone":
+      return MergeHeadGone.headGone(access, message, Date.now());
     case "merge/auto":
       // Before anything that can fail: a mark left by an attempt that failed would keep every later cause from
       // queuing one, and auto-merge would never go again.
@@ -341,6 +347,14 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     ifStuck: "waiting",
     why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with no call.",
     cost: 1,
+    rows: { read: 700, written: 420 },
+  },
+  "merge/head-gone": {
+    kind: "must-not-be-lost",
+    ifStuck: "unfinished",
+    why: "A deleted branch's open pull requests, closed a page a step: lost, they'd stay open and could still merge, though whoever deleted the branch dropped the work. For a fork's branch, one call asks the fork whether it's still gone.",
+    cost: 1,
+    // A page closed costs what one closed by its base's deletion does (merge/base).
     rows: { read: 700, written: 420 },
   },
   "merge/auto": {

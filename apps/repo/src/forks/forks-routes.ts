@@ -191,7 +191,7 @@ const FORKS_ROUTES: readonly Route[] = [
     accepts: [FORK],
     subrequests: 0,
     summary:
-      "In a base, from a head repository whose branch moved ({head, ref, before, after, forced, act} → {open}): its open pulls from that branch follow it in one queued forks/follow, each while its author still reads the head (hardening M1), as a push here would move them (the outdate and the compute queued). `open` 0 tells the head to forget this base.",
+      "In a base, from a head repository whose branch moved ({head, ref, before, after, forced, act} → {open}): its open pulls from that branch follow it in one queued forks/follow, each while its author still reads the head (hardening M1), as a push here would move them (the outdate and the compute queued). A deleted branch (`after` all zeros) closes them, in merge/head-gone. `open` 0 tells the head to forget this base.",
     // The open pulls from the branch (≤ MAX_TRACKING), a pull and its issue read each, then one
     // queued forks/follow: 10 read and 6 written with one in repo's suite.
     rows: {

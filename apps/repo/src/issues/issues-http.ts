@@ -38,6 +38,7 @@ import * as IssuesOps from "./issues-ops.ts";
 import * as Parse from "./issues-parse.ts";
 import { ISSUES_ROUTES } from "./issues-routes.ts";
 import * as IssuesSessions from "./issues-sessions.ts";
+import * as ForksOps from "../forks/forks-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesTypes from "./issues-types.ts";
@@ -569,6 +570,10 @@ async function routeIssues(
         ),
         acting.actor.accountId,
       );
+      const tip =
+        patch.state === "open"
+          ? await ForksOps.reopening(access.context, number())
+          : undefined;
       const edited = access.context.storage.transactionSync(() => {
         const e = IssuesOps.editIssue(
           access,
@@ -590,6 +595,7 @@ async function routeIssues(
             base,
             now,
           );
+        ForksOps.reopened(access.context, e.number, tip);
         return e;
       });
       return json(edited);

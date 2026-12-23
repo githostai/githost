@@ -69,7 +69,7 @@ const KINDS: Record<string, IconName | null> = {
   opened: null, submitted: null, created: null,
   // A body's edit is its entry's "edited" mark; a rename draws as "renamed" above.
   edited: null,
-  // The repository holding the head (a fork) was deleted: the pull keeps its head here.
+  // Its branch was deleted, which closes it, or the repository holding the branch (a fork) was: the pull keeps its head here.
   head_ref_deleted: "trash",
   // Its base branch: another one, or deleted, which moves it to where that branch merged, or closes it.
   base_ref_changed: "git-branch", automatic_base_change_succeeded: "git-branch", base_ref_deleted: "trash",
@@ -156,7 +156,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
         ? <>pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>
         : <>pushed {pushes.n} times{e.commit_id && <>, up to <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} />{pushes.from !== null && <> · <a href={comparePath(repo, pushes.from, e.commit_id, into)}>Compare</a></>}</>}</>)}
       {ev === "head_ref_force_pushed" && <>force-pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.before && <> over <Oid oid={e.before} /></>}{e.before && e.commit_id && into !== undefined && <> · <a href={comparePath(repo, e.before, e.commit_id, into)}>See what changed</a></>}</>}
-      {ev === "head_ref_deleted" && <>deleted the repository this pull request's head came from</>}
+      {ev === "head_ref_deleted" && (e.from ? <>deleted this pull request's branch, <Ref name={e.from} />, which closed it</> : <>deleted the repository this pull request's head came from</>)}
       {ev === "base_ref_changed" && <>changed the base from <Ref name={e.from ?? ""} /> to <Ref name={e.to ?? ""} /></>}
       {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now</>}
       {ev === "base_ref_deleted" && <>deleted this pull request's base, <Ref name={e.from ?? ""} /></>}

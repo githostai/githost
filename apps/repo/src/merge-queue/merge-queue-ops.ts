@@ -23,6 +23,9 @@ import * as MergeSql from "../merge/merge-sql.ts";
 import type * as Merge from "../merge/merge.ts";
 import type * as Protection from "../protection/protection.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
+import * as Acts from "../acts/acts.ts";
+import * as ActsSql from "../acts/acts-sql.ts";
+import { pusherOf } from "../repo/acting.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
@@ -1409,10 +1412,47 @@ function pushedHead(
   }
 }
 
+/** Pull `number` was reopened: its branch here may have moved while it was closed, and it follows, as from the last push there. */
+function followBranch(
+  access: Repo.ContextAccess,
+  path: Path.Path,
+  number: number,
+  now: number,
+): void {
+  const { sql, entity } = access.context;
+  const pull = PullsSql.selectRow(sql, number);
+  if (
+    pull === undefined ||
+    pull.topic !== null ||
+    pull.headRepoId !== entity.repoId
+  )
+    return;
+  const ref = "refs/heads/" + pull.headRef;
+  const tip = RefsSql.select(sql, ref)?.oid;
+  if (tip === undefined || tip === pull.headOid) return;
+  const move = RefsSql.selectLastMove(sql, ref, tip);
+  const act = move === undefined ? Acts.nobody : ActsSql.select(sql, move.act);
+  pushedHead(
+    access,
+    path,
+    pusherOf(access, { act }),
+    {
+      branch: pull.headRef,
+      before: pull.headOid,
+      after: tip,
+      // Not known, which counts as a rewrite.
+      forced: true,
+      act,
+    },
+    now,
+  );
+}
+
 /**
  * A pull's edit, in its transaction (the PATCH routes): closing turns auto-merge off and takes it
  * out of the queue; turning it draft or moving its base takes it out; a new base keeps auto-merge
- * only when its enabler moved it; reopening or a new base lists it for mergeability and computes it.
+ * only when its enabler moved it; reopening or a new base lists it for mergeability and computes it, and
+ * a reopened one follows its branch to where it is now.
  */
 function pullEdited(
   access: Repo.ContextAccess,
@@ -1467,6 +1507,7 @@ function pullEdited(
   }
   if (change.state === "open" || change.baseBy !== undefined)
     MergeOps.opened(access, number, baseRef, now);
+  if (change.state === "open") followBranch(access, path, number, now);
 }
 
 /** GET /pulls/:n: the stored pull with the merge aspects' parts (auto-merge, queue). */
