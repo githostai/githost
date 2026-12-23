@@ -20,7 +20,7 @@ const facts = (over: Partial<StandingFacts>): StandingFacts => ({
   turn: { in: false, since: 50 },
   unheardSince: null,
   writtenSince: false,
-  startedSince: null,
+  waits: null,
   ...over,
 });
 const is = (over: Partial<StandingFacts>) => {
@@ -98,8 +98,64 @@ void test("not getting messages comes before its goal, and a wait for its own wo
     "unheard",
     65,
   ]);
-  assert.deepEqual(is({ startedSince: 66 }), ["waiting", null, 66]);
-  assert.equal(is({ startedSince: undefined })[0], "resting");
+  // Asleep, nothing it's sent is refused: a message wakes it.
+  const session = { state: "asleep", since: 90 } as const;
+  assert.equal(is({ unheardSince: 65, session })[0], "resting");
+});
+
+void test("what it waits for is said as far as it's known, and what it started ends with its machine", () => {
+  const waits = { since: 66, started: null, on: [], until: null };
+  const command = { ...waits, started: { count: 1, kind: "command" } } as const;
+  const label = (over: Partial<StandingFacts>) =>
+    standingWords(standsOf(facts(over)), ADA).label;
+  assert.deepEqual(is({ waits: command }), ["waiting", null, 66]);
+  assert.equal(label({ waits: command }), "Running a command");
+  assert.equal(label({ waits: { ...waits, on: ["review"] } }), "Waiting");
+  assert.equal(is({ waits })[0], "resting");
+  const session = { state: "asleep", since: 90 } as const;
+  assert.equal(is({ waits: command, session })[0], "resting");
+  assert.equal(is({ waits: { ...waits, until: 99 }, session })[0], "waiting");
+  // Not known, a goal that's still worked on tells of a wait and not of what for.
+  assert.equal(label({ waits: undefined }), "Waiting");
+  assert.equal(label({ waits: undefined, goal: null }), "Resting");
+});
+
+void test("a fact that isn't known never gives an answer that no known value would give", () => {
+  const wait = { since: 66, started: null, on: ["review"], until: null };
+  const known = {
+    turn: [
+      { in: true, since: 60 },
+      { in: false, since: 50 },
+    ],
+    unheardSince: [null, 65],
+    writtenSince: [true, false],
+    waits: [null, wait],
+  } as const;
+  const goals = [null, IDLE, facts({}).goal, { ...IDLE, state: "says_done" }];
+  const states = ["starting", "running", "asleep", "none", "never"] as const;
+  const names = ["turn", "unheardSince", "writtenSince", "waits"] as const;
+  for (const goal of goals as StandingFacts["goal"][])
+    for (const state of states)
+      for (const turn of known.turn)
+        for (const unheardSince of known.unheardSince)
+          for (const writtenSince of known.writtenSince)
+            for (const waits of known.waits) {
+              const all = facts({
+                goal,
+                session: { state, since: 20 },
+                turn,
+                unheardSince,
+                writtenSince,
+                waits,
+              });
+              for (const name of names) {
+                const without = standsOf({ ...all, [name]: undefined }).is;
+                const could = known[name].map(
+                  (v) => standsOf({ ...all, [name]: v }).is,
+                );
+                assert.ok(could.includes(without), `${name}: ${without}`);
+              }
+            }
 });
 
 void test("with no session: starting, ended, or never begun", () => {

@@ -16,7 +16,7 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `says-done`: it says its goal is done, and waits for a Done or Not yet.
  * - `goal-not-done`: its turn ended with its goal not done, nothing is in its way, and nobody it answers to has
  *   written since. A word to it is all it takes.
- * - `waiting`: between turns, for something it started, such as a test run.
+ * - `waiting`: between turns, for what `waits` names: something it started, somebody's review, a time it set.
  * - `goes-on`: something holds it, and it goes on by itself, at `until` where that's known.
  * - `stuck`: it can't go on until somebody puts right what `cause` names.
  * - `unheard`: its session is up and takes nothing that's sent to it. It may still be at work.
@@ -68,10 +68,26 @@ interface StandingAsk {
 
 interface StandingGoal {
   readonly state: "working" | "says_done" | "idle" | "done" | "cleared";
-  /** Whose word it waits for; null where nobody's is known. */
-  readonly setBy: number | null;
+  /** Whose word it waits for. */
+  readonly setBy: number;
   /** Since when its state has been that; null where the reader isn't told. */
   readonly since: number | null;
+}
+
+/** What an agent between turns waits for, as its last turn's end said. Nothing of it is a guess. */
+interface StandingWaits {
+  /** Since when: its turn's end, or when the one command it left running began. */
+  readonly since: number | null;
+  /** What it started that still runs. Whether that ever ends isn't known: a server is a command too. */
+  readonly started: {
+    readonly count: number;
+    /** Null where they're of several kinds, or it didn't say. */
+    readonly kind: "command" | "helper" | "watch" | null;
+  } | null;
+  /** What it didn't start and waits for: `review`, `check`, `merge`, `message` and the like. */
+  readonly on: readonly string[];
+  /** The time it set to look again; null for none. */
+  readonly until: number | null;
 }
 
 /** Everything how it stands rests on. `undefined` is not known to this reader; null is none. */
@@ -100,8 +116,8 @@ interface StandingFacts {
   readonly unheardSince: number | null | undefined;
   /** Somebody it answers to has written to it since its goal went idle: the word it needed. */
   readonly writtenSince: boolean | undefined;
-  /** Since when it has waited for something it started. */
-  readonly startedSince: number | null | undefined;
+  /** What it waits for between turns; null for nothing. */
+  readonly waits: StandingWaits | null | undefined;
 }
 
 interface Stands {
@@ -114,9 +130,17 @@ interface Stands {
   readonly cause: Cause | null;
   /** When it goes on by itself. */
   readonly until: number | null;
+  /** What a `waiting` one waits for; null for any other, and where only that it waits is known. */
+  readonly waits: StandingWaits | null;
 }
 
-const NOTHING = { need: null, who: null, cause: null, until: null } as const;
+const NOTHING = {
+  need: null,
+  who: null,
+  cause: null,
+  until: null,
+  waits: null,
+} as const;
 
 /** Something in its way: whether it goes on by itself is the cause's to say. */
 function heldBy({ cause, since, until }: StandingHold): Stands {
@@ -132,7 +156,17 @@ function heldBy({ cause, since, until }: StandingHold): Stands {
     who: null,
     cause,
     until,
+    waits: null,
   };
+}
+
+/** What it waits for where its session is now: what it started went with its machine once that slept. */
+function waitsNow({ waits, session }: StandingFacts): StandingWaits | null {
+  if (waits === null || waits === undefined) return null;
+  const started = session.state === "running" ? waits.started : null;
+  return started === null && waits.on.length === 0 && waits.until === null
+    ? null
+    : { ...waits, started };
 }
 
 /** How an agent is, and what it needs. */
@@ -162,14 +196,18 @@ function standsOf(f: StandingFacts): Stands {
       ? { ...asks, is: "working", since: turn.since }
       : { ...asks, is: "asking", since };
   }
-  if (goal !== null && goal.state === "says_done" && goal.setBy !== null) {
+  if (goal !== null && goal.state === "says_done") {
     const asks = { ...NOTHING, need: "asks", who: goal.setBy } as const;
     return inTurn
       ? { ...asks, is: "working", since: turn.since }
       : { ...asks, is: "says-done", since: goal.since };
   }
   // Before its goal: a word to it wouldn't arrive.
-  if (f.unheardSince !== null && f.unheardSince !== undefined)
+  if (
+    session.state === "running" &&
+    f.unheardSince !== null &&
+    f.unheardSince !== undefined
+  )
     return {
       ...NOTHING,
       is: "unheard",
@@ -180,12 +218,7 @@ function standsOf(f: StandingFacts): Stands {
     return { ...NOTHING, is: "starting", since: session.since };
   if (inTurn) return { ...NOTHING, is: "working", since: turn.since };
   // A goal goes idle as a turn ends, so this holds where nothing says whether another has begun.
-  if (
-    goal !== null &&
-    goal.state === "idle" &&
-    goal.setBy !== null &&
-    f.writtenSince !== true
-  )
+  if (goal !== null && goal.state === "idle" && f.writtenSince !== true)
     return {
       ...NOTHING,
       is: "goal-not-done",
@@ -200,12 +233,24 @@ function standsOf(f: StandingFacts): Stands {
     return { ...NOTHING, is: "not-started", since: null };
   if (session.state === "none")
     return { ...NOTHING, is: "ended", since: session.since };
-  if (f.startedSince !== null && f.startedSince !== undefined)
-    return { ...NOTHING, is: "waiting", since: f.startedSince };
+  const rested =
+    session.state === "running" ? (turn?.since ?? null) : session.since;
+  const waits = waitsNow(f);
+  if (waits !== null)
+    return {
+      ...NOTHING,
+      is: "waiting",
+      since: waits.since ?? rested,
+      until: waits.until,
+      waits,
+    };
+  // A goal is still being worked on after a turn only where that turn's end said it waits for something.
+  if (f.waits === undefined && goal !== null && goal.state === "working")
+    return { ...NOTHING, is: "waiting", since: rested };
   return {
     ...NOTHING,
     is: "resting",
-    since: session.state === "running" ? (turn?.since ?? null) : session.since,
+    since: rested,
   };
 }
 
@@ -234,7 +279,25 @@ const WORDS: Readonly<
     "Goal not done",
     "ended its turn with its goal not done",
   ),
-  waiting: both("Waiting", "is waiting for something it started"),
+  waiting: ({ waits }) => {
+    if (waits === null) return { label: "Waiting", says: "is waiting" };
+    const { started, on, until } = waits;
+    if (started?.kind === "command")
+      return started.count === 1
+        ? {
+            label: "Running a command",
+            says: "ended its turn, and a command it started is still running",
+          }
+        : {
+            label: "Running commands",
+            says: `ended its turn, and ${String(started.count)} commands it started are still running`,
+          };
+    if (started !== null)
+      return { label: "Waiting", says: "is waiting for something it started" };
+    return on.length === 0 && until !== null
+      ? { label: "Waiting", says: "is waiting until a time it set" }
+      : { label: "Waiting", says: "is waiting for somebody or something else" };
+  },
   "goes-on": both("Waiting", "is waiting, and goes on by itself"),
   stuck: ({ cause }) =>
     cause === "budget"
@@ -260,6 +323,7 @@ export type {
   StandingGoal,
   StandingHold,
   StandingNeed,
+  StandingWaits,
   StandingWords,
   Stands,
 };
