@@ -11073,6 +11073,64 @@ describe("the audit log, read (GET /audit)", () => {
     expect(none.status).toBe(400);
   });
 
+  it("a page of nothing but keys stays in its rows, with each key and its repository named", async () => {
+    const n = AuditSql.MAX_PAGE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "k904",
+      copies: Array.from({ length: n }, (_, i) => {
+        const key = `r904.${String(i + 1)}`;
+        return {
+          seq: i + 1,
+          entry: JSON.stringify({
+            ...(JSON.parse(made(904, 9_000 + i)) as object),
+            from: null,
+            what: "key-use",
+            who: { kind: "account", id: 2 ** 40 + 7_000 + i },
+            on: { kind: "key", id: key },
+            before: null,
+            after: { givenBy: A.person, givenAt: 9_000 + i },
+          }),
+          names: [
+            { id: A.person, name: "mona" },
+            { id: 2 ** 40 + 7_000 + i, name: `mona/a${String(i)}` },
+          ],
+          key: { id: key, name: `KEY_${String(i + 1)}` },
+        };
+      }),
+    });
+    const { page, read } = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_d: unknown, { storage: { sql } }: DurableObjectState) => {
+        AuditSql.noteName(sql, "repository", 904, "orbit", 1);
+        const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+        const page = AuditSql.selectPage(sql, {
+          before: undefined,
+          limit: n,
+          what: "key-use",
+          why: undefined,
+        });
+        Reflect.deleteProperty(sql, "exec");
+        return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };
+      },
+    );
+    expect(page?.entries.map((l) => l.key)).toEqual(
+      Array.from({ length: n }, (_, i) => `KEY_${String(n - i)}`),
+    );
+    expect(page?.entries.every((l) => l.repository === "orbit")).toBe(true);
+    console.log("audit page of keys, rows read: " + String(read));
+    // Beside the 1,000 entries a page may look at, within the route's ceiling (tenant-routes.ts).
+    expect(read).toBeLessThanOrEqual(1_250);
+  });
+
   it("names the agents and teams its entries name, where nothing sent their names: an agent by its login, a team by its slug, as now", async () => {
     const scribe = 2 ** 40 + 5_000;
     await env.directory.batch([

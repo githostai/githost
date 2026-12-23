@@ -767,6 +767,16 @@ void test("a key's entries say what was done with it", () => {
       said({ what: "key-use", who: { kind, id: "r7" }, after: {} }),
       `mona let geo/orbit's ${kind} use key NPM_TOKEN`,
     );
+  // An organization's key given to a repository isn't saved in it.
+  strictEqual(
+    said({
+      what: "key-use",
+      on: { kind: "key", id: "a5.3" },
+      who: { kind: "repository", id: 7 },
+      after: {},
+    }),
+    "mona let geo/orbit use key NPM_TOKEN",
+  );
   // The organization's own is in no repository, and one nothing kept a name for still has its id.
   strictEqual(
     said({ what: "key", after: {} }, { key: "NPM_TOKEN" }),

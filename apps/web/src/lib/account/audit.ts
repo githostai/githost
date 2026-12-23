@@ -1061,13 +1061,17 @@ function projectNamed(l: Audit.Listed, id: number | string): string {
 }
 
 /**
- * A key by its name, and the repository it's saved in: two repositories may each have an NPM_TOKEN. Not where the
- * sentence names the repository already, as whose workflows use it. By its id only when no name was kept.
+ * A key by its name, and the repository it's saved in: two repositories may each have an NPM_TOKEN. Only a
+ * repository's own key (`r7.4`) is in one: an account's may be given to a repository, which the sentence names as who
+ * uses it, as it names whose workflows do. By its id only when no name was kept.
  */
 function keyNamed(org: string, l: Audit.Listed, id: number | string): string {
   const { who } = l.entry;
   const where =
-    l.repository === null || who?.kind === "workflows" || who?.kind === "mirror"
+    l.repository === null ||
+    !String(id).startsWith("r") ||
+    who?.kind === "workflows" ||
+    who?.kind === "mirror"
       ? ""
       : ` in ${org}/${l.repository}`;
   return l.key === null
