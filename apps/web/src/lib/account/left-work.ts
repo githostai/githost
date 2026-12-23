@@ -143,6 +143,66 @@ export function leftByRevoked(
 }
 
 /**
+ * On githost's own machine, what a retire deletes that no save and no download has: nobody has a second copy of a
+ * `.env`. `copy`: how to keep one, where its machine can't be opened as it is; null where it can, and the page links it.
+ */
+export interface GoesWith {
+  readonly lost: string;
+  readonly copy: string | null;
+  readonly after: string;
+}
+
+export function goesWithMachine(
+  short: string,
+  at: { readonly opens: boolean; readonly revoked: boolean },
+): GoesWith {
+  return {
+    lost: "Its machine is deleted, and with it any file git ignores, such as .env.",
+    copy: at.opens
+      ? null
+      : `To keep one, ${at.revoked ? `restore ${short} and start it` : `start ${short} again`}, then copy it from its machine.`,
+    after:
+      "Files it kept outside a repository can be downloaded from this page afterward.",
+  };
+}
+
+/** Where an agent's session is as somebody is asked whether to stop or retire it. */
+export interface EndingAt {
+  /** In somebody's own Claude Code window. */
+  readonly window: boolean;
+  readonly session: "up" | "asleep" | "none";
+  /** It runs, or last ran, on githost's own machine, whose folder goes once it's retired. Anywhere else it stays. */
+  readonly githosts: boolean;
+  /** Whether githost knows where it runs or last ran. */
+  readonly known: boolean;
+}
+
+/**
+ * What becomes of what it hadn't pushed, said before it's stopped or retired. githost saves it as a session at work ends.
+ * It can't from somebody's Claude Code window, nor from a computer or codespace that's off, and it leaves an agent
+ * asleep on its own machine as it is when it's stopped, and saves that when it's retired. What goes with githost's own machine is goesWithMachine's to say.
+ */
+export function endingWords(how: "stop" | "retire", at: EndingAt): string {
+  if (at.window)
+    return "githost can't close its Claude Code window or save from it: what it hadn't pushed stays in its folder on that computer.";
+  const others =
+    how === "stop"
+      ? "Other files in its folder aren't saved to githost."
+      : !at.known
+        ? "Other files in its folder aren't saved to githost, nor are files git ignores, such as .env."
+        : at.githosts
+          ? ""
+          : "Other files in its folder aren't saved to githost, and stay there.";
+  if (at.session === "asleep") {
+    if (!at.githosts)
+      return `It's asleep. If its computer or codespace is on, what it hadn't pushed from its repositories is saved to githost; otherwise that stays in its folder there. ${others}`;
+    if (how === "stop")
+      return "It's asleep, so nothing is pushed now. Its folder is kept on githost's machine as it is, and what it hadn't pushed is there when it's started again.";
+  }
+  return `${at.session === "none" ? "Any session it's running" : "Its session"} ends, after saving what it hadn't pushed from its repositories. ${others}`.trimEnd();
+}
+
+/**
  * What retiring a revoked agent does with what it hadn't pushed, for the question before it: it has no access left to
  * push with. On githost's own machine its person gets it to download (githost/githost#846); anywhere else it stays in
  * its folder, `on` that computer or codespace where the reader may know it. `left` null: there's nothing left there.

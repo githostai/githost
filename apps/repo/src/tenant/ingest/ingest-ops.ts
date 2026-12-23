@@ -412,9 +412,12 @@ function parseEvent(v: unknown): StreamEvent | null {
         : null;
     case "account/deleted":
     case "account/revoked":
-    case "account/retired":
       return isInt(v.accountId)
         ? { ...base, type: v.type, accountId: v.accountId }
+        : null;
+    case "account/retired":
+      return isInt(v.accountId) && (v.by === undefined || isIntOrNull(v.by))
+        ? { ...base, type: v.type, accountId: v.accountId, by: v.by }
         : null;
     case "account/run": {
       const state = RUN_STATES.find((r) => r === v.state);
@@ -1008,6 +1011,8 @@ function applyEvent(
         cause: e.cause,
         last: e.state === "none" ? e.last : null,
       };
+      if (e.asks !== null && e.asksAt !== null)
+        WaitingActor.askedOne(sql, e.accountId, e.asks, e.asksAt);
       if (!e.waits) ListingSql.stoppedAgain(sql, e.accountId, run, e.at);
       const changed = ListingSql.setRun(
         sql,
@@ -1148,6 +1153,7 @@ function applyEvent(
       // tokens. A revoked agent can be restored, and keeps its rows.
       ReachSql.deleteAgentKeys(sql, e.accountId);
       ReachOps.retired(context, e.accountId, Date.now());
+      WaitingActor.askedGone(sql, e.accountId, e.by ?? null);
       // Revoked before: it's over already.
       retiredLeaves(context, e.accountId, e.at);
       return true;

@@ -6,7 +6,8 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Principal } from "@githost/lib/claims";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as InboxClient from "../src/inbox/inbox-client.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import { policies } from "../src/tenant/needs/needs-actor.ts";
@@ -985,5 +986,128 @@ describe("the agents at work on a goal an agent set", () => {
         }),
       ),
     ).toBeLessThanOrEqual(3);
+  });
+});
+
+/** Who's told that whom they asked has retired (githost#878), and what each is told. */
+describe("agents that asked one that has retired", () => {
+  beforeEach(async () => {
+    seqs.clear();
+    await applyDirectory(env.directory);
+    await call(ORG, "DELETE", "/", await service("delete"));
+    await call(ORG, "POST", "/", await service("construct"), {
+      tenantId: ORG,
+      kind: "Organization",
+      firstOwner: BO,
+    });
+  });
+
+  /** What each Inbox was sent since: whom to, who from, and its words. */
+  const unanswered = () => {
+    const sent = vi.spyOn(InboxClient, "deliver").mockResolvedValue(undefined);
+    onTestFinished(() => sent.mockRestore());
+    return async (timed = false): Promise<unknown[]> => {
+      // An alarm makes only so many calls, so a page of tellings takes several.
+      for (let i = 0; i < 40; i++) {
+        const left = await within(ORG, async ({ storage }, domain) => {
+          storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
+          await domain.alarm();
+          return storage.sql
+            .exec(
+              "SELECT 1 FROM actor_queue WHERE type IN ('waiting/asked-gone', 'waiting/unanswered')",
+            )
+            .toArray().length;
+        });
+        if (left === 0) break;
+      }
+      const told = sent.mock.calls.flatMap(([, to, d]) =>
+        "event" in d && d.event.startsWith("unanswered:")
+          ? [
+              [
+                to.accountId,
+                d.reason,
+                d.actor?.accountId,
+                d.state?.now.message,
+                ...(timed ? [d.at] : []),
+              ],
+            ]
+          : [],
+      );
+      sent.mockClear();
+      return told;
+    };
+  };
+  const words = (id: number): string =>
+    `o/a${String(id - 2 ** 40)} was retired before it answered you. If it hadn't read your question, that may have gone to whoever is above it.`;
+  const asking = (who: number, at: number): Said =>
+    run({ asks: who, asksAt: at, asksOn: "message" });
+
+  it("hear so once, each of them, from the one that retired, and those that asked somebody else hear nothing", async () => {
+    const told = unanswered();
+    for (const id of [LEAD, WORKER, OTHER]) await made(ORG, id, ADA);
+    await say(ORG, OTHER, asking(LEAD, 1));
+    // More than one page of them, and one whose goal it set, which asked it nothing.
+    const askers = Array.from({ length: 25 }, (_, i) => OTHER + 1 + i);
+    for (const id of askers) {
+      await made(ORG, id, ADA);
+      await say(ORG, id, asking(WORKER, 1));
+    }
+    const idle = OTHER + 50;
+    await made(ORG, idle, ADA);
+    await say(ORG, idle, run());
+    await within(ORG, ({ storage }) =>
+      storage.sql
+        .exec(
+          "UPDATE agent_listing SET needs = 'idle', needs_who = ? WHERE account_id = ?",
+          WORKER,
+          idle,
+        )
+        .toArray(),
+    );
+    await say(ORG, WORKER, { type: "account/retired", by: ADA });
+    const heard = await told();
+    expect(heard).toHaveLength(askers.length);
+    expect(heard).toEqual(
+      expect.arrayContaining(
+        askers.map((id) => [id, "message", WORKER, words(WORKER)]),
+      ),
+    );
+    expect(await told()).toEqual([]);
+  });
+
+  it("don't hear of one they retired themselves", async () => {
+    const told = unanswered();
+    for (const id of [LEAD, WORKER, OTHER]) await made(ORG, id, ADA);
+    await say(ORG, LEAD, asking(WORKER, 1));
+    await say(ORG, OTHER, asking(WORKER, 1));
+    await say(ORG, WORKER, { type: "account/retired", by: LEAD });
+    expect(await told()).toEqual([[OTHER, "message", WORKER, words(WORKER)]]);
+  });
+
+  it("hear so where the ask is heard only once it has retired, and not again as the same ask is", async () => {
+    const told = unanswered();
+    for (const id of [LEAD, WORKER]) await made(ORG, id, ADA);
+    await say(ORG, WORKER, { type: "account/retired", by: ADA });
+    // From before it retired: the retirement's own to tell.
+    await say(ORG, LEAD, asking(WORKER, 1));
+    expect(await told()).toEqual([]);
+    // Said no earlier than it asked, or its Account wouldn't take it for an answer.
+    const asked = Date.now() + 60_000;
+    await say(ORG, LEAD, asking(WORKER, asked));
+    expect(await told(true)).toEqual([
+      [LEAD, "message", WORKER, words(WORKER), asked],
+    ]);
+    await say(
+      ORG,
+      LEAD,
+      run({
+        asks: WORKER,
+        asksAt: asked,
+        asksOn: "message",
+        state: "running",
+        since: 9,
+      }),
+    );
+    expect(await told()).toEqual([]);
   });
 });
