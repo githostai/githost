@@ -59,14 +59,28 @@ export default async function walk(w: Walk): Promise<void> {
         const asker = before.find(
           (n) => n !== quiet && /worker|docs|pages|keys/.test(n),
         );
-        const sent = await fetch(`${base}/api/v3/users/mara/messages`, {
+        const sent = await fetch(`${base}/mcp`, {
           method: "POST",
           headers: {
             authorization: `Bearer ${seed.agents[asker ?? ""] ?? ""}`,
             "content-type": "application/json",
+            accept: "application/json, text/event-stream",
           },
-          body: JSON.stringify({ text: "Shall I go on?", asks: true }),
-        });
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: "comment",
+              arguments: {
+                repo: "harbor/host",
+                number: seed.issues["floor"],
+                markdown: "@mara Shall I go on with the second half?",
+                asks: true,
+              },
+            },
+          }),
+        }).then(async (r) => (await r.text()).slice(0, 300));
         const until = Date.now() + 90_000;
         while (
           Date.now() < until &&
@@ -77,7 +91,7 @@ export default async function walk(w: Walk): Promise<void> {
         check(
           "one that begins to wait is named",
           said === `${(asker ?? "").split("/")[1] ?? ""} is waiting for you`,
-          { said, asker, sent: sent.status },
+          { said, asker, sent },
         );
         await shot("waiting-1440-dark");
         await held.focus();
