@@ -155,6 +155,18 @@ const parts = (): string[] => {
   return seen;
 };
 
+/** What auth's objects still have queued: what a part that isn't done may be waiting for. */
+const queued = (): string[] => {
+  const seen: string[] = [];
+  for (const { db, kind, object, table } of tables())
+    if (table === "actor_queue" && kind.includes("AccountDomain"))
+      for (const q of db.prepare("SELECT * FROM actor_queue").all())
+        seen.push(
+          `${object.slice(0, 8)} ${String(q["payload"]).slice(0, 200)} attempts ${String(q["attempts"])}`,
+        );
+  return seen;
+};
+
 /** The deleted organization `orgId`'s Account, as a githost that queued nothing with a deletion left it. */
 function asEarlier(orgId: number): void {
   let account = "";
@@ -192,6 +204,9 @@ function pass(ms: number): void {
       for (const column of ["scheduled", "latest", "heldUntil"]) back(column);
     if (table === "OrgDeletion") back("until");
     if (table === "repo_deletion") back("purged_at");
+    // A conversation's stored pieces stay a while after it goes, for whoever is reading them.
+    if (table === "TranscriptGone") back("after");
+    if (table === "TranscriptRetention") back("dueAt");
     back("restorable_until");
     // workerd's own: each object's alarm, and the list it wakes them by. Both have to say the same.
     if (table === "_cf_ALARM")
@@ -595,7 +610,7 @@ void describe("an organization removed for good", () => {
     }
     ok(
       all(),
-      `not removed after ${String(rounds)} rounds:\n${log
+      `not removed after ${String(rounds)} rounds:\n${serve === undefined ? queued().join("\n") : ""}\n${log
         .split("\n")
         .filter((l) => /deletion|error/i.test(l))
         .slice(-60)
