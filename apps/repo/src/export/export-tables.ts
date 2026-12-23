@@ -299,6 +299,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   repo_transfer: "a transfer in progress",
   lfs_missing:
     "which files kept in Git LFS a push named and nobody has sent here",
+  lfs_named:
+    "which files kept in Git LFS the commits of a fork's pull request name, and whom to ask for them",
+  lfs_followed:
+    "how far a fork has taken the files of the repository it was forked from",
   lfs_purge:
     "a deletion in progress: how far its purge has deleted its Git LFS files",
   lfs_gone: "Git LFS files let go of, waiting to be deleted from R2",
