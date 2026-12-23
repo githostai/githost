@@ -5,6 +5,7 @@
 // wires its Workers. The fast, local check of what the battery's git half checks.
 import { ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,6 +255,36 @@ void describe("git on serve:system", () => {
       "HEAD:refs/heads/main",
     );
     ok(refused.includes("git fetch --unshallow"), refused);
+  });
+
+  void it("takes a new branch from a clone that's behind without the history it has (#920)", async () => {
+    const url = as(writer, repo);
+    const seed = join(tmp, "behind-seed");
+    await git(tmp, "clone", url, seed);
+    // Something a push of the whole history can't hide: 2 MB that don't compress.
+    writeFileSync(join(seed, "big.bin"), randomBytes(2_000_000));
+    await git(seed, "add", ".");
+    await git(seed, "commit", "-m", "big");
+    await git(seed, "push", "origin", "HEAD:refs/heads/main");
+    const behind = join(tmp, "behind");
+    await git(tmp, "clone", "--single-branch", "--no-tags", url, behind);
+    for (const n of [1, 2]) {
+      await git(seed, "commit", "--allow-empty", "-m", `later ${String(n)}`);
+      await git(seed, "push", "origin", "HEAD:refs/heads/main");
+    }
+    writeFileSync(join(behind, "small.txt"), "small\n");
+    await git(behind, "add", ".");
+    await git(behind, "commit", "-m", "small");
+    const said = await gitStderr(
+      behind,
+      "push",
+      "--progress",
+      "origin",
+      "HEAD:refs/heads/from-behind",
+    );
+    ok(/Writing objects: 100% \(3\/3\)/.test(said), said);
+    await git(seed, "fetch", "origin");
+    await git(seed, "fsck", "--strict", "--connectivity-only");
   });
 
   void it("tells a side-band client where an engine-built pack's time went, in v2 and v0", async () => {

@@ -57,6 +57,7 @@ const TOOLS = [
   "compare",
   "search",
   "commit_files",
+  "try_mod",
   "save_wiki_page",
   "wiki_pages",
   "archived_refs",
