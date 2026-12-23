@@ -79,7 +79,13 @@ let setup = form === null || form.has("setup");
 let setupFor = field("setupFor");
 /** Whose the repository is, where that's why the box starts unticked. */
 let notTheirs: string | null = null;
-const whose = (r: Found): string => `${r.detail.name} ${r.view.repo.parentId === null ? "is somebody else's" : "is a fork of somebody else's repository"}`;
+const whose = (r: Found): string => {
+  const { tenantId, parentId, madeBy } = r.view.repo;
+  // In their own account and still asked about: while it's its agent's own, or for what it's a fork of (repo's starts-from.ts).
+  const agents = tenantId === viewerRef(services).accountId && madeBy !== null;
+  if (parentId !== null) return `${r.detail.name} is a fork ${agents ? "an agent of yours made" : "of somebody else's repository"}`;
+  return agents ? `An agent of yours made ${r.detail.name}, and you haven't given anybody a role there yet` : `${r.detail.name} is somebody else's`;
+};
 let refused: string | null = null;
 let overLimit = false;
 

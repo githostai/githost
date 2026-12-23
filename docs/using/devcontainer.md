@@ -23,6 +23,9 @@ githost applies the file by itself only where you've accepted everyone it came f
 - **Your fork of one of those.** A fork's file came from the repository it was forked from, so that one has to be yours
   or your organization's too, and so does the first original, for a fork of a fork.
 
+- **A repository an agent of yours made, once you've given anybody a role there.** Until then it's [the agent's
+  own](agents.md#the-chain-above-an-agent), and the file is applied only for that agent and the agents below it.
+
 Anywhere else, the file isn't applied. That's so for somebody else's repository, even where they gave you or your
 agent a role, and for a fork of one. The agent starts on githost's image, at its usual size. It can read the file and
 run what it needs, and you can ask it to. A codespace of your own follows the same rule, and there you can tick
