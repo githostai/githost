@@ -64,6 +64,8 @@ export const MAX_TURNS = 20;
 export const MAX_WAITING = 200;
 /** Models one report names (githost's limit); past it in a turn, the rest are summed under the last. */
 const MAX_MODELS = 8;
+/** A request's prompt is long past this many tokens: where githost has a dearer price for one, this is where it starts. */
+const LONG_PROMPT = 100_000;
 /**
  * The longest to wait for githost's answer to a read of the session, and to anything else (a
  * long-poll gets this past its own wait). Past it the call counts as failed and is made again.
@@ -984,15 +986,24 @@ const changed = (s: Session): boolean =>
 
 // ---- metering: what the session's model requests used, reported once a turn ----
 
-/** One model's sums over a turn, its helpers' included. */
-export interface Usage {
-  model: string;
+/** Tokens by what they cost, in the Messages API's names. */
+export interface Counts {
   input_tokens: number;
   output_tokens: number;
   cache_read_input_tokens: number;
   cache_creation_input_tokens: number;
   /** The part of `cache_creation_input_tokens` written to the one-hour cache, which costs more. */
   ephemeral_1h_input_tokens: number;
+}
+
+/** One model's sums over a turn, its helpers' included. */
+export interface Usage extends Counts {
+  model: string;
+  /**
+   * The part of them from requests whose prompt was over LONG_PROMPT tokens, cached ones included: some models
+   * charge more for all of such a request, and once they're added up nobody can tell (githost#737).
+   */
+  long_prompts?: Counts | undefined;
 }
 
 /**
@@ -1120,18 +1131,28 @@ function addTo(sums: Map<string, Usage>, u: Usage): void {
       ? u.model
       : ([...sums.keys()][MAX_MODELS - 1] ?? u.model);
   const was = sums.get(model);
+  const long =
+    u.long_prompts === undefined
+      ? was?.long_prompts
+      : plus(was?.long_prompts, u.long_prompts);
   sums.set(model, {
     model,
-    input_tokens: (was?.input_tokens ?? 0) + u.input_tokens,
-    output_tokens: (was?.output_tokens ?? 0) + u.output_tokens,
-    cache_read_input_tokens:
-      (was?.cache_read_input_tokens ?? 0) + u.cache_read_input_tokens,
-    cache_creation_input_tokens:
-      (was?.cache_creation_input_tokens ?? 0) + u.cache_creation_input_tokens,
-    ephemeral_1h_input_tokens:
-      (was?.ephemeral_1h_input_tokens ?? 0) + u.ephemeral_1h_input_tokens,
+    ...plus(was, u),
+    ...(long === undefined ? {} : { long_prompts: long }),
   });
 }
+
+/** Two counts added up, the first maybe none yet. */
+const plus = (a: Counts | undefined, b: Counts): Counts => ({
+  input_tokens: (a?.input_tokens ?? 0) + b.input_tokens,
+  output_tokens: (a?.output_tokens ?? 0) + b.output_tokens,
+  cache_read_input_tokens:
+    (a?.cache_read_input_tokens ?? 0) + b.cache_read_input_tokens,
+  cache_creation_input_tokens:
+    (a?.cache_creation_input_tokens ?? 0) + b.cache_creation_input_tokens,
+  ephemeral_1h_input_tokens:
+    (a?.ephemeral_1h_input_tokens ?? 0) + b.ephemeral_1h_input_tokens,
+});
 
 /** The oldest turns waiting that fit in one report: githost refuses one with more, whole. */
 function batchOf<T extends Turn>(pending: readonly T[]): T[] {
@@ -1217,14 +1238,22 @@ export class Meter {
     if (!isObj(usage)) return;
     const name =
       str(usage, "model") ?? (typeof model === "string" ? model : "unknown");
-    addTo(this.sums, {
-      model: name,
+    const used: Counts = {
       input_tokens: count(usage, "input_tokens"),
       output_tokens: count(usage, "output_tokens"),
       cache_read_input_tokens: count(usage, "cache_read_input_tokens"),
       cache_creation_input_tokens: count(usage, "cache_creation_input_tokens"),
       // Not said is taken as five minutes, the cheaper of the two.
       ephemeral_1h_input_tokens: count(usage, "ephemeral_1h_input_tokens"),
+    };
+    const prompt =
+      used.input_tokens +
+      used.cache_read_input_tokens +
+      used.cache_creation_input_tokens;
+    addTo(this.sums, {
+      model: name,
+      ...used,
+      ...(prompt > LONG_PROMPT ? { long_prompts: used } : {}),
     });
     void this.note();
   }

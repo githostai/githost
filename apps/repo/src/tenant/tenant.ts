@@ -127,7 +127,13 @@ interface TenantRemoval {
   readonly repos: readonly number[];
 }
 
+/** POST /org-removed: `going` while somebody's home hasn't heard; `gone`: nothing is left here. */
+interface TenantGoneAnswer {
+  readonly answer: "going" | "gone";
+}
+
 export type {
+  TenantGoneAnswer as GoneAnswer,
   TenantRemoval as Removal,
   TenantRef as Ref,
   TenantKind as Kind,

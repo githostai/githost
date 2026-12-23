@@ -167,7 +167,8 @@ interface WaitingFacts {
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
- * and until the next push, or a review comment of theirs, its giver has no review left to give. Where
+ * and until the next push, or a review comment of theirs, its giver has no review left to give. Nor
+ * has whoever asked somebody else for one since they spoke, unless they're asked themselves. Where
  * the base wants no approval and nobody else is asked, the next step after it is merging.
  */
 function waitingOn(
@@ -240,17 +241,22 @@ function waitingOn(
     return { kind: "author", accounts: [author] };
   // The author answered (or nobody has spoken): the reviewers of the last round, and anyone requested.
   const since = other > 0 ? lastAuthor(other) : 0;
+  const asked = PullsSql.selectReviewers(sql, number);
+  const passedOn = new Set(
+    other > 0 ? PullsSql.selectAskersSince(sql, number, other) : [],
+  );
   const accounts = new Set<number>([
-    ...PullsSql.selectReviewers(sql, number).accounts,
+    ...asked.accounts,
     ...[
       ...spoken
         .filter((s) => s.authorId !== author && s.at > since && s.at <= other)
         .map((s) => s.authorId),
       ...IssuesSql.selectCommenters(sql, number, author, since, other),
-    ].filter((id) => !approved.has(id)),
+    ].filter((id) => !approved.has(id) && !passedOn.has(id)),
   ]);
   if (
     accounts.size === 0 &&
+    asked.teams.length === 0 &&
     approved.size > 0 &&
     pull.decision === "none" &&
     !PullsChecks.wantsApproval(sql, pull.baseRef)

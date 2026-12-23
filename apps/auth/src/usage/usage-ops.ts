@@ -51,18 +51,11 @@ const isCount = (value: unknown): value is number =>
   value >= 0 &&
   value <= MAX_COUNT;
 
-function parseModelTokens(value: unknown): Session.TurnTokens {
-  if (!AccountOps.isRecord(value)) throw invalid("usage: objects");
-  const { model, input, output, cacheCreation, cacheRead } = value;
+function parseCounts(
+  value: Readonly<Record<string, unknown>>,
+): Session.TokenCounts {
+  const { input, output, cacheCreation, cacheRead } = value;
   const cacheCreation1h = value.cacheCreation1h ?? 0;
-  if (
-    typeof model !== "string" ||
-    model.length === 0 ||
-    model.length > MAX_MODEL
-  )
-    throw invalid(
-      "usage.model: a model id, at most " + MAX_MODEL + " characters",
-    );
   if (
     !isCount(input) ||
     !isCount(output) ||
@@ -73,14 +66,40 @@ function parseModelTokens(value: unknown): Session.TurnTokens {
     throw invalid("usage: whole numbers, 0 or more");
   if (cacheCreation1h > cacheCreation)
     throw invalid("usage: an hour's cache writes are part of all of them");
-  return {
-    model,
-    input,
-    output,
-    cacheCreation,
-    cacheRead,
-    cacheCreation1h,
-  };
+  return { input, output, cacheCreation, cacheRead, cacheCreation1h };
+}
+
+function parseModelTokens(value: unknown): Session.TurnTokens {
+  if (!AccountOps.isRecord(value)) throw invalid("usage: objects");
+  const { model } = value;
+  if (
+    typeof model !== "string" ||
+    model.length === 0 ||
+    model.length > MAX_MODEL
+  )
+    throw invalid(
+      "usage.model: a model id, at most " + MAX_MODEL + " characters",
+    );
+  return { model, ...parseCounts(value) };
+}
+
+/** One model's in a turn, with the part its calls with a long prompt used. */
+function parseTurnUse(value: unknown): Session.TurnUse {
+  const all = parseModelTokens(value);
+  const said: unknown = Reflect.get(Object(value), "long");
+  if (said === undefined) return all;
+  if (!AccountOps.isRecord(said)) throw invalid("usage.long: an object");
+  const long = parseCounts(said);
+  if (
+    long.input > all.input ||
+    long.output > all.output ||
+    long.cacheRead > all.cacheRead ||
+    long.cacheCreation1h > all.cacheCreation1h ||
+    long.cacheCreation - long.cacheCreation1h >
+      all.cacheCreation - all.cacheCreation1h
+  )
+    throw invalid("usage.long: a part of the rest");
+  return { ...all, long };
 }
 
 /** The most searches one call is charged for: far past any real one. */
@@ -136,7 +155,7 @@ function parseTurn(value: unknown): Session.Turn {
     turn,
     state,
     at,
-    usage: usage.map(parseModelTokens),
+    usage: usage.map(parseTurnUse),
     ...(waits === undefined ? {} : { waits }),
     ...(started === undefined ? {} : { started }),
     ...(wakeAt === undefined ? {} : { wakeAt }),

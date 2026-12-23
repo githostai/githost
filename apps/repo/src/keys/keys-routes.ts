@@ -57,6 +57,17 @@ const KEYS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "keys",
+    method: "DELETE",
+    path: "/asks/:id(\\d+)/agent",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: As DELETE /asks/:id.
+    rows: { read: 15, written: 4 },
+    summary:
+      "The agent the claim is for has ended (its home says so), and its ask with it, answered by nobody. 204, and again the same; 404 for another agent's. The alarm settles the lines of those told.",
+  },
+  {
+    aspect: "keys",
     method: "GET",
     path: "/asks/:id(\\d+)",
     accepts: [MANAGE],
