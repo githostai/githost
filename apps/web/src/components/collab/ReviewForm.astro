@@ -102,6 +102,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <input type="hidden" name="action" value="review" />
         {finishing && <input type="hidden" name="pending" value={String(pending.id)} />}
         <input type="hidden" name="head" value={pull.head.sha} data-keep-on />
+        <input type="hidden" name="base" value={pull.base.ref} data-keep-base />
         {asked && <input type="hidden" name="handing_on" value={me} />}
         {!full && !finishing ? (
           <div class="rf-to">
@@ -157,6 +158,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
             page knows it of a pending review; of words typed here, only the browser that kept them does (lib/box-keep.ts). */}
         {here !== undefined && <p class="rf-moved ink-links" data-keep-moved hidden={begun === undefined}>This pull request has changed since you began your review. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit this page shows.{" "}
           <span class="rf-moved-acts"><a href={begun === undefined ? undefined : `${comparePath(here.repo, null, pull.head.sha, into)}&base=${begun}`} data-keep-since={`${comparePath(here.repo, null, pull.head.sha, into)}&base=`}>See what's new</a></span></p>}
+        <p class="rf-moved" data-keep-rebased hidden>This pull request merged into <span class="mono" data-keep-base-was></span> when you chose Approve. It merges into <span class="mono">{pull.base.ref}</span> now, which can change what it does. Read it again, then choose.</p>
         <p class="rf-moved ink-links" data-live-gone-too hidden>This pull request has changed since you opened it. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit you read. What you've typed is kept.{" "}
           <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha, null, into)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
         <div class="rf-actions">

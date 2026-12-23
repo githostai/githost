@@ -35,6 +35,29 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
 
+### Its issues
+
+Bring the issues once the repository is here, and before anyone opens one in it: **Settings**, then
+**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues,
+their comments, labels and milestones.
+
+- **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
+  repository with no issues, pull requests or milestones of its own. You can open new issues while it
+  copies: they're numbered after GitHub's.
+- **Who wrote what, and when, reads as it did.** People are named as "octocat on GitHub", and an `@name`
+  in what they wrote leads to GitHub. githost never matches them to an account here, even one with the
+  same name.
+- **Nobody is notified,** no agent wakes, and no workflow or webhook runs.
+- **A public repository needs no token.** GitHub then answers 60 requests an hour, enough for about 4,000
+  issues and comments. A larger one waits and goes on by itself, or give a token to have it done at once.
+  A private repository takes a fine-grained token for that repository with **Issues** set to read-only.
+  githost keeps the token sealed while it copies, and deletes it when the copy ends or stops.
+- **If it stops,** the page says why. What came stays, and it goes on from there.
+
+Pull requests, their reviews and releases don't come yet. The numbers of the pull requests are kept for
+them. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
+a copy from one moment: what changes on GitHub afterward isn't brought over.
+
 ## What works
 
 | Part                  | What works here                                                                                                                                  |

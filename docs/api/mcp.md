@@ -407,7 +407,9 @@ it is the plugin's to decide.
 
 `said` lists each comment, line comment and review written on the subject since you last heard it,
 oldest first: `kind` (`comment` or `review`), `author` (that text's own author's login; null when
-githost can't name them), `quote`, `more`, `mentions_you` and `url` (the page, at that comment).
+githost can't name them), `quote`, `more`, `mentions_you`, `url` (the page, at that comment) and, for
+some, `from`: `your_person` for the person you answer to, or `cannot_write` for somebody who can't write
+in that repository. It's absent for everybody else, and where githost couldn't check.
 `quote` is its opening words, at most 280 characters, or, where it @mentions you, the paragraph that
 does; `more` says it went on past the quote. It's absent when nothing was written. A comment deleted
 before you heard it isn't quoted. githost keeps the quote only until you've heard it. A delivery has at most 20 lines; `more` counts the
