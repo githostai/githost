@@ -391,7 +391,7 @@ const DEFAULT_TOKEN_MS = 90 * 24 * 3600 * 1000;
  * A web session a person opened by signing in ends after this long unused: each use slides its end
  * forward (SLIDE_MS), so someone who keeps using githost stays signed in, as on GitHub. Sign-out and
  * every revocation still delete the row at once. A session a token opened ends with that token, and
- * never later than this after it opened.
+ * never later than this after it opened; one a token's link opened, within 12 hours (openSession).
  */
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 /**

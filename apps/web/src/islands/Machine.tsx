@@ -804,10 +804,7 @@ export default function Machine(props: Props): ReactNode {
           <h1 id="mc-refused-h">You're signed out</h1>
           <p>Sign in again to open {placeOf(whose, short)}.</p>
           <div className="mc-acts">
-            <a
-              className="btn btn-primary"
-              href={`/signin?next=${encodeURIComponent(window.location.pathname)}`}
-            >
+            <a className="btn btn-primary" href={signInHere()}>
               Sign in
             </a>
           </div>
@@ -1003,6 +1000,10 @@ async function refusalBody(res: Response): Promise<{
   }
 }
 
+/** Signing in, and back to this page as it's open. */
+const signInHere = (): string =>
+  `/signin?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+
 /** Whether the open machine is still up: asleep or stopped under the page, out of reach, or on its way back. */
 type Up =
   | { readonly kind: "up" }
@@ -1033,6 +1034,8 @@ function useStanding(
   readonly up: Up;
   /** What to say while the page can't hear how things stand, and may show what's old. */
   readonly stale: string | undefined;
+  /** Why it's stale: they're signed out, so asking again answers nothing until they sign in. */
+  readonly signedOut: boolean;
   /** How many times it has come back, or gone to another machine, since the page opened: with none of its terminals. */
   readonly starts: number;
   /** The computer it's on now, undefined on a machine of githost's, and whether it has moved under the page. */
@@ -1056,6 +1059,7 @@ function useStanding(
   const [on, setOn] = useState({ computer: arrivedOn, moved: false });
   /** Looks in a row that weren't answered. */
   const [missed, setMissed] = useState(0);
+  const [signedOut, setSignedOut] = useState(false);
   useEffect(() => {
     let over = false;
     // One that's up is never refused for a month's limit, so that means it's asleep too.
@@ -1079,6 +1083,7 @@ function useStanding(
       )
         setMissed(0);
       else setMissed((n) => n + 1);
+      if (res !== null) setSignedOut(r?.kind === "signed-out");
       if (res?.status === 429)
         setUntil(Date.now() + refusedMs(res.headers.get("retry-after")));
       if (res?.ok === true) {
@@ -1156,14 +1161,16 @@ function useStanding(
   return {
     up,
     // Refused, it says so at once. Unanswered once is a passing hiccup, and twice isn't.
-    stale:
-      up.kind !== "up" || missed === 0
+    stale: signedOut
+      ? "You're signed out, so this page isn't kept up to date anymore."
+      : up.kind !== "up" || missed === 0
         ? undefined
         : until > looked
           ? notLive(until)
           : missed > 1
             ? notLive(undefined)
             : undefined,
+    signedOut,
     starts,
     on,
     limit:
@@ -1314,7 +1321,7 @@ function Open({
   onShut,
 }: Props &
   Opened & { onShut: (kind: "access-ended" | "locked") => void }): ReactNode {
-  const { up, stale, starts, on, limit, start } = useStanding(
+  const { up, stale, signedOut, starts, on, limit, start } = useStanding(
     whose,
     limitedAtFirst,
     arrivedOn,
@@ -1496,7 +1503,17 @@ function Open({
             It can open again when the month turns, or when the limit is raised.
           </p>
         )}
-        {stale !== undefined && <p className="mc-note">{stale}</p>}
+        {stale !== undefined && (
+          <p className="mc-note">
+            {stale}
+            {signedOut && (
+              <>
+                {" "}
+                <a href={signInHere()}>Sign in</a>
+              </>
+            )}
+          </p>
+        )}
         {up.kind === "offline" && <WentOffline computer={up.computer} />}
         {up.kind === "up" && on.moved && (
           <Moved short={short} to={on.computer} />

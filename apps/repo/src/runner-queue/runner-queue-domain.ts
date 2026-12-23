@@ -956,13 +956,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
       if (row.revokedAt !== null || !CodespaceOps.isItsPerson(row, opened, by))
         return notFound();
       const now = Date.now();
-      if (op === "down" && !(await CodespaceOps.stopping(context, now)))
+      // Auth says when nobody pressed it: their access ended, and what was there is kept.
+      const pressed = request.headers.get("x-githost-shut") !== "access-ended";
+      if (
+        op === "down" &&
+        !(await CodespaceOps.stopping(context, now, pressed))
+      )
         return json({ stopping: false });
       const answer = await this.carried(context, row.ownerId, op, request);
       // It goes on, so nothing there is held; their Account asks again.
       if (op === "down") {
         if (answer.ok) await CodespaceOps.stopHeard(context, answer);
-        else CodespaceOps.notStopped(context, now);
+        else CodespaceOps.notStopped(context, now, pressed);
       }
       return answer;
     }
