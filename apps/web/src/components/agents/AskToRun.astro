@@ -89,7 +89,7 @@ const whoDid = by?.you === true ? "You" : "Somebody else who may answer";
 const done = stands.kind === "allowed" || stands.kind === "ran" || stands.kind === "kept";
 const upFirst = (t: string): string => t.slice(0, 1).toUpperCase() + t.slice(1);
 const ID = `ask-${ask.id}`;
-const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.path === null ? "terminal" : "pencil";
+const mark = done ? "check-circle" : !open ? "info" : asks || untold ? "comment" : runs.path === null ? "terminal" : "pencil";
 ---
 <section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={answerable ? "" : undefined} data-question={ask.id} data-live-key={`question ${ask.id} ${stands.kind} ${!answerable ? "" : may.back ? "back" : may.reply ? "reply no" : may.allow ? "yes no" : "no"}`}>
   <header class="ask-head">
@@ -132,7 +132,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
     <p class="ask-note ask-last"><Icon name="info" /><span>{short} is in a window opened on {there}, and its questions are answered there. To answer them here from now on, type <code>/githost-answers on</code> in Claude Code on {there}.</span></p>
   )}
   {open && untold && (
-    <p class="ask-note ask-last"><Icon name="lock" /><span>{hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."} Answer it on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
+    <p class="ask-note ask-last"><Icon name="lock" /><span>Answer it on {there}. {hidden === "rule" ? "githost isn't shown the question, because the Claude account there has a data rule, such as zero data retention." : "githost isn't shown the question, because Claude Code there didn't say whether its Claude sign-in has a data rule, such as zero data retention. With an API key or a gateway, it may never say."}{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
   )}
   {((open && !mayAnswer && hidden !== "off" && !untold) || stands.kind === "only-there") && (
     <p class="ask-note ask-last"><Icon name="info" /><span>Answer this one on {there}.{at !== null && <> <a href={at}>Open its terminal</a></>}</span></p>
@@ -240,6 +240,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
   .ask-label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
   .ask-body q { overflow-wrap: anywhere; }
   .ask > .ask-last { padding: var(--pad-sheet); }
+  .ask > .ask-head + .ask-last { padding-block-start: 0; }
   .ask > .ask-note:not(.ask-last) { padding: 0 var(--pad-inline) var(--space-parts); }
   .ask-note > :global(svg) { flex: none; translate: 0 0.15em; }
   .ask-form { display: flex; flex-direction: column; gap: var(--space-inline); padding: var(--pad-sheet); }
