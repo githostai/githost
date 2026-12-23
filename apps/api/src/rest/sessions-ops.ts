@@ -1370,6 +1370,7 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
       : (named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? null);
   const response = json({
     ...budgetOut(view.state),
+    spent_below_usd: usd(view.spentBelow),
     pace: {
       usd_per_hour: usd(view.pace.perHour),
       usd_last_day: usd(view.pace.lastDay),

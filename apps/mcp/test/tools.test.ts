@@ -933,6 +933,7 @@ function accountAnswer(s: Sent): Answer {
         ],
         next: null,
         funded: [{ by: 101, part: 5_000_000 }],
+        spentBelow: 0,
         spendsFrom: 101,
       } satisfies Budget.View,
     };

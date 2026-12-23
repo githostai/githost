@@ -261,6 +261,8 @@ export interface Budget {
   unpriced: string[];
   /** Running low, as auth calls it (Budget.View's lowAt), and what an hour of its work costs; null: it isn't, or the page didn't ask. */
   low: { perHour: number } | null;
+  /** What of `spent` was other agents', which spent it from this budget; 0: none, or the page didn't ask. */
+  spentBelow: number;
 }
 
 /**

@@ -184,7 +184,9 @@ if (Astro.request.method === "POST") {
   if (written !== null) {
     const back = new URLSearchParams("done" in written ? { done: written.done } : { failed: written.failed });
     if (String(form.get("action")) !== "message") back.set("write", "comment");
-    return Astro.redirect(`${here}?${back}#write`, 303);
+    // Back to the words themselves, in place above the box (OnCard's #sent), so that what says they went is where the
+    // person looks; one with no line there, such as an issue opened, lands on the page's note at the top. A refusal is in the box.
+    return Astro.redirect(`${here}?${back}#${"done" in written ? "sent" : "write"}`, 303);
   }
   // What it's for (components/agents/WhatItsFor.astro), in one line; none takes it away.
   if (action === "bio") {
