@@ -4,7 +4,7 @@
  * would change, with Publish and Discard… for whoever may. Pages that changed on the wiki since, in the same lines,
  * are shown both ways, with asking the agent to bring its own up to date.
  *
- * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk />
+ * @example <WikiLeft left={left} short="scout" here="/agents/mona/scout/sessions/1" discarding={false} canAsk published={[]} />
  */
 import { askToMerge, type WikiLeft } from "../../lib/account/wiki-left-words";
 import { blobPath, comparePath, counted } from "../../lib/format";
@@ -22,8 +22,11 @@ interface Props {
   discarding: boolean;
   /** The agent can be written to. */
   canAsk: boolean;
+  /** The files of the pages a Publish just published, as its answer's address names them. */
+  published: readonly string[];
 }
 const { left, short, here, discarding, canAsk } = Astro.props;
+const published = Astro.props.published.filter(isPageFile);
 const { clash } = left;
 const changes = comparePath(left.wiki, left.into, left.branch);
 const pages = counted(left.total, "wiki page");
@@ -31,7 +34,11 @@ const titleOfFile = (path: string) => (isPageFile(path) ? titleOf(bareName(path)
 const them = left.total === 1 ? "it" : "them";
 ---
 <div class="wiki-left" id="wiki-left">
-  {left.published ? (
+  {left.published && published.length > 0 ? (
+    <Flash variant="success" title="Published." focus>
+      {published.map((path, i) => <>{i === 0 ? "" : i === published.length - 1 ? " and " : ", "}<a href={wikiPath(left.repo, bareName(path))}>{titleOfFile(path)}</a></>)} {published.length === 1 ? "is" : "are"} in the wiki now, for all its readers.
+    </Flash>
+  ) : left.published ? (
     <p class="wl-line">The wiki pages {short} left are published. <a href={wikiRecentPath(left.repo)}>The wiki's latest changes</a></p>
   ) : (
     <>
@@ -42,7 +49,7 @@ const them = left.total === 1 ? "it" : "them";
         {left.total > left.pages.length && <li><a href={changes}>And {(left.total - left.pages.length).toLocaleString("en-US")} more</a></li>}
       </ul>
       {/* One commit is what the list shows. In more, something may have been written and taken out again. */}
-      {left.commits > 1 && <p class="wl-line muted">Publishing makes all <a href={changes}>{counted(left.commits, "commit")}</a> of {short}'s part of the wiki's history.</p>}
+      <p class="wl-line muted">The wiki's history will show {short} as the author{left.commits > 1 && <>, and all <a href={changes}>{counted(left.commits, "version")}</a> {short} saved</>}.</p>
       {clash !== null && (
         <Flash variant="attention" title="Not published." focus>
           <p class="wl-line">{clash.length === 1 ? "A page has" : "Pages have"} changed on the wiki since {short} left {them}, in the same lines{clash.length > 0 ? ":" : "."}</p>
@@ -68,6 +75,7 @@ const them = left.total === 1 ? "it" : "them";
           <input type="hidden" name="wiki" value={left.wiki} />
           <input type="hidden" name="branch" value={left.branch} />
           <input type="hidden" name="tip" value={left.tip} />
+          {left.pages.filter((p) => p.reads).map((p) => <input type="hidden" name="page" value={p.path} />)}
           {/* Refused a moment ago: it would be again, until the two are merged. */}
           {clash === null && <Button type="submit" name="action" value="publish-wiki">Publish</Button>}
           {left.mayDiscard && <a href={`${here}?confirm=discard-wiki#wiki-left`}>Discard…</a>}

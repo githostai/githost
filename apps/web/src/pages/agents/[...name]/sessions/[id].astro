@@ -83,8 +83,10 @@ if (Astro.request.method === "POST") {
   }
   const pressed = await pressWikiLeft(services, form);
   if (pressed !== null) {
-    const back = new URLSearchParams("clash" in pressed ? pressed.clash.map((path) => ["clash", path]) : { ...pressed });
-    return Astro.redirect(`${Astro.url.pathname}?${back}${"clash" in pressed ? "#wiki-left" : ""}`, 303);
+    // Published, it names the pages it had listed, which the comparison can't say anymore.
+    const published = "done" in pressed && String(form.get("action")) === "publish-wiki" ? form.getAll("page").map(String) : [];
+    const back = new URLSearchParams("clash" in pressed ? pressed.clash.map((path) => ["clash", path]) : published.length > 0 ? published.map((path) => ["published", path]) : { ...pressed });
+    return Astro.redirect(`${Astro.url.pathname}?${back}${"clash" in pressed || published.length > 0 ? "#wiki-left" : ""}`, 303);
   }
   const written = await writeToAgent(services, name, form);
   const back = new URLSearchParams(written === null ? {} : "done" in written ? { done: written.done } : { failed: written.failed });
@@ -302,7 +304,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
             );
           })}
         </ul>}
-        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
+        {wikiLeft !== null && <WikiLeft left={wikiLeft} short={short} here={here} discarding={asked.get("confirm") === "discard-wiki"} published={asked.getAll("published")} canAsk={me !== null && me.name !== name && read.agent.retiredAt === undefined} />}
       </section>
     )}
     <details class="ss-details">

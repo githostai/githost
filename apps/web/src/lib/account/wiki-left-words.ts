@@ -11,6 +11,8 @@ export interface LeftPage {
   readonly title: string;
   /** What publishing does to it, in a few words: "new", "12 lines added, 3 removed". */
   readonly change: string;
+  /** Once published, it's a page to read: neither deleted nor a file that's no page. */
+  readonly reads: boolean;
 }
 
 export interface WikiLeft {
@@ -103,6 +105,7 @@ export function leftPagesOf(
       path: f.path,
       title: titleOfFile(f.path),
       change: changeWords(f),
+      reads: f.status !== "deleted" && isPageFile(f.path),
     })),
     total: cmp.totalFiles ?? files.length,
     commits: cmp.totalCommits,

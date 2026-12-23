@@ -74,6 +74,10 @@ void test("a branch the wiki has all of is published; one with pages the wiki la
     open.pages.map((p) => p.title),
     ["Product Status", "map.png"],
   );
+  assert.deepEqual(
+    open.pages.map((p) => p.reads),
+    [true, false],
+  );
   for (const status of ["identical", "behind"] as const)
     assert.equal(
       leftPagesOf({ status, files: [], totalFiles: 0, totalCommits: 1 }, [])

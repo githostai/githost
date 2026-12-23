@@ -14945,14 +14945,17 @@ export function register(on) {
         wiki: "acceptance/atlas.wiki",
         branch: "left",
         tip: leftTip,
+        page: "Left.md",
       });
-      r = await b.get(page);
+      r = await b.get(publishes.location ?? page);
+      v = await audit(`${page}, published`, r.html);
       expect(
         publishes.status === 303 &&
-          (publishes.location ?? "").includes("done=") &&
+          v.length === 0 &&
+          plain(r.html).includes("Left is in the wiki now") &&
           !r.html.includes('name="tip"') &&
           (await b.get("/acceptance/atlas/wiki/Left")).status === 200,
-        `publishing what it left: ${publishes.status} ${publishes.location}`,
+        `publishing what it left: ${publishes.status} ${publishes.location} ${v.join("\n    ")}`,
       );
       // Its session ended, and it can be stopped: Stop… asks why first.
       r = await b.get(home);
