@@ -3352,8 +3352,12 @@ export class Courier {
   lookAgain: (() => Promise<void>) | undefined;
   /** githost has answered a take: what it couldn't be asked meanwhile can be now. */
   onHeard: (() => Promise<void>) | undefined;
-  /** githost has an answer to a question open here (take_delivery's `answered`), or may have had since it was out of reach. */
+  /** githost has an answer to a question open here (take_delivery's `answered`). */
   onAnswered: (() => void) | undefined;
+  /** githost is in reach again, after a while when it wasn't or this computer slept. */
+  onBack: (() => void) | undefined;
+  /** When githost last answered a take. */
+  private heardAt: number;
   private busy = false;
   private failures = 0;
   private skip = 0;
@@ -3411,6 +3415,7 @@ export class Courier {
     this.port = port;
     this.now = now;
     this.started = now();
+    this.heardAt = this.started;
   }
 
   /** One tick of the loop: settle owed acks, then one long-poll and what it brings. */
@@ -3442,7 +3447,10 @@ export class Courier {
         this.failures > 0 ? 0 : WAIT_S,
         this.live,
       );
-      const wasOut = this.failures > 0;
+      // A computer that slept between two takes has failed none of them.
+      const wasOut =
+        this.failures > 0 || this.now() - this.heardAt > OUT_OF_REACH_MS;
+      this.heardAt = this.now();
       this.failures = 0;
       this.hears();
       if (missed && ++this.recheckMisses >= RECHECK_TRIES)
@@ -3452,9 +3460,9 @@ export class Courier {
       if (this.isLeft()) return;
       // Not in a window the agent has left: what it couldn't ask is still owed there if it comes back.
       void this.onHeard?.().catch(() => undefined);
-      // After a failure it asks unprompted: githost may have forgotten by now that somebody answered meanwhile.
-      if (wasOut || (isObj(answer) && answer.answered === true))
-        this.onAnswered?.();
+      // Unprompted: githost may have forgotten by now that somebody answered meanwhile, or given a question up.
+      if (wasOut) this.onBack?.();
+      else if (isObj(answer) && answer.answered === true) this.onAnswered?.();
       const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
@@ -4244,6 +4252,10 @@ const ANSWERS_SAID = "answers-from-githost-said";
 export const ANSWERS_COMMAND = "githost-answers";
 /** How long `idle` lasts: the hook starts another while the question is open. */
 const IDLE_S = 60;
+/** No take answered for this long: githost may have taken the computer for gone, and ended what it asked. */
+const OUT_OF_REACH_MS = 2 * 60_000;
+/** Tries to ask githost again once it's back: it may not have the session running again yet. */
+const AGAIN_TRIES = 4;
 /** Tries to reach githost with one word of a question, a second further apart each time. */
 const QUESTION_TRIES = 6;
 
@@ -4293,6 +4305,9 @@ interface AskedStep {
   holds: boolean;
   /** It has started: it was allowed. */
   ran: boolean;
+  /** What `open` was sent, once it was, and whether it's being sent now. */
+  sent: Obj | undefined;
+  sending: boolean;
   /** githost's id for its question, and the answer taken from there. */
   question: string | undefined;
   answer: PersonsAnswer | undefined;
@@ -4372,6 +4387,8 @@ export class Questions {
       asks: false,
       holds: false,
       ran: false,
+      sent: undefined,
+      sending: false,
       question: undefined,
       answer: undefined,
       word: false,
@@ -4536,19 +4553,53 @@ export class Questions {
     }
   }
 
-  /** Opened on githost, tried again while it can't be reached and the question stands. */
-  private async tell(step: AskedStep, args: Obj): Promise<void> {
+  /** githost is in reach again: what still waits here is asked there once more. */
+  back(): void {
+    for (const step of this.steps.values()) void this.again(step);
+  }
+
+  /**
+   * The same `open`, after githost was out of reach. githost answers with the same id where the question still stands
+   * or this plugin ended it, and a new one where githost gave it up, or never heard of it. Never sent merely because
+   * githost says that a question is over.
+   */
+  private async again(step: AskedStep): Promise<void> {
+    if (step.sent === undefined || step.answer !== undefined || step.over)
+      return;
+    step.word = true;
+    if (step.sending) return;
+    for (let n = 1; !step.over && n <= AGAIN_TRIES; n++) {
+      // Its person may have turned it off since, or said no to sharing.
+      const { rule, shared } = await this.dock.goes();
+      const on = await this.dock.isOn().catch(() => false);
+      const may =
+        rule !== "unknown" &&
+        rule !== "held" &&
+        shared === true &&
+        (on || step.sent["hidden"] === "off");
+      if (may && (await this.tell(step, step.sent))) return;
+      await this.dock.sleep(n * 2000);
+    }
+    if (step.question !== undefined) await this.take(step, step.question);
+  }
+
+  /** Opened on githost, tried again while it can't be reached and the question stands. Whether githost has it. */
+  private async tell(step: AskedStep, args: Obj): Promise<boolean> {
+    step.sent = args;
+    step.sending = true;
     const r = await this.reach(
       () => this.dock.open(args),
       () => step.over,
     );
+    step.sending = false;
     const question = isObj(r) ? str(r, "id") : undefined;
-    if (question === undefined) return;
+    if (question === undefined) return false;
     step.question = question;
     // Settled in the terminal while githost was being told.
     if (step.over)
       await this.close(question, step.ran ? "allowed_there" : "refused_there");
     else if (step.word) await this.take(step, question);
+    return true;
   }
 
   private async take(step: AskedStep, question: string): Promise<void> {
@@ -9457,6 +9508,7 @@ export function register(on: On): void {
       } as const;
       void $.command.register(command).catch(() => undefined);
       c.onAnswered = () => questions?.answered();
+      c.onBack = () => questions?.back();
       c.onLeft = () => {
         timers?.left();
         askedOnLeaving = turning;

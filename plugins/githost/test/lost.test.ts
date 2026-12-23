@@ -549,7 +549,7 @@ void describe("the plugin, as its session starts", () => {
         return { delivery: null };
       },
     });
-    c.onAnswered = () => {
+    c.onBack = () => {
       asked++;
     };
     for (let i = 0; i < 3; i++) await c.tick();

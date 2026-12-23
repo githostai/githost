@@ -7,6 +7,8 @@
 //   RUNNER=<githost-runner for Linux> CLAUDE=<folder with Claude Code's Linux `claude`> LOOK_PHONE=1 \
 //     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-question.ts
 //
+// With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits.
+//
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the
 // runner is given this checkout's plugin with that one answer made up (withoutRules), and not the copy it carries.
@@ -23,8 +25,10 @@ import type { LiveWalk } from "../../scripts/live.ts";
 import { arr, must, obj, str } from "../api/types.ts";
 import { makeCode } from "../runner/join.ts";
 
+/** How long the computer sleeps while its question waits, in seconds: 0, unless asked. */
+const ASLEEP_S = Number(process.env["ASLEEP_S"] ?? "0");
 /** Room to join, wait out two notices and answer both. */
-export const minutes = 12;
+export const minutes = 12 + (ASLEEP_S === 0 ? 0 : ASLEEP_S / 60 + 6);
 
 const BOX = "githost-walk-question";
 const IMAGE = "mcr.microsoft.com/devcontainers/typescript-node:latest";
@@ -200,6 +204,38 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await told(ALLOWED);
     await shot("1-asks", true);
     check("nothing has run", files() === "", files());
+
+    // Its computer asleep for this long: past five minutes, githost ends the question, and it's asked again.
+    if (ASLEEP_S > 0) {
+      const at = `/users/${encodeURIComponent(login)}/questions`;
+      const stands = async (when: string): Promise<string> => {
+        const { open, ended, there } = obj((await api("GET", at)).body);
+        const ids = arr(open).map((q) => String(obj(q)["id"]));
+        console.log(
+          `  ${when}: open ${JSON.stringify(ids)}, ended ${JSON.stringify(arr(ended).map((q) => obj(q)["ended"]))}, there ${String(there)}`,
+        );
+        return ids[0] ?? "";
+      };
+      step(`sleeps for ${String(ASLEEP_S)} seconds`);
+      const before = await stands("before");
+      docker("pause", BOX);
+      const wakes = Date.now() + ASLEEP_S * 1000;
+      while (Date.now() < wakes) {
+        await sleep(Math.min(60_000, Math.max(0, wakes - Date.now())));
+        await stands("asleep");
+      }
+      docker("unpause", BOX);
+      let now = "";
+      await until("it's asked again", 180, async () => {
+        now = await stands("awake");
+        if (now === "") await sleep(4000);
+        return now !== "";
+      });
+      check("its question stands again", now !== "", `${before} → ${now}`);
+      check("nothing ran meanwhile", files() === "", files());
+      await told(ALLOWED);
+      await shot("1b-asks-again", true);
+    }
 
     step("allows it");
     await card.getByRole("button", { name: "Allow once" }).tap();
