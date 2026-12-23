@@ -1109,16 +1109,16 @@ function setSpend(
   at: number,
 ): "grew" | "same" | "unlisted" {
   const { own } = spend;
-  let grew = 0;
-  let listed = false;
+  const row = { listed: false, grew: 0 };
   patch(
     sql,
     accountId,
     (held) => {
-      listed = true;
       const late =
         held.spendOwn === null && at - (spend.ownSince ?? at) > FIRST_HEARD_MS;
-      grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
+      const grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
+      row.listed = true;
+      row.grew = grew;
       if (held.spendOwn === null) SpendSql.began(sql, at);
       return {
         spent: spend.spent,
@@ -1143,8 +1143,8 @@ function setSpend(
     (held) => held.exhaustedAt !== spend.exhaustedAt,
     at,
   );
-  if (!listed) return "unlisted";
-  return grew > 0 ? "grew" : "same";
+  if (!row.listed) return "unlisted";
+  return row.grew > 0 ? "grew" : "same";
 }
 
 /** The most agents at work on goals of one agent's that a turn's end looks at. */
