@@ -33,11 +33,14 @@ async function inAgent<T>(run: (c: Account.Context) => T): Promise<T> {
 async function put(
   body: object,
   as: "agent" | "person" = "agent",
+  // The session its token is of, as a runner's is.
+  session: string | null = null,
 ): Promise<{ status: number; body: unknown }> {
   const response = await stubOf("agent").fetch("https://auth/timers", {
     method: "PUT",
     headers: {
-      Authorization: "Bearer " + (await principalSeal(as, "session")),
+      Authorization:
+        "Bearer " + (await principalSeal(as, "session", false, session)),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -62,16 +65,17 @@ const hourly = (more: Partial<Timer.Listed> = {}): Timer.Listed =>
     repeats: true,
     ...more,
   });
-/** What a Claude Code process says it holds. */
+const liveId = () =>
+  inAgent((c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? null);
+const runsOn = (place: string | null) =>
+  inAgent((c) => c.sql.exec("UPDATE Session SET place = ?", place));
+/** What a Claude Code process says it holds, in the session a runner started. */
 const holds = async (
   process: string,
   timers: readonly Timer.Listed[],
   gone: readonly string[] = [],
 ) => {
-  const session = await inAgent(
-    (c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? null,
-  );
-  return await put({ process, session, timers, gone });
+  return await put({ process, timers, gone }, "agent", await liveId());
 };
 
 const kept = () => inAgent((c) => TimerSql.selectAll(c.sql));
@@ -137,6 +141,7 @@ beforeEach(async () => {
   expect(answer.status).toBe(202);
   await runDurableObjectAlarm(stubOf("agent"));
   await moveTo("running", Date.now() - HOUR);
+  await runsOn("githost");
 });
 
 describe("an agent's own timers", () => {
@@ -337,11 +342,14 @@ describe("an agent's own timers", () => {
 
   it("hears only the window the agent is live in, and keeps one timer as two take turns", async () => {
     await holds("p1", [hourly(), timer()]);
-    const elsewhere = await put({
-      process: "p9",
-      session: "0123456789abcdef0123",
-      timers: [timer({ id: "other", words: "Not mine." })],
-    });
+    const elsewhere = await put(
+      {
+        process: "p9",
+        timers: [timer({ id: "other", words: "Not mine." })],
+      },
+      "agent",
+      "0123456789abcdef0123",
+    );
     expect(elsewhere.body).toMatchObject({ moved: true, restore: [] });
     expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
     // The second sets them again under ids of its own; back in the first, which still holds them, they're the same two.
@@ -355,6 +363,42 @@ describe("an agent's own timers", () => {
     expect(back.body).toMatchObject({ restore: [] });
     expect((await kept()).map((t) => t.id).sort()).toEqual(["hourly", "one"]);
     expect(await said()).toEqual([]);
+  });
+
+  it("knows a runner's session by its token, whatever deploy 56's plugin takes for its id", async () => {
+    // The runner's own nonce is in GITHOST_SESSION, and the plugin sent that (githost#861).
+    const body = {
+      process: "p1",
+      session: "5f".repeat(24),
+      live: null,
+      timers: [timer()],
+      gone: [],
+    };
+    expect((await put(body, "agent", await liveId())).body).toMatchObject({
+      moved: false,
+      refused: [],
+      wakes: true,
+    });
+    expect((await kept()).map((t) => t.id)).toEqual(["one"]);
+    // A token of the session before, after a renewal.
+    const before = await put(
+      { ...body, timers: [] },
+      "agent",
+      "0123456789abcdef0123",
+    );
+    expect(before.body).toMatchObject({ moved: true });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it("refuses those of an agent that isn't on githost's own machines, and keeps none", async () => {
+    for (const place of ["computer", "codespace", null]) {
+      await runsOn(place);
+      expect(await holds("p1", [timer()])).toMatchObject({
+        status: 409,
+        body: { type: "timers-elsewhere" },
+      });
+    }
+    expect(await kept()).toEqual([]);
   });
 
   it("keeps one deleted and set again alike between two lists", async () => {

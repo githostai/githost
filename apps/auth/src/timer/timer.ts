@@ -36,11 +36,15 @@ interface TimerSyncBody {
   /** Which process says so, by a name of its own. */
   readonly process: string;
   /**
-   * Where it runs: the session a runner started it for, or a window's generation, as begin_session gave it.
-   * Only the agent's live one is heard (githost#315).
+   * The window's generation, as begin_session gave it; null in a session a runner started, whose token says which
+   * it is. Only the agent's live one is heard (githost#315).
    */
-  readonly session: string | null;
   readonly live: number | null;
+  /**
+   * What deploy 56's plugin says where a runner started it: its `GITHOST_SESSION`, the runner's own nonce and no
+   * session's id (crates/githostd/src/runner.rs). Never read or kept.
+   */
+  readonly session?: string | null | undefined;
   readonly timers: readonly TimerListed[];
   /** The ones the agent deleted, and those put back under another id. */
   readonly gone: readonly string[];

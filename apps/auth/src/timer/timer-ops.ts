@@ -59,11 +59,9 @@ function parseListed(value: unknown): Timer.Listed {
 
 /** PUT /timers's body. */
 function parseSyncBody(body: unknown): Timer.SyncBody {
-  const { process, timers, gone, session, live } = isRecord(body) ? body : {};
+  const { process, timers, gone, live } = isRecord(body) ? body : {};
   if (!isName(process)) throw invalid("process: a short name");
-  const place = session ?? null;
   const window = live ?? null;
-  if (place !== null && !isName(place)) throw invalid("session: its id");
   if (window !== null && !Number.isSafeInteger(window))
     throw invalid("live: the window's generation, a whole number");
   const listed: unknown = timers;
@@ -76,7 +74,6 @@ function parseSyncBody(body: unknown): Timer.SyncBody {
     throw invalid("gone: the ids of at most " + String(most));
   return {
     process,
-    session: place,
     live: typeof window === "number" ? window : null,
     timers: listed.map(parseListed),
     gone: ended,
@@ -148,11 +145,15 @@ function standing(context: Account.Context): readonly Timer.Val[] {
   });
 }
 
-/** Whether what says so is where the agent is live now. */
+/**
+ * Whether what says so is where the agent is live now. A session a runner started has a token of its own, which
+ * names it: its Claude Code isn't told its id, so nothing it says could.
+ */
 function isLive(
   context: Account.Context,
   live: Session.Val,
-  { session, live: window }: Timer.SyncBody,
+  session: string | null,
+  { live: window }: Timer.SyncBody,
 ): boolean {
   return session !== null
     ? session === live.id
@@ -184,12 +185,20 @@ function sync(
   body: Timer.SyncBody,
   now: number,
 ): Timer.Synced {
-  AccountOps.requireSelf(access);
+  const { session } = AccountOps.requireSelf(access);
   const { context } = access;
   const { sql } = context;
   const live = SessionSql.selectLive(sql, context.entity.accountId);
-  if (live === undefined || !isLive(context, live, body))
+  if (live === undefined || !isLive(context, live, session, body))
     return { moved: true, restore: [], refused: [], wakes: false };
+  // An error, and not `moved`: the agent is then told that its timer runs only while it's awake.
+  if (live.place !== "githost")
+    throw new HttpError({
+      status: 409,
+      type: "timers-elsewhere",
+      message:
+        "githost keeps an agent's timers only while it runs on githost's own machines",
+    });
   const wakes = !Machine.onMachine(live.runner);
   // Somebody took the agent over in the middle of this conversation: what it holds was set under the person
   // before, and goes with it (githost#835).

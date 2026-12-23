@@ -2561,9 +2561,13 @@ describe("starting", () => {
     const first = await started({ runner: "r1" });
     await move(moveOf(first, 1, "running"));
     const second = text((await start({ fresh: true, goal: null })).body, "id");
-    const kept = await call(AGENT, await seal("agent"), "PUT", "/timers", {
+    const its = await principalSeal("agent", "session", false, second);
+    // Its timers are kept only while it's on githost's own machines.
+    await inAccount(AGENT, (c) =>
+      c.sql.exec("UPDATE Session SET place = 'githost' WHERE id = ?", second),
+    );
+    const kept = await call(AGENT, its, "PUT", "/timers", {
       process: "p2",
-      session: second,
       live: null,
       timers: [
         {
