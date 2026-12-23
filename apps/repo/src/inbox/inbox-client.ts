@@ -300,7 +300,11 @@ async function readyInbox(
     ...answer,
     groups: answer.groups.map((g) => ({
       ...g,
-      asks: g.asks.map((a) => ({ ...a, mentions: a.mentions.map(whole) })),
+      asks: g.asks.map((a) => ({
+        ...a,
+        step: a.step ?? null,
+        mentions: a.mentions.map(whole),
+      })),
     })),
   };
 }
@@ -309,7 +313,7 @@ type OlderMention = Older<Inbox.ReadyMention, "wrote">;
 type OlderReady = Omit<Inbox.ReadyAnswer, "groups"> & {
   readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
     readonly asks: readonly (Omit<
-      Inbox.ReadyGroup["asks"][number],
+      Older<Inbox.ReadyGroup["asks"][number], "step">,
       "mentions"
     > & {
       readonly mentions: readonly OlderMention[];

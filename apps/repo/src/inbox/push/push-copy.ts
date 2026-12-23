@@ -79,6 +79,9 @@ function whyOf(s: Settled): string {
       return "Message";
     case "watch_done":
       return "You asked to be told";
+    // Told only once the agent has nothing else to do.
+    case "permission_ask":
+      return "It has done what it could without your answer";
     case "subscribed":
     case "manual":
       return "Subscribed";
@@ -164,7 +167,7 @@ function phraseOf(c: Inbox.Change, reason: string): string | undefined {
     case "done":
       return c.what;
     case "event":
-      return c.reason.replace(/_/g, " ");
+      return c.reason === reason ? undefined : c.reason.replace(/_/g, " ");
   }
 }
 
