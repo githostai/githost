@@ -1,7 +1,7 @@
 // Whether a pull request is the same change on its new base (docs/contributing/pull-requests.md "When a base is
 // deleted"): when the one below it in a stack merges, what its reviewers approved is what still merges, or it
 // isn't. The engine compares it from where its base branch was when each of them approved it, and when auto-merge
-// was turned on, since that's the change they read. Whatever can't be told is a change they didn't see.
+// was turned on, and from wherever the branch was taken back from while they may have been reading (tipsRead). Whatever can't be told is a change they didn't see.
 import type { CodeActions } from "@githost/engine/contract";
 import { codeGrant } from "../code/code-ops.ts";
 import * as PullsOps from "../pulls/pulls-ops.ts";
@@ -21,7 +21,7 @@ const MAX_TRIES = 5;
 /** What there is to compare of one pull request. */
 interface Ask {
   readonly head: Repo.Oid;
-  /** Where its base was as each approval was given and auto-merge turned on; null when that can't be told. */
+  /** Where its base was as it was read, for each approval and for auto-merge; null when that can't be told. */
   readonly tips: readonly Repo.Oid[] | null;
 }
 
@@ -37,11 +37,43 @@ const isOpenInto = (
 ): boolean =>
   MergeSql.selectOpenPage(sql, baseRef, number - 1, 1)[0] === number;
 
-type Moves = ReturnType<typeof RefsSql.selectMoves>;
+type Moves = readonly RefsSql.Move[];
 
 /** Where `baseRef` has been lately, for every pull request of a page (askOf). */
 const movesOf = (access: Repo.ContextAccess, baseRef: string): Moves =>
   RefsSql.selectMoves(access.context.sql, "refs/heads/" + baseRef, MAX_MOVES);
+
+/** When something was approved or set to merge, and since when its head was the one that was read. */
+interface Read {
+  readonly since: Repo.Millis | undefined;
+  readonly until: Repo.Millis;
+}
+
+/**
+ * Where the base may have been as somebody read a pull request from `since`, and approved it at `until`: where it
+ * was then, and each place it was taken back from meanwhile. A page opened before a rewind showed less than the
+ * change is from there, and nothing says when it was opened. A move that only adds shows them no more, so it's
+ * left out. Null when the moves looked through don't go back that far.
+ */
+function tipsRead(
+  moves: Moves,
+  since: Repo.Millis,
+  until: Repo.Millis,
+): readonly Repo.Oid[] | null {
+  const then = moves.find((m) => m.at <= until)?.new ?? ZERO_OID;
+  const oldest = moves.at(-1);
+  if (
+    then === ZERO_OID ||
+    (moves.length === MAX_MOVES && oldest !== undefined && oldest.at >= since)
+  )
+    return null;
+  return [
+    then,
+    ...moves
+      .filter((m) => m.replaced === 1 && m.at >= since && m.at <= until)
+      .map((m) => m.old),
+  ];
+}
 
 /** Pull `number`'s ask, or undefined when it isn't open into `baseRef` any more. */
 function askOf(
@@ -54,22 +86,33 @@ function askOf(
   const row = PullsSql.selectRow(sql, number);
   if (row?.baseRef !== baseRef || !isOpenInto(sql, baseRef, number))
     return undefined;
+  const { headOid: head } = row;
   const auto = MergeSql.selectEnabledAt(sql, number);
-  const times = [
-    ...PullsOps.approvalsOf(sql, row).map((r) => r.submittedAt),
-    ...(auto === undefined ? [] : [auto]),
+  const reads: Read[] = [
+    ...PullsOps.approvalsOf(sql, row).map((r) => ({
+      since: PullsSql.selectRevisionAt(sql, number, r.revision),
+      until: r.submittedAt,
+    })),
+    ...(auto === undefined
+      ? []
+      : [
+          {
+            since: PullsSql.selectHeadSince(sql, number, auto),
+            until: auto,
+          },
+        ]),
   ];
-  if (times.length === 0) return { head: row.headOid, tips: [] };
-  // Approved on another base, and kept then: this one's moves don't say what was read.
-  if (PullsSql.baseChangedSince(sql, number, Math.min(...times)))
-    return { head: row.headOid, tips: null };
-  const tips = new Set(
-    times.map((at) => moves.find((m) => m.at <= at)?.new ?? ZERO_OID),
-  );
-  return {
-    head: row.headOid,
-    tips: tips.has(ZERO_OID) || tips.size > MAX_TIPS ? null : [...tips],
-  };
+  const tips = new Set<Repo.Oid>();
+  for (const { since, until } of reads) {
+    // Read on a commit nobody recorded, or on another base, which it has left since: this base's moves don't
+    // say what was there.
+    if (since === undefined || PullsSql.baseChangedSince(sql, number, since))
+      return { head, tips: null };
+    const read = tipsRead(moves, since, until);
+    if (read === null) return { head, tips: null };
+    for (const tip of read) tips.add(tip);
+  }
+  return { head, tips: tips.size > MAX_TIPS ? null : [...tips] };
 }
 
 /** Whether `was` still answers for `ask`: the same head, from every tip it's asked of now. */

@@ -64,7 +64,7 @@ function onwardFrom(
   return null;
 }
 
-/** Why auto-merge goes off as a pull request moves, unless who turned it on deleted the branch; null when it stays on. */
+/** Why auto-merge goes off as a pull request moves, whoever deleted the branch, as merging it often does by itself; null when it stays on. */
 const autoOff = (same: PullsOps.SameChange): string | null =>
   same === "same"
     ? null

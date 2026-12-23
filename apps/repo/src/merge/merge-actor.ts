@@ -353,8 +353,8 @@ const mergePolicies: Queue.Policies<MergeMessage> = {
     ifStuck: "waiting",
     why: "A moved base's walk, a page of open pull requests a step, so no step grows with them: one engine call (base-moved), and a merge/compute queued for each the move can have changed. Where it is lives in merge_walks; lost, every open pull request into the base would say it's being checked until the base's next move. A deleted base's are moved or closed instead, a page a step, with one engine call (same-change) when one of them has approvals or auto-merge to keep.",
     cost: 1,
-    // Most for a deleted base's page of five, two approvals and auto-merge on each: 858 read and 138 written where they
-    // stay, 1,243 and 276 where they go, measured.
+    // Most for a deleted base's page of five, two approvals and auto-merge on each: about 900 read and 138 written where they
+    // stay, 1,282 and 276 where they go, measured.
     rows: { read: 1_400, written: 420 },
   },
   "merge/head-gone": {

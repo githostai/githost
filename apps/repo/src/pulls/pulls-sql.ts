@@ -1280,6 +1280,38 @@ function selectHeadAct(
   return row === undefined ? undefined : ActsSql.select(sql, row.act);
 }
 
+/** When pull `number` came to its revision `revision`, or undefined when no such one was recorded. */
+function selectRevisionAt(
+  sql: SqlStorage,
+  number: number,
+  revision: number,
+): Repo.Millis | undefined {
+  return sql
+    .exec<{ at: number }>(
+      "SELECT at FROM pull_revisions WHERE number = ? AND revision = ?",
+      number,
+      revision,
+    )
+    .toArray()[0]?.at;
+}
+
+/** When pull `number` came to the head it had at `at`, or undefined when none was recorded by then. */
+function selectHeadSince(
+  sql: SqlStorage,
+  number: number,
+  at: Repo.Millis,
+): Repo.Millis | undefined {
+  return (
+    sql
+      .exec<{ since: number | null }>(
+        "SELECT MAX(at) AS since FROM pull_revisions WHERE number = ? AND at <= ?",
+        number,
+        at,
+      )
+      .one().since ?? undefined
+  );
+}
+
 /** When the author last pushed (a revision after the first), at or before `before`; 0 if never. */
 function selectLastPushAt(
   sql: SqlStorage,
@@ -3355,6 +3387,8 @@ export {
   selectLatestVerdicts,
   selectCommenters,
   selectRevision,
+  selectRevisionAt,
+  selectHeadSince,
   pullsMigrations as migrations,
   armSweep,
   setSweepDue,

@@ -1511,7 +1511,10 @@ function pullEdited(
     readonly draft?: boolean | undefined;
     /** Who gave it another base, when it got one; null when nobody known did. */
     readonly baseBy?: Repo.AccountId | null | undefined;
-    /** Why auto-merge goes off with the new base, unless who turned it on gave it; null to leave it on. */
+    /**
+     * Why auto-merge goes off with the new base, or null to leave it on. Left out, it goes off unless who turned
+     * it on gave the base.
+     */
     readonly autoOff?: string | null | undefined;
   },
   baseRef: string,
@@ -1548,8 +1551,9 @@ function pullEdited(
     const auto = MergeSql.selectAutoMerge(sql, number);
     if (
       auto !== null &&
-      auto.enabledBy.accountId !== change.baseBy &&
-      change.autoOff !== null
+      (change.autoOff === undefined
+        ? auto.enabledBy.accountId !== change.baseBy
+        : change.autoOff !== null)
     )
       MergeOps.disableAutoMerge(
         access,

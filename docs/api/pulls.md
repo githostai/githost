@@ -455,14 +455,14 @@ branch:
 - The branch was the head of a merged pull request, with nothing pushed to it since: it moves to the branch
   that one merged into, as GitHub moves it. Where that was merged and deleted too, it follows on to the first
   still there. It leaves the merge queue. Its approvals and auto-merge stay if merging it there makes exactly the change it made
-  before, however the one below was merged. Otherwise the approvals are dismissed, and auto-merge turns off unless its enabler
-  deleted the branch. Its timeline has `automatic_base_change_succeeded`, with `from`, `to`, the merged
+  before, however the one below was merged. Otherwise the approvals are dismissed and auto-merge turns off. Its timeline has `automatic_base_change_succeeded`, with `from`, `to`, the merged
   `pull_request`, and what became of its `approvals`, when it had any:
   - `kept`: it's the same change. An approval from somebody whose token is held to other branches is still
     dismissed.
-  - `different`: merging it there would change something else too, such as bringing back what the new base has since undone.
+  - `different`: merging it there would change something else too, such as something its old base held while it was
+    being read and had taken back by the time it was approved, or something the new base has since undone.
   - `unknown`: that couldn't be told. It conflicts there, it's too large to compare (over 3,000 files, or 32 MB of files
-    both sides changed), its commits are in a fork, or its base had moved more than 50 times since the approval.
+    both sides changed), its commits are in a fork, or its base has moved 50 times or more since the approved commit was pushed.
   - `limited`: it's the same change, but nobody who approved it may approve into that branch.
 - Otherwise it closes, and so does one that couldn't be opened into the new base (it has nothing to add
   there, or the same head already has a pull request into it). Its timeline has `base_ref_deleted`, with

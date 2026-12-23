@@ -81,6 +81,7 @@ Where a walk has got to is one row for each base, and the message only wakes it.
 
 - **What would land is compared, not the two diffs.** After a squash, the diff on the new base also shows the merged pull request's changes, though merging brings none of them. So the engine merges twice in memory: only what the pull request changed on its old base, and all it holds. The same tree means nothing else comes with it (`same_change` in `merge.rs`).
 - **The old base is where it was when each approval was given,** and when auto-merge was turned on, from the branch's log. Comparing from where it ended would miss a base that was rewritten after the review.
+- **It's also compared from every place that branch was taken back from between the approved commit's push and the approval.** Somebody reads a page, the branch is rewound under them, and then they approve. From the rewound branch, the pull request's own change includes what the page never showed. A push that only adds needs nothing.
 - **A step makes one call,** for its page of five, and none when no approval or auto-merge rides on it. The merges stop at the limits a comparison has (`carried`).
 - **An engine that can't be reached is waited for,** a few minutes at most. Then they move without their approvals, since a pull request whose base is gone can't merge at all.
 - **A base somebody changes by hand always dismisses.** Whoever approved a change into one branch may not want it in another, and here nothing says they knew.

@@ -129,6 +129,7 @@ function write(
   name: string,
   to: string | null,
   now: number,
+  forced = false,
 ): void {
   const ref = "refs/heads/" + name;
   const old =
@@ -137,7 +138,7 @@ function write(
       .toArray()[0]?.oid ?? ZERO_OID;
   const [done] = RefsOps.apply(
     access,
-    [{ name: ref, old, new: to ?? ZERO_OID, forced: false }],
+    [{ name: ref, old, new: to ?? ZERO_OID, forced }],
     { act: owner.act, reason: "push", session: null },
     now,
     true,
@@ -490,6 +491,70 @@ describe("a stack's pull request, as the one below it merges", () => {
       expect(asked[0]?.pairs).toHaveLength(2);
       expect(became(access, n)).toEqual(dropped("different"));
     });
+  });
+
+  it("is compared too from where the branch was rewound from under whoever was reading, and not from where it only grew", async () => {
+    await withCollab(async (world) => {
+      const { access, asked } = comparing(world, () => [true, false]);
+      const below = pull(access, "first", "main");
+      write(access, "first", commit(), T0 + 1);
+      const n = pull(access, "second", "first");
+      const grown = commit();
+      write(access, "first", grown, T0 + 2);
+      const rewound = commit();
+      write(access, "first", rewound, T0 + 3, true);
+      PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+      // After it, what the branch does shows nobody anything.
+      write(access, "first", commit(), T0 + 5, true);
+      merge(access, below, T0 + 6);
+      write(access, "first", null, T0 + 7);
+      await walkStep(access, "first", T0 + 8);
+      const head = tipOf(access, "second");
+      expect(asked[0]?.pairs).toEqual([
+        { from: rewound, head },
+        { from: grown, head },
+      ]);
+      expect(became(access, n)).toEqual(dropped("different"));
+    });
+  });
+
+  it("loses an approval of a commit nobody recorded, and one its base changed under by hand", async () => {
+    for (const before of [
+      (access: Repo.ContextAccess, n: number) => {
+        access.context.sql.exec("UPDATE reviews SET revision = 0");
+        return n;
+      },
+      (access: Repo.ContextAccess, n: number) => {
+        const asOf = (base: string, now: number) =>
+          PullsOps.editPull(
+            access,
+            person,
+            {
+              number: n,
+              patch: { base: { ref: base, repoId: 1001 } },
+              mentions: [],
+            },
+            now,
+          );
+        asOf("main", T0 + 2);
+        asOf("first", T0 + 3);
+        PullsOps.submitReview(access, owner, n, { event: "APPROVE" }, T0 + 4);
+        return n;
+      },
+    ])
+      await withCollab(async (world) => {
+        const { access } = comparing(world, () => [true]);
+        const { n, land } = stack(access);
+        before(access, n);
+        land();
+        await walkStep(access, "first", T0 + 7);
+        expect(became(access, n)).toMatchObject({
+          base: "main",
+          decision: "none",
+          auto: false,
+        });
+        expect(became(access, n).said.at(-1)).toBe("unknown");
+      });
   });
 
   it("waits for an engine that can't be reached, then moves without them", async () => {
