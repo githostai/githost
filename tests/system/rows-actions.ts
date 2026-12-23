@@ -15,6 +15,8 @@
 // Then what each answered, cut short. ACTIONS=<words> runs only the actions whose names contain them
 // (ACTIONS=projects: the Projects ones). ROWS_DETAIL=1 prints, on stderr,
 // each queued message's rows and each use's costliest statements with theirs: where to look.
+// ASLEEP=1 waits IDLE_MS before every run, so each object an action reaches has slept and reads itself in
+// again: less a run without it, that's what waking costs.
 import { setTimeout } from "node:timers/promises";
 import {
   actionsQuiet,
@@ -58,7 +60,8 @@ try {
     const since = await traceNow(world.base);
     const before = await waitingBefore(world.base, since);
     for (let i = 0; i < REPEAT; i++) {
-      if (idle === true) await setTimeout(IDLE_MS);
+      if (idle === true || process.env.ASLEEP === "1")
+        await setTimeout(IDLE_MS);
       await act();
     }
     await actionsQuiet(world.base);

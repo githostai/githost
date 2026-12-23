@@ -12,6 +12,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import type * as RunnerQueue from "./runner-queue.ts";
 import { objectName } from "./runner-queue.ts";
 
@@ -70,9 +71,10 @@ async function placementOf(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
 ): Promise<RunnerQueue.Placement> {
-  return (
-    await callRunnerQueue(access, ref, "GET", "/placement")
-  ).json<RunnerQueue.Placement>();
+  const response = await callRunnerQueue(access, ref, "GET", "/placement");
+  // For a few minutes after a deploy a queue still on the version before this answers without it.
+  const placement = await response.json<Older<RunnerQueue.Placement, "gone">>();
+  return { ...placement, gone: placement.gone ?? null };
 }
 
 /** `POST /revoke` (the owner, or auth's `runner-removed` seal acting for the owner, with why a codespace was deleted). Idempotent. */

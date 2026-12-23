@@ -125,19 +125,24 @@ export async function reportCall(
   body?: unknown,
   headers: Record<string, string> = {},
 ): Promise<{ status: number; text: string; json: unknown }> {
-  const raw = typeof body === "string" || body instanceof Uint8Array;
+  const raw =
+    typeof body === "string"
+      ? body
+      : body instanceof Uint8Array
+        ? new Uint8Array(body)
+        : undefined;
   const res = await fetch(
     `${base}/api/runner/ci/jobs/${String(job.repoId)}/${String(job.jobId)}${sub}`,
     {
       method,
       headers: {
         authorization: `Bearer ${job.reportToken}`,
-        ...(body !== undefined && !raw
+        ...(body !== undefined && raw === undefined
           ? { "content-type": "application/json" }
           : {}),
         ...headers,
       },
-      body: body === undefined ? null : raw ? body : JSON.stringify(body),
+      body: body === undefined ? null : (raw ?? JSON.stringify(body)),
     },
   );
   const text = await res.text();

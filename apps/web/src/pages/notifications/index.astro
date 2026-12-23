@@ -23,7 +23,7 @@ import * as Inbox from "../../lib/inbox/read";
 import { myOrgs } from "../../lib/account/orgs";
 import { agentsWaiting, type AgentWaits } from "../../lib/inbox/agents-wait";
 import { askedThere } from "../../lib/account/asked-there";
-import { mentionWords, type On } from "../../lib/account/ask-words";
+import { askShown, askWords, mentionWords, overOn, type On } from "../../lib/account/ask-words";
 import { agentOf } from "../../lib/inbox/subject";
 import { isUnanswered } from "../../lib/unanswered";
 import CouldntRead from "../../components/CouldntRead.astro";
@@ -168,13 +168,16 @@ const everAsked = shown.filter((t) => forYou(t) && !aside(t) && !isMessage(t));
 const archivedRepos = await Inbox.archivedAmong(s, everAsked.flatMap((t) => (t.repository === null ? [] : [t.repository.id]))).catch((): ReadonlySet<number> => new Set());
 const over = new Set(everAsked.filter((t) => t.repository !== null && archivedRepos.has(t.repository.id) && !asksWhenArchived(t.subject)).map((t) => t.id));
 const ready = asks.filter((t) => !over.has(t.id));
-/** A question they've read is quoted until it's answered: its thread holds its words no more, so the Inbox is asked for them (1, and none where nothing read asks). */
+/**
+ * A question they've read is quoted until it's answered: its thread holds its words no more, so the Inbox is asked for
+ * them, and in the same call whether they've answered what their agents asked (1, and none where nothing asks).
+ */
 const stillAsks = ready.flatMap((t): { id: string; on: On }[] => {
   const type = t.subject.type;
   const n = Number(Inbox.numberOf(t));
   return t.unread || t.asks !== "mention" || t.repository === null || (type !== "Issue" && type !== "PullRequest") || !(n > 0) ? [] : [{ id: t.id, on: { repoId: t.repository.id, type, number: n } }];
 });
-const wrote = await askedThere(s, stillAsks.map((x) => x.on)).catch(() => []);
+const wrote = await askedThere(s, [...stillAsks.map((x) => x.on), ...standing.items.flatMap((a) => a.on ?? [])]).catch(() => []);
 const askedWords = new Map(stillAsks.map((x) => [x.id, mentionWords(wrote, x.on, me?.name ?? "")]));
 const info = shown.filter((t) => (over.has(t.id) || aside(t) || !asksYou(t)) && !isMessage(t));
 /**
@@ -256,7 +259,11 @@ const waitingLines = [
  */
 const noticed = new Set(ready.flatMap((t) => agentOf(t.subject) ?? []));
 const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reason === "mention" || t.asks === "mention") ? [t.actor.login.toLowerCase()] : [])));
-const agentLines = standing.items.filter((a) => a.kind === "done" || !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase()));
+/** Answered on its issue, or put away there, it waits for them no more, whether or not the agent has read that yet (githost#388). */
+const answered = (a: AgentWaits["items"][number]): boolean => a.on !== null && overOn(wrote, a.on, a.since ?? 0) !== null;
+/** What it asked, in its own words, as Home quotes it; null where it didn't ask in a comment. */
+const asksOf = (a: AgentWaits["items"][number]): string | null => (a.on === null ? null : (askWords(wrote, a.agentId, a.on, me?.name ?? "")?.words ?? null));
+const agentLines = standing.items.filter((a) => a.kind === "done" || (!answered(a) && !(a.kind === "stopped" ? noticed : askers).has(a.login.toLowerCase())));
 /** Ready for you, threads and the index's pull requests together, in the rule's order. */
 const readyAll = [
   ...readyLines.map((line) => ({ incident: line[0].subject.type === "Incident", since: sinceOf(line[0]), line, w: undefined, agent: undefined, more: 0, others: 0 })),
@@ -370,6 +377,7 @@ const self = here();
                   <span class="n-kind" aria-hidden="true"><Icon name={agent.kind === "stopped" ? "alert" : agent.kind === "done" ? "check-circle" : "comment"} /></span>
                   <div class="n-body">
                     <p class="n-said-by"><Who name={agent.login} kind="Bot" size={16} {...whose({ login: agent.login, owner: agent.owner })} /> {agent.says}</p>
+                    {asksOf(agent) !== null && <p class="n-quote n-whole-line">“{askShown(Inbox.asWords(asksOf(agent) ?? ""))}”</p>}
                     {agent.since !== null && <p class="facts-line n-meta"><span><Time at={agent.since} /></span></p>}
                   </div>
                   <div class="n-actions"><Button href={agent.href} size="sm" class="n-ask" aria-label={`${agent.button}: ${short(agent.login)} ${agent.says}`}>{agent.button}</Button></div>

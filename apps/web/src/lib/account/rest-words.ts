@@ -10,6 +10,7 @@ import {
   repoPath,
   runPath,
 } from "../format.ts";
+import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
 
 /** One thing it waits on, by id, as auth keeps it (githost/githost#155). */
 export interface RestWhat {
@@ -35,6 +36,48 @@ export interface RestRead {
   readonly at: number;
   readonly wakeAt: number | null;
   readonly what?: readonly RestWhat[];
+}
+
+/** What it asked `reader` in a comment and still waits on. */
+const openOn = (w: RestWhat, reader: number | null): On | null =>
+  w.asks === true &&
+  w.account !== null &&
+  w.account === reader &&
+  w.answeredAt === undefined
+    ? onOf(w.repoId, w.thing)
+    : null;
+
+/** Where the reader's Inbox says whether they've answered it: none where it asked them nothing in a comment. */
+export const restPlaces = (
+  rest: RestRead | null,
+  reader: number | null,
+): readonly On[] =>
+  (rest?.what ?? []).flatMap((w) => {
+    const on = openOn(w, reader);
+    return on === null ? [] : [on];
+  });
+
+/**
+ * A rest as its reader left it: what they've answered in a comment is answered, and what they put away isn't asked,
+ * whether or not the agent has read that yet (githost#388).
+ */
+export function restAsLeft(
+  rest: RestRead | null,
+  there: readonly AskedThere[],
+  reader: number | null,
+): RestRead | null {
+  if (rest === null || rest.what === undefined || there.length === 0)
+    return rest;
+  const what = rest.what.flatMap((w): RestWhat[] => {
+    const on = openOn(w, reader);
+    const over = on === null ? null : overOn(there, on, w.at ?? rest.at);
+    if (over === null) return [w];
+    return over.answered ? [{ ...w, answeredAt: over.at }] : [];
+  });
+  const gone = (k: string): boolean =>
+    rest.what?.some((w) => w.on === k) === true &&
+    !what.some((w) => w.on === k);
+  return { ...rest, on: rest.on.filter((k) => !gone(k)), what };
 }
 
 /** A link in a clause. */

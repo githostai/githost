@@ -368,6 +368,44 @@ function means(uses: readonly Use[]): Map<string, RowCeiling> {
   );
 }
 
+/**
+ * Per key: the mean rows a use may take for the batch items it had (its ceiling's `each`). A take that hands over 17
+ * lines reads more than one that finds none, on a repository of any size, so findGrowth lets the difference through.
+ */
+function forItems(uses: readonly Use[]): Map<string, RowCeiling> {
+  const sums = new Map<string, { runs: number; rows: RowCeiling }>();
+  const add = (
+    key: string,
+    c: RowCeiling | undefined,
+    runs: number,
+    items: number,
+  ): void => {
+    const had = sums.get(key) ?? { runs: 0, rows: NONE };
+    const its =
+      c === undefined
+        ? NONE
+        : allowed({ ...c, read: 0, written: 0 }, runs, items);
+    sums.set(key, { runs: had.runs + runs, rows: plus(had.rows, its) });
+  };
+  for (const u of uses) {
+    const declared =
+      u.kind === "fetch"
+        ? routeFor(u.class, u.method ?? "", u.path ?? "")?.rows
+        : u.kind === "alarm"
+          ? OBJECT_ROWS[u.class]?.alarm
+          : undefined;
+    add(useKey(u), declared, 1, u.items);
+    for (const [label, p] of Object.entries(u.parts))
+      add(`${u.class} ${label}`, p.ceiling, p.runs, p.items);
+  }
+  return new Map(
+    [...sums].map(([key, { runs, rows }]) => [
+      key,
+      { read: rows.read / runs, written: rows.written / runs },
+    ]),
+  );
+}
+
 const past = (now: number, was: number): boolean =>
   now > was * (1 + GROWTH.fraction) + GROWTH.rows;
 
@@ -398,7 +436,8 @@ const UPKEEP_WHY =
 /**
  * Each use whose mean rows on the grown repository (`grown`) pass its mean on the fresh one
  * (`fresh`) by more than GROWTH: the storage form of the charter's "no request may make a number
- * of subrequests that grows". Pack upkeep's uses and the growth main already has (`known`,
+ * of subrequests that grows". What its ceiling allows for each item, it may take for the items it had more of
+ * (forItems). Pack upkeep's uses and the growth main already has (`known`,
  * rows.json's `grows`) are skipped, and listed in `skipped` with their numbers.
  */
 export function findGrowth(
@@ -408,12 +447,17 @@ export function findGrowth(
 ): Growth {
   const before = means(fresh);
   const after = means(grown);
+  const [fewer, more] = [forItems(fresh), forItems(grown)];
   const grows: Finding[] = [];
   const skipped = new Map<string, Skipped>();
   for (const [key, now] of after) {
     const was = before.get(key);
     if (was === undefined) continue;
-    const growing = past(now.read, was.read) || past(now.written, was.written);
+    const items = (of: "read" | "written"): number =>
+      Math.max(0, (more.get(key)?.[of] ?? 0) - (fewer.get(key)?.[of] ?? 0));
+    const growing =
+      past(now.read - items("read"), was.read) ||
+      past(now.written - items("written"), was.written);
     const why = Object.hasOwn(known, key)
       ? (known[key] ?? "")
       : upkeep(key)

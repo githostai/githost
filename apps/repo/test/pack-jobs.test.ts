@@ -339,6 +339,8 @@ describe("pack jobs", () => {
         .map((r) => r.key);
       expect(garbage).toEqual([...merge].sort());
       expect(PacksSql.selectJob(c.sql, req.job_id)?.state).toBe("swapped");
+      // It dropped no object, so what the code cache holds stays good (code-cache.ts).
+      expect(PacksSql.selectCacheEpoch(c.sql)).toBe(0);
       // A second swap (the deadline's) finds it ended.
       await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
       expect(PacksSql.select(c.sql)).toHaveLength(live.length);

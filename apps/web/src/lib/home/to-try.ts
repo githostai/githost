@@ -1,0 +1,65 @@
+// What the reader's agents finished that they can use now, on Home (githost/githost#716): each in the sentence the
+// agent closed its issue with, which starts "You can" and links to the thing (@githost/lib/offer). From Home's own
+// read of what got done, so it costs no call. Pure.
+import type { Home } from "@githost/rest/home";
+import { issuePath } from "../format.ts";
+
+/** As many as show at once. */
+export const TO_TRY_SHOWN = 3;
+
+/** One thing to try. */
+export interface ToTry {
+  /** The agent's own sentence, plain. */
+  readonly words: string;
+  /** Its picture, where the comment has one. */
+  readonly picture: { readonly src: string; readonly alt: string } | null;
+  /** Where the button goes: the link in the sentence, a path here or another site. */
+  readonly href: string;
+  /** The site the link leads to, where that isn't this githost; null for a page here. */
+  readonly site: string | null;
+  /** The agent whose words they are, by login. */
+  readonly agent: string;
+  readonly repo: string;
+  /** The issue it finished. */
+  readonly number: number;
+  readonly issue: string;
+  readonly at: number;
+}
+
+type Offer = Home["to_try"]["offers"][number];
+
+/** The site an address leads to, as a person reads one; null for a path here. */
+function siteOf(href: string): string | null {
+  if (href.startsWith("/")) return null;
+  return new URL(href).host.replace(/^www\./, "");
+}
+
+/**
+ * The first few of `offers`, in their order (what the reader opened, then the newest), in repositories they read now
+ * by name.
+ */
+export function toTryOf(
+  offers: readonly Offer[],
+  names: ReadonlyMap<number, string>,
+  loginOf: (id: number) => string,
+): readonly ToTry[] {
+  const all = offers.flatMap((o): ToTry[] => {
+    const repo = names.get(o.repository_id);
+    return repo === undefined
+      ? []
+      : [
+          {
+            words: o.words,
+            picture: o.image,
+            href: o.href,
+            site: siteOf(o.href),
+            agent: loginOf(o.author_id),
+            repo,
+            number: o.issue.number,
+            issue: issuePath(repo, o.issue.number),
+            at: Date.parse(o.closed_at),
+          },
+        ];
+  });
+  return all.slice(0, TO_TRY_SHOWN);
+}

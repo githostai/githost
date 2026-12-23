@@ -51,10 +51,10 @@ export default async function walk(w: Walk): Promise<void> {
     list.includes(SCHEMA),
     around(list, SCHEMA),
   );
-  // Home's row of an agent she leads herself, which isn't Ready for you: that lets a question go once it's read.
+  // Home's row of an agent she leads herself, which waits for her too.
   const homeRow = async (): Promise<string> => {
     await words("/");
-    const rows = await page.locator(".hl-agent").allInnerTexts();
+    const rows = await page.locator(".hl-agent, .wt-row").allInnerTexts();
     return (
       rows.find((r) => r.includes("ledger-check")) ??
       `no row; Home's are: ${rows.join(" | ").slice(0, 400)}`
@@ -99,17 +99,19 @@ export default async function walk(w: Walk): Promise<void> {
     return `${String(r.status)} ${(await r.text()).slice(0, 300)}`;
   };
   const DONE = "waits for your Done or Not yet";
-  const leadRow = page.locator(".hl-agent", {
-    has: page.locator(`.hl-name[title="${LEAD}"]`),
-  });
+  // The newest to wait, so with this many others it may be named under the rows.
+  const leadWaits = page
+    .locator(".wt-row", { has: page.locator(`.wt-name[title="${LEAD}"]`) })
+    .filter({ hasText: DONE })
+    .or(page.locator(`.wt-also a[href="/agents/${LEAD}"]`));
   const setIt = await goal("PUT", "", seed.token, {
     sentence: "The agents pages say what needs mara, first",
   });
   const claimed = await goal("POST", "/claim", seed.agents[LEAD] ?? "", {});
   await page.waitForTimeout(5_000);
   await words("/");
-  const leads = (await leadRow.innerText()).replace(/\s+/g, " ");
-  check("Home asks for her word on lead's goal", leads.includes(DONE), {
+  const leads = await leadWaits.allInnerTexts();
+  check("Home asks for her word on lead's goal", leads.length === 1, {
     leads,
     setIt,
     claimed,
@@ -120,9 +122,8 @@ export default async function walk(w: Walk): Promise<void> {
     verdict: "done",
     reason: "They do.",
   });
-  const gone = await leadRow
-    .filter({ hasNotText: DONE })
-    .waitFor({ timeout: 60_000 })
+  const gone = await leadWaits
+    .waitFor({ state: "detached", timeout: 60_000 })
     .then(
       () => true,
       () => false,
@@ -165,6 +166,18 @@ export default async function walk(w: Walk): Promise<void> {
   await views("home-read", "/");
   await views("list-read", "/agents");
 
+  check(
+    "Notifications quotes it too, read and not answered",
+    (await words("/notifications")).includes(LEDGER),
+  );
+  await views("notifications-read", "/notifications");
+  const mentions = await words("/");
+  check(
+    "Home counts the mentions nobody marked as a question",
+    /mentioned in \d+ places? you haven't read\./.test(mentions),
+    around(mentions, "mentioned in"),
+  );
+
   // Answered, on the issue it asked on.
   const answer = await fetch(
     `${base}/api/v3/repos/harbor/host/issues/${String(issue)}/comments`,
@@ -182,6 +195,22 @@ export default async function walk(w: Walk): Promise<void> {
   check("mara answers", answer.status === 201, answer.status);
   await page.waitForTimeout(5_000);
   list = await words("/agents");
+  // Notifications lets go of it as the list does: the agent hasn't read the answer, and nobody waits for one.
+  const notices = await words("/notifications");
+  check(
+    "Notifications doesn't offer Answer for it once she's answered (githost#388)",
+    !notices.includes("ledger-check (agent) asked you") &&
+      !notices.includes(LEDGER),
+    around(notices, "ledger-check"),
+  );
+  check(
+    "and says that night-build waits for her computer, not that it asked something",
+    notices.includes(
+      "night-build (agent) is waiting for you to start mara-laptop",
+    ) && !notices.includes("night-build (agent) asked you"),
+    around(notices, "night-build"),
+  );
+  await views("notifications-answered", "/notifications");
   check(
     "ledger-check's row, once answered",
     true,
@@ -240,8 +269,11 @@ export default async function walk(w: Walk): Promise<void> {
     heading: await heading(),
     asked: asked.slice(0, 300),
   });
-  const line = page.locator(".hm-ask", { hasText: WHICH });
-  check("and it's ready for her", await line.isVisible());
+  // The newest to wait, so it may be named under the rows, as the lead was.
+  const line = page
+    .locator(".wt-row", { hasText: WHICH })
+    .or(page.locator('.wt-also a[href="/agents/mara/elsewhere"]'));
+  check("and it's in what waits for her", await line.isVisible());
   await views("home-elsewhere", "/");
   await words("/");
   const was = await heading();

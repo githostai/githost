@@ -98,13 +98,15 @@ void test("a future time reads forward, not as just now", () => {
   assert.equal(relative(dec3 + 40 * 24 * hour, dec3), "Jan 12, 2027");
 });
 
-void test("a size is in B, KB, MB or GB, each 1,024 of the last", () => {
+void test("a size is in B, KB, MB or GB, each 1,000 of the last", () => {
   for (const [n, said] of [
     [0, "0 B"],
-    [1023, "1023 B"],
-    [1024, "1.0 KB"],
-    [3 * 1024 ** 2, "3.0 MB"],
-    [2 * 1024 ** 3, "2.0 GB"],
+    [999, "999 B"],
+    [1000, "1.0 KB"],
+    [999_949, "999.9 KB"],
+    [999_950, "1.0 MB"],
+    [4_200_000, "4.2 MB"],
+    [2_000_000_000, "2.0 GB"],
   ] as const)
     assert.equal(bytes(n), said);
   assert.equal(bytes(null), "");
