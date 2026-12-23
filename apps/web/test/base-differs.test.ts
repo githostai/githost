@@ -8,32 +8,46 @@ const at = { onto: "main", sameCommits: true };
 const since = { carried: true, fromStart: false, why: null };
 const files = (...paths: string[]) => ({
   since,
-  files: paths.map((path) => ({ path })),
+  files: paths.map((path) => ({ path, status: "added" })),
   totalFiles: paths.length,
 });
 
-void test("it names the files merging changes differently, and counts the rest", () => {
-  assert.deepEqual(BaseDiffers.differs(files("low.txt"), at), {
-    text: "Its commits are the same, but merging it now does something else in 1 file: low.txt.",
-    whole: false,
-  });
+void test("it names the files, and says what merging does to them only where that's known", () => {
+  const say = (compared: BaseDiffers.Compared, sameCommits = true): string =>
+    BaseDiffers.differs(compared, { ...at, sameCommits }).text;
   assert.equal(
-    BaseDiffers.differs(files("a", "b", "c", "d", "e", "f"), {
-      ...at,
-      sameCommits: false,
-    }).text,
-    "Merging it now does something else in 6 files: a, b, c, d, e, and 1 more.",
+    say(files("low.txt")),
+    "Nothing was pushed since, but merging it now also adds low.txt.",
   );
-  assert.match(
-    BaseDiffers.differs({ ...files("a"), totalFilesCapped: true }, at).text,
-    /in 1 or more files: a\.$/,
+  assert.equal(
+    say(files("a", "b", "c"), false),
+    "Merging it now also adds a, b and c.",
+  );
+  assert.equal(
+    say(files("a", "b", "c", "d", "e")),
+    "Nothing was pushed since, but merging it now also adds 5 files: a, b, c and 2 more.",
+  );
+  const [added = { path: "", status: "" }] = files("a").files;
+  // A file that's deleted may only be one that merging no longer adds.
+  assert.equal(
+    say({
+      since,
+      files: [added, { path: "b", status: "deleted" }],
+      totalFiles: 2,
+    }),
+    "Nothing was pushed since, but merging it now comes out differently in a and b.",
+  );
+  // What's added isn't known of the files that weren't sent.
+  assert.equal(
+    say({ ...files("a"), totalFiles: 3000, totalFilesCapped: true }, false),
+    "Merging it now comes out differently in 3,000 or more files: a and 2,999 more.",
   );
 });
 
 void test("nothing different is said only where both were compared", () => {
   assert.match(
     BaseDiffers.differs(files(), at).text,
-    /merging it changes exactly what it did before\.$/,
+    /^Nothing was pushed since, and merging it does just what it did before\.$/,
   );
   // A list with files left out, or none at all, is never "the same".
   for (const compared of [
@@ -53,7 +67,7 @@ void test("a conflict with today's base is said, whether or not it could be comp
       { ...files("a"), since: { ...since, fromStart: true } },
       at,
     ).text,
-    /It conflicts with main, so some of that may be there already\.$/,
+    /comes out differently in a\. It conflicts with main, so some of that may be there already\.$/,
   );
   assert.match(
     BaseDiffers.differs(

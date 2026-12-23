@@ -7287,12 +7287,12 @@ export function register(on) {
       for (const [base, says, title] of [
         [
           "rebase-landed",
-          "Its commits are the same, and merging it changes exactly what it did before.",
-          "Nothing's different in what merging",
+          "Nothing was pushed since, and merging it does just what it did before.",
+          "does just what it did before",
         ],
         [
           "main",
-          "Its commits are the same, but merging it now does something else in 1 file: REBASE-LOW.md.",
+          "Nothing was pushed since, but merging it now also adds REBASE-LOW.md.",
           "that it didn't on its old base",
         ],
       ] as const) {
@@ -7310,6 +7310,10 @@ export function register(on) {
         );
         const v = await audit(path, page.html);
         expect(v.length === 0, v.join("\n    "));
+        expect(
+          page.html.includes("approved on the old base"),
+          "the side doesn't say what became of the approval",
+        );
         const ask = linked(page.html, "data-base-differs");
         const answer = await hb.get(ask);
         expect(

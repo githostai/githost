@@ -287,13 +287,14 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
     {!cmp && !error && !tooFar && <p class="muted">Choose a base and a ref to compare: a branch, a tag, or a commit id.</p>}
     {cmp && (
       <section class="where panel" aria-labelledby="sum-h">
-        <h2 id="sum-h" class:list={["where-say", "ink-links", `where-${cmp.status}`]}><span class="where-ic" aria-hidden="true"><Icon name={cmp.status === "behind" ? "arrow-left" : "git-compare"} /></span>{differs !== null && pull !== undefined ? <span>{cmp.totalFiles === 0 ? "Nothing's different in what" : "What"} merging <a href={pullPath(name, pull.number)}>#{pull.number}</a> into <Ref name={pull.onto} /> does{cmp.totalFiles === 0 ? "" : " that it didn't on its old base"}</span> : since === null || pull === undefined ? say : <span>{since.lead} <a href={pullPath(name, pull.number)}>#{pull.number}</a> {since.rest}</span>}</h2>
+        <h2 id="sum-h" class:list={["where-say", "ink-links", `where-${cmp.status}`]}><span class="where-ic" aria-hidden="true"><Icon name={cmp.status === "behind" ? "arrow-left" : "git-compare"} /></span>{differs !== null && pull !== undefined ? <span>{cmp.totalFiles === 0 ? "Merging" : "What merging"} <a href={pullPath(name, pull.number)}>#{pull.number}</a> into <Ref name={pull.onto} /> {cmp.totalFiles === 0 ? "does just what it did before" : "does that it didn't on its old base"}</span> : since === null || pull === undefined ? say : <span>{since.lead} <a href={pullPath(name, pull.number)}>#{pull.number}</a> {since.rest}</span>}</h2>
         {propose === "nothing" && cmp.status !== "identical" && <p class="where-more">Nothing to propose: a pull request needs commits on <Ref name={head} /> that <Ref name={base} /> doesn't have.</p>}
         {propose === "not-branches" && <p class="where-more">Pull requests are between branches: choose a branch on each side to propose one.</p>}
         {propose === "no-access" && <p class="where-more">{from.elsewhere === null ? <>Opening a pull request from a branch here takes write access to {name}.</> : <>Sign in to open a pull request from {from.elsewhere}.</>}</p>}
         {propose === "wiki" && between && proposes && <p class="where-more">Readers of the wiki see <Ref name={repo.defaultBranch ?? base} /> only, and a wiki takes no pull requests. <a href={PUBLISH_GUIDE}>How to publish a branch</a></p>}
         {since !== null && <p class="where-more">{since.text}</p>}
         {differs !== null && pull !== undefined && <p class="where-more ink-links">{differs.text}{differs.whole && <> <a href={pullFilesPath(name, pull.number)}>Read the whole change</a></>}</p>}
+        {pull !== undefined && <p class="where-more"><Button href={`${pullPath(name, pull.number)}#review`} size="sm" icon="arrow-left">Back to the review</Button></p>}
         {cmp.status !== "identical" && since === null && differs === null && <dl class="summary sum">
           <div><dt>Merge base</dt><dd class="ink-links">{cmp.mergeBase ? <Oid oid={cmp.mergeBase} href={commitPath(name, cmp.mergeBase)} /> : <span class="muted">none: no common history</span>}</dd></div>
           <div><dt>Download</dt><dd class="ink-links"><a href={archivePath(headName, from.ref, "tar.gz")}>tar.gz</a> <a href={archivePath(headName, from.ref, "zip")}>zip</a></dd></div>
@@ -340,7 +341,7 @@ const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [off
     )}
     {cmp && (proposes || differs !== null) && !file && ((since === null && differs === null) || cmp.totalCommits > 0) && (
       <section class="stack" aria-labelledby="commits-h">
-        <h2 id="commits-h" class="sec-h">Commits <span class="sec-n">{cmp.totalCommits.toLocaleString("en-US")}</span></h2>
+        <h2 id="commits-h" class="sec-h">{differs === null ? "Commits" : "Commits that come with it now"} <span class="sec-n">{cmp.totalCommits.toLocaleString("en-US")}</span></h2>
         <CommitTable repo={headName} commits={cmp.commits} caption={`Commits in ${refName(head)} not in ${refName(base)}, oldest first`} />
         {cmp.totalCommits > cmp.commits.length && (
           <p class="more-row small">

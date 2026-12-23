@@ -215,7 +215,10 @@ function comparing(
       const { paths, ...rest } = answer;
       return Promise.resolve({
         ok: true,
-        value: { ...rest, files: paths?.map((path) => ({ path })) ?? null },
+        value: {
+          ...rest,
+          files: paths?.map((path) => ({ path, status: "added" })) ?? null,
+        },
       } as Engine.Answer<T>);
     },
   };
@@ -307,7 +310,7 @@ describe("what the reader is told of a base that changed", () => {
         paths: ["a", "b", "c", "d", "e", "f", "g"],
       });
       expect(await refusal(some.access)).toBe(
-        `${lead}. Its commits are the same, but merging it now does something else in 7 files: a, b, c, d, e, and 2 more. ${again}`,
+        `${lead}. Nothing was pushed since, but merging it now also adds 7 files: a, b, c and 4 more. ${again}`,
       );
       const head = "b".repeat(40);
       expect(some.asked).toEqual([
@@ -324,7 +327,7 @@ describe("what the reader is told of a base that changed", () => {
           comparing(plain, { since: carried, totalFiles: 0, paths: [] }).access,
         ),
       ).toBe(
-        `${lead}. Its commits are the same, and merging it changes exactly what it did before. ${again}`,
+        `${lead}. Nothing was pushed since, and merging it does just what it did before. ${again}`,
       );
       expect(
         await refusal(
@@ -335,7 +338,7 @@ describe("what the reader is told of a base that changed", () => {
           }).access,
         ),
       ).toContain(
-        "in 1 file: low.txt. It conflicts with next, so some of that may be there already.",
+        "in low.txt. It conflicts with next, so some of that may be there already.",
       );
       // No files, and never "nothing differs".
       expect(

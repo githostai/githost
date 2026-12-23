@@ -2106,6 +2106,7 @@ describe("pulls: each reviewer's standing review", () => {
         later: states(later),
         capped: states(capped),
         cappedTotal: capped.total,
+        ended: later.items.find((r) => r.state === "DISMISSED")?.ended,
       };
     });
     expect(out.first).toEqual([
@@ -2119,6 +2120,7 @@ describe("pulls: each reviewer's standing review", () => {
     ]);
     expect(out.capped).toEqual([[out.changes, "CHANGES_REQUESTED"]]);
     expect(out.cappedTotal).toBe(2);
+    expect(out.ended).toEqual({ was: "APPROVED", by: "dismiss" });
   });
 });
 

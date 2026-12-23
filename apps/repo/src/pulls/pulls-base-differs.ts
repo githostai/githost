@@ -12,7 +12,9 @@ interface PullBaseCompared {
       }
     | null
     | undefined;
-  readonly files: readonly { readonly path: string }[] | null;
+  readonly files:
+    | readonly { readonly path: string; readonly status: string }[]
+    | null;
   readonly totalFiles?: number | null | undefined;
   readonly totalFilesCapped?: boolean | undefined;
 }
@@ -24,7 +26,7 @@ interface PullBaseDiffers {
 }
 
 /** Files named; the rest are counted. */
-const NAMED_FILES = 5;
+const NAMED_FILES = 3;
 
 const WHY = {
   conflict: (onto: string) => `it conflicts with ${onto}`,
@@ -62,25 +64,61 @@ function differs(
     total === undefined
   )
     return cantTell(since.why ?? "unanswered", at.onto);
+  const lead = at.sameCommits ? "Nothing was pushed since, " : "";
   if (total === 0)
     return {
-      text: at.sameCommits
-        ? "Its commits are the same, and merging it changes exactly what it did before."
-        : "Merging it changes exactly what it did before.",
+      text: said(
+        lead === "" ? "" : `${lead}and `,
+        "merging it does just what it did before.",
+      ),
       whole: false,
     };
-  const names = files.slice(0, NAMED_FILES).map((f) => f.path);
-  const more = total - names.length;
-  const count = `${String(total)}${compared.totalFilesCapped === true ? " or more files" : total === 1 ? " file" : " files"}`;
-  const listed = `${names.join(", ")}${more > 0 ? `, and ${String(more)} more` : ""}`;
+  // Only a file that's added says by its status what became of it: one that's deleted may be deleted by merging now, or
+  // no longer be added. Where it conflicts, the base may have any of them already.
+  const added =
+    since.fromStart !== true &&
+    files.length === total &&
+    files.every((f) => f.status === "added");
+  const capped = compared.totalFilesCapped === true;
+  const listed = named(
+    files.map((f) => f.path),
+    total,
+    capped,
+  );
   return {
     text:
-      `${at.sameCommits ? "Its commits are the same, but merging" : "Merging"} it now does something else in ${count}: ${listed}.` +
+      said(
+        lead === "" ? "" : `${lead}but `,
+        added
+          ? `merging it now also adds ${listed}.`
+          : `merging it now comes out differently in ${listed}.`,
+      ) +
       (since.fromStart === true
         ? ` It conflicts with ${at.onto}, so some of that may be there already.`
         : ""),
     whole: false,
   };
+}
+
+/** `rest` after `lead`, or as the sentence's start. */
+const said = (lead: string, rest: string): string =>
+  lead === "" ? rest.charAt(0).toUpperCase() + rest.slice(1) : lead + rest;
+
+/** "a.ts", "a.ts and b.ts", or "12 files: a.ts, b.ts, c.ts and 9 more". */
+function named(
+  paths: readonly string[],
+  total: number,
+  capped: boolean,
+): string {
+  if (total <= NAMED_FILES && paths.length === total) {
+    const last = paths.at(-1) ?? "";
+    return total === 1 ? last : `${paths.slice(0, -1).join(", ")} and ${last}`;
+  }
+  const names = paths.slice(0, NAMED_FILES);
+  const count = `${total.toLocaleString("en-US")}${capped ? " or more" : ""} files`;
+  return names.length === 0
+    ? count
+    : `${count}: ${names.join(", ")} and ${(total - names.length).toLocaleString("en-US")} more`;
 }
 
 export { cantTell, differs };
