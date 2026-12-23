@@ -46,7 +46,7 @@ function mustBeRead(
   if (told !== undefined && told >= left.at) return;
   const n = String(number);
   throw new BaseUnread(
-    `Read it again, then send the same approval again: #${n} merges into ${baseRef} now, not ${left.ref}, so it may change something else. gh pr diff ${n} shows what`,
+    `#${n} merges into ${baseRef} now, not ${left.ref}, so it may change something else. Read its changes as they are now, then send the same approval again`,
     true,
   );
 }

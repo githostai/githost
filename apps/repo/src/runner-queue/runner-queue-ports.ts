@@ -60,7 +60,10 @@ async function ask(
   env: Env,
   path: "boot" | "forget" | "idle" | "left",
   runner: Ctx.Boot,
-  more: { readonly name?: string; readonly drop?: boolean } = {},
+  more: {
+    readonly name?: string | undefined;
+    readonly drop?: boolean;
+  } = {},
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: {

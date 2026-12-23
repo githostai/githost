@@ -2,7 +2,7 @@
 // period's CI minutes, crossed 80% or 100%, so its people hear it (auth's notice aspect records it and delivers it to
 // their Inboxes, as main's account notices did). Queued in the transaction that charged the
 // crossing (usage-ops ciCharge records each level once a period) or settled it (settle), and sent on
-// `githost-usage-notice`: repo never calls auth.
+// `githost-usage-notice`: repo tells auth by queue.
 import type { UsageNoticeMessage } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";

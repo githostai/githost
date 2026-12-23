@@ -18,11 +18,11 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/github-import",
     accepts: [principal],
-    subrequests: 2,
+    subrequests: 3,
     // The import's row, the act, the first step queued and the newest number kept.
     rows: { read: 60, written: 20 },
     summary:
-      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin, someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (1).",
+      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin, someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
   },
   {
     aspect: "github-import",

@@ -5265,6 +5265,7 @@ jobs:
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",
         "/agents/needs?need=unheard",
+        "/agents/restarted?agent=ada/ada-bot",
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
@@ -10853,6 +10854,20 @@ export function register(on) {
       const pull = await api<Pull>("POST", `${R}/pulls`, {
         body: { title: "Grow a limb", head: "limb/one", base: "main" },
       });
+      await api("POST", `${R}/git/refs`, {
+        body: {
+          ref: "refs/heads/trunk",
+          sha: (
+            await api<{ object: { sha: string } }>(
+              "GET",
+              `${R}/git/ref/heads/main`,
+            )
+          ).object.sha,
+        },
+      });
+      const other = await api<Pull>("POST", `${R}/pulls`, {
+        body: { title: "Graft the limb", head: "limb/one", base: "trunk" },
+      });
       const list = await b.get(here);
       expect(
         list.html.includes("confirm=delete&amp;branch=limb%2Fone"),
@@ -10863,8 +10878,9 @@ export function register(on) {
       expect(
         ask.html.includes("Delete limb/one?") &&
           ask.html.includes("Grow a limb") &&
-          ask.html.includes("so deleting the branch closes it"),
-        "the question doesn't name the pull request, or say that it closes",
+          ask.html.includes("Graft the limb") &&
+          ask.html.includes("so deleting the branch closes them"),
+        "the question doesn't name both pull requests, or say that they close",
       );
       v = await audit(confirm, ask.html);
       expect(v.length === 0, v.join("\n    "));
@@ -10879,11 +10895,16 @@ export function register(on) {
         "the deleted branch isn't offered back",
       );
       // It closes as the repository works through what the push set off.
-      await until(
-        () => api<{ state: string }>("GET", `${R}/pulls/${pull.number}`),
-        (p) => p.state === "closed",
-        "its pull request closed",
-      );
+      for (const { number } of [pull, other])
+        await until(
+          () => api<{ state: string }>("GET", `${R}/pulls/${number}`),
+          (p) => p.state === "closed",
+          `its pull request #${number} closed`,
+        );
+      // Asked for again now there's a second branch and a deleted one. The list reads open pull requests only once
+      // there's a branch besides the default, and names only once one was deleted: a call or two each, however many
+      // there are, and more than MORE_TO_SHOW together.
+      expect((await b.get(form)).status === 200, `${form}, asked again`);
       // Never the default branch, whatever is posted.
       r = await b.post(here, { action: "delete", branch: "main" });
       expect(
@@ -19080,6 +19101,7 @@ export function register(on) {
       // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
       // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
       await asked("/codespaces", 200);
+      await asked("/codespaces/downloads?of=1", 404);
       await asked("/settings/sign-in?confirm=sign-out-everywhere", 200);
       await asked("/codespaces/new", 200);
       await asked(
