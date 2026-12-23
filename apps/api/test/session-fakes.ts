@@ -37,6 +37,7 @@ const VIEW: Session.View = {
   remoteControlLink: null,
   asking: null,
   setup: null,
+  failedTurn: null,
   model: null,
   effort: null,
   modelFrom: null,

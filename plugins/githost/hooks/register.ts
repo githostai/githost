@@ -1340,9 +1340,12 @@ export class Meter {
     await this.close("working", usage);
   }
 
-  /** The session is known now: what was used meanwhile goes to it, not a turn later. */
+  /**
+   * The session is known now: what waited for it goes to it, not a turn later. A turn that used nothing goes too:
+   * Claude refused it, and githost would otherwise not hear that the session's hooks run at all (githost#915).
+   */
   async known(): Promise<void> {
-    if (this.pending.some(used)) await this.send();
+    if (this.pending.length > 0) await this.send();
   }
 
   /** What's been used and not yet counted by githost, in token units. */

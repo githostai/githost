@@ -877,6 +877,8 @@ pub(crate) struct TurnEnd {
     pub text: String,
     /// When a limit resets (epoch ms).
     pub until: Option<i64>,
+    /// When it ended (epoch ms), as the conversation has it: tells one failure from the next.
+    pub at: Option<i64>,
 }
 
 impl TurnEnd {
@@ -911,6 +913,9 @@ impl TurnEnd {
 pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
     let last = last_records(conversation).into_iter().find(is_said)?;
     let text = last["message"]["content"][0]["text"].as_str();
+    let ended = last["timestamp"]
+        .as_str()
+        .and_then(crate::util::parse_time_ms);
     // Held at its budget: the plugin answers in the model's place, or the gateway refuses.
     // The plugin's answer begins with the words; the gateway's are quoted inside an API error, and
     // looked for only there, since an agent may well write about budgets in an answer of its own.
@@ -923,6 +928,7 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
             cause: Cause::BudgetSpent,
             text: text.unwrap_or(BUDGET_SPENT).chars().take(200).collect(),
             until: None,
+            at: ended,
         });
     }
     if last["isApiErrorMessage"] != json!(true) {
@@ -936,6 +942,7 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
             cause: Cause::NoKey,
             text: text.unwrap_or(NO_KEY_SAYS).chars().take(200).collect(),
             until: None,
+            at: ended,
         });
     }
     let text: String = text.unwrap_or("an error").chars().take(200).collect();
@@ -984,7 +991,12 @@ pub(crate) fn turn_end(conversation: &Path) -> Option<TurnEnd> {
         .or_else(|| at(&last["quotaLimits"]["resetsAt"]))
         .or_else(|| usage.then(|| (crate::util::now() + LIMIT_WAIT_SECS) * 1000))
         .filter(|_| cause == Cause::Limit);
-    Some(TurnEnd { cause, text, until })
+    Some(TurnEnd {
+        cause,
+        text,
+        until,
+        at: ended,
+    })
 }
 
 /// A command an agent left running in the background when its turn ended.
@@ -1544,6 +1556,7 @@ mod tests {
                 cause,
                 text: text.to_string(),
                 until: None,
+                at: None,
             })
         };
         assert_eq!(
@@ -1604,6 +1617,7 @@ mod tests {
                 cause: Cause::Limit,
                 text: "You've hit your weekly limit · resets 2am (UTC)".into(),
                 until: Some(1_797_472_800_000),
+                at: Some(1_797_466_848_395),
             })
         );
         // Without its own reset time, quotaLimits' is used.
@@ -1666,6 +1680,7 @@ mod tests {
             cause,
             text: String::new(),
             until,
+            at: None,
         };
         assert!(end(Cause::BudgetSpent, None).comes_back());
         assert!(end(Cause::NoKey, None).comes_back());
