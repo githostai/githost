@@ -540,10 +540,32 @@ async function requireReader(
   }
   if (!own && !(await AccountOps.isChainMember(access, chain)))
     throw noSession();
-  if (from === undefined) throw noSession();
-  if (own) return;
-  const since = AgentsSql.selectSince(context.sql, accountId);
-  if (from < ChainSince.sinceOf(since, principal.id)) throw noSession();
+  if (from === undefined || !readsFrom(access, chain, from)) throw noSession();
+}
+
+/**
+ * Whether the caller reads a conversation of its that holds something from `from` on: the agent itself, its person
+ * owner, or an account in its chain since before then, with a full credential. Who's in its chain is still a member
+ * is the caller's to settle. What else says some of a conversation's words asks this too.
+ */
+function readsFrom(
+  access: Account.ContextAccess,
+  chain: readonly number[],
+  from: number,
+): boolean {
+  const principal = AccountOps.principalOf(access);
+  if (principal?.token !== null) return false;
+  if (AccountOps.isSelf(access) || AccountOps.isPersonOwner(access))
+    return true;
+  const { sql, entity } = access.context;
+  return (
+    chain.includes(principal.id) &&
+    from >=
+      ChainSince.sinceOf(
+        AgentsSql.selectSince(sql, entity.accountId),
+        principal.id,
+      )
+  );
 }
 
 /**
@@ -1678,6 +1700,7 @@ export {
   parseCheckBody,
   readAnswers,
   readTranscript,
+  readsFrom,
   retain,
   scheduleAfterChange,
   transcriptOf,

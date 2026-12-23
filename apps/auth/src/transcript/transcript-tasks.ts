@@ -7,14 +7,15 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
 import type * as Session from "../session/session.ts";
-import * as SessionOps from "../session/session-ops.ts";
-import type * as Transcript from "./transcript.ts";
+import * as SessionSql from "../session/session-sql.ts";
+import * as AgentsSql from "../agents/agents-sql.ts";
+import * as TranscriptOps from "./transcript-ops.ts";
+import { countItems } from "@githost/lib/row-meter-part";
+import * as Transcript from "./transcript.ts";
 import * as TasksSql from "./transcript-tasks-sql.ts";
 
 /** The tools that start a subagent, by the names Claude Code has given them. */
 const STARTS: ReadonlySet<unknown> = new Set(["Agent", "Task"]);
-/** Most a session has noted at once; more are at work unnamed. */
-const MAX_TASKS = 100;
 /** Most the page is given by name: the longest at work. */
 const MAX_SHOWN = 5;
 /** What one is on, in characters. Claude Code asks for a few words. */
@@ -87,7 +88,10 @@ function note(
       const input = isObj(part["input"]) ? part["input"] : {};
       if (type === "tool_use" && STARTS.has(name) && typeof id === "string") {
         const { description } = input;
-        if (typeof description !== "string" || going.size >= MAX_TASKS)
+        if (
+          typeof description !== "string" ||
+          going.size >= Transcript.MAX_TASKS
+        )
           continue;
         const words = description.replace(/\s+/g, " ").trim();
         going.set(id, {
@@ -118,6 +122,7 @@ function note(
       }
     }
   }
+  countItems(Math.max(before.length, going.size));
   for (const [callId, t] of going)
     if (were.get(callId) !== t) TasksSql.put(sql, ref, t);
   for (const callId of were.keys())
@@ -126,7 +131,7 @@ function note(
 
 /**
  * The subagents at work in `live`, for a page that says how its agent stands; null for none, and for whoever may
- * not read what the agent said then (readsBrief), since the words are its conversation's. None from before its
+ * not read its conversation, which the words are from and each links to (TranscriptOps.readsFrom). None from before its
  * session last came up: those ended with the process that ran them.
  */
 function tasksNow(
@@ -137,9 +142,13 @@ function tasksNow(
   const { sql } = access.context;
   const { accountId, id } = live;
   const going = TasksSql.selectAll(sql, { accountId, session: id }).filter(
-    (t) => t.at >= live.since && SessionOps.readsBrief(access, accountId, t.at),
+    (t) => t.at >= live.since,
   );
   if (going.length === 0) return null;
+  const from = SessionSql.selectFrom(sql, { accountId, id });
+  const chain = AgentsSql.selectTree(sql, accountId)?.chain ?? [];
+  if (from === undefined || !TranscriptOps.readsFrom(access, chain, from))
+    return null;
   return {
     count: going.length,
     longest: going

@@ -2623,7 +2623,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // The first turn after its home was told it rests also tells its home it's at work again, with
     // recompact's reads (SessionOps.activityMoved). That takes 45 seconds between two turns, so a suite
     // seldom does it: 47 R and 21 W when one did, its object's waking included.
-    rows: { read: 40, written: 33 },
+    // Each subagent still noted at work as a turn ends with none is over (transcript-tasks.ts).
+    rows: {
+      read: 40,
+      written: 33,
+      each: { read: 3, written: 1, most: 50 },
+    },
   },
   {
     aspect: "usage",
@@ -2817,7 +2822,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // rows and 128 R2 puts, about $0.0012 (transcript.test.ts, "an hour somebody watches"). It's
     // bounded by the clock, not by what the agent says. Holding pieces in memory until the turn ends
     // would save little and lose the reader's place whenever the object restarts.
-    rows: { read: 40, written: 15 },
+    // Beside that, each subagent at work: read, and written as it starts, goes to the background and ends
+    // (transcript-tasks.ts, at most Transcript.MAX_TASKS).
+    rows: {
+      read: 40,
+      written: 15,
+      each: { read: 2, written: 2, most: 50 },
+    },
   },
   {
     aspect: "budget",

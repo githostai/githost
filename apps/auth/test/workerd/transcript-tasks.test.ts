@@ -13,7 +13,15 @@ import * as SubagentsSql from "../../src/transcript/transcript-subagents-sql.ts"
 import * as TranscriptOps from "../../src/transcript/transcript-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
-import { makeWorld, principalSeal, runnerSeal, storeRunner } from "./replay.ts";
+import {
+  makeWorld,
+  principalSeal,
+  runnerSeal,
+  setChain,
+  setMembers,
+  storeRunner,
+} from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const AGENT = ACCOUNTS.agent;
 const REF = { accountId: AGENT, session: "s1" };
@@ -108,7 +116,7 @@ async function write(text: string): Promise<void> {
 }
 
 async function tasks(
-  as: "person" | "agent" = "person",
+  as: "person" | "agent" | "admin" = "person",
   token: "session" | "fine-grained" = "session",
 ): Promise<Session.Tasks | null> {
   const response = await stub().fetch("https://auth/session/list", {
@@ -263,15 +271,54 @@ describe("an agent's subagents at work", () => {
     await write(starts(1, "c1", "One"));
     expect(await tasks("agent")).toMatchObject({ count: 1 });
     expect(await tasks("person", "fine-grained")).toBeNull();
+    await setChain("agent", ["admin", "person"]);
+    await setMembers("person", [], ["admin"]);
+    expect(await tasks("admin")).toMatchObject({ count: 1 });
+    // Above it only since after the conversation began: a helper started later is in that one all the same.
+    await inAgent((c) => {
+      c.sql.exec(
+        "INSERT INTO ChainSince (accountId, since) VALUES (?, ?)",
+        AGENT,
+        JSON.stringify([
+          [ACCOUNTS.admin, START + 5000],
+          [ACCOUNTS.person, 0],
+        ]),
+      );
+    });
+    await write(starts(10, "c2", "Two"));
+    expect(await tasks("admin")).toBeNull();
+    expect(await tasks()).toMatchObject({ count: 2 });
   });
 
-  it("name five and count the rest, and are held to a hundred", async () => {
+  it("cost an append a row or so each", async () => {
+    const ids = Array.from({ length: 20 }, (_, i) => "c" + String(i));
+    const rows = await countRowsAt("agent");
+    for (const text of [
+      ids.map((id) => starts(1, id, "Page " + id)),
+      ids.map((id) => launched(2, id, "a" + id)),
+      ids.map((id) =>
+        line("user", 3, { message: { content: over(id, "completed") } }),
+      ),
+    ]) {
+      await write(text.join(""));
+      expectWithinRoute("POST /transcripts/:session", rows(), ids.length);
+    }
+    expect(await kept()).toBe(0);
+    // Left behind and ended by a turn.
+    await write(ids.map((id) => starts(4, id, "Page " + id)).join(""));
+    rows();
+    await turnEnds();
+    expectWithinRoute("POST /session/usage", rows(), ids.length);
+    expect(await kept()).toBe(0);
+  });
+
+  it("name five and count the rest, and are held to fifty", async () => {
     let text = "";
     for (let i = 0; i < 120; i++)
       text += starts(1 + i / 10, "c" + String(i), "Page " + String(i));
     await write(text);
     const now = await tasks();
-    expect(now?.count).toBe(100);
+    expect(now?.count).toBe(50);
     expect(now?.longest.map((t) => t.words)).toEqual(
       [0, 1, 2, 3, 4].map((n) => "Page " + String(n)),
     );

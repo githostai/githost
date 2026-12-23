@@ -50,15 +50,15 @@ function dropTask(sql: SqlStorage, ref: Transcript.Ref, callId: string): void {
     .toArray();
 }
 
-/** All of a session's: none is at work any more. */
-function dropTasks(sql: SqlStorage, ref: Transcript.Ref): void {
-  sql
+/** All of a session's: none is at work any more. How many there were. */
+function dropTasks(sql: SqlStorage, ref: Transcript.Ref): number {
+  return sql
     .exec(
       "DELETE FROM TranscriptTask WHERE accountId = ? AND session = ? RETURNING callId",
       ref.accountId,
       ref.session,
     )
-    .toArray();
+    .toArray().length;
 }
 
 export type { Task };

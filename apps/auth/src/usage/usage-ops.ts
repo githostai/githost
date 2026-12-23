@@ -334,10 +334,12 @@ function noteTurn(
         turn.state === "idle" &&
         ((waits ?? null) === null || kind !== "helper")
       )
-        TasksSql.dropAll(context.sql, {
-          accountId: ref.accountId,
-          session: ref.id,
-        });
+        countItems(
+          TasksSql.dropAll(context.sql, {
+            accountId: ref.accountId,
+            session: ref.id,
+          }),
+        );
     }
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
