@@ -9,6 +9,9 @@ import { join } from "node:path";
 import type { Page } from "playwright-core";
 import type { Walk } from "./look.ts";
 
+/** Another of harbor's agents, whose work was saved later. */
+const SECOND = "harbor/team-pages";
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed, context } = w;
   page.setDefaultTimeout(45_000);
@@ -31,7 +34,7 @@ export default async function walk(w: Walk): Promise<void> {
     await of.emulateMedia({ colorScheme: "light" });
   };
   const make = async (name: string, priv: boolean): Promise<void> => {
-    const r = await fetch(`${base}/api/v3/user/repos`, {
+    const r = await fetch(`${base}/api/v3/orgs/harbor/repos`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${seed.token}`,
@@ -56,20 +59,40 @@ export default async function walk(w: Walk): Promise<void> {
   writeFileSync(join(folder, "tides.csv"), "harbor,high\nquay,06:12\n");
   git("add", ".");
   git("commit", "-qm", "What lead had not pushed");
-  const auth = Buffer.from(`mara:${seed.token}`).toString("base64");
-  const save = (repo: string, branch: string): void => {
+  // Only an agent may save to its own branch under ended/: each as itself, once it may write there.
+  const save = async (
+    repo: string,
+    agent: string,
+    time: string,
+  ): Promise<void> => {
+    const given = await fetch(
+      `${base}/api/v3/repos/harbor/${repo}/collaborators/${encodeURIComponent(agent)}`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ permission: "push" }),
+      },
+    );
+    if (!given.ok)
+      throw new Error(`${agent} in ${repo}: ${String(given.status)}`);
+    const auth = Buffer.from(`${agent}:${seed.agents[agent] ?? ""}`).toString(
+      "base64",
+    );
     git(
       "-c",
       `http.extraHeader=Authorization: Basic ${auth}`,
       "push",
       "-q",
-      `${base}/mara/${repo}.git`,
-      `HEAD:refs/heads/${branch}`,
+      `${base}/harbor/${repo}.git`,
+      `HEAD:refs/heads/ended/${agent}/${time}`,
     );
   };
 
   await make("tide-tables", true);
-  await page.goto(`${base}/mara/tide-tables`);
+  await page.goto(`${base}/harbor/tide-tables`);
   const before = await words();
   check(
     "an empty one offers a README",
@@ -78,8 +101,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("empty");
 
-  save("tide-tables", "ended/harbor/lead/20261222T080000Z");
-  await page.goto(`${base}/mara/tide-tables`);
+  await save("tide-tables", "harbor/lead", "20261222T080000Z");
+  await page.goto(`${base}/harbor/tide-tables`);
   const after = await words();
   check(
     "saved work leads, then how to start",
@@ -90,12 +113,12 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check("nothing sounds broken", !/There's no branch named/.test(after), after);
   await four("saved");
-  save("tide-tables", "ended/ines/20261223T090000Z");
-  await page.goto(`${base}/mara/tide-tables/tree`);
+  await save("tide-tables", SECOND, "20261223T090000Z");
+  await page.goto(`${base}/harbor/tide-tables/tree`);
   const code = await words();
   check(
     "Code says the same",
-    /Work that was never pushed is saved here.*ines.*lead/.test(code),
+    /Work that was never pushed is saved here.*team-pages.*lead/.test(code),
     code,
   );
   await four("saved-two");
@@ -119,7 +142,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("start-main", true);
   await page.getByRole("button", { name: "Create branch" }).click();
   await page.waitForLoadState("load");
-  await page.goto(`${base}/mara/tide-tables`);
+  await page.goto(`${base}/harbor/tide-tables`);
   const started = await words();
   check(
     "main has started from it",
@@ -129,12 +152,12 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("started", true);
 
   await make("tide-public", false);
-  save("tide-public", "ended/harbor/lead/20261222T080000Z");
+  await save("tide-public", "harbor/lead", "20261222T080000Z");
   const browser = context.browser();
   if (browser === null) throw new Error("no browser");
   const out = await browser.newContext();
   const stranger = await out.newPage();
-  await stranger.goto(`${base}/mara/tide-public`);
+  await stranger.goto(`${base}/harbor/tide-public`);
   const seen = await words(stranger);
   check(
     "a stranger sees an empty repository, and no saved work",
