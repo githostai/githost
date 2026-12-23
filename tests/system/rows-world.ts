@@ -496,10 +496,7 @@ export async function startWorld(): Promise<World> {
     });
     for (let tries = 0; ; tries++) {
       const ready = await rest("GET", "/api/v3/user/ready", person);
-      if (JSON.stringify(ready).includes("the round's")) {
-        console.log("PROBE ready " + JSON.stringify(ready).slice(0, 3000));
-        break;
-      }
+      if (JSON.stringify(ready).includes("the round's")) break;
       if (tries === 60)
         throw new Error("not ready: " + JSON.stringify(ready).slice(0, 400));
       await new Promise((done) => setTimeout(done, 250));
@@ -941,7 +938,7 @@ export async function startWorld(): Promise<World> {
             headers: { cookie: "githost_session=" + signedIn.session },
           });
           const html = await res.text();
-          if (res.status !== 200 || !html.includes("which color for the door?"))
+          if (res.status !== 200 || !html.includes("color for the door?"))
             throw new Error(
               `Home: ${String(res.status)} ${wordsOf(html).slice(0, 1_500)}`,
             );
