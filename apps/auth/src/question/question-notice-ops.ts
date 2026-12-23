@@ -1,5 +1,6 @@
 // What the person who may answer hears when a question of their agent's has stood for a while (githost/githost#841):
-// one notice an agent, to their phone too, until none of its questions is open. It says what kind of step the agent
+// one notice an agent, to their phone too, until none of its questions is open. Once the one it was about is over while
+// another waits, its line is about the oldest of those, and nothing rings again. It says what kind of step the agent
 // wants to take and never the command, since a locked screen shows it, and nothing in it is the agent's words. A question
 // of the agent's own is the exception (githost/githost#948): somebody decides from its words whether to open it now.
 //
@@ -81,10 +82,19 @@ function titleOf(
 /** When a question nobody has answered is to be told of, if it still stands. */
 const tellAt = (q: Question.Val): number => q.askedAt + Question.TELL_AFTER_MS;
 
-function queueTell(context: Account.Context, person: number): void {
+/** Whom to tell. */
+interface Tell {
+  readonly person: number;
+  /** The notice's `at` where it says anew what a line already sent says, so their phone doesn't ring for it. */
+  readonly again?: number | undefined;
+  /** Failures before this try. */
+  readonly attempt?: number | undefined;
+}
+
+function queueTell(context: Account.Context, told: Tell): void {
   QueueSql.ensure(
     context.sql,
-    { type: "question/tell", person },
+    { type: "question/tell", ...told },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
   );
 }
@@ -104,21 +114,30 @@ function look(
     live === undefined || waiting.length === 0
       ? undefined
       : hearerOf(context, live);
+  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
+  const theirs = waiting.filter((q) => Question.stateOf(q, now) !== "sending");
   let told = false;
   for (const n of QuestionSql.selectNotices(sql)) {
     if (n.over) continue;
     if (n.person === person) {
       told = true;
+      const [oldest] = theirs;
+      if (
+        live === undefined ||
+        oldest === undefined ||
+        waiting.some((q) => titleOf(context, live, q) === n.title)
+      )
+        continue;
+      const title = titleOf(context, live, oldest);
+      QuestionSql.setNotice(sql, { ...n, at: now, title, sent: false });
+      queueTell(context, { person, ...(n.sent ? { again: now } : {}) });
       continue;
     }
     QuestionSql.setNotice(sql, { ...n, over: true });
-    queueTell(context, n.person);
+    queueTell(context, { person: n.person });
   }
   if (told || live === undefined || person === undefined) return;
-  // Somebody who has just answered needs no telling. Not taken in time, it's looked at again.
-  const due = waiting.find(
-    (q) => now >= tellAt(q) && Question.stateOf(q, now) !== "sending",
-  );
+  const due = theirs.find((q) => now >= tellAt(q));
   if (due === undefined) return;
   QuestionSql.setNotice(sql, {
     person,
@@ -127,7 +146,7 @@ function look(
     sent: false,
     over: false,
   });
-  queueTell(context, person);
+  queueTell(context, { person });
 }
 
 /**
@@ -136,8 +155,7 @@ function look(
  */
 async function tell(
   context: Account.Context,
-  person: number,
-  attempt: number,
+  { person, again, attempt = 0 }: Tell,
 ): Promise<void> {
   const { entity: agent, sql } = context;
   const notice = QuestionSql.selectNotices(sql).find(
@@ -186,9 +204,14 @@ async function tell(
           Date.now(),
           { settled: true },
         )
-      : deliver(notice.title, "question", notice.at, {
-          push: agent.login + " is waiting for you",
-        }));
+      : deliver(
+          notice.title,
+          "question",
+          notice.at,
+          again === notice.at
+            ? {}
+            : { push: agent.login + " is waiting for you" },
+        ));
     done();
   } catch (error) {
     const refused = SessionOps.isFinalRefusal(error);
@@ -199,7 +222,12 @@ async function tell(
     }
     QueueSql.enqueue(
       sql,
-      { type: "question/tell", person, attempt: attempt + 1 },
+      {
+        type: "question/tell",
+        person,
+        ...(again === undefined ? {} : { again }),
+        attempt: attempt + 1,
+      },
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
@@ -209,4 +237,5 @@ async function tell(
   }
 }
 
+export type { Tell };
 export { look, tell, tellAt };

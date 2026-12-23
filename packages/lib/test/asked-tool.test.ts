@@ -125,6 +125,11 @@ void test("a question any part of which can't be read isn't shown as one", () =>
     ],
     // Claude Code keeps answers by the question's words.
     [COLOR, COLOR],
+    // More than a reply may answer.
+    Array.from({ length: 21 }, (_, i) => ({
+      ...COLOR,
+      question: "Which color for " + String(i) + "?",
+    })),
   ])
     assert.equal(asked("AskUserQuestion", { questions }).kind, "other");
 });
