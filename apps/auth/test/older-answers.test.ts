@@ -5,10 +5,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AccountAccess } from "../src/client.ts";
+import * as ClaudeClient from "../src/claude/claude-client.ts";
 import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
 import * as MachineClient from "../src/machine/machine-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
+import * as RunnerClient from "../src/runner/runner-client.ts";
 import * as SessionClient from "../src/session/session-client.ts";
 
 /** An Account that answers every call with `answer`. */
@@ -84,6 +86,32 @@ void describe("an Account on the version before", () => {
       await SessionClient.getStartOf(answering(none), ref),
       none,
     );
+  });
+
+  void it("gives a start its secrets by where its goal is", async () => {
+    const start = { agentId: 7, repo: "mona/site" };
+    const whole = { ...start, worksFor: "mona/site" };
+    assert.deepEqual(
+      await RunnerClient.startSecrets(answering(start), ref),
+      whole,
+    );
+    const secrets = (answer: unknown) =>
+      CodespaceClient.agentSecrets(answering({ start: answer }), ref, "wren", {
+        agentId: 7,
+        session: "one",
+      });
+    assert.deepEqual(await secrets(start), whole);
+    assert.equal(await secrets(null), null);
+  });
+
+  void it("lets an agent call Claude as the version before did", async () => {
+    const may = { may: true, ownerId: 1, agentId: 7 };
+    assert.deepEqual(await ClaudeClient.spend(answering(may), ref), {
+      ...may,
+      ownerType: "User",
+    });
+    const org = { ...may, ownerType: "Organization" };
+    assert.deepEqual(await ClaudeClient.spend(answering(org), ref), org);
   });
 
   void it("has nothing unsaved to say of its codespaces", async () => {
