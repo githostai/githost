@@ -2,7 +2,7 @@
 // on githost, and says how it ended (githost/githost#841). auth keeps it and decides; this only carries it.
 import type * as Question from "@githost/auth/question";
 import * as QuestionClient from "@githost/auth/question-client";
-import { HIDDEN, MAX_INPUT, SAID } from "@githost/auth/question";
+import { HIDDEN, MAX_INPUT, SAID, underRule } from "@githost/auth/question";
 import { badArguments, object, str, toolResult, type Tool } from "./tool.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -28,15 +28,16 @@ function askedOf(x: unknown) {
     const v = of(key);
     return typeof v === "string" && v !== "" ? v : null;
   };
-  const [step, tool, digest, input] = [
-    text("step"),
-    text("tool"),
-    text("digest"),
-    of("input"),
-  ];
   const [said, hidden] = [
     of("hidden") ?? null,
     HIDDEN.find((h) => h === of("hidden")) ?? null,
+  ];
+  const [step, tool, digest, input] = [
+    text("step"),
+    // Under a data rule not even which tool it is comes.
+    text("tool") ?? (underRule(hidden) ? "" : null),
+    text("digest"),
+    of("input"),
   ];
   return step !== null &&
     tool !== null &&

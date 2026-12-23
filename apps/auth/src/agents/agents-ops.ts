@@ -2099,9 +2099,7 @@ async function listedOf(
       session:
         row === undefined
           ? { state: "none", since: null, session: null }
-          : unavailable
-            ? TenantClient.Listing.RUN_WITHHELD
-            : row.run,
+          : TenantClient.Listing.runTo(row.run, reads, unavailable),
       usage: null,
       budget:
         spend === null
