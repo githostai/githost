@@ -784,9 +784,9 @@ async function walk(
     joined,
   );
   // What's done that the guide doesn't say, because the sign-in and the model are made up: config.json
-  // passes the sign-in on to the agents' sessions, and names a mode, since Claude Code's `auto` needs a
-  // real model for its safety check. githost-runner reads config.json as it starts, so it's stopped and
-  // run again.
+  // passes the sign-in on to the agents' sessions, and the agents' settings.json names a mode, since Claude
+  // Code's `auto` needs a real model for its safety check. githost-runner reads config.json as it starts, so
+  // it's stopped and run again.
   const config = join(runners, "config.json");
   const cfg = JSON.parse(readFileSync(config, "utf8")) as Record<
     string,
@@ -803,8 +803,11 @@ async function walk(
     JSON.stringify({
       ...cfg,
       pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
-      permission_mode: "acceptEdits",
     }),
+  );
+  writeFileSync(
+    join(runners, "settings.json"),
+    JSON.stringify({ permissions: { defaultMode: "acceptEdits" } }),
   );
   says("## Run it and stop it");
   running = await runs("run it", says("githost-runner"));
