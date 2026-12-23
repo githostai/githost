@@ -245,6 +245,7 @@ describe("waiting_for_me", () => {
       by: null,
       read: false,
       asks: false,
+      step: null,
       mentions: [],
     });
     const { text, data } = await ask([], {
@@ -300,6 +301,7 @@ describe("waiting_for_me", () => {
                 by: PERSON.id,
                 read: false,
                 asks: false,
+                step: null,
                 mentions: [
                   {
                     by: PERSON.id,
@@ -330,6 +332,7 @@ describe("waiting_for_me", () => {
                 by: PERSON.id,
                 read: false,
                 asks: false,
+                step: null,
                 mentions: [],
               },
             ],

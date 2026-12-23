@@ -584,21 +584,21 @@ void describe("the summary", () => {
       s("hook", [
         {
           kind: "said",
-          hook: "triage",
+          hook: "triage/bug",
           on: "when ines labeled #12",
           text: "t",
         },
       ]),
-      "register.ts's hook triage, when ines labeled #12",
+      "The mod triage/bug, when ines labeled #12",
     );
-    // Several hooks at once, as when a register.ts lands: none is singled out.
-    const landed = "as #7 put register.ts in place";
+    // Several hooks at once, as when their file lands: none is singled out.
+    const landed = "as #7 put triage.ts in place";
     assert.equal(
       s("hook", [
         { kind: "said", hook: "fix", on: landed, text: "t" },
         { kind: "said", hook: "help", on: landed, text: "u" },
       ]),
-      "register.ts's hooks, " + landed,
+      "Mods here, " + landed,
     );
   });
 });

@@ -1250,12 +1250,14 @@ describe("every key an agent has", () => {
             repoId: here,
             fullName: "p" + String(OWNER) + "/" + nameOf(here),
             mayTakeAway: true,
+            hasRole: true,
             keys: [given(mine)],
           },
           {
             repoId: there,
             fullName: "org/" + nameOf(there),
             mayTakeAway: null,
+            hasRole: null,
             keys: [given(theirs)],
           },
         ],
@@ -1284,6 +1286,25 @@ describe("every key an agent has", () => {
       repos: [],
       next: null,
     });
+  });
+
+  it("says where the agent has no role any more, and can use them again once it's given one", async () => {
+    const repoId = await makeRepo();
+    const agent = await makeAgent(repoId);
+    const key = await save(repoId);
+    await ok(give(repoId, key, agent));
+    const access = "/reach/access/" + String(repoId) + "/" + String(agent.id);
+    const rowsNow = async () =>
+      (await usesOf(agent)).body.repos.map((r) => [r.hasRole, r.keys.length]);
+    // What the list says is what a use is told.
+    expect(await rowsNow()).toEqual([[true, 1]]);
+    expect(await use(key, agent)).toMatchObject({ may: true });
+    await asOwner(OWNER, "DELETE", access);
+    expect(await rowsNow()).toEqual([[false, 1]]);
+    expect(await use(key, agent)).toMatchObject({ may: false });
+    await asOwner(OWNER, "PUT", access, { role: "write", homeId: OWNER });
+    expect(await rowsNow()).toEqual([[true, 1]]);
+    expect(await use(key, agent)).toMatchObject({ may: true });
   });
 
   it("is read by those who may read the agent's pages, on a full credential", async () => {
