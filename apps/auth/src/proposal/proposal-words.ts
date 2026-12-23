@@ -168,12 +168,12 @@ Then carry on without waiting, unless they asked to be asked first ("tell me bef
 As the work gets somewhere they can see, keep that newest comment current by editing it, which notifies nobody. In place of its second heading, put:
 
 ### How it's going
-What's done, with a link to look at it, what's being worked on, and what's left. If the money may not last for what's left, say so.
+What's done, with a link to look at it, what's being worked on, and what's left.
 
 When you need something from them later on, ask in a comment of its own that mentions them, with \`asks: true\`, under one heading, and go on with what doesn't need it:
 
 ### What I need from you
-What to do or decide, where, and what waits for it.
+What to do or decide, where, and what waits for it. If the money won't last for what's left, that's one of these, as soon as you can tell: how much more, and what goes undone without it.
 
 Mention them only when you ask: their page then says you have a question for them.
 
