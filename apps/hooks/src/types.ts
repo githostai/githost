@@ -508,6 +508,8 @@ export interface DoorCall {
   method: string;
   url: string;
   to: "githost" | "outside";
+  /** For the call the trial stopped at, what the hook would have sent, with a secret still its placeholder. */
+  body: string | null;
   /** What answered; null: nothing did, or it was never sent. */
   status: number | null;
   /** What githost said of it, or why it wasn't sent; null: its status says it all. */

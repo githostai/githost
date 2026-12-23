@@ -713,7 +713,13 @@ describe("a trial of a hook that calls out", () => {
     expect(h.comments).toHaveLength(1);
     expect(h.calls).toMatchObject([
       { method: "GET", status: 200, stopped: false },
-      { method: "POST", status: 409, message: STOPPED, stopped: true },
+      {
+        method: "POST",
+        status: 409,
+        message: STOPPED,
+        stopped: true,
+        body: '{"labels":["bug"]}',
+      },
     ]);
     expect(w.asked).toEqual(["GET /issues/1", "POST /issues/1/labels"]);
   });

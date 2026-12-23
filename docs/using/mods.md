@@ -197,7 +197,7 @@ more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can c
 - **`start`** has the agent, and in `refused` why it wouldn't start now. `checked` is false when githost couldn't find out.
 - **`calls`** are what the hook did with [`$.fetch`](#call-githosts-api-while-it-runs). Reads are real. A hook stops at its first call that would change
   something, with `outcome: "stopped"`, since githost has no true answer to give it from there on. The call's `status` and `message` say whether the mod may make it:
-  `409` with "allowed, and not done" means yes. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
+  `409` with "allowed, and not done" means yes, and its `body` is what the hook would have sent. That is about permission alone: whether the issue it names exists isn't looked at. An outside address is never called.
 
 A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which. A `pre-receive` hook can't be tried yet.
 
