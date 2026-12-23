@@ -171,8 +171,17 @@ const field = (o: unknown, key: string): unknown =>
 
 let failed = false;
 
+/** What a walk's agent finds, where that isn't an empty repository and nothing to do. */
+interface Begins {
+  /** Its repository's files, by path. */
+  readonly files?: Readonly<Record<string, string>> | undefined;
+  /** The first thing said to it. */
+  readonly message?: string | undefined;
+}
+
 async function machineWalk(
   walk: (w: MachineWalk) => Promise<void>,
+  begins: Begins = {},
 ): Promise<never> {
   const fail = (why: string): void => {
     failed = true;
@@ -188,6 +197,11 @@ async function machineWalk(
       name: "shop",
       auto_init: true,
     });
+    for (const [path, text] of Object.entries(begins.files ?? {}))
+      await rest("PUT", `/api/v3/repos/${shop}/contents/${path}`, token, {
+        message: `Add ${path}`,
+        content: Buffer.from(text).toString("base64"),
+      });
     const issue = await rest("POST", `/api/v3/repos/${shop}/issues`, token, {
       title: "Walk the codespace",
     });
@@ -205,7 +219,7 @@ async function machineWalk(
     const started = await tool(token, "start_agent", {
       agent: field(agent, "login"),
       goal: { repo: shop, number: field(issue, "number") },
-      message: "walk",
+      message: begins.message ?? "walk",
     });
     step("MCP start_agent", started);
     const agentLogin = String(field(started, "agent"));

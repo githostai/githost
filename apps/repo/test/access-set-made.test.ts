@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import { creatorPath } from "@githost/lib/creator-path";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
+import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { describe, expect, it } from "vitest";
@@ -42,6 +43,8 @@ interface World {
   /** The repositories the new agent is given. */
   readonly names: "all" | readonly number[];
   readonly repos: readonly number[];
+  /** The audit log keeps what the new agent is given, though not what was there before. */
+  readonly logged?: true;
 }
 
 const chainOf = (id: number): number[] =>
@@ -59,13 +62,13 @@ async function world(w: World, owner: "home" | "elsewhere") {
     stub,
     (_: TenantDomain, state: DurableObjectState) => {
       const { sql } = state.storage;
-      for (const { name } of sql
-        .exec<{ name: string }>(
-          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))",
+      const triggers = sql
+        .exec<{ name: string; made: string }>(
+          "SELECT name, sql AS made FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))",
           JSON.stringify([...TABLES, "agent_all"]),
         )
-        .toArray())
-        sql.exec("DROP TRIGGER " + name);
+        .toArray();
+      for (const { name } of triggers) sql.exec("DROP TRIGGER " + name);
       for (const repoId of w.repos)
         sql.exec(
           "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?, ?, ?, 'private')",
@@ -122,6 +125,7 @@ async function world(w: World, owner: "home" | "elsewhere") {
           repoId,
           pathOf(who),
         );
+      if (w.logged === true) for (const { made } of triggers) sql.exec(made);
     },
   );
   return { id, stub, path: pathOf(NEW) };
@@ -187,6 +191,24 @@ async function given(
       if (owner === "home") {
         await copied(instance, state, w.names);
       }
+      if (w.logged === true)
+        expect(
+          AuditSql.selectAfter(sql, 0, 10).map(({ entry: e }) => [
+            e.what,
+            e.on.id,
+            e.who?.id,
+            e.by?.id,
+            e.from?.why,
+          ]),
+        ).toEqual(
+          w.repos.map((repoId) => [
+            "role",
+            repoId,
+            NEW,
+            MAKER,
+            "made-by-agent",
+          ]),
+        );
       return Object.fromEntries(
         w.repos.map((repoId) => {
           const rank = ReachSql.rankOn(sql, repoId, NEW, {
@@ -230,6 +252,19 @@ describe.each(["home", "elsewhere"] as const)(
         );
       expect(await limited(MAKER)).toEqual({ 501: "write " + DOCS });
       expect(await limited(TOP)).toEqual({ 501: "write " + DOCS });
+    });
+
+    it("has what it's given in the audit log as its maker's doing", async () => {
+      const w: World = {
+        repos: [501, 502],
+        names: [501, 502],
+        rows: [
+          { on: 501, who: MAKER, role: "write" },
+          { on: 502, who: MAKER, role: "read" },
+        ],
+        logged: true,
+      };
+      expect(await given(w, owner)).toEqual({ 501: "write", 502: "read" });
     });
 
     it("reads where the limits above it differ, since no one list says both", async () => {
@@ -421,6 +456,37 @@ it("leaves nothing behind when somebody with no role there takes out their own a
       expect(
         state.storage.sql.exec("SELECT * FROM shut_out").toArray(),
       ).toEqual([]);
+    },
+  );
+});
+
+it("an organization's agent a person made has what they named in the audit log as that person's doing", async () => {
+  const id = ++tenants;
+  const stub = await tenant(id, "Organization");
+  await runInDurableObject(
+    stub,
+    async (instance: TenantDomain, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (501, 'r501', ?, 'private')",
+        id,
+      );
+      sql.exec(
+        "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, 'new', 'Bot', '', ?, ?)",
+        NEW,
+        id,
+        JSON.stringify([PERSON]),
+      );
+      sql.exec(
+        "INSERT INTO agent_standing (account_id, version, state) VALUES (?, 1, 'live')",
+        NEW,
+      );
+      await copied(instance, state, [501]);
+      expect(
+        AuditSql.selectAfter(sql, 0, 10)
+          .filter(({ entry: e }) => e.from?.why === "granted")
+          .map(({ entry: e }) => [e.what, e.on.id, e.who?.id, e.by?.id]),
+      ).toEqual([["role", 501, NEW, PERSON]]);
     },
   );
 });

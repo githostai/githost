@@ -5,7 +5,6 @@
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
@@ -305,11 +304,7 @@ async function getStartOf(
           }).toString()),
     null,
   );
-  // For a few minutes after a deploy an object still on the version before this answers without it. Its goal's says
-  // the same while it has one.
-  const start = await response.json<Older<Session.StartOf, "worksFor">>();
-  const { worksFor = start.repo } = start;
-  return { ...start, worksFor };
+  return response.json<Session.StartOf>();
 }
 
 /** `POST /session/moved`: a runner moved the session (auth `runner-queue/moved`). */

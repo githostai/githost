@@ -118,6 +118,38 @@ void test("the list says it once for all of them", () => {
   );
 });
 
+void test("a limit of $0 is still reached as the month turns, so no day is named (githost#974)", () => {
+  const zero: LimitSeen = {
+    ...mine,
+    kind: "cost",
+    setBy: "account",
+    until: null,
+  };
+  const said = (on: Parameters<typeof limitWords>[1]) => {
+    const { line, lift } = limitWords(zero, on);
+    strictEqual(lift, null);
+    return line.replace("Your cloud machines have reached their limit", "…");
+  };
+  deepStrictEqual(
+    [
+      said({ as: "asleep", name: "harbor-3" }),
+      said({ as: "asleep", name: "harbor-3", again: true }),
+      said({ as: "agent" }),
+      said({ as: "held", name: "harbor-3" }),
+      said({ as: "new" }),
+      said({ as: "running", sleepsAt: null }),
+    ],
+    [
+      "harbor-3 is asleep. …, so it can't start until the limit is raised. Its files are safe.",
+      "harbor-3 still can't start. …. It can start as soon as the limit is raised. Its files are safe.",
+      "…. It carries on by itself as soon as the limit is raised.",
+      "harbor-3 can't start. …. It can start as soon as the limit is raised.",
+      "…, so a new codespace can't start until the limit is raised.",
+      "…. This codespace saves its files and goes to sleep within about 20 minutes, so push anything you'll need. It can't start again until the limit is raised.",
+    ],
+  );
+});
+
 void test("a page open as the limit is reached says when the codespace sleeps, and where the limit is", () => {
   const at = Date.UTC(2026, 11, 22, 5, 46);
   const words = reachedWhileOpen(at, { as: "running", sleepsAt: at + 600_000 });

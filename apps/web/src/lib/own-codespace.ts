@@ -19,7 +19,7 @@ import { spokeOfListed } from "./account/spoke";
 import { critter } from "./critters";
 import type { AgentThere, StandIn } from "./machine-view";
 import type { Services } from "./services/request";
-import { doingOf } from "./workspace/doing";
+import { doingOf, questionTo } from "./workspace/doing";
 
 /** The viewer's codespace `name`, or undefined when it isn't theirs or isn't there. */
 export async function ownCodespace(
@@ -104,7 +104,7 @@ const inOrder = (a: AgentThere, b: AgentThere): number => {
  * start or a sleep as it happens, and of a session that stops by itself with the machine's next report. With what each
  * is about and what's wrong with it, as the Agents list says it, from its home's rows: one call for each home, that of
  * `placeOf` (the `owner/name` of the agent whose place it is) first and the fullest next. Where one asked them
- * something in a comment, two more: what they've answered since (askedIn).
+ * something, up to two more: what it asked, and what they've answered since (askedIn).
  */
 export async function agentsThere(
   s: Services,
@@ -128,7 +128,7 @@ export async function agentsThere(
   const pages = await Promise.all(
     asked.map(([tenantId, ids]) =>
       onTenant(s, "tenant agent rows", (access) =>
-        Tenant.listingRows(access, { tenantId }, ids, false),
+        Tenant.listingRows(access, { tenantId }, ids, true),
       ).catch((e: unknown) => {
         // Who's there is still true without what each is about, which is asked again with the rest.
         if (e instanceof HttpError) return null;
@@ -159,17 +159,14 @@ export async function agentsThere(
   return there.map((x) => {
     const row = rows.get(x.agentId);
     const said = spoke.get(x.agentId);
-    return row === undefined || said === undefined
-      ? x.there
-      : {
-          ...x.there,
-          trouble: troubleWords(conditionOf(row, null)),
-          doing: doingOf(
-            asLeft(said, answered, s.viewerId),
-            row.run.resting !== null,
-            viewer,
-          ),
-        };
+    if (row === undefined || said === undefined) return x.there;
+    const left = asLeft(said, answered, s.viewerId);
+    return {
+      ...x.there,
+      trouble: troubleWords(conditionOf(row, null)),
+      doing: doingOf(left, row.run.resting !== null, viewer),
+      question: questionTo(left, answered, viewer.id),
+    };
   });
 }
 
@@ -283,6 +280,7 @@ async function sessionsThere(
               : { needs: null, atATime: null }),
             trouble: null,
             doing: null,
+            question: null,
             mark: critter(login, false, 20, `cr-${x.id}`),
           },
         },

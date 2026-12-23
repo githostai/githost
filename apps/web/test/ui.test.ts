@@ -499,6 +499,11 @@ void describe("server rendering", () => {
       section("agents-h"),
       /What your agents are working toward<[\s\S]*?>ledger-bot<[\s\S]*?Stopped: its budget is spent/,
     );
+    // Its goal leads to where its page has it, as it looks like it does (githost#267).
+    assert.match(
+      section("agents-h"),
+      /class="hl-goal"[^>]*><a href="[^"]*ledger-bot#goal"/,
+    );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
     assert.doesNotMatch(section("agents-h"), /Still counting the ledger/);
@@ -560,8 +565,19 @@ void describe("server rendering", () => {
     assert.match(html, /id="waiting-h"[^>]*>Waiting for you<\/h2>/);
     assert.match(
       html,
-      /href="#waiting-h"[^>]*>2 things are waiting for you\.</,
+      /href="#waiting-h"[^>]*>2\u00a0things are waiting for you</,
     );
+    // What's ready to try is said beside them, with a link to wherever it stands at this width (githost#157).
+    assert.match(
+      html,
+      /, and <\/span><a[^>]*href="#try-h"[^>]*>1\u00a0is ready to try<\/a><a[^>]*href="#try-beside-h"/,
+    );
+    const week = await (
+      await fetch(`${base}/?since=week`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      })
+    ).text();
+    assert.match(week, /In the last 7 days, 2 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -666,7 +682,7 @@ void describe("server rendering", () => {
     // Who needs her comes from her own Tenant: an organization that doesn't answer leaves it as it was.
     await failRead("t1", "GET", "/agents/home", 503);
     try {
-      assert.match(await heading(), /2 agents are out of budget\./);
+      assert.match(await heading(), /2\sagents are out of budget\./);
     } finally {
       await failRead("t1", "GET", "/agents/home", null);
     }
@@ -7678,6 +7694,34 @@ void describe("server rendering", () => {
     ])
       assert.ok(log.replaceAll("&#39;", "'").includes(said), said);
     assert.doesNotMatch(log, /refs\/heads\/feature|account \d+/);
+    // One person's acts alone, by their login: whose is said, and the box holds it.
+    const hoppers = await get("/orgs/acceptance/settings/audit-log?by=Hopper");
+    assert.match(hoppers, /Only what <strong[^>]*>hopper<\/strong> changed in/);
+    assert.match(hoppers, /hopper accepted an invitation to acceptance\/atlas/);
+    assert.doesNotMatch(hoppers, /took team core/);
+    assert.match(hoppers, /href="[^"]*\?by=Hopper&(?:amp;|#38;)?what=role"/);
+    assert.match(hoppers, /href="[^"]*hopper\?tab=activity"/);
+    // Two agents had one name: whose changes these are is said, with the way to the other's.
+    const twice = "/orgs/acceptance/settings/audit-log?by=acceptance/twice";
+    const second = await get(twice);
+    assert.match(second, /Another agent had this name, and was retired/);
+    assert.match(
+      second,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627850"/,
+    );
+    assert.match(second, /tab=activity/);
+    const first = await get(twice + "&id=1099511627850");
+    assert.match(
+      first,
+      /\?by=acceptance%2Ftwice&(?:amp;|#38;)id=1099511627851"/,
+    );
+    // The agent's page is the second's, so the first's pushes aren't there.
+    assert.doesNotMatch(first, /tab=activity/);
+    const nobodys = await get(
+      "/orgs/acceptance/settings/audit-log?by=no-such-person",
+    );
+    assert.match(nobodys, /Nothing to show for no-such-person\./);
+    assert.doesNotMatch(nobodys, /took team core/);
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
         role: "write",
@@ -11641,7 +11685,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed was saved there on [\s\S]*?, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/20261219T090000Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,
