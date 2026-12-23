@@ -234,6 +234,13 @@ export function repoIssueWrites(
         }),
       );
     },
+    async pinComment(entry, pin) {
+      const id = idOf(entry, "comment");
+      await onRepo(s, "repo comment pin", async (a) => {
+        if (pin) await IssuesClient.pinComment(a, repo.repoId, id);
+        else await IssuesClient.unpinComment(a, repo.repoId, id);
+      });
+    },
     async react(target: ReactTarget, content, on) {
       // Taking back what's already gone (pressed twice, or in another tab) is done.
       const gone = (e: unknown) => {

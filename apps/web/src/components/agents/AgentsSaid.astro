@@ -198,7 +198,7 @@ const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1)
     <slot name="empty" />
   ) : (
     <>
-    <div class="ags-live" data-live-part="agents">
+    <div class="ags-live" data-live-part="agents" data-live-still>
     {(asking.length > 0 || elsewhere.length > 0) && (
       <section aria-labelledby="day-asking" data-live-key="asking">
         <h2 id="day-asking" class="ags-day">Waiting for you</h2>

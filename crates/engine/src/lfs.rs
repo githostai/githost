@@ -1,6 +1,6 @@
 //! Git LFS pointers among a push's objects: small text blobs that stand for files kept elsewhere
 //! (https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md). The files themselves never travel in a
-//! pack, so whoever pushed is told how many there are.
+//! pack, so whoever pushed is told how many aren't there, and the repository keeps which.
 
 use std::collections::BTreeMap;
 
@@ -32,20 +32,29 @@ impl Seen {
         self.0.insert(oid.to_owned(), size);
     }
 
-    /// How many there are, and their bytes together; None for none.
-    pub fn told(&self) -> Option<Told> {
-        (!self.0.is_empty()).then(|| Told { files: self.0.len(), bytes: self.0.values().fold(0u64, |n, s| n.saturating_add(*s)).min(MAX_TOLD) })
+    /// How many there are, their bytes together, and which, up to MAX_NAMED; None for none.
+    pub fn told(self) -> Option<Told> {
+        (!self.0.is_empty()).then(|| Told {
+            files: self.0.len(),
+            bytes: self.0.values().fold(0u64, |n, s| n.saturating_add(*s)).min(MAX_TOLD),
+            named: self.0.into_iter().map(|(oid, size)| (oid, size.min(MAX_TOLD))).take(MAX_NAMED).collect(),
+        })
     }
 }
 
 /// The largest number JavaScript reads exactly: a pointer may claim any size.
 const MAX_TOLD: u64 = (1 << 53) - 1;
 
+/// The most files one push's answer names: under a megabyte of it, and a row each in the repository.
+const MAX_NAMED: usize = 10_000;
+
 /// What a push's answer says of the files its pointers stand for.
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct Told {
     files: usize,
     bytes: u64,
+    /// Each file's SHA-256 and size, in the SHA-256s' order.
+    named: Vec<(String, u64)>,
 }
 
 #[cfg(test)]
@@ -79,10 +88,21 @@ mod tests {
     #[test]
     fn one_file_named_twice_counts_once() {
         let mut seen = Seen::default();
-        assert_eq!(seen.told(), None);
+        assert_eq!(Seen::default().told(), None);
         seen.add(OID, 7);
         seen.add(OID, 7);
         seen.add(&OID.replace('4', "5"), u64::MAX);
-        assert_eq!(seen.told(), Some(Told { files: 2, bytes: MAX_TOLD }));
+        let named = vec![(OID.to_owned(), 7), (OID.replace('4', "5"), MAX_TOLD)];
+        assert_eq!(seen.told(), Some(Told { files: 2, bytes: MAX_TOLD, named }));
+    }
+
+    #[test]
+    fn a_push_of_very_many_files_counts_them_all_and_names_the_first() {
+        let mut seen = Seen::default();
+        for n in 0..MAX_NAMED + 5 {
+            seen.add(&format!("{n:064x}"), 1);
+        }
+        let told = seen.told().unwrap();
+        assert_eq!((told.files, told.bytes, told.named.len()), (MAX_NAMED + 5, (MAX_NAMED + 5) as u64, MAX_NAMED));
     }
 }
