@@ -31,12 +31,12 @@ interface PacksCollectMessage {
  * that ran before it would find it not yet due and arm nothing, so the message keeps the mark's time
  * exactly (replace) rather than the earliest asked.
  */
-function armAt(sql: SqlStorage, at: number): void {
+function armAt(sql: SqlStorage, at: number, failing?: true): void {
   PacksSql.setWork(sql, "collect", at);
   QueueSql.replace<PacksCollectMessage>(
     sql,
     { type: "packs/collect" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 
@@ -113,6 +113,7 @@ async function collect(context: Repo.Context): Promise<void> {
         sql,
         Date.now() +
           Math.min(COLLECT_MAX_MS, COLLECT_FIRST_MS * 2 ** (failures - 1)),
+        true,
       );
     });
   }

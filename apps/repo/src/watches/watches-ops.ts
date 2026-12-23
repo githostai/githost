@@ -660,6 +660,7 @@ async function ringStep(
           {
             priority: Queue.PRIORITY_BACKGROUND,
             scheduled: now + ENGINE_RETRY_MS,
+            failing: true,
           },
         );
         return true;

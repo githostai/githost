@@ -83,6 +83,7 @@ function enqueueCopy(sql: SqlStorage, at: Repo.Millis, tries: number): void {
     priority:
       tries === 0 ? Queue.PRIORITY_FOREGROUND : Queue.PRIORITY_BACKGROUND,
     scheduled: at,
+    failing: tries > 0 ? true : undefined,
   });
 }
 

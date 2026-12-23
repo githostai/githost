@@ -88,10 +88,12 @@ function enqueue(
   sql: Repo.Context["sql"],
   message: CiDefaultMessage,
   at: number,
+  failing?: true,
 ): void {
   QueueSql.ensure(sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: at,
+    failing,
   });
 }
 
@@ -213,6 +215,7 @@ function again(
       context.sql,
       { ...message, tried: { since, tries } },
       now + CiDispatchOps.retryDelay(tries),
+      true,
     );
   return !last;
 }

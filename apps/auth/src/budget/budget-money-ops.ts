@@ -160,6 +160,7 @@ async function receiveLand(
         scheduled:
           Date.now() +
           Math.min(LAND_MAX_RETRY_MS, LAND_RETRY_MS * 2 ** Math.min(tries, 12)),
+        failing: true,
       },
     );
   }

@@ -5436,6 +5436,7 @@ async function tellRetire(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });
@@ -7852,6 +7853,7 @@ async function tellWaited(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
 }
@@ -7894,6 +7896,7 @@ async function tellCut(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   }
@@ -8048,6 +8051,7 @@ async function tellRested(
     {
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: now + Session.listedRetryMs(attempt),
+      failing: true,
     },
   );
 }
@@ -9622,6 +9626,7 @@ async function tellUnheard(
         {
           priority: Queue.PRIORITY_BACKGROUND,
           scheduled: Date.now() + Session.listedRetryMs(attempt),
+          failing: true,
         },
       );
     });
@@ -9753,6 +9758,7 @@ async function tellLink(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   }
@@ -9792,6 +9798,7 @@ async function tellListed(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + (told ? 0 : Session.listedRetryMs(attempt)),
+        failing: told ? undefined : true,
       },
     );
   };
@@ -9899,6 +9906,7 @@ async function tellAsleep(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });
@@ -9949,6 +9957,7 @@ async function tellLeft(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });
@@ -9984,6 +9993,7 @@ async function markStopped(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });
@@ -10065,6 +10075,7 @@ async function tellWaits(
       {
         priority: Queue.PRIORITY_FOREGROUND,
         scheduled: now + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   });

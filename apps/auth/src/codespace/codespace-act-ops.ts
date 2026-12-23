@@ -657,13 +657,15 @@ function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
  */
 async function expire(context: Account.Context, now: number): Promise<void> {
   const [next] = CodespaceSql.listExpired(context.sql, now, 1);
-  if (
-    next !== undefined &&
-    next.accessEndedAt !== null &&
-    !(await CodespaceToldOps.goesStill(context, next))
-  ) {
-    CodespaceActor.queueExpiry(context.sql);
-    return;
+  if (next !== undefined && next.accessEndedAt !== null) {
+    const goes = await CodespaceToldOps.goesStill(context, next);
+    if (goes !== true) {
+      CodespaceActor.queueExpiry(
+        context.sql,
+        goes === undefined ? true : undefined,
+      );
+      return;
+    }
   }
   // Read again: its person may have done something with it while that was asked.
   const [c] = CodespaceSql.listExpired(context.sql, now, 1);

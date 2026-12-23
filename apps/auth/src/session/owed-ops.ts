@@ -259,6 +259,7 @@ async function tell(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   }

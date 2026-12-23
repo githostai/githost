@@ -136,7 +136,7 @@ async function prune(context: Repo.Context, now: number): Promise<void> {
       error instanceof Error ? error.message : String(error),
     );
     context.storage.transactionSync(() =>
-      CiLogsOps.armPruneAt(sql, now + PRUNE_RETRY_MS),
+      CiLogsOps.armPruneAt(sql, now + PRUNE_RETRY_MS, true),
     );
     return;
   }
