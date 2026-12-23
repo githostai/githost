@@ -7,6 +7,8 @@ import BackLink from "../../../../components/BackLink.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { runnersPath } from "../../../../lib/format";
+import { waitingAt } from "../../../../lib/account/waiting";
+import WhoStarts from "../../../../components/runners/WhoStarts.astro";
 import { joinPage } from "../../../../lib/account/join";
 import { viewerRef } from "../../../../lib/account/read";
 
@@ -18,9 +20,13 @@ const here = `${runnersPath()}/join/${encodeURIComponent(id)}`;
 const page = await joinPage(services, viewerRef(services).accountId, id, Astro.request, Astro.url);
 if ("response" in page) return page.response;
 Astro.response.status = page.status;
+// Said beside the yes that adds it.
+const waiting = page.view?.state === "ready" ? await waitingAt(services, viewerRef(services).accountId, Astro.locals.me?.name ?? "") : null;
 ---
 <SettingsLayout title="Add a computer · Computers" current="runners">
   <BackLink href={runnersPath()} to="Computers" />
   <PageHeader title="Add a computer" />
-  <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" agents="/agents" />
+  <JoinComputer view={page.view} said={page.said} typed={page.typed} here={here} list={runnersPath()} whose="you" agents="/agents">
+    <WhoStarts slot="before-yes" waiting={waiting} once="once this computer is added" />
+  </JoinComputer>
 </SettingsLayout>

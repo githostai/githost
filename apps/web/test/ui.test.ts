@@ -8803,6 +8803,8 @@ void describe("server rendering", () => {
     // Its protected branches, from the Repo object's view: main, the default.
     const branches = await get("/acceptance/atlas/settings/branches");
     assert.match(branches, /1 rule/);
+    // What the rule asks for, in a line, from the rule itself.
+    assert.match(branches, /A pull request with 1 approval and 1 check/);
     assert.match(branches, />main<\/a><span[^>]*> default<\/span>/);
     // A pattern longer than a rule takes comes back in its box: as an address, it would open an error.
     const long = await fetch(`${base}/acceptance/atlas/settings/branches`, {
@@ -9656,6 +9658,34 @@ void describe("server rendering", () => {
       { asks_held: "1", agents: "selected" },
     );
     assert.equal(login.status, 303);
+    // A Claude key with nothing else to decide asks only for the key, and says who can use it. A link that asks for more,
+    // or the name typed on the whole form, gets the whole form.
+    const formAt = async (query: string) =>
+      (
+        await fetch(`${base}/settings/codespaces/secrets/new${query}`, {
+          headers: { cookie },
+        })
+      ).text();
+    const usual = "?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com";
+    const only = await formAt(usual);
+    assert.match(only, /<h1[^>]*>\s*Add an Anthropic API key/);
+    assert.match(
+      only,
+      /All your agents can use this key\. None of them sees it/,
+    );
+    assert.match(only, /<summary[^>]*>Change who can use it</);
+    assert.doesNotMatch(only, /<label for="secret-name"/);
+    for (const query of [
+      "",
+      `${usual}&hosts=api.example.com`,
+      `${usual}&repo=acceptance/atlas`,
+      `${usual}&thread=acceptance/atlas%233`,
+    ]) {
+      const whole = await formAt(query);
+      assert.match(whole, /<h1[^>]*>\s*New Codespaces secret/, query);
+      assert.match(whole, /<label for="secret-name"/, query);
+      assert.doesNotMatch(whole, /Change who can use it/, query);
+    }
     // A Claude key Anthropic refuses says so beside the value, in Anthropic's words, and leaves the form.
     const refused = await save(
       "/settings/codespaces/secrets/new",

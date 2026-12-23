@@ -114,6 +114,54 @@ export interface PortPressed {
   readonly n: number;
 }
 
+/** An app that runs here, to be shown beside the files (AppView.tsx). */
+export interface AppHere {
+  readonly port: number;
+  /** Undefined for one the machine can't name, or hasn't told of yet. */
+  readonly program: string | undefined;
+  /** What `gh` calls the codespace. */
+  readonly codespace: string;
+}
+
+/** How to see an app in a browser of one's own: the command that brings it to their computer, to copy. */
+export function Forward({
+  port,
+  codespace,
+  lead,
+}: {
+  port: number;
+  codespace: string;
+  lead?: ReactNode;
+}): ReactNode {
+  const [copied, setCopied] = useState(false);
+  const command = `gh codespace ports forward ${String(port)}:${String(port)} -c ${codespace}`;
+  return (
+    <>
+      <p>
+        {lead}
+        To see it in your browser, forward it to your own computer with{" "}
+        <code>gh</code>, then open{" "}
+        <span className="mono">localhost:{String(port)}</span>.
+      </p>
+      <div className="ws-fwd-cmd">
+        <code>{command}</code>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            void navigator.clipboard.writeText(command).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </>
+  );
+}
+
 const keyOf = (a: StoppedApp): string => `${a.agent} ${String(a.port)}`;
 
 const keyOfCommand = (c: StoppedCommand): string =>
@@ -230,12 +278,18 @@ export function Running({
   held,
   showApp,
   pressed,
+  showing,
+  onShow,
 }: {
   whose: Whose;
   /** The agents here, by login, that wait since their person stopped them. */
   held: readonly string[];
   showApp: ShowApp | undefined;
   pressed: PortPressed | undefined;
+  /** The port of the app shown beside the files, if one is. */
+  showing: number | undefined;
+  /** Shows one there, or puts it away. Undefined where it can't be: then its box says how else to see it. */
+  onShow: ((app: AppHere) => void) | undefined;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
@@ -246,7 +300,6 @@ export function Running({
   });
   /** The port whose way to forward is open, or the command that was stopped, by `keyOfCommand`. */
   const [open, setOpen] = useState<number | string>();
-  const [copied, setCopied] = useState(false);
   /** Those whose agents were asked to start them again, by `keyOf`, and what githost said of it. */
   const [asked, setAsked] = useState<ReadonlyMap<string, string>>(new Map());
   const last = useRef("");
@@ -270,17 +323,26 @@ export function Running({
     return true;
   }, [whose]);
   usePaced(look, true);
-  const now = useRef(seen);
-  now.current = seen;
+  // On a person's own computer it opens there, in a browser of theirs.
+  const shows = seen.computer === null ? onShow : undefined;
+  const now = useRef({ seen, shows });
+  now.current = { seen, shows };
   useEffect(() => {
     if (pressed === undefined) return;
-    const at = now.current.ports.find((p) => p.port === pressed.port)?.address;
-    if (typeof at === "string")
-      window.open(at, "_blank", "noopener,noreferrer");
-    else {
-      setCopied(false);
-      setOpen(pressed.port);
-    }
+    const { seen: known, shows: show } = now.current;
+    const at = known.ports.find((p) => p.port === pressed.port);
+    if (typeof at?.address === "string")
+      window.open(at.address, "_blank", "noopener,noreferrer");
+    else if (
+      show !== undefined &&
+      !known.stopped.some((a) => a.port === pressed.port)
+    )
+      show({
+        port: pressed.port,
+        program: at?.program ?? undefined,
+        codespace: known.codespace,
+      });
+    else setOpen(pressed.port);
   }, [pressed]);
 
   // Only what the machine can name: an app somebody started here runs as them, so its program is known. A port with
@@ -297,10 +359,6 @@ export function Running({
       ? { port: pressed.port }
       : undefined);
   const cut = seen.commands.find((c) => keyOfCommand(c) === open);
-  const command =
-    forwarding === undefined
-      ? ""
-      : `gh codespace ports forward ${String(forwarding.port)}:${String(forwarding.port)} -c ${seen.codespace}`;
   return (
     <div
       className="ws-running"
@@ -325,11 +383,23 @@ export function Running({
             key={p.port}
             type="button"
             className="ws-app"
-            aria-expanded={open === p.port}
-            title={`How to open port ${String(p.port)} in your browser`}
+            aria-expanded={
+              shows === undefined ? open === p.port : showing === p.port
+            }
+            title={
+              shows === undefined
+                ? `How to open port ${String(p.port)} in your browser`
+                : `Show ${what} on port ${String(p.port)} beside your files`
+            }
             onClick={() => {
-              setCopied(false);
-              setOpen((was) => (was === p.port ? undefined : p.port));
+              if (shows === undefined)
+                setOpen((was) => (was === p.port ? undefined : p.port));
+              else
+                shows({
+                  port: p.port,
+                  program: what,
+                  codespace: seen.codespace,
+                });
             }}
           >
             {words}
@@ -428,29 +498,15 @@ export function Running({
               Ask {showApp.short} to show you…
             </button>
           )}
-          <p>
-            {showApp !== undefined && (
-              <b className="ws-on-computer">On a computer: </b>
-            )}
-            To see it in your browser, forward it to your own computer with{" "}
-            <code>gh</code>, then open{" "}
-            <span className="mono">localhost:{String(forwarding.port)}</span>.
-          </p>
-          <div className="ws-fwd-cmd">
-            <code>{command}</code>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                void navigator.clipboard.writeText(command).then(
-                  () => setCopied(true),
-                  () => setCopied(false),
-                );
-              }}
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
+          <Forward
+            port={forwarding.port}
+            codespace={seen.codespace}
+            lead={
+              showApp !== undefined && (
+                <b className="ws-on-computer">On a computer: </b>
+              )
+            }
+          />
         </div>
       )}
     </div>

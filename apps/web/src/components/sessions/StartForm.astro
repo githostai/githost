@@ -69,9 +69,13 @@ interface Props {
   action: string;
   /** This form's own page, which it reads again when its reader comes back from setting a way up. */
   again: string;
+  /** It starts by itself on what it was asked, once there's a way to run it. */
+  waits: boolean;
+  /** The agent's own page. */
+  page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, waits, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -87,22 +91,29 @@ const valid = (v: string | null | undefined) => v !== null && v !== undefined &&
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner });
+/** What it was asked waits for one of them, so there's nothing more to say or press here. */
+const waiting = ways !== null && waits;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.
 const canStart = choices.length > 0 && ways === null;
 // One place, and it's the one: nothing to choose, so nothing is kept.
 const asks = canStart && (choices.length > 1 || chosen === null);
+/** Where it can run now, and on whose Claude: said when a way is found while the page is open. */
+const can = ways !== null || choices.length === 0 ? undefined
+  : choices.length > 1 ? `${short} can run now. Choose where, below.`
+  : `${short} can run ${choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())} now${choices[0]!.value !== ON_GITHOST ? ", with the Claude Code signed in there" : claude?.credential?.state === "kept" && claude.credential.secret === "ANTHROPIC_API_KEY" ? `, with ${whose} API key` : ""}.`;
 const startingAt = left !== null && left > 0 ? centsUp(left) : 20;
 const amountShown = values?.amount ?? amountWords(startingAt);
 const amountNow = Number.isFinite(dollars(amountShown)) ? dollars(amountShown) : startingAt;
 const label = (n: number) => `Start, up to ${amountWords(n)}`;
 const computersPage = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/runners#add-computer` : "/settings/runners#add-computer";
-const spendHint = choices.find((c) => c.value === chosen)?.spend ?? STOPS;
+// Who pays depends on the way that comes first, and each says so above.
+const spendHint = ways !== null ? STOPS : (choices.find((c) => c.value === chosen)?.spend ?? STOPS);
 // What was sent, else the role it had.
 const role = roles === null ? "" : (values?.role ?? had ?? "");
 const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((r) => r.role === role) ?? null);
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
-<form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits data-again={again}>
+<form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits data-again={again} data-starts={waits ? page : undefined}>
   {left !== null && <input type="hidden" name="left" autocomplete="off" value={String(left)} />}
   <input type="hidden" name="was" autocomplete="off" value={budget === null ? "" : String(budget)} />
   <div class="set-body stack">
@@ -127,12 +138,13 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div role="status" data-sf-now></div>
-    {ways !== null && <WaysToRun ways={ways} short={short} />}
-    <div class="field">
+    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} />}
+    {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
       <span class="hint" id="start-message-hint">{first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
-    </div>
+    </div>}
+    {!waiting && (
     <details class="form-more" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
       <div class="field">
@@ -142,11 +154,13 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         <span class="hint" id="start-goal-hint">An issue, <code>owner/repo#12</code>, with words after it if you like (<code>owner/repo#12: only the mobile half</code>), or what it's for in words. An issue is better when there is one: its comments reach the agent. Those above it read its goal and its brief. For an organization's agent, everyone in the organization reads the goal too.</span>
       </div>
     </details>
+    )}
 
-    <RoleField here={roles} role={role} had={had} why={at("role")} />
-    {keepsUnread && roles === null && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
+    {!waiting && <RoleField here={roles} role={role} had={had} why={at("role")} />}
+    {keepsUnread && roles === null && !waiting && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
 
-    <div class="sf-where" data-sf-where>
+    <div class="sf-where" data-sf-where data-can={can}>
+    {ways !== null && <input type="hidden" name="anywhere" value="1" />}
     {asks ? (
       <div>
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
@@ -164,7 +178,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {unset && maySet && ways === null && (
       <p class="sf-plain" data-sf-githost>To run on githost it needs {whose} Claude API key, which githost never shows to an agent.{elsewhere !== undefined && <> <code>{elsewhere}</code> is limited to hosts or calls that leave out messages to Claude.</>} <a href={claudeKeyPath(owner, elsewhere)} target="_blank" rel="noopener">Set it</a> (it opens beside this page), then start {short} here.</p>
     )}
-    {unset && !maySet && (
+    {unset && !maySet && ways === null && (
       <p class="sf-plain" data-sf-githost>{owner.mine ? "You keep" : `${owner.login} keeps`} no Claude credential {elsewhere === undefined ? "yet" : "that agents can run on"}, so {owner.mine ? "your" : "its"} agents can't run on githost. {owner.org ? <a href={`/orgs/${encodeURIComponent(owner.login)}/people`}>Ask {owner.login}'s owners</a> : <>Sign in yourself to set one; a token isn't enough.</>}</p>
     )}
     {notFor !== null && ways === null && (
@@ -174,9 +188,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a>{newCodespace !== null && <>, or <a href={newCodespace}>make a codespace</a>,</>} to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
     )}
 
-    {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
+    </div>
 
-    {canStart && (
+    {(canStart || ways !== null) && !waiting && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
+
+    {(canStart || (ways !== null && !waiting)) && (
       <div class="field">
         <label for="start-amount">Budget</label>
         <div class="sf-amount">
@@ -187,15 +203,14 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         <span class="hint" id="start-amount-hint"><span data-sf-spend>{spendHint}</span>{left !== null && left > 0 ? ` It has ${amountWords(centsUp(left))} of its budget left.` : ""}</span>
       </div>
     )}
-    </div>
   </div>
   <div class="set-foot sf-foot">
     {!asks && ways === null && (githost || !containers) && canStart && (
       <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</>}</span>
     )}
     {(unset || notFor !== null) && !canStart && ways === null && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
-    <Button href={cancel}>{first?.made === true ? "Not now" : "Cancel"}</Button>
-    <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart} data-sf-go>{canStart ? label(amountNow) : "Start"}</Button>
+    <Button href={waiting ? page : cancel}>{waiting ? `${short}'s page` : first?.made === true ? "Not now" : "Cancel"}</Button>
+    {!waiting && <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart && ways === null} data-sf-go>{canStart || ways !== null ? label(amountNow) : "Start"}</Button>}
   </div>
 </form>
 {first !== null && <p class="sf-self">Running it yourself, outside githost? <a href={first.tokens}>Make it a token</a></p>}
@@ -234,15 +249,20 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     const page = new DOMParser().parseFromString(await answer.text(), "text/html");
     const fresh = page.querySelector("form[data-start-form]");
     if (fresh === null || fresh.querySelector("[data-sf-ways]") !== null) return;
+    const { starts } = form.dataset;
+    // What it was sent has started it: nothing more to press here.
+    if (starts !== undefined) return location.assign(starts);
     const now = form.querySelector("[data-sf-now]");
-    const where = fresh.querySelector("[data-sf-where]");
+    const where = fresh.querySelector<HTMLElement>("[data-sf-where]");
     const go = fresh.querySelector("[data-sf-go]");
     form.querySelector("[data-sf-ways]")?.remove();
     form.querySelector(".sf-said")?.remove();
+    const spend = fresh.querySelector("[data-sf-spend]")?.textContent;
+    const spent = form.querySelector("[data-sf-spend]");
+    if (spend !== undefined && spent !== null) spent.textContent = spend;
     if (where !== null) form.querySelector("[data-sf-where]")?.replaceWith(where);
     if (go !== null) form.querySelector("[data-sf-go]")?.replaceWith(go);
-    const said = form.querySelector<HTMLTextAreaElement>("#start-message")?.value.trim() ?? "";
-    if (now !== null) now.textContent = said === "" ? "There's a way to run it now. Say what it should do, then press Start." : "There's a way to run it now. Press Start when you're ready.";
+    if (now !== null) now.textContent = where?.dataset.can ?? "";
     follow(form);
   };
   for (const form of document.querySelectorAll<HTMLFormElement>("form[data-start-form]")) {

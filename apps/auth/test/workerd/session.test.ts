@@ -4073,7 +4073,7 @@ describe("a renewal that fails while its agent is stopped or ended", () => {
               RunnerQueueDomain: answering(queue, 409, "busy", meanwhile),
             },
           },
-          { session: renew.id },
+          { session: renew.id ?? "" },
         );
         // The session it renewed stays stopping, not put back to work. (The renew's own session,
         // whose job never reached its runner, is stopped with it.)
@@ -12277,13 +12277,14 @@ describe("each route's calls, within its row", () => {
         async (a) => {
           const goal = { repo, number: 7 };
           const role = { role: "lead", program: "mona/program" };
-          id = (
-            await SessionOps.startSession(
-              a,
-              startBody({ goal, role }),
-              Date.now(),
-            )
-          ).id;
+          id =
+            (
+              await SessionOps.startSession(
+                a,
+                startBody({ goal, role }),
+                Date.now(),
+              )
+            ).id ?? "";
         },
         // The goal's repository and the role's program: each its id from the directory (not a
         // Domain's call), then its Repo (the program's only asked whether the guide may be read).

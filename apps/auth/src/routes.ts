@@ -1608,6 +1608,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
+    aspect: "waiting-start",
+    method: "GET",
+    path: "/waiting-starts",
+    accepts: [principal],
+    subrequests: 1,
+    // Read whole to put the longest waiting first: two rows an agent at most, and only those that wait.
+    rows: { read: 400, written: 0 },
+    summary:
+      "The owner's agents that somebody wrote to or assigned an issue while they had nowhere to run, and that start by themselves once there's a key, a computer or a codespace (githost#870): {total, starts: [{agentId, login, by, at, on}]}, at most 20, the longest waiting first; `on` is the issue, null for a message. To whoever may add a computer here (whichMembers, 1).",
+  },
+  {
+    aspect: "waiting-start",
+    method: "DELETE",
+    path: "/waiting-starts/:agentId",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    rows: { read: 6, written: 5 },
+    summary:
+      "The agent the claim acts for says what waited for somewhere to run is over without a start: `?key` alone, or all of it (it was stopped), as far as it was asked for by `?until`. An assignment that's over leaves its message to be tried. 204.",
+  },
+  {
     aspect: "session-apps",
     method: "GET",
     path: "/session/apps",
@@ -1748,10 +1769,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 1,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`). With `start`, the message or assignment that asked, a refusal for want of anywhere to run keeps it here (`startWaits`) until there is, and it's tried again (waiting-start).",
     // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
     // asks it to come up and stand by: its state, its ask and the queue's message.
-    rows: { read: 40, written: 6 },
+    rows: { read: 42, written: 8 },
   },
   {
     aspect: "session",
@@ -1760,7 +1781,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 16,
     summary:
-      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
+      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that agent's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). A person's start of an agent with no live session and nowhere to run waits at its owner instead, and is answered 202 with `id` null, since when and why (githost#870). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
     rows: { read: 30, written: 15 },
   },
   {
@@ -2264,9 +2285,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "assign-start")],
     // Whether the organization's people may (1), the assigner's limits (1), the budget above it (≤ 7),
     // the goal's repository's keeping (2), the owner's runner pick (1), the runner's queue (1) and the
-    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). A resumed role's guide is
-    // read from the session's own queue.
-    subrequests: 14,
+    // 👀 on the issue as the agent (1); or, refused, the assigner told (1). One that waited for somewhere to run asks
+    // first whether the issue is still the agent's (1). A resumed role's guide is read from the session's own queue.
+    subrequests: 15,
     // Measured at 111 and 29 for a start that goes through (assign-start.test.ts).
     rows: { read: 180, written: 50 },
     summary:
@@ -2283,6 +2304,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 180, written: 50 },
     summary:
       "Someone wrote to this agent, which has never called its Inbox (githost-mod-start's message-start, githost#813): started as the writer, if nothing shows it has ever been at work here or anywhere else, they could start it by hand and it isn't suspended or out of budget; else left as it is, and a writer who could have started it is told why it wasn't. Answered once per key: {key, session, why}.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/asked",
+    accepts: [service(["auth"], "asked-start")],
+    // Whether the organization's people may (1), the budget above it (≤ 7), the goal's repository's keeping (2), the
+    // owner's runner pick (1) and the runner's queue (1); or, refused, whoever pressed told (1).
+    subrequests: 12,
+    rows: { read: 180, written: 50 },
+    summary:
+      "A start by hand that found nowhere for the agent to run, tried again now that there may be somewhere (githost-mod-start's asked-start, githost#870): started as whoever pressed Start, with the goal, role, message and the rest they asked, if they could still start it by hand and it isn't suspended or out of budget; else they're told why it wasn't. Starts nothing once that wait is over: {key, session, why}.",
   },
   {
     aspect: "session",
@@ -2449,7 +2482,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "session")],
     subrequests: 0,
     summary:
-      "At the owner: the computer an agent's live session is on (RunnerPlacement, which pick counts), or that it's on none, from the agent's own queue (session/listed) as that changes. An older generation changes nothing.",
+      "At the owner: the runner an agent's live session is on, its container on githost included (RunnerPlacement, which pick counts), or that it's on none, from the agent's own queue (session/listed) as that changes. An older generation changes nothing.",
     rows: { read: 10, written: 6 },
   },
   {

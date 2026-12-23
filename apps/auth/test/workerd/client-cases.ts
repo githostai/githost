@@ -899,6 +899,15 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.placeNotOwned,
     call: (sent) => CALLS["GET /places/:agentId"](RunnerF.placeNotOwned, sent),
   },
+  waitingStarts: {
+    f: RunnerF.waitingStarts,
+    call: (sent) => CALLS["GET /waiting-starts"](RunnerF.waitingStarts, sent),
+  },
+  waitingStartOver: {
+    f: RunnerF.waitingStartOver,
+    call: (sent) =>
+      CALLS["DELETE /waiting-starts/:agentId"](RunnerF.waitingStartOver, sent),
+  },
 };
 
 const CODESPACES_CASES: Readonly<Record<keyof typeof CodespacesF, Case>> = {
@@ -1024,6 +1033,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   assign: {
     f: SessionF.assign,
     call: (sent) => CALLS["POST /session/assign"](SessionF.assign, sent),
+  },
+  asked: {
+    f: SessionF.asked,
+    call: (sent) => CALLS["POST /session/asked"](SessionF.asked, sent),
   },
   first: {
     f: SessionF.first,

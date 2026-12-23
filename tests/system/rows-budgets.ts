@@ -221,7 +221,8 @@ export async function budgetActions({
       // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
       // cold. Closed days aren't read, however many (githost/githost#357).
       // What lands is recorded in the audit log of the agent given it (githost#732): 304 R / 65 W, 2026-12-21.
-      rows: { read: 250 + 55, written: 68 },
+      // Both accounts can be cold, in all three runs on a slow machine: 318 R, 80 of them the two ledgers (2026-12-22).
+      rows: { read: 250 + 2 * 45, written: 68 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;
@@ -237,7 +238,8 @@ export async function budgetActions({
       // runs on GitHub's machines, where an account slept between runs and read itself in again.
       // And its place in each Tenant's log by when: 2 more written.
       // A round that finds an account cold adds its ledger up too, as for handing some on: 243 R, 26 of them that.
-      rows: { read: 215 + 55, written: 70 },
+      // Both can be cold here too.
+      rows: { read: 215 + 2 * 45, written: 70 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,

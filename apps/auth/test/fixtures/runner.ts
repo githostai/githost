@@ -5,6 +5,7 @@
 
 import type * as Inbound from "@githost/lib/inbound";
 import type * as Join from "../../src/join/join.ts";
+import type * as WaitingStart from "../../src/waiting-start/waiting-start.ts";
 import type * as Place from "../../src/place/place.ts";
 import type * as Runner from "../../src/runner/runner.ts";
 import { ACCOUNTS, type Fixture } from "./fixture.ts";
@@ -468,7 +469,36 @@ const placeNotOwned = {
   match: ["type"],
 } satisfies Fixture<null, Place.View>;
 
+/** What githost starts by itself once there's a way to run it (githost#870): nothing, here. */
+const waitingStarts = {
+  name: "a person reads which of their agents wait for somewhere to run",
+  method: "GET",
+  route: "/waiting-starts",
+  path: "/waiting-starts",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 200,
+  answer: { total: 0, starts: [] },
+  match: ["total", "starts"],
+} satisfies Fixture<null, WaitingStart.List>;
+
+const waitingStartOver = {
+  name: "an agent tells its owner that what waited to start it is over",
+  method: "DELETE",
+  route: "/waiting-starts/:agentId",
+  path: "/waiting-starts/" + String(ACCOUNTS.agent) + "?until=5&key=m1",
+  account: "person",
+  caller: { kind: "service", iss: "auth", purpose: "session", for: "agent" },
+  body: null,
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<null, null>;
+
 const RUNNER_FIXTURES = {
+  waitingStarts,
+  waitingStartOver,
   join,
   joinOrg,
   joinElsewhere,

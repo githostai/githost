@@ -205,6 +205,8 @@ interface CanAnswer {
    * visitor's (the repository is public): `subject` is no one, and nothing is done as the caller.
    */
   readonly visitor?: true;
+  /** Set when whoever owns the repository has blocked the caller, or someone it acts for: it only reads. */
+  readonly blocked?: true;
 }
 
 type CanPerms = Readonly<Record<string, "read" | "write" | "none">>;
@@ -1943,6 +1945,7 @@ async function canAs(
     through,
     byOrg: f.reach?.org === true,
     inside: insideOf(f, repo),
+    ...(f.reach?.blocked === true ? { blocked: true } : {}),
     subject,
     bypass,
     skipped,
