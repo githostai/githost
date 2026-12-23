@@ -409,7 +409,7 @@ void describe("an organization removed for good", () => {
 
     // ---- what belongs to others ----
     await did(cal.token, "POST", "/api/v3/user/repos", {
-      name: "home",
+      name: "cottage",
       private: false,
       auto_init: true,
     });
@@ -419,7 +419,7 @@ void describe("an organization removed for good", () => {
     const theirs = await did(
       cal.token,
       "POST",
-      `/api/v3/repos/${MEMBER}/home/issues`,
+      `/api/v3/repos/${MEMBER}/cottage/issues`,
       { title: "Paint the door" },
     );
     for (const content of [issue, theirs])
@@ -440,8 +440,8 @@ void describe("an organization removed for good", () => {
       repositories: [`${ORG}/boats`],
     });
     // Its person too: an agent may do no more than who it works for.
-    await invite(cal.token, `${MEMBER}/home`, OWNER, bob.token);
-    await invite(cal.token, `${MEMBER}/home`, AGENT, bob.token);
+    await invite(cal.token, `${MEMBER}/cottage`, OWNER, bob.token);
+    await invite(cal.token, `${MEMBER}/cottage`, AGENT, bob.token);
     const at = `/api/v3/users/${encodeURIComponent(AGENT)}`;
     const session = String(
       field(
@@ -499,7 +499,7 @@ void describe("an organization removed for good", () => {
     await did(porter, "POST", "/api/v3/user/statuses", {
       text: `Raising the ${MARK} sail`,
     });
-    const doorPath = `/api/v3/repos/${MEMBER}/home/issues/${String(field(theirs, "number"))}`;
+    const doorPath = `/api/v3/repos/${MEMBER}/cottage/issues/${String(field(theirs, "number"))}`;
     await did(porter, "POST", `${doorPath}/comments`, {
       body: "Painted it blue.",
     });
@@ -536,7 +536,10 @@ void describe("an organization removed for good", () => {
     // ---- what others have is as it was ----
     strictEqual(await status(bob.token, `/api/v3/orgs/${ORG}`), 404);
     strictEqual(await status(cal.token, `/api/v3/repos/${ORG}/boats`), 404);
-    strictEqual(await status(cal.token, `/api/v3/repos/${MEMBER}/home`), 200);
+    strictEqual(
+      await status(cal.token, `/api/v3/repos/${MEMBER}/cottage`),
+      200,
+    );
     strictEqual(
       await status(
         cal.token,
