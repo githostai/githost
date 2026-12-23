@@ -415,6 +415,15 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     (repo.value !== null || subject.id === undefined)
   )
     return "settled is for an account notice that folds: no repo, and a subject id";
+  if (
+    body.push !== undefined &&
+    (typeof body.push !== "string" ||
+      body.push === "" ||
+      repo.value !== null ||
+      subject.type !== "AccountNotice" ||
+      subject.id === undefined)
+  )
+    return "push is the heading of an account notice that folds: no repo, and a subject id";
   const stands = optional(body.stands, isStands);
   if (!stands.ok) return "stands must be deleted, purged or restored";
   if (
@@ -441,6 +450,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     ...(body.rewrite === true ? { rewrite: true } : {}),
     ...(body.quiet === true ? { quiet: true } : {}),
     ...(body.settled === true ? { settled: true } : {}),
+    ...(body.push === undefined ? {} : { push: body.push }),
     ...(stands.value === undefined ? {} : { stands: stands.value }),
     admin: body.admin,
     reach: reach.value,

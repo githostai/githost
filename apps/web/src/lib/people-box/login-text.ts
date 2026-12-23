@@ -18,12 +18,78 @@ export const suggests = (typed: string): boolean => typed.length >= FEWEST;
 /** Whether `typed` may be a whole login: `harbor/` names nobody yet. */
 export const mayBeWhole = (typed: string): boolean => !typed.endsWith("/");
 
+/** An agent's own name made whole with its owner's; what has an owner already, or is empty, as it is. */
+export const ownedBy = (owner: string, typed: string): string => {
+  const t = typed.trim().replace(/^@/, "");
+  return t === "" || t.includes("/") ? t : `${owner}/${t}`;
+};
+
+/** Which agents a box offers, where it asks for an agent alone. */
+export type AgentsFrom =
+  /** Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it. */
+  | { readonly in: string; readonly readers?: boolean }
+  /** This account's own. */
+  | { readonly of: string };
+
+/** `from` as `/-/read/agents` takes it. */
+export const agentsQuery = (from: AgentsFrom): string =>
+  new URLSearchParams(
+    "of" in from
+      ? { of: from.of }
+      : { repo: from.in, ...(from.readers === true ? { readers: "1" } : {}) },
+  ).toString();
+
+/** What the box says for `typed`, where none of `from` is called that (`starting`: has a name starting so). */
+export function noAgent(
+  from: AgentsFrom,
+  typed: string,
+  starting: boolean,
+): string {
+  if ("of" in from)
+    return starting
+      ? `No agent of ${from.of}'s has a name starting “${typed}”.`
+      : `${from.of} has no agent called ${typed}.`;
+  const does = from.readers === true ? "has access to" : "can work in";
+  return starting
+    ? `No agent that ${does} ${from.in} has a name starting “${typed}”.`
+    : `No agent called ${typed} ${does} ${from.in}.`;
+}
+
+/** Those of `others` that `text` finds, by any part of the name after the last space. */
+export function othersFor(others: readonly string[], text: string): string[] {
+  const t = text.trim().toLowerCase();
+  return others.filter(
+    (o) =>
+      o.toLowerCase().startsWith(t) ||
+      o
+        .slice(o.lastIndexOf(" ") + 1)
+        .toLowerCase()
+        .includes(t),
+  );
+}
+
 /** Someone the box suggests. */
 export interface Suggestion {
   readonly login: string;
   readonly agent: boolean;
   /** They're a member of the organization the page is for, as its members list says to this viewer. */
   readonly here: boolean;
+  /** An agent's newest words about what it's doing, where they're this viewer's to read. */
+  readonly doing?: string | undefined;
+  /** Why an agent isn't at work and couldn't just start: "stopped", "budget spent", "no budget". */
+  readonly held?: string | undefined;
+}
+
+/** The agent `typed` names among `agents`: by its whole login, or by its own name where only one has it. */
+export function namedAgent<T extends { readonly login: string }>(
+  agents: readonly T[],
+  typed: string,
+): T | undefined {
+  const t = typed.trim().replace(/^@/, "").toLowerCase();
+  const whole = agents.find((a) => a.login.toLowerCase() === t);
+  if (whole !== undefined) return whole;
+  const own = agents.filter((a) => a.login.toLowerCase().split("/")[1] === t);
+  return own.length === 1 ? own[0] : undefined;
 }
 
 /** One account, asked about by its whole login: what the line under the box says. */
