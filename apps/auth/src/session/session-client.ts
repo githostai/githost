@@ -5,7 +5,6 @@
 import type { Response as WorkersResponse } from "@cloudflare/workers-types";
 import type { ModelChoice } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
