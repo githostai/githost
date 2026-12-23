@@ -65,6 +65,7 @@ import {
   type AgentSize,
 } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import { onlyFields } from "@githost/rest/body";
 import { suspensionShape } from "@githost/rest/suspensions";
 import { json } from "./rest-http.ts";
 import {
@@ -91,6 +92,27 @@ const MAX_RUNNER = 100;
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 /** A role: the file roles/<role>.md in its program. */
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** What a start and a renew both take; one of them alone takes the rest it names. */
+const RUN_FIELDS = [
+  "goal",
+  "message",
+  "runner",
+  "role",
+  "program",
+  "repos",
+  "model",
+  "effort",
+] as const;
+const START_FIELDS = [
+  ...RUN_FIELDS,
+  "fresh",
+  "wait",
+  "size",
+  "image",
+  "remote_control",
+];
+const RENEW_FIELDS = [...RUN_FIELDS, "resume"];
 
 const fail = (status: number, message: string): HttpError =>
   new HttpError({
@@ -623,6 +645,7 @@ async function getOne(
 
 async function start(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, START_FIELDS);
   const goal = goalOf(b);
   const message = messageOf(b);
   const runner = runnerOf(b);
@@ -712,6 +735,7 @@ async function renew(
   id: string,
 ): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, RENEW_FIELDS);
   const goal = goalOf(b);
   if (goal === null)
     throw fail(
@@ -748,6 +772,7 @@ async function patch(
   id: string,
 ): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, ["goal", "message", "role", "program"]);
   if (!("goal" in b) && !("role" in b))
     throw fail(422, "goal or role is required (null clears it)");
   const goal = goalOf(b);
@@ -789,6 +814,7 @@ async function cancel(
   id: string,
 ): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, ["remote_control"]);
   const remoteControl = remoteControlOf(b);
   if (remoteControl === true)
     throw fail(422, "remote_control: a cancel only turns it off (false)");
@@ -837,6 +863,7 @@ async function suspendedRoute(
     return new Response(null, { status: 204 });
   }
   const b = await bodyOf(call.request);
+  onlyFields(b, ["reason", "everyone_below"]);
   const why = reasonOf(b);
   const below = everyoneBelow(b["everyone_below"]);
   // auth refuses a retired one in words that say what to do instead.
@@ -876,7 +903,9 @@ async function suspendedRoute(
 async function ownSuspendedRoute(call: RestCall): Promise<Response> {
   const m = call.request.method;
   if (m !== "PUT" && m !== "GET" && m !== "DELETE") throw notAllowed();
-  const why = m === "PUT" ? reasonOf(await bodyOf(call.request)) : null;
+  const b = m === "PUT" ? await bodyOf(call.request) : {};
+  onlyFields(b, ["reason"]);
+  const why = reasonOf(b);
   const q = pageOfSuspended(call.url);
   const caller = await callerOf(call, m === "GET" ? READ_METER : WRITE_METER);
   if (caller.seal === undefined || caller.principal === undefined)
@@ -954,6 +983,7 @@ async function modelRoute(call: RestCall, login: string): Promise<Response> {
   }
   if (call.request.method !== "PUT") throw notAllowed();
   const b = await bodyOf(call.request);
+  onlyFields(b, ["model", "effort"]);
   const r = await resolve(call, login, true);
   const chosen = await SessionClient.setSessionModel(
     access(call, r),
@@ -975,7 +1005,9 @@ const MAX_REMOVE_PATH = 1024;
  */
 async function removeRoute(call: RestCall, login: string): Promise<Response> {
   if (call.request.method !== "POST") throw notAllowed();
-  const path = (await bodyOf(call.request))["path"];
+  const b = await bodyOf(call.request);
+  onlyFields(b, ["path"]);
+  const { path } = b;
   if (typeof path !== "string" || path === "" || path.length > MAX_REMOVE_PATH)
     throw fail(
       422,
@@ -993,6 +1025,8 @@ async function wake(
   login: string,
   id: string,
 ): Promise<Response> {
+  // Words sent with a wake would go nowhere: a message to the agent wakes it and is read.
+  onlyFields(await bodyOf(call.request), []);
   const r = await resolve(call, login, true);
   await liveSession(call, r, id);
   await SessionClient.wakeSession(access(call, r), ref(r));
@@ -1408,6 +1442,7 @@ const onItsWay = (amount: number): Response =>
  */
 async function fundBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, ["amount_usd"]);
   const dollars = b["amount_usd"];
   if (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars <= 0)
     throw fail(422, "amount_usd is the US dollars to add, more than 0");
@@ -1443,6 +1478,7 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
  */
 async function setBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
+  onlyFields(b, ["budget_usd", "was_usd"]);
   const dollars = b["budget_usd"];
   const wasDollars = b["was_usd"];
   if (
@@ -1531,7 +1567,9 @@ async function budgetRoute(call: RestCall, agent: string): Promise<Response> {
  */
 async function bioRoute(call: RestCall, agent: string): Promise<Response> {
   if (call.request.method !== "PUT") throw notAllowed();
-  const { bio } = await bodyOf(call.request);
+  const b = await bodyOf(call.request);
+  onlyFields(b, ["bio"]);
+  const { bio } = b;
   if (typeof bio !== "string")
     throw fail(422, 'bio is what the agent is for, in a line; "" for none');
   const r = await resolve(call, agent, true);

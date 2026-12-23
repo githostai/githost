@@ -86,6 +86,41 @@ export default async function walk(w: Walk): Promise<void> {
       }
       await box.fill("");
     }
+    // A review: its words stay too, and Approve only where it's known what it was given for.
+    const pull = `${w.base}/harbor/host/pull/${String(w.seed.pulls["listing"])}`;
+    const approve = page.locator('.review-form input[value="APPROVE"]');
+    const review = page.locator('textarea[data-keep="review"]');
+    const left = async (): Promise<unknown> => ({
+      words: await review.inputValue(),
+      approve: await approve.isChecked(),
+    });
+    for (const early of [true, false]) {
+      if (early)
+        await page.route(
+          (u) => u.pathname.endsWith(".js"),
+          async (r) => {
+            await new Promise((done) => setTimeout(done, 4000));
+            await r.continue();
+          },
+        );
+      await page.goto(pull, { waitUntil: early ? "commit" : "load" });
+      if (!early) await page.waitForTimeout(500);
+      await approve.press("Space");
+      await review.fill(EARLY);
+      // Away before the page's script has run: nothing kept them.
+      await page.goto(`${w.base}/agents`);
+      await page.unrouteAll({ behavior: "wait" });
+      await back();
+      w.check(
+        early
+          ? "review: typed before the page was ready, the words stay and Approve doesn't"
+          : "review: typed once it was ready, both are still there",
+        (await review.inputValue()) === EARLY &&
+          (await approve.isChecked()) === !early,
+        { left: await left(), state: await state() },
+      );
+      await page.evaluate("sessionStorage.clear()");
+    }
   } finally {
     await browser.close();
   }

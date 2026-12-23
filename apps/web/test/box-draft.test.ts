@@ -95,3 +95,9 @@ void test("what was just sent takes a new id when the page says its own can't po
   assert.equal(Box.kept(s, AT, "ada")?.id, "three");
   assert.equal(Box.kept(s, AT + "2", "ada")?.id, "two");
 });
+
+void test("an answer keeps the branch it was given for", () => {
+  const s = store();
+  Box.keep(s, AT, { ...draft("ada"), choice: "APPROVE", base: "tides" });
+  assert.equal(Box.kept(s, AT, "ada")?.base, "tides");
+});

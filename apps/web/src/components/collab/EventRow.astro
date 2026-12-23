@@ -80,6 +80,13 @@ const KINDS: Record<string, IconName | null> = {
   // resolution shows on the thread itself.
   auto_merge_enabled: null, review_thread_resolved: null, review_thread_unresolved: null,
 };
+/** What became of its approvals as its base moved, and why. */
+const APPROVALS_MOVED: Record<NonNullable<IssueEvent["approvals"]>, string> = {
+  kept: "Its approvals stay, since merging it changes exactly what was approved",
+  different: "Its approvals were dismissed: merging it there would change something its reviewers hadn't seen",
+  unknown: "Its approvals were dismissed: githost couldn't tell whether merging it there changes only what was approved",
+  limited: "Its approvals were dismissed: nobody who gave one may approve changes to that branch",
+};
 /** What became of the pull request itself, which its merge box says too: an open page adds these as they come (lib/live-page.ts). */
 const STANDS: ReadonlySet<string> = new Set(["added_to_merge_queue", "removed_from_merge_queue", "auto_merge_disabled", "auto_merge_refused", "merged", "closed", "reopened", "ready_for_review", "convert_to_draft"]);
 const ev = e.event === "edited" && e.rename ? "renamed" : pull && e.event === "closed" && e.commit_id ? "merged" : e.event;
@@ -164,7 +171,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "head_ref_force_pushed" && <>force-pushed{e.commit_id && <> <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{e.before && <> over <Oid oid={e.before} /></>}{e.before && e.commit_id && into !== undefined && <> · <a href={comparePath(repo, e.before, e.commit_id, into)}>See what changed</a></>}</>}
       {ev === "head_ref_deleted" && (e.from ? <>deleted this pull request's branch, <Ref name={e.from} />, which closed it</> : <>deleted the repository this pull request's head came from</>)}
       {ev === "base_ref_changed" && <>changed the base from <Ref name={e.from ?? ""} /> to <Ref name={e.to ?? ""} /></>}
-      {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now</>}
+      {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now{e.approvals !== undefined && <>. {APPROVALS_MOVED[e.approvals]}</>}</>}
       {ev === "base_ref_deleted" && <>deleted this pull request's base, <Ref name={e.from ?? ""} /></>}
       {ev === "locked" && <>locked the conversation{e.lock_reason !== null && e.lock_reason !== undefined ? ` as ${e.lock_reason}` : ""}</>}
       {ev === "unlocked" && <>unlocked the conversation</>}
