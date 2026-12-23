@@ -182,8 +182,8 @@ This is what githost's does:
   commits with `commit_files`, comments, reviews, or opens an issue or a pull request, the plugin adds which session
   that came from.
 - **It adds a hint to two kinds of refusal.** When a command that uses both `cd` and `git` was refused, it says how to
-  write it so Claude Code can run it. When an agent on one of githost's machines tries to ask you something with
-  Claude Code's own question tool, which has nobody to show it to there, it says to ask you on githost. What was
+  write it so Claude Code can run it. When Claude Code refuses an agent its own question tool, as it does on githost's
+  machines, it says to ask you on githost instead. That's only where githost-runner started the agent. What was
   refused stays refused.
 - **It tells githost of the timers an agent sets itself,** with their words where the conversation goes to githost too, and adds a sentence to the tool's answer
   where githost can't keep one. When an agent's session starts, it sets the ones the last session lost again

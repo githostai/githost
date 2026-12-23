@@ -8,7 +8,8 @@
 //     GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> tests/system/walk-question.ts
 //
 // With ASLEEP_S=600 the computer sleeps for ten minutes while its first question waits: its processes stop, and its
-// network goes; as it wakes, they run again first, and the network is back a few seconds later. Its person writes to the agent meanwhile, and again as it wakes (githost#936).
+// network goes; as it wakes, they run again first, and the network is back a few seconds later. Its person writes to
+// the agent meanwhile, and again as it wakes (githost#936).
 //
 // Needs Docker. The model is made up (plugins/githost/test/made-up-model.ts), and so is the sign-in to Claude. With
 // that sign-in Claude Code can't say whether a data rule applies, and githost's plugin then sends nothing: so the

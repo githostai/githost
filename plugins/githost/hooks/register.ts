@@ -9353,7 +9353,7 @@ export function cdGitRefusal(command: unknown, deny: string): string {
  * where nobody hears of it (githost#923).
  */
 export const ASK_ON_GITHOST_HINT =
-  "githost: nobody is at this machine to answer, so ask on githost instead. `comment` on the issue you're working on and @name your person, or `send` them a message if there's no issue. Give the choices and the one you'd take, and add `asks: true` if you can't go on without the answer. That puts it on their list, which a status doesn't. Meanwhile do what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here.";
+  "githost: your question can't be shown to anybody here, so ask on githost instead. `comment` on the issue you're working on and @name your person, or `send` them a message if there's no issue. Give the choices and the one you'd take, and add `asks: true` if you can't go on without the answer. That puts it on their list, which a status doesn't. Meanwhile do what doesn't depend on it, and when nothing is left, end your turn: their answer reaches you here.";
 
 /** What a cd and git came back as has been logged, once a session. */
 let shapeLogged = false;
