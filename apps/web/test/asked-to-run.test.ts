@@ -266,12 +266,25 @@ void test("what became of a yes that waited: it ran, ran out, was taken back, or
         "allowed",
         "expired",
         "left",
+        "signed_out",
+        "no_access",
+        "suspended",
         "taken_back",
         "not_run",
         "unknown",
       ] as const
     ).map(ended),
-    ["ran", "unused", "unused", "taken-back", "not-run", "unknown"],
+    [
+      "ran",
+      "unused",
+      "unused",
+      "unused",
+      "unused",
+      "unused",
+      "taken-back",
+      "not-run",
+      "unknown",
+    ],
   );
 });
 

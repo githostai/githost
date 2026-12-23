@@ -9,6 +9,38 @@ interface AnsweredBy {
   readonly through: string | null;
 }
 
+/** Why a yes that waited is over with nothing run on it. */
+const UNUSED = [
+  "expired",
+  "signed_out",
+  "no_access",
+  "suspended",
+  "left",
+] as const;
+type Unused = (typeof UNUSED)[number];
+
+/** Its reason, after "It was allowed yesterday". */
+function unusedWhy(why: Unused, by: AnsweredBy, short: string): string {
+  switch (why) {
+    case "expired":
+      return ", and a yes is good for a day";
+    case "signed_out":
+      return !by.you
+        ? ", and the sign-in that yes was given on has ended"
+        : by.through === null
+          ? ", and your yes ended when you signed out"
+          : `, ${by.through}, and your yes ended with that`;
+    case "no_access":
+      return by.you
+        ? `, and your yes ended because you can't open ${short}'s machine any more`
+        : `, and that yes ended because whoever gave it can't open ${short}'s machine any more`;
+    case "suspended":
+      return `, and that yes ended when ${short} was suspended`;
+    case "left":
+      return ", and that yes has ended";
+  }
+}
+
 /** What became of it, as far as githost knows now. */
 type Stands =
   | { readonly kind: "open" }
@@ -40,11 +72,12 @@ type Stands =
     }
   /** The yes that waited was taken back before it was used. */
   | { readonly kind: "taken-back"; readonly at: number }
-  /** The yes that waited wasn't used in its day, or something ended it first (`late` false). */
+  /** The yes that waited wasn't used in its day, or something ended it first. */
   | {
       readonly kind: "unused";
       readonly allowedAt: number;
-      readonly late: boolean;
+      readonly why: Unused;
+      readonly by: AnsweredBy;
     }
   /** Answered, and it didn't get there; still open. */
   | { readonly kind: "unreached" }
@@ -198,8 +231,9 @@ function standsOf(
     const allowedAt = q.answeredAt;
     if (q.ended === "allowed")
       return { kind: "ran", at, allowedAt, by: byOf(q, viewerId) };
-    if (q.ended === "expired" || q.ended === "left")
-      return { kind: "unused", allowedAt, late: q.ended === "expired" };
+    const why = UNUSED.find((u) => u === q.ended);
+    if (why !== undefined)
+      return { kind: "unused", allowedAt, why, by: byOf(q, viewerId) };
   }
   switch (q.ended) {
     case "taken_back":
@@ -331,5 +365,5 @@ function readBefore(
   return last === null ? null : last.text;
 }
 
-export { NEXT, looksAgainAt, readBefore, shownOf, standsOf };
+export { NEXT, looksAgainAt, readBefore, shownOf, standsOf, unusedWhy };
 export type { Asked, AskedToRun, AnsweredBy, Stands };

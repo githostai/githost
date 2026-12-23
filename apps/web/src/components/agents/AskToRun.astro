@@ -19,7 +19,7 @@ import Icon from "../Icon.astro";
 import OwnQuestion from "./OwnQuestion.astro";
 import ShownWhole from "./ShownWhole.astro";
 import Time from "../Time.astro";
-import type { Asked, AskedToRun } from "../../lib/account/asked-to-run";
+import { unusedWhy, type Asked, type AskedToRun } from "../../lib/account/asked-to-run";
 import { gist } from "../../lib/feedrows";
 import { visibleName } from "../../lib/visible-name";
 import { askedTool } from "@githost/lib/asked-tool";
@@ -95,7 +95,7 @@ const mark = done ? "check-circle" : !open ? "info" : asks ? "comment" : runs.pa
         {(stands.kind === "allowed" || stands.kind === "refused") && by !== null && <>{whoDid} {asks ? (stands.kind === "allowed" ? "answered it" : "closed it") : stands.kind === "allowed" ? "allowed it" : "said no"}{by.through !== null && ` ${visibleName(by.through)}`}, <Time at={stands.at} format="words" />.</>}
         {(stands.kind === "kept" || stands.kind === "ran") && by !== null && <>{whoDid} allowed it{by.through !== null && ` ${visibleName(by.through)}`} <Time at={stands.kind === "ran" ? stands.allowedAt : stands.at} format="words" />{stands.kind === "ran" && <>, and it started <Time at={stands.at} format="words" /></>}.{stands.kind === "kept" && <> It's good for this, once, until <Time at={stands.until} format="day-time" />.</>}</>}
         {stands.kind === "taken-back" && <>The yes was taken back <Time at={stands.at} format="words" />, and {short} is told.</>}
-        {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{stands.late ? ", and a yes is good for a day" : ", and that yes has ended"}. If {short} still needs to, it asks again.</>}
+        {stands.kind === "unused" && <>It was allowed <Time at={stands.allowedAt} format="words" />{unusedWhy(stands.why, stands.by, short)}. If {short} still needs to, it asks again.</>}
         {stands.kind === "elsewhere" && <>Answered there <Time at={stands.at} format="words" />.{stands.late && " The answer given here came after, and changed nothing."}</>}
         {stands.kind === "only-there" && "githost can't take an answer to it any more."}
         {stands.kind === "not-run" && `${short} was told it may, and the step never started.`}
