@@ -88,6 +88,8 @@ export interface Mod {
   readonly file: string;
   /** From the repository's root. */
   readonly path: string;
+  /** Its blob id, which a change to it is made over. */
+  readonly bundle: string;
   /** Its author's words for the whole of it: the comment its file opens with. Null: there's none. */
   readonly says: string | null;
   /** Who put it in place, and so answers for it; null: not recorded. */
@@ -534,6 +536,7 @@ export function modsOf(
     return {
       file: m.file,
       path: m.path,
+      bundle: m.bundle,
       says: m.code === undefined ? null : opensWith(m.code),
       by: m.landed?.by ?? null,
       pull: m.landed?.pull ?? null,

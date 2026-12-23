@@ -1,10 +1,13 @@
 ---
 /**
  * One mod on a repository's Mods page (githost#573, githost#574): its file, what its author says of the whole of it,
- * who put it in place and answers for it, and what it can do here. Then each of its hooks (ModHookRow).
+ * who put it in place and answers for it, and what it can do here. Then each of its hooks (ModHookRow). Whoever can
+ * write here can take it out, which asks first and is one commit; the page owns the POST.
  *
- * @example <ModFile mod={m} repo="acme/web" ref="main" allRuns={true} />
+ * @example <ModFile mod={m} repo="acme/web" ref="main" allRuns={true} here="/acme/web/mods" takeOut={{ asking: false, pull: false }} />
  */
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
 import Who from "../Who.astro";
 import { blobPath, pullPath } from "../../lib/format";
 import type { Mod } from "../../lib/repo/mods-words";
@@ -18,27 +21,41 @@ interface Props {
   ref: string;
   /** Every run the repository keeps was read: a hook without a run hasn't run yet. */
   allRuns: boolean;
+  /** The Mods page, which takes the POST. */
+  here: string;
+  /** Undefined: this reader can't. `pull`: the default branch is protected, so it goes by a pull request. */
+  takeOut: { asking: boolean; pull: boolean } | undefined;
 }
-const { mod: m, repo, ref, allRuns } = Astro.props;
+const { mod: m, repo, ref, allRuns, here, takeOut } = Astro.props;
 const file = blobPath(repo, ref, m.path);
 const outside = m.hooks.some((h) => h.outside);
 ---
 <section class="mod-file" aria-labelledby={`mod-${m.file}`}>
   <div class="mod-file-top">
-    <h2 class="mod-file-name" id={`mod-${m.file}`}><a class="item-title" href={file}>{m.file}</a></h2>
+    <div class="mod-file-head">
+      <h2 class="mod-file-name" id={`mod-${m.file}`}><a class="item-title" href={file}>{m.file}</a></h2>
+      {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${m.file}`}>Take out</Button>}
+    </div>
     {m.says !== null && <p class="mod-file-says">{m.says}</p>}
     <p class="mod-file-by ink-links">
       {m.by === null ? "githost has no record of who put it in place." : <><Who name={m.by} kind={m.by.includes("/") ? "agent" : "user"} /> put it in place{m.pull !== null && <> in <a href={pullPath(repo, m.pull)}>#{m.pull}</a></>}, and answers for what it does.</>}{` ${m.can}`}
       {outside && <span class="mod-file-outside">It may send what it sees to any public https address.</span>}
     </p>
   </div>
+  {takeOut?.asking === true && (
+    <Confirm id="take-out" level={3} title={`Take out ${m.file}?`} action={here} value="take-out" confirm={`Take out ${m.file}`} cancel={here}>
+      {takeOut.pull ? `${ref} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running it. What it already wrote or started stays, and so does the file's history, so it can be put back.
+      <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
+    </Confirm>
+  )}
   <ul class="sheet">{m.hooks.map((h) => <ModHookRow hook={h} repo={repo} allRuns={allRuns} file={file} />)}</ul>
 </section>
 <style>
   .mod-file { display: flex; flex-direction: column; gap: var(--space-parts); }
-  .mod-file-top { display: flex; flex-direction: column; gap: var(--space-line); max-width: var(--measure); }
+  .mod-file-top { display: flex; flex-direction: column; gap: var(--space-line); }
+  .mod-file-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-inline) var(--gap-columns); }
   .mod-file-name { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-  .mod-file-says { margin: 0; overflow-wrap: anywhere; }
-  .mod-file-by { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .mod-file-says { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .mod-file-by { margin: 0; max-width: var(--measure); font-size: var(--text-sm); color: var(--fg-muted); }
   .mod-file-outside { color: var(--fg-default); font-weight: var(--fw-medium); }
 </style>

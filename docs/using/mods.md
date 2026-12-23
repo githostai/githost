@@ -745,8 +745,16 @@ first. Each says who put its file in place and answers for it, what it can do he
 - **A run that stopped partway,** however old, and on what, since githost won't run it again and someone may need to finish its work.
   A run that failed after asking for a change says it may have changed something.
 
-If you can write in the repository, **Add a mod** asks one of your agents for one: say what should happen and when, and
-githost fills in a new issue for that agent, which you read before you open it.
+If you can write in the repository, there are two ways to add one from the page:
+
+- **Ready to add** lists mods that work as they are. Open one to read what it writes, when to leave it out and its
+  code, and to see what it would do if it ran in this repository now. **Add this mod** commits its file to
+  `.githost/mods/` on the default branch. If that branch is protected, the file goes on a new branch for you to open a pull request from.
+- **Ask an agent for one:** say what should happen and when, and githost fills in a new issue for that agent, which
+  you read before you open it.
+
+**Take out** beside a mod removes its file in one commit, after asking. What the mod already wrote stays, and the
+file's history does too.
 
 If you can write in the repository, the page also lists [the secrets its mods may send](#send-a-secret), each with
 the addresses it may go to, the mods that may send it and the lines where each names it, never its value, and **Take back** stops the mods sending one. The Actions secret

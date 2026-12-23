@@ -1,0 +1,66 @@
+---
+/**
+ * What an offered mod would do here if it ran now (githost#881), on its page: githost runs it for real on this
+ * repository, and does nothing it asks for. Always `server:defer`, since it takes as long as the mod does.
+ *
+ * Subrequests, at most 3: the shell's two and the trial (1).
+ *
+ * @example <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><p slot="fallback">…</p></LateModTrial>
+ */
+import * as PushHooksClient from "@githost/repo/pushhooks-client";
+import CouldntRead from "../CouldntRead.astro";
+import { failure } from "../../lib/collab-forms";
+import { onRepo } from "../../lib/repo/collab";
+import { codeFor, wouldHave } from "../../lib/repo/mods-offered";
+import { OFFERED } from "../../lib/repo/offered";
+
+interface Props {
+  repoId: number;
+  /** The offered mod's. */
+  id: string;
+  /** The page this is part of. */
+  page: string;
+}
+const { repoId, id, page } = Astro.props;
+const { me, services } = Astro.locals;
+const mod = OFFERED.find((m) => m.id === id);
+Astro.response.headers.set("cache-control", "private, no-store");
+type Answer = ReturnType<typeof wouldHave> | { readonly refused: string } | null;
+// An island that throws draws the whole error page in its place, so what fails is said here.
+const got: Answer = me === null || mod === undefined ? null : await onRepo(services, "repo try mod", (a) =>
+  PushHooksClient.tryMod(a, repoId, { file: mod.file, code: codeFor(mod, me.name), on: { schedule: true } }),
+).then(
+  (t) => ("events" in t ? null : wouldHave(t, me.name)),
+  (e: unknown) => {
+    try {
+      return { refused: failure(e) };
+    } catch (fault) {
+      console.error(`LateModTrial: ${id}:`, fault);
+      return null;
+    }
+  },
+);
+---
+{got === null ? <CouldntRead what="what it would do" href={page} />
+  : "refused" in got ? <p class="trial-none">githost couldn't try it here. {got.refused}</p>
+  : got.did.length === 0 ? <p class="trial-none">Nothing. It ran and found nothing here to act on, so it would have written nothing.</p>
+  : (
+    <>
+      <ul class="sheet">
+        {got.did.map((d) => (
+          <li class="trial">
+            <p class="trial-what">{d.what}</p>
+            {d.text !== null && <p class="trial-text">{d.text}</p>}
+          </li>
+        ))}
+      </ul>
+      {got.more && <p class="trial-none">A trial stops at the first thing a mod writes, so it may go on to do more.</p>}
+    </>
+  )}
+<style>
+  .trial { display: flex; flex-direction: column; gap: var(--space-line); padding: var(--gap-rows) var(--pad-inline); }
+  .trial + .trial { border-top: 1px solid var(--border-muted); }
+  .trial-what { margin: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .trial-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 24em; overflow-y: auto; }
+  .trial-none { margin: 0; padding-inline: var(--head-inset); color: var(--fg-muted); }
+</style>

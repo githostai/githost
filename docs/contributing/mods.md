@@ -79,6 +79,7 @@ The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) 
 - **The sentence is the author's and the facts are githost's.** `opensWith` in `mods-words.ts` finds what a file says of itself, and `saidOf` a hook's comment, by reading the code and not running it. The code comes with the mods (`GET /push-hooks?code=1`): the types are taken out, and each line and comment stays where the file has it, so a line's link is right. `saidOf` gives up rather than guess, since one hook with another's words is worse than one with none.
 - **A schedule's day and hour are never written as the file has them.** They're in UTC, where a Monday is some readers' Sunday. The page says "every week" and gives the next run as a moment.
 - **"Hasn't run yet" is said only when every run the repository keeps was read.** Otherwise the page says nothing of its last run.
+- **The mods on offer are files in `apps/web/src/content/mods`** (`mods-offered.ts`): the words of a card, then the whole mod. A card's page tries it on the repository with `mods/try`, so nobody has to add one to find out what it does. Once added it's the repository's own file, and githost doesn't change it again.
 - **A failure stays after later runs go well** (`selectFailed` in `pushhooks-sql.ts`). A hook runs on every event of its kind and returns early from most, and githost can't tell that from a run that did its work. When the page showed only the last run, one unrelated event hid a broken mod.
 
 ## Calling out

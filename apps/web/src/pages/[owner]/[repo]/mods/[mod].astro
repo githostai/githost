@@ -1,0 +1,81 @@
+---
+/**
+ * One of the mods a repository is offered (`/<owner>/<repo>/mods/<mod>`, githost#881), for whoever can write here:
+ * what it does and writes, when to leave it out, what it would do here if it ran now, and its code. Adding it is one
+ * commit to the default branch, or where a rule protects that branch, a new branch to open a pull request from. From
+ * then on it's the repository's own file.
+ *
+ * Calls: the repository (2). The trial is an island's (LateModTrial). A post: the repository, then the commit (1).
+ */
+import Button from "../../../../components/Button.astro";
+import Coming from "../../../../components/Coming.astro";
+import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import LateModTrial from "../../../../components/repo/LateModTrial.astro";
+import ModsFrame from "../../../../components/repo/ModsFrame.astro";
+import { viewerCan } from "../../../../lib/can";
+import { failure } from "../../../../lib/collab-forms";
+import { comparePath, modsPath, refName, repoParam } from "../../../../lib/format";
+import { codeFor } from "../../../../lib/repo/mods-offered";
+import { addMod, OFFERED, whereTo } from "../../../../lib/repo/offered";
+import { repoPage } from "../../../../lib/repo/page";
+
+const name = repoParam(Astro.params);
+const { me, services: s } = Astro.locals;
+const mod = OFFERED.find((m) => m.id === Astro.params.mod);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+if (me === null || mod === undefined || !viewerCan(found.detail, "contents:write")) return Astro.rewrite("/404");
+const mods = modsPath(name);
+const here = `${mods}/${mod.id}`;
+// Nothing pushed yet: its first commit makes the default branch.
+const branch = refName(found.view.empty ? found.view.repo.defaultBranch : (found.detail.defaultBranch ?? ""));
+const target = whereTo(found.view.empty ? [] : found.detail.protected, branch, me.name);
+const code = codeFor(mod, me.name);
+let error: string | null = null;
+if (Astro.request.method === "POST") {
+  try {
+    if (await addMod(s, found.repoId, target, mod, code))
+      return Astro.redirect(target.kind === "branch" ? comparePath(name, branch, target.branch) : `${mods}?${new URLSearchParams({ did: "added", file: mod.file })}`, 303);
+    error = `This repository already has a file at .githost/mods/${mod.file}.`;
+  } catch (e) {
+    error = failure(e);
+  }
+}
+const lines = code.trimEnd().split("\n").length;
+---
+<ModsFrame settings repo={{ name, detail: found.detail, openPulls: found.openPulls }}>
+  {error !== null && <Flash variant="danger" title="It wasn't added." focus>{error}</Flash>}
+  <p class="offer-back ink-links"><a href={mods}>Mods</a></p>
+  <PageHeader title={mod.title} description={mod.does} />
+  <div class="stack-lg offer">
+    <dl class="offer-facts">
+      <div><dt>What it writes</dt><dd>{mod.writes}</dd></div>
+      <div><dt>When to leave it out</dt><dd>{mod.skip}</dd></div>
+    </dl>
+    <section class="offer-sec" aria-labelledby="would">
+      <div class="sec-head"><h2 id="would">If it ran here now</h2></div>
+      <p class="sec-sub">githost runs it on this repository to see, and does nothing it asks for.</p>
+      <LateModTrial server:defer repoId={found.repoId} id={mod.id} page={here}><Coming slot="fallback" what="what it would do" href={here}><p class="muted">Trying it…</p></Coming></LateModTrial>
+    </section>
+    <form method="post" action={here} class="offer-add">
+      <Button variant="primary" type="submit">Add this mod</Button>
+      <p class="small muted">{target.kind === "branch" ? <><code>{branch}</code> is protected, so this puts the file on a new branch for you to open a pull request from. Whoever merges it answers for what the mod does.</> : <>Commits <code>.githost/mods/{mod.file}</code> to <code>{branch}</code>. You answer for what the mod does, and can change it or take it out at any time.</>}</p>
+    </form>
+    <details class="offer-code">
+      <summary>Read its code, {lines} lines</summary>
+      <pre tabindex="0"><code>{code}</code></pre>
+    </details>
+  </div>
+</ModsFrame>
+<style>
+  .offer { margin-top: var(--space-parts); }
+  .offer-back { margin: 0 0 var(--space-pair); font-size: var(--text-sm); }
+  .offer-facts { display: flex; flex-direction: column; gap: var(--space-parts); margin: 0; max-width: var(--measure); }
+  .offer-facts dt { font-weight: var(--fw-medium); }
+  .offer-facts dd { margin: 0; }
+  .offer-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .offer-add { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
+  .offer-add p { margin: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+  .offer-code pre { margin: var(--space-parts) 0 0; padding: var(--pad-sheet); overflow-x: auto; font-size: var(--text-sm); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-surface); }
+</style>
