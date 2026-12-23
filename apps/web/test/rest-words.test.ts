@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  restAsLeft,
   restIds,
+  restPlaces,
   restRepos,
   restShown,
   restWords,
@@ -260,4 +262,53 @@ void test("once whoever it asked has written back, it waits for them no more, an
       wroteBack: { login: "p8", at: 50 },
     },
   );
+});
+
+void test("what the reader answered or put away isn't waited on, before the agent has read that", () => {
+  const asked = {
+    on: "mention",
+    account: 7,
+    repoId: 1,
+    thing: "issue/12",
+    asks: true,
+    at: 10,
+  } as const;
+  const waits = rest({
+    on: ["mention", "check"],
+    what: [asked, { on: "check", account: null, repoId: 1, thing: "pull/3" }],
+  });
+  assert.deepEqual(restPlaces(waits, 7), [
+    { repoId: 1, type: "Issue", number: 12 },
+  ]);
+  // Asked of somebody else, there's nothing in this reader's Inbox to look for.
+  assert.deepEqual(restPlaces(waits, 8), []);
+  const left = (over: { at: number; answered: boolean } | null) =>
+    restWords(
+      restAsLeft(
+        waits,
+        [{ repoId: 1, type: "Issue", number: 12, mentions: [], over }],
+        7,
+      ) ?? waits,
+      who,
+      repo,
+    );
+  const open = left(null);
+  assert.ok(open?.kind === "waiting" && open.asking === "harbor/hooks-lead");
+  const answered = left({ at: 20, answered: true });
+  assert.ok(answered?.kind === "waiting" && answered.asking === null);
+  assert.deepEqual(answered.wroteBack, { login: "harbor/hooks-lead", at: 20 });
+  assert.deepEqual(
+    answered.clauses.map((c) => c.kind),
+    ["check"],
+  );
+  const closed = left({ at: 20, answered: false });
+  assert.ok(closed?.kind === "waiting" && closed.asking === null);
+  assert.equal(closed.wroteBack, null);
+  assert.deepEqual(
+    closed.clauses.map((c) => c.kind),
+    ["check"],
+  );
+  // Asked again since: it's open.
+  const again = left({ at: 5, answered: true });
+  assert.ok(again?.kind === "waiting" && again.asking === "harbor/hooks-lead");
 });
