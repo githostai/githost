@@ -100,7 +100,7 @@ void test("a list made in no zone has its rows put under the reader's own days",
   regroup(document);
   localizeAll(document);
   const lines = [...document.querySelectorAll("li")].map((li) =>
-    (li.textContent ?? "").replaceAll("\u202f", " "),
+    li.textContent.replaceAll("\u202f", " "),
   );
   const want = [
     "Today",
