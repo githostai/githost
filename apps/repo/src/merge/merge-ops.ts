@@ -493,7 +493,7 @@ function headMoved(
   });
 }
 
-/** A review, a dismissal or a thread's resolution may have made pull `number` mergeable. */
+/** A review, a dismissal, a thread's resolution or a draft marked ready may have made pull `number` mergeable. */
 function reconsider(
   access: Repo.ContextAccess,
   number: number,

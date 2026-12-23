@@ -353,7 +353,11 @@ export async function v3Checks(t: Helpers) {
       const r = await call<GhError>("GET", "/api/v3/no/such/thing", {
         auth: `Bearer ${alice.token}`,
       });
-      eq([r.status, r.json.message], [404, "Not Found"], "404");
+      eq(
+        [r.status, r.json.message?.startsWith("Not Found: ")],
+        [404, true],
+        "404, saying it's the address",
+      );
       const m = await call("DELETE", "/api/v3/user", {
         auth: `Bearer ${alice.token}`,
       });

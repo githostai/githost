@@ -891,8 +891,12 @@ export function branchesPath(repo: string): string {
   return `${repoPath(repo)}/branches`;
 }
 /** New branch, from `from`, going on to its files: the branches page's form (the branch picker's link). */
-export function newBranchPath(repo: string, from: string): string {
-  return `${branchesPath(repo)}?${new URLSearchParams({ new: "1", next: "files", from })}`;
+export function newBranchPath(
+  repo: string,
+  from: string,
+  name?: string,
+): string {
+  return `${branchesPath(repo)}?${new URLSearchParams({ new: "1", next: "files", ...(name === undefined ? {} : { name }), from })}`;
 }
 
 /** The Tags page: tags newest first, each with its commit and release. */

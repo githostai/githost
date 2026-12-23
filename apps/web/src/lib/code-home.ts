@@ -247,7 +247,7 @@ export async function codeHomeData(
   const branch = asked ?? found.detail.defaultBranch ?? "";
   const canWatch =
     Astro.locals.me !== null && !empty && branch !== "" && watchable(branch);
-  // Asked for no ref, a 404 is a repository with nothing pushed yet: no tree.
+  // Asked for no ref, a 404 is a repository with nothing pushed yet, as far as this reader may know: no tree, no README.
   const orEmpty = <T>(p: Promise<T>): Promise<T | null> =>
     p.catch((e: unknown) => {
       if (asked === undefined && e instanceof ApiError && e.status === 404)
@@ -255,7 +255,7 @@ export async function codeHomeData(
       throw e;
     });
   const data = await load(Astro, () => {
-    const readme = empty ? null : code.readme(name, { ref: asked });
+    const readme = empty ? null : orEmpty(code.readme(name, { ref: asked }));
     return Promise.all([
       // The repository is found: its side column failing is an error to try again, never "Not found".
       alreadyFound(Astro.locals.me !== null, "This repository's branches", () =>
