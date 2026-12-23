@@ -117,10 +117,12 @@ export default async function newcomer({
       case "wait":
         return await page.waitForTimeout(Math.min(60, x ?? 1) * 1000);
       case "back":
-        await page.goBack();
+        // Not goBack(): it waits for the page to load, and one the browser had kept in memory comes back without loading.
+        await page.evaluate("void setTimeout(() => history.back(), 0)");
+        await page.waitForTimeout(500);
         // Before the first page there's only a blank one, with no way on from it.
         if (page.url() === "about:blank") {
-          await page.goForward();
+          await page.evaluate("void setTimeout(() => history.forward(), 0)");
           throw new Error("there's nothing to go back to");
         }
         return;

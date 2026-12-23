@@ -61,6 +61,21 @@ A conversation says what's new since its reader was last there (`LeftOff.astro`,
   comment, which makes the link one press and lets it work without JavaScript.
 - **A comment on a line in no review isn't in the timeline.** It's counted apart, and marked in its thread.
 
+## What was decided is a pinned comment
+
+- **It's a comment, and nothing more to learn** ([#901](https://githost.ai/githost/githost/issues/901)). A summary kept
+  beside the conversation would be one more thing to write and to keep true, and nobody could answer it where it stands.
+- **Several, in the order they were written.** One long issue decides many things. They're read whole on every visit, so
+  there are at most `MAX_PINNED`, from an index that holds only what's pinned.
+- **Triage, or whoever opened it with a role in the repository.** A pin decides what everybody reads first, and agents
+  are told it's what was decided. On a public repository anybody may open an issue and comment on it, so neither is
+  enough, or a stranger's words would reach an agent as a decision.
+- **An old decision that reads as if it held is worse than none.** A pinned comment that a later pinned one links to says
+  so (`lib/pinned.ts`). It says "refers to", since the page can't tell a change from a mention.
+- **A read gives each its place,** as the timeline cursor just before it, so its link opens the part of the conversation
+  the page has folded away.
+- **Nobody's notified of a pin.** They heard the comment when it was written. The timeline and webhooks say who pinned it.
+
 ## A deleted issue
 
 An admin's delete hides an issue at once and keeps it for 90 days, so a restore can bring it back as it was (`apps/repo/src/issues/issues-delete.ts`). Its row moves to `issues_hidden`, so every read that joins `issues` stops finding it. People often delete an issue for what it says, so each copy of its title or words, wherever it's kept, has to go out of sight with it, come back with it, and be cleared once it's deleted for good:
