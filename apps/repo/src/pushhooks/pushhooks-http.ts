@@ -1,6 +1,6 @@
 // The push hooks aspect's HTTP surface: can() at the edge, over one Tenant answer
 // (readerMayWrite), then local SQL.
-import { fileOf, type Mod } from "@githost/hooks/types";
+import { fileOf, MODS_DIR, type Mod } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -121,6 +121,7 @@ async function listed(
     const theirs = starts.filter((s) => fileOf(s.hook) === mod.file);
     return {
       ...mod,
+      path: `${MODS_DIR}/${mod.file}`,
       ...(withCode
         ? { code: PushHooksSql.selectCode(context.sql, mod.file) ?? undefined }
         : {}),

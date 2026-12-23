@@ -3,7 +3,6 @@
 // newest first. Main's v3-pushhooks.ts shape. The Repo object checks contents:read and the page.
 import { repoByName } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
-import { MODS_DIR } from "@githost/hooks/types";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import type { Trial, TriedHook } from "@githost/repo/pushhooks";
 import type { Deps } from "./deps.ts";
@@ -88,7 +87,7 @@ export async function pushHooksOf(
       // Each file in .githost/mods/ on the default branch, by name.
       mods: got.mods.map((m) => ({
         file: m.file,
-        path: `${MODS_DIR}/${m.file}`,
+        path: m.path,
         sha: m.bundle,
         hooks: m.hooks,
         // What it may do, as the repository's own bot: what it declares, or the default.

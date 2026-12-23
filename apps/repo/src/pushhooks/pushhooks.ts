@@ -201,7 +201,9 @@ interface Landed {
 
 /** One mod, for its readers. */
 interface ListedMod {
+  /** `triage.ts`, and where that is: `.githost/mods/triage.ts`. */
   readonly file: string;
+  readonly path: string;
   readonly bundle: string;
   readonly hooks: readonly RegisteredHook[];
   /** What it may do, as the repository's own bot: what it declares, or the default. */
