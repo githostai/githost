@@ -52,6 +52,20 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
   useEffect(() => {
     list.current?.children[on]?.scrollIntoView({ block: "nearest" });
   }, [on]);
+  const open = (path: string): void => {
+    dialog.current?.close();
+    onOpen(path);
+  };
+  /** Enter came before the names had: the file is opened once they're here, unless more is typed first. */
+  const [early, setEarly] = useState(false);
+  const best = found[on]?.path;
+  const go = useRef(open);
+  go.current = open;
+  useEffect(() => {
+    if (!early || names === undefined) return;
+    setEarly(false);
+    if (best !== undefined) go.current(best);
+  }, [early, names, best]);
   const move = (by: number): void =>
     setOn((n) =>
       found.length === 0 ? 0 : (n + by + found.length) % found.length,
@@ -83,15 +97,14 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
         onChange={(e) => {
           setAsked(e.currentTarget.value);
           setOn(0);
+          setEarly(false);
         }}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") move(1);
           else if (e.key === "ArrowUp") move(-1);
           else if (e.key === "Enter") {
-            const f = found[on];
-            if (f === undefined) return;
-            dialog.current?.close();
-            onOpen(f.path);
+            if (best !== undefined) open(best);
+            else if (names === undefined && asked !== "") setEarly(true);
           } else return;
           e.preventDefault();
         }}
@@ -104,10 +117,7 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
             role="option"
             aria-selected={i === on}
             onPointerMove={() => setOn(i)}
-            onClick={() => {
-              dialog.current?.close();
-              onOpen(f.path);
-            }}
+            onClick={() => open(f.path)}
           >
             <Ico name="file" />
             <Marked {...f} />

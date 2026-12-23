@@ -670,6 +670,7 @@ export default function Workspace({
     const from = document.activeElement;
     cameFrom.current =
       from instanceof HTMLElement && from !== document.body ? from : null;
+    setFinding(false);
     seeTerminals();
     setTakeKeys(true);
   }, [seeTerminals]);

@@ -134,7 +134,8 @@ await machineWalk(async (w) => {
     await press("Control+p", 700);
     await page.keyboard.type("moon");
     await page.waitForTimeout(800);
-    on("a file found is ready to type in", await press("Enter", 2500), editor);
+    // Its names may not have come yet: Enter is kept until they have.
+    on("a file found is ready to type in", await press("Enter", 6000), editor);
     const before = await text();
     on(
       "from the editor the key goes to the terminal, open already",
@@ -224,6 +225,17 @@ await machineWalk(async (w) => {
     await press("Control+s", 2000);
     const got = await file("notes.md");
     if (got.trim() !== "Tide notes") w.fail(`notes.md is ${got}`);
+    await press("Control+p", 700);
+    await page.keyboard.type("how.md");
+    await page.waitForTimeout(800);
+    await press("Escape", 500);
+    await press("Control+p", 700);
+    on(
+      "from the finder the key goes to the terminal",
+      await press("Control+Backquote", 1000),
+      terminal,
+    );
+    await press("F6");
     await press("Control+p", 700);
     await page.keyboard.type("how.md");
     await page.waitForTimeout(800);
