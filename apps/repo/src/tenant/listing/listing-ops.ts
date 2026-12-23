@@ -239,7 +239,7 @@ const messageOf = (m: {
 function askedOf(sql: SqlStorage, accountId: number, person: number) {
   const { message } = WaitingOps.openTo(sql, accountId, person);
   return message === null
-    ? TimelineSql.selectLastTo(sql, accountId, person, Listing.MAX_SAID)
+    ? TimelineSql.selectQuestionTo(sql, accountId, person, Listing.MAX_SAID)
     : TimelineSql.selectSent(sql, accountId, message.id, Listing.MAX_SAID);
 }
 
@@ -346,6 +346,7 @@ async function listedOf(
         : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
+      offline: told ? row.offline : null,
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),

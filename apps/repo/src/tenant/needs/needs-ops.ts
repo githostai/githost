@@ -101,7 +101,7 @@ function messageOf(
   if (agent.why !== "message") return null;
   return (
     open.message?.id ??
-    TimelineSql.selectLastTo(sql, agent.agentId, person, 0)?.id ??
+    TimelineSql.selectQuestionTo(sql, agent.agentId, person, 0)?.id ??
     null
   );
 }

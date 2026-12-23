@@ -1640,6 +1640,7 @@ const started = (
   held: null,
   stop: null,
   incident: null,
+  offline: null,
   spend: null,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   status: null,
@@ -4628,6 +4629,7 @@ const teamRow = (
   held: null,
   stop: null,
   incident: null,
+  offline: null,
   spend: null,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   status: null,
@@ -6709,15 +6711,15 @@ function agentsHome(url: URL, org: boolean): Response {
  */
 function agentsSpent(url: URL): Response {
   const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
-  // One day alone: $4 of the $20, all of it ledger-bot's.
+  // One day alone: $4, as on each of the others, all of it ledger-bot's.
   if (url.searchParams.get("of") !== null) {
     const one = { microUsd: 4_000_000, days: [4_000_000] };
     return json({
       team: {
-        microUsd: 20_000_000,
-        days: Array.from({ length: n }, () => 20_000_000 / n),
+        microUsd: 4_000_000 * n,
+        days: Array.from({ length: n }, () => 4_000_000),
       },
-      since: null,
+      since: Date.now() - 60 * 86_400_000,
       agents: [
         {
           accountId: 201,
@@ -6725,9 +6727,11 @@ function agentsSpent(url: URL): Response {
           retired: false,
           ...one,
           below: 0,
+          lastAt: Date.now() - 6 * 3_600_000 - 60_000,
           on: [{ goal: "", ...one }],
         },
       ],
+      agentsCount: 1,
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6752,6 +6756,7 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(12),
         below: 5_000_000,
+        lastAt: Date.now(),
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6763,9 +6768,11 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(5, 1),
         below: 0,
+        lastAt: null,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],
+    agentsCount: 4,
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },
