@@ -488,7 +488,9 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
   .skip-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
   .skip-team { display: inline-flex; align-items: center; gap: var(--space-inline); font-weight: var(--fw-medium); }
   .gone-words { margin: 0; }
-  .push-h { margin: 0; font-size: var(--text-body); }
+  /* A new subject in the same form: apart from what's above it, and close to its own boxes. */
+  .push-h { margin: var(--gap-section) 0 0; font-size: var(--text-body); }
+  .push-h + .mq-toggle { margin-top: var(--space-parts); }
   .unsaved { flex: 1 1 auto; margin: 0; font-size: var(--text-sm); color: var(--fg-danger); }
   .unsaved:empty { display: none; }
   .rq-addline select { flex: 1 1 auto; min-width: 0; }
