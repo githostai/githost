@@ -283,7 +283,7 @@ async function listTenantAudit(
     readonly why: string | null;
   },
 ): Promise<Audit.Page> {
-  return (
+  const page = await (
     await callTenant(
       access,
       ref,
@@ -297,6 +297,14 @@ async function listTenantAudit(
         }),
     )
   ).json<Audit.Page>();
+  // For a few minutes after a deploy, a Tenant still on the version before this answers without it.
+  return {
+    ...page,
+    entries: page.entries.map((l) => {
+      const { key }: { readonly key?: string | null | undefined } = l;
+      return { ...l, key: key ?? null };
+    }),
+  };
 }
 
 /** `POST /directory/accounts/which` (repo `accounts` only: it answers who's held here). */

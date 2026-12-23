@@ -4,20 +4,17 @@
 import { describe, expect, it } from "vitest";
 import * as TenantClient from "../src/tenant/tenant-client.ts";
 
+/** A Tenant that answers every call with `answer`. */
+const answering = (answer: unknown) => ({
+  TenantDomain: {
+    getByName: () => ({
+      fetch: () => Promise.resolve(Response.json(answer)),
+    }),
+  },
+  token: undefined,
+});
 const home = (answer: unknown) =>
-  TenantClient.home(
-    {
-      TenantDomain: {
-        getByName: () => ({
-          fetch: () => Promise.resolve(Response.json(answer)),
-        }),
-      },
-      token: undefined,
-    },
-    { tenantId: 1 },
-    [0],
-    0,
-  );
+  TenantClient.home(answering(answer), { tenantId: 1 }, [0], 0);
 
 describe("a Tenant on the version before", () => {
   it("has nothing to try", async () => {
@@ -26,6 +23,18 @@ describe("a Tenant on the version before", () => {
       ...answer,
       toTry: { offers: [], more: false },
     });
+  });
+
+  it("doesn't know what an audited key is called", async () => {
+    const page = await TenantClient.auditLog(
+      answering({ entries: [{ seq: 2 }, { seq: 1, key: "CI" }], next: null }),
+      { tenantId: 1 },
+      { before: null, limit: 30, what: null, why: null },
+    );
+    expect(page.entries).toEqual([
+      { seq: 2, key: null },
+      { seq: 1, key: "CI" },
+    ]);
   });
 
   it("keeps what this version sends", async () => {
