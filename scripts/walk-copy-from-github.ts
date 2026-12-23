@@ -452,6 +452,84 @@ export default async function walk(w: Walk): Promise<void> {
     await both("19-release");
     await page.goto(`${base}${repo}/releases/tag/v2.0.0-beta.1`);
     await both("20-release-no-tag");
+    // Somebody who may see it, and its issues, and not its pull requests: a private repository, opened by an
+    // agent whose token leaves them out. A person's browser is always all of them.
+    const send = async <T>(
+      method: string,
+      path: string,
+      token: string,
+      body: unknown,
+    ): Promise<T> => {
+      const r = await fetch(`${base}/api/v3${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok)
+        throw new Error(
+          `${method} ${path}: ${String(r.status)} ${await r.text()}`,
+        );
+      return (await r.json()) as T;
+    };
+    await send("PATCH", `/repos${repo}`, seed.token, { private: true });
+    const reader = await send<{ token: string }>(
+      "POST",
+      "/user/agents",
+      seed.token,
+      { name: "tern", repositories: [`harbor/${NAME}`], role: "read" },
+    );
+    const from = Date.now();
+    while (
+      !(
+        await fetch(`${base}/api/v3/repos${repo}`, {
+          headers: { authorization: `Bearer ${reader.token}` },
+        })
+      ).ok &&
+      Date.now() - from < 60_000
+    )
+      await new Promise((d) => setTimeout(d, 1000));
+    const token = await send<{ token: string }>(
+      "POST",
+      "/user/tokens",
+      reader.token,
+      {
+        name: "no-pulls",
+        permissions: { metadata: "read", issues: "read" },
+        repositories: [`harbor/${NAME}`],
+      },
+    );
+    const link = await send<{ url: string }>(
+      "POST",
+      "/user/web-session",
+      token.token,
+      { next: new URL(here).pathname },
+    );
+    const browser = page.context().browser();
+    if (browser === null) throw new Error("no browser to open another in");
+    const narrow = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      const theirs = await narrow.newPage();
+      await theirs.goto(link.url);
+      await theirs.waitForURL(here);
+      check(
+        "without reading pull requests, it says how many are still open there",
+        await theirs
+          .getByText("1 pull request still open on GitHub", { exact: true })
+          .isVisible(),
+      );
+      check(
+        "and not which",
+        !(await theirs.content()).includes("Say which station"),
+      );
+      await shot("21-without-pulls", true, theirs);
+    } finally {
+      await narrow.close();
+    }
     const heard = (await (
       await ask("GET", "/api/v3/notifications?all=true")
     ).json()) as { repository: { name: string } }[];
