@@ -103,6 +103,8 @@ interface Props {
   goalHere?: boolean | undefined;
   /** The page itself offers Start a session (the Sessions tab), so the header doesn't repeat it. */
   startHere?: boolean | undefined;
+  /** Where the viewer saves a new key or sign-in to Claude, once it was refused; null where that's somebody else's. */
+  newKeyAt?: string | null | undefined;
   /** Why it rests, for whoever it answers to, while it rests (agent-header.ts); null for nothing to say. */
   resting?: RestShown | null | undefined;
   /** What it has asked somebody while it goes on working: said under its state, which still says that it works. */
@@ -137,7 +139,7 @@ interface Props {
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false } = Astro.props;
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
@@ -181,6 +183,8 @@ const heldPlace = (() => {
 const reviewWaits = steer && !halted && reviews.length > 0;
 // The word for how it is, as everywhere else (lib's standing.ts). The lines under it say what else there is to know.
 const mark = stands === null ? null : standsLabel(stands, viewer);
+/** Something of it waits for the viewer, at work or not: "Nothing new" isn't said above that (SinceLooked, githost/githost#936). */
+const waitsOnYou = viewer !== null && stands?.who === viewer && (stands.need === "asks" || stands.is === "waiting");
 // Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it.
 const whyLine = stateKnown && !halted && !gone && heldHere === null && state.why !== null && state.next !== "fund" && state.limited !== true && state.trying !== true && state.waiting !== true && state.lost === undefined;
 /** What it signs in to Claude with was refused: waking it would find the same (githost/githost#744). */
@@ -250,7 +254,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
       {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
       <p class="ah-line">
-        {mark !== null && <span class="ah-state">
+        {mark !== null && <span class="ah-state" data-waits-on-you={waitsOnYou ? "" : undefined}>
           {waitsOnGoal && stands?.is === "says-done" ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : state.session !== null && heldHere === null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : <StateLabel id="ah-state" kind="session" {...mark} size="sm" />}
           {working !== null && <span>on {working.href !== null ? <a href={working.href}>{working.words}</a> : <q>{working.words}</q>}</span>}
           {stands != null && stands.since !== null && <slot name="since"><span>{state.by !== null && <>by {who(state.by)} · </>}<Time at={stands.since} format={state.live ? "lasting" : "relative"} /></span></slot>}
@@ -308,7 +312,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {level > 1 && steer && halted && <p class="ah-need">It stays stopped until it's started again, on <a href={here}>its page</a>.</p>}
       {level > 1 && stands?.is === "stuck" && stands.cause === "budget" && <p class="ah-need">It goes on where it stopped once it's funded.{canFund && <> <a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a></>}</p>}
       {/* Why it can't go on, that its computer is off, or what it left running, and what has it go on: read with the word above (githost/githost#981). */}
-      {whyLine && !(stands?.cause === "limit" && state.until == null) && <p class="ah-need">{stands?.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}{noKey && " It goes on by itself once a new one is saved."}</p>}
+      {whyLine && !(stands?.cause === "limit" && state.until == null) && <p class="ah-need">{stands?.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}{noKey && <> It goes on by itself once {newKeyAt !== null ? <a href={newKeyAt}>a new one is saved</a> : "a new one is saved"}.</>}</p>}
       {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended, and nothing is in its way.{mayWrite && (goalAt !== null ? <> Write to {short}, or <a href={goalAt}>change the goal</a>.</> : <> Write to {short} and it goes on.</>)}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} stateAt={stands?.since ?? null} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
