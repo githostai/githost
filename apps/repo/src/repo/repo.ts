@@ -58,7 +58,27 @@ interface RepoActor {
   readonly via?: string | undefined;
   /** The app id GitHub's performed_via_github_app gives that program (lib's viaAppOf); with `via`. */
   readonly viaApp?: number | undefined;
+  /** Never on an account: what tells it from someone outside (RepoOutsider). */
+  readonly outside?: undefined;
 }
+
+/**
+ * Someone who wrote something elsewhere that was copied here, and who has no account here for it: shown
+ * as "octocat on GitHub". Never matched to an account, not even one known to be theirs: anyone may copy
+ * a public repository, and a match would tell them whose account is whose (githost#605).
+ */
+interface RepoOutsider {
+  readonly outside: {
+    readonly host: "github.com";
+    /** Their id there, which a rename keeps: what two of them are compared by. */
+    readonly id: number;
+    /** Their login there when it was copied. */
+    readonly login: string;
+  };
+}
+
+/** Whoever something here is by. Only an account can act, be asked, be told or be compared by its id. */
+type RepoAuthor = RepoActor | RepoOutsider;
 
 /**
  * Every response that a front may answer 304 for carries its version: a value that changes
@@ -476,6 +496,8 @@ export type {
   Millis,
   Oid,
   RepoActor as Actor,
+  RepoAuthor as Author,
+  RepoOutsider as Outsider,
   RepoVersioned as Versioned,
   RepoPage as Page,
   RepoPageParams as PageParams,

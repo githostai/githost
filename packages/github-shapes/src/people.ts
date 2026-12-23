@@ -31,6 +31,64 @@ export interface ActorFacts {
   readonly viaApp?: number | undefined;
 }
 
+/** Repo.Outsider: someone who wrote it elsewhere, before it was copied here, and has no account here for it. */
+export interface OutsiderFacts {
+  readonly outside: {
+    readonly host: "github.com";
+    readonly id: number;
+    readonly login: string;
+  };
+}
+
+/** Repo.Author: whoever something here is by. */
+export type AuthorFacts =
+  | (ActorFacts & { readonly outside?: undefined })
+  | OutsiderFacts;
+
+/** The account ids an author's name needs from the directory: none for someone outside. */
+export const authorIds = (a: AuthorFacts | null): number[] =>
+  a === null || a.outside !== undefined
+    ? []
+    : a.ownerId === null
+      ? [a.accountId]
+      : [a.accountId, a.ownerId];
+
+/** Their name wherever one is shown: a login of theirs alone could be somebody else's here. */
+export const outsideName = (o: OutsiderFacts["outside"]): string =>
+  o.login + " on GitHub";
+
+/** Their page, there. */
+export const outsideUrl = (o: OutsiderFacts["outside"]): string =>
+  "https://" + o.host + "/" + encodeURIComponent(o.login);
+
+/**
+ * The id a client tells them apart by: theirs, below zero, where no account here has one. GraphQL's
+ * `databaseId` is an `Int`, which holds every id GitHub has given.
+ */
+export const outsideId = (o: OutsiderFacts["outside"]): number => -o.id;
+
+/**
+ * Someone outside as GitHub's simple user, of the type GitHub gives the people an import of its own
+ * names: a Mannequin. Their page is there; every other address is here, and answers 404.
+ */
+function outsideUser(origin: string, o: OutsiderFacts["outside"]) {
+  return {
+    ...simpleUser(origin, {
+      id: outsideId(o),
+      login: outsideName(o),
+      type: "User",
+    }),
+    node_id: outsideNodeId(o),
+    avatar_url: origin + "/avatars/ghost",
+    html_url: outsideUrl(o),
+    type: "Mannequin" as const,
+  };
+}
+
+/** Their node id, GitHub's prefix for a Mannequin's. */
+export const outsideNodeId = (o: OutsiderFacts["outside"]): string =>
+  btoa("M_" + String(o.id)).replace(/=+$/, "");
+
 /**
  * GitHub's `performed_via_github_app`, beside `user`: the program a person did it through, as GitHub
  * names an app acting for a user ("mona via agent-programs", githost#112). githost's program is the
@@ -39,8 +97,9 @@ export interface ActorFacts {
  * never whoever made the token. It grants nothing and says nothing of the token's grant, so
  * `permissions` and `events` are empty. null for what they did themselves, and for an agent's.
  */
-export function performedVia(s: Shaping, a: ActorFacts) {
-  if (a.via === undefined || a.viaApp === undefined) return null;
+export function performedVia(s: Shaping, a: AuthorFacts) {
+  if (a.outside !== undefined || a.via === undefined || a.viaApp === undefined)
+    return null;
   return appShape(
     s.origin,
     { id: a.viaApp, name: a.via, ownerId: a.accountId },
@@ -107,7 +166,8 @@ export const person = (s: Shaping, id: number) =>
  * An actor as GitHub's simple user. An agent's `agent_owner` is the owner it acted for (the
  * actor's `ownerId`), as kept when it acted, else as the directory has it now.
  */
-export function actor(s: Shaping, a: ActorFacts) {
+export function actor(s: Shaping, a: AuthorFacts) {
+  if (a.outside !== undefined) return outsideUser(s.origin, a.outside);
   const account = s.people(a.accountId);
   if (account.type !== "Bot" || a.ownerId === null)
     return simpleUser(s.origin, account);

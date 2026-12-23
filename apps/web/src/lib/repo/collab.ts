@@ -59,6 +59,7 @@ import {
   type WaitingOn,
   teamsSaid,
 } from "../collab";
+import { authorIds, outsideName } from "@githost/github-shapes/people";
 import { alreadyFound } from "../already-found";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
 import { pullPath, repoPath, runPath, sessionPath } from "../format";
@@ -203,6 +204,15 @@ export function userOf(named: Names, id: number): User {
   };
 }
 
+/** Whoever something here is by, as a User: someone who wrote it on GitHub has no account here for it. */
+export const authorOf = (a: Repo.Author, who: People): User =>
+  a.outside === undefined
+    ? who(a.accountId)
+    : { login: outsideName(a.outside), type: "User", outside: a.outside.login };
+
+const viaOf = (a: Repo.Author): string | null =>
+  a.outside === undefined ? (a.via ?? null) : null;
+
 const iso = (ms: number): string => new Date(ms).toISOString();
 const isoOrNull = (ms: number | null): string | null =>
   ms === null ? null : iso(ms);
@@ -236,7 +246,7 @@ export function milestoneOf(m: Issues.MilestoneVal): Milestone {
 /** The ids a pull names, for its page's one directory batch. */
 export function pullIds(p: Pulls.Stored): number[] {
   return [
-    p.issue.author.accountId,
+    ...authorIds(p.issue.author),
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
@@ -246,7 +256,7 @@ export function pullIds(p: Pulls.Stored): number[] {
 
 /** The ids an issue names. */
 export function issueIds(i: Issues.Val): number[] {
-  return [i.author.accountId, ...i.assignees];
+  return [...authorIds(i.author), ...i.assignees];
 }
 
 /** Whose move a pull request is, by login, with the agents among them that can't act. */
@@ -393,8 +403,8 @@ export function pullOf(
     state: i.state,
     title: i.title,
     body: i.body,
-    user: who(i.author.accountId),
-    via: i.author.via ?? null,
+    user: authorOf(i.author, who),
+    via: viaOf(i.author),
     session: i.session,
     labels: i.labels.map(labelOf),
     milestone: i.milestone === null ? null : milestoneOf(i.milestone),
@@ -468,6 +478,8 @@ type Opener =
 
 /** Who opened an issue, as a row names them. Opened by nobody, it's "ghost", unlinked, never the account id 0. */
 function openerOf(i: Issues.Val, who: People): Opener {
+  if (i.author.outside !== undefined)
+    return { login: null, name: outsideName(i.author.outside) };
   if (i.author.accountId === NOBODY) return { login: null, name: "ghost" };
   const { login, type } = who(i.author.accountId);
   return { login, kind: type === "Bot" ? "agent" : "user" };
@@ -548,14 +560,14 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     // A comment's author, and the agents it asked to look now or mentioned (named on the page).
     if (t.kind === "comment")
       return [
-        t.comment.author.accountId,
+        ...authorIds(t.comment.author),
         ...(t.comment.reach ?? []).map((m) => m.accountId),
         ...(t.comment.mentioned ?? []).map((m) => m.accountId),
       ];
     const e = t.event;
     const d = e.data;
     return [
-      ...(e.actor === null ? [] : [e.actor.accountId]),
+      ...authorIds(e.actor),
       ...(e.source == null || e.source.author === null
         ? []
         : [e.source.author]),
@@ -732,13 +744,13 @@ export function commentOf(
   html: string | undefined,
   mine: readonly Issues.Reaction[],
 ): Commented {
-  const user = who(c.author.accountId);
+  const user = authorOf(c.author, who);
   return {
     id: c.commentId,
     body: c.body,
     ...(html === undefined ? {} : { body_html: html }),
     user,
-    via: c.author.via ?? null,
+    via: viaOf(c.author),
     session: c.session,
     actor: user,
     created_at: writtenAt(c.createdAt),
@@ -821,8 +833,8 @@ export function eventOf(
   const d = e.data;
   const base = {
     id: e.eventId,
-    actor: e.actor === null ? null : who(e.actor.accountId),
-    via: e.actor?.via ?? null,
+    actor: e.actor === null ? null : authorOf(e.actor, who),
+    via: e.actor === null ? null : viaOf(e.actor),
     event: d.event,
     created_at: iso(e.at),
     commit_id: null,
@@ -1128,8 +1140,8 @@ export function issueOf(
     title: i.title,
     body: i.body,
     ...(html === undefined ? {} : { body_html: html }),
-    user: who(i.author.accountId),
-    via: i.author.via ?? null,
+    user: authorOf(i.author, who),
+    via: viaOf(i.author),
     session: i.session,
     labels: i.labels.map(labelOf),
     assignees: i.assignees.map(who),
@@ -1153,7 +1165,7 @@ export function issueOf(
     closed_at: isoOrNull(i.closedAt),
     created_at: writtenAt(i.createdAt),
     updated_at: iso(i.updatedAt),
-    closed_by: i.closedBy === null ? null : who(i.closedBy.accountId),
+    closed_by: i.closedBy === null ? null : authorOf(i.closedBy, who),
     reactions: reactionsOf(i.reactions, viewer.reactions),
     viewer: viewerOf(viewer),
   };
@@ -1343,7 +1355,8 @@ export function pullViewerOf(v: Pulls.Viewer, p: Pulls.Stored): Viewer {
   const headHere = p.head.repoId === p.repoId;
   const writer =
     v.role === "write" || v.role === "maintain" || v.role === "admin";
-  const author = v.account !== null && v.account === p.issue.author.accountId;
+  const author =
+    v.account !== null && authorIds(p.issue.author)[0] === v.account;
   out.can_apply_suggestion =
     open &&
     p.head.goneAt === null &&
@@ -1413,7 +1426,7 @@ export function lineCommentOf(
     commit_id: c.commitOid,
     original_commit_id: c.originalCommitOid,
     user: who(c.author.accountId),
-    via: c.author.via ?? null,
+    via: viaOf(c.author),
     session: c.session,
     body: c.body,
     created_at: iso(c.createdAt),

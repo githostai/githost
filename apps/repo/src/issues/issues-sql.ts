@@ -20,12 +20,14 @@ import migration0032 from "../../migrations/issues/0032-asks.sql";
 import migration0033 from "../../migrations/issues/0033-reactors.sql";
 import migration0034 from "../../migrations/issues/0034-acts.sql";
 import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
+import migration0036 from "../../migrations/issues/0036-outside.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import { outsiderOf } from "./outside.ts";
 import * as Issues from "./issues.ts";
 import * as CommentOrder from "./comment-order.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
@@ -60,6 +62,7 @@ const issuesMigrations: readonly Migration[] = [
     name: "comments-changed",
     sql: migration0035,
   },
+  { aspect: "issues", version: 36, name: "outside", sql: migration0036 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -100,6 +103,8 @@ type IssueRow = {
   readonly closedAt: number | null;
   readonly closedById: number | null;
   readonly closedByOwnerId: number | null;
+  readonly authorOutside: string | null;
+  readonly closedByOutside: string | null;
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
@@ -125,6 +130,7 @@ const ISSUE_COLUMNS =
   "i.state_reason AS stateReason, i.locked, i.lock_reason AS lockReason, i.milestone, " +
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
+  "i.author_outside AS authorOutside, i.closed_by_outside AS closedByOutside, " +
   "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
   // Kept on the row: a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
@@ -154,6 +160,7 @@ type MilestoneRow = {
   readonly dueOn: number | null;
   readonly creatorId: number;
   readonly creatorOwnerId: number | null;
+  readonly creatorOutside: string | null;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
@@ -164,7 +171,7 @@ type MilestoneRow = {
 
 const MILESTONE_COLUMNS =
   "m.number, m.title, m.description, m.state, m.due_on AS dueOn, m.creator_id AS creatorId, " +
-  "m.creator_owner_id AS creatorOwnerId, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
+  "m.creator_owner_id AS creatorOwnerId, m.creator_outside AS creatorOutside, m.created_at AS createdAt, m.updated_at AS updatedAt, " +
   "m.closed_at AS closedAt, m.deleted_at AS deletedAt, " +
   // Kept by triggers (migrations/issues/0028), so a milestone reads its count's row, not its issues.
   "COALESCE((SELECT c.open FROM milestone_counts c WHERE c.number = m.number), 0) AS openIssues, " +
@@ -177,6 +184,7 @@ type CommentRow = {
   readonly authorOwnerId: number | null;
   readonly authorVia: string | null;
   readonly authorViaApp: number | null;
+  readonly authorOutside: string | null;
   readonly authorRelation: string;
   readonly body: string;
   readonly createdAt: number;
@@ -189,12 +197,12 @@ type CommentRow = {
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
-  "author_via AS authorVia, author_via_app AS authorViaApp, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
+  "author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
   "deleted_at AS deletedAt, version, reach, act";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
-  "actor_via AS actorVia, actor_via_app AS actorViaApp, at, data";
+  "actor_via AS actorVia, actor_via_app AS actorViaApp, actor_outside AS actorOutside, at, data";
 
 type EventRow = {
   readonly eventId: number;
@@ -203,6 +211,7 @@ type EventRow = {
   readonly actorOwnerId: number | null;
   readonly actorVia: string | null;
   readonly actorViaApp: number | null;
+  readonly actorOutside: string | null;
   readonly at: number;
   readonly data: string;
 };
@@ -296,7 +305,9 @@ function fromMilestoneRow(
     description: row.description,
     dueOn: row.dueOn,
     state: oneOf(STATES, row.state, "open"),
-    creator: actorOf(row.creatorId, row.creatorOwnerId),
+    creator:
+      outsiderOf(row.creatorOutside) ??
+      actorOf(row.creatorId, row.creatorOwnerId),
     openIssues: row.openIssues,
     closedIssues: row.closedIssues,
     createdAt: row.createdAt,
@@ -314,12 +325,9 @@ function fromCommentRow(
     repoId,
     commentId: row.commentId,
     issue: row.number,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     body: row.body,
     reactions,
@@ -352,7 +360,13 @@ function fromEventRow(
     actor:
       row.actorId === null
         ? null
-        : actorOf(row.actorId, row.actorOwnerId, row.actorVia, row.actorViaApp),
+        : (outsiderOf(row.actorOutside) ??
+          actorOf(
+            row.actorId,
+            row.actorOwnerId,
+            row.actorVia,
+            row.actorViaApp,
+          )),
     at: row.at,
     data,
     source:
@@ -494,7 +508,8 @@ function allocateNumber(
 // ---- issues ----
 
 /** What a new issue row holds. Its number comes from allocateNumber. */
-type IssueInsert = Issues.Def & {
+type IssueInsert = Omit<Issues.Def, "author"> & {
+  readonly author: Repo.Actor;
   readonly isPull: boolean;
   readonly authorRelation: Issues.AuthorRelation;
   /** Who opened it, as they stood; null for a pull request, whose own row keeps it (pulls.act). */
@@ -619,7 +634,12 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): readonly number[] {
     values.push(update.closedAt);
   }
   if (update.closedBy !== undefined) {
-    columns.push("closed_by_id = ?", "closed_by_owner_id = ?");
+    columns.push(
+      "closed_by_id = ?",
+      "closed_by_owner_id = ?",
+      // Whoever closes or reopens it here, it's no longer closed by who closed it on GitHub.
+      "closed_by_outside = NULL",
+    );
     values.push(
       update.closedBy?.accountId ?? null,
       update.closedBy?.ownerId ?? null,
@@ -749,12 +769,9 @@ function fromIssueRow(
     number: row.number,
     title: row.title,
     body: row.body,
-    author: actorOf(
-      row.authorId,
-      row.authorOwnerId,
-      row.authorVia,
-      row.authorViaApp,
-    ),
+    author:
+      outsiderOf(row.authorOutside) ??
+      actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
     isPull: row.isPull !== 0,
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     state: oneOf(STATES, row.state, "open"),
@@ -772,7 +789,8 @@ function fromIssueRow(
     closedBy:
       row.closedById === null
         ? null
-        : actorOf(row.closedById, row.closedByOwnerId),
+        : (outsiderOf(row.closedByOutside) ??
+          actorOf(row.closedById, row.closedByOwnerId)),
     mergedAt: row.mergedAt,
     parent: row.parent,
     parentElsewhere: elsewhereOf(row.parentElsewhere),
@@ -2707,7 +2725,8 @@ function selectCommentBodies(
     .map((r) => r.body);
 }
 
-type CommentInsert = Issues.CommentDef & {
+type CommentInsert = Omit<Issues.CommentDef, "author"> & {
+  readonly author: Repo.Actor;
   readonly authorRelation: Issues.AuthorRelation;
   /** Who wrote it, as they stood: it names the session an agent wrote it in. */
   readonly act: Acts.Def;

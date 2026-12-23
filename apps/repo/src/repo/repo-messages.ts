@@ -33,6 +33,7 @@ import * as TemplatesParse from "../templates/templates-parse.ts";
 import type * as Templates from "../templates/templates.ts";
 import * as WikiActor from "../wiki/wiki-actor.ts";
 import * as ExportActor from "../export/export-actor.ts";
+import * as GithubImportActor from "../github-import/github-import-actor.ts";
 import * as ImportsActor from "../imports/imports-actor.ts";
 import * as WebhooksActor from "../webhooks/webhooks-actor.ts";
 import * as PushHooksActor from "../pushhooks/pushhooks-actor.ts";
@@ -71,6 +72,7 @@ type RepoDomainMessage =
   | CodeActor.Message
   | WikiActor.Message
   | ImportsActor.Message
+  | GithubImportActor.Message
   | WebhooksActor.Message
   | PushHooksActor.Message
   | ExportActor.Message
@@ -150,6 +152,11 @@ async function receiveRepoDomainMessage(
       return WikiActor.receive(access, message as WikiActor.Message);
     case "imports":
       return ImportsActor.receive(access, message as ImportsActor.Message);
+    case "github-import":
+      return GithubImportActor.receive(
+        access,
+        message as GithubImportActor.Message,
+      );
     case "webhooks":
       return WebhooksActor.receive(access, message as WebhooksActor.Message);
     case "pushhooks":
@@ -194,6 +201,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...CodeActor.policies,
   ...WikiActor.policies,
   ...ImportsActor.policies,
+  ...GithubImportActor.policies,
   ...WebhooksActor.policies,
   ...PushHooksActor.policies,
   ...ExportActor.policies,

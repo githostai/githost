@@ -55,6 +55,10 @@ import {
 } from "./start-program";
 import { waysFor, type Way } from "../ways";
 
+/** Whether an account wrote a comment. */
+const isBy = (c: Issues.CommentVal, id: number): boolean =>
+  c.author.outside === undefined && c.author.accountId === id;
+
 /** What's been said on the issue, by the person or the lead, oldest first. */
 export interface Remark {
   readonly id: number;
@@ -350,11 +354,9 @@ export async function startedPage(
         i.kind === "comment",
     )
     .map((i) => i.comment)
-    .filter(
-      (c) => c.author.accountId === agentId || c.author.accountId === me.id,
-    );
+    .filter((c) => isBy(c, agentId) || isBy(c, me.id));
   const words = said.map((c) => ({
-    byLead: c.author.accountId === agentId,
+    byLead: isBy(c, agentId),
     text: c.body,
   }));
   const shown = new Set(shownOf(words, SHOWN));
@@ -406,7 +408,7 @@ export async function startedPage(
                   : "working";
   const remarks: readonly Remark[] = kept.map((c, i) => ({
     id: c.commentId,
-    by: c.author.accountId === agentId ? "lead" : "you",
+    by: isBy(c, agentId) ? "lead" : "you",
     at: c.createdAt,
     editedAt: c.updatedAt,
     text: c.body,

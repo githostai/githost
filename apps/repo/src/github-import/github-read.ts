@@ -68,6 +68,8 @@ interface GithubIssue {
   readonly labels: readonly GithubLabel[];
   readonly milestone: number | null;
   readonly assignees: readonly GithubPerson[];
+  /** How many reactions it has. */
+  readonly reactions: number;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly closedAt: number | null;
@@ -81,6 +83,7 @@ interface GithubComment {
   readonly number: number;
   readonly author: GithubPerson | null;
   readonly body: string;
+  readonly reactions: number;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -168,6 +171,10 @@ function firstPage(repository: GithubRepository, list: GithubList): string {
   return `${API}/repos/${repository.owner}/${repository.name}/${path}?${query}per_page=${String(PER_PAGE)}`;
 }
 
+/** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
+const newestPage = ({ owner, name }: GithubRepository): string =>
+  `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
+
 /**
  * The next page's address in a Link header, null when there's none. GitHub names the repository by its
  * id there (`/repositories/123/issues`). Undefined for an address that isn't this list's on GitHub's API,
@@ -211,6 +218,9 @@ function timeOf(v: unknown): number | null {
   const ms = typeof v === "string" ? Date.parse(v) : NaN;
   return Number.isNaN(ms) ? null : ms;
 }
+
+const reactionsOf = (v: unknown): number =>
+  idOf(at(at(v, "reactions"), "total_count")) ?? 0;
 
 function personOf(v: unknown): GithubPerson | null {
   const id = idOf(at(v, "id"));
@@ -269,6 +279,7 @@ function issueOf(v: unknown): GithubIssue | null {
     labels: listOf(at(v, "labels")).map(labelOf).filter(present),
     milestone: idOf(at(at(v, "milestone"), "number")),
     assignees: listOf(at(v, "assignees")).map(personOf).filter(present),
+    reactions: reactionsOf(v),
     createdAt,
     updatedAt: timeOf(at(v, "updated_at")) ?? createdAt,
     closedAt: timeOf(at(v, "closed_at")),
@@ -287,6 +298,7 @@ function commentOf(v: unknown): GithubComment | null {
     number,
     author: personOf(at(v, "user")),
     body: textOf(at(v, "body")) ?? "",
+    reactions: reactionsOf(v),
     createdAt,
     updatedAt: timeOf(at(v, "updated_at")) ?? createdAt,
   };
@@ -411,4 +423,4 @@ export type {
   GithubRepository as Repository,
   GithubSend as Send,
 };
-export { firstPage, nextOf, readPage, repositoryOf };
+export { firstPage, newestPage, nextOf, readPage, repositoryOf };

@@ -28,6 +28,7 @@ const issue = {
   closed_at: "2019-08-23T11:57:52Z",
   closed_by: mona,
   body: "Same as Got.",
+  reactions: { total_count: 6, "+1": 6 },
 };
 const comment = {
   id: 418_449_274,
@@ -145,6 +146,7 @@ describe("a page", () => {
           ],
           milestone: 3,
           assignees: [{ id: 36_894_700, login: "hubot" }],
+          reactions: 6,
           createdAt: Date.parse("2018-09-04T17:01:49Z"),
           updatedAt: Date.parse("2019-08-23T12:02:31Z"),
           closedAt: Date.parse("2019-08-23T11:57:52Z"),

@@ -60,6 +60,8 @@ import { routeExport } from "../export/export-http.ts";
 import { isBackup } from "../export/export.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
+import { routeGithubImport } from "../github-import/github-import-http.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
 import { routeImports } from "../imports/imports-http.ts";
 import * as ImportsSql from "../imports/imports-sql.ts";
 import { routeOverlaps } from "../overlaps/overlaps-http.ts";
@@ -190,6 +192,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TemplatesSql.migrations,
   ...CodeFront.migrations,
   ...ImportsSql.migrations,
+  ...GithubImportSql.migrations,
   ...ExportSql.migrations,
   ...SearchSql.migrations,
   ...WebhooksSql.migrations,
@@ -267,6 +270,7 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   template: routeTemplates,
   wiki: routeWiki,
   imports: routeImports,
+  "github-import": routeGithubImport,
   webhooks: routeWebhooks,
   export: routeExport,
 };

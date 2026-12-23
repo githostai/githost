@@ -34,7 +34,9 @@ import {
   type GridRow,
 } from "@githost/repo/projects";
 import * as IssuesClient from "@githost/repo/issues-client";
-import { bodies, onRepo, people } from "../repo/collab";
+import { authorIds } from "@githost/github-shapes/people";
+import { kindOf } from "../collab";
+import { authorOf, bodies, onRepo, people } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import { titleAndBody } from "../edit-conflict";
 import { ApiError } from "../api-error";
@@ -91,7 +93,7 @@ export interface Pane extends FramedItem {
 export interface PaneComment {
   readonly id: number;
   readonly login: string;
-  readonly kind: "Bot" | "User" | "Organization";
+  readonly kind: ReturnType<typeof kindOf>;
   readonly at: number;
   readonly text: string;
   readonly html: string | undefined;
@@ -171,7 +173,7 @@ export async function readPane(
         ? undefined
         : await people(
             s,
-            listed.map((c) => c.author.accountId),
+            listed.flatMap((c) => authorIds(c.author)),
           );
     // A full page has more before it, maybe: the issue says how many in all (1, only then).
     const [html, all] = await Promise.all([
@@ -185,6 +187,8 @@ export async function readPane(
             () => listed.length,
           ),
     ]);
+    const authors =
+      who === undefined ? [] : listed.map((c) => authorOf(c.author, who));
     return {
       ...got,
       text,
@@ -195,8 +199,8 @@ export async function readPane(
           ? undefined
           : listed.map((c, i) => ({
               id: c.commentId,
-              login: who?.(c.author.accountId).login ?? "ghost",
-              kind: who?.(c.author.accountId).type ?? "User",
+              login: authors[i]?.login ?? "ghost",
+              kind: kindOf(authors[i]),
               at: c.createdAt,
               text: c.body,
               html: html[i + 1],
