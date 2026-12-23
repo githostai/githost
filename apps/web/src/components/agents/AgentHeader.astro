@@ -292,6 +292,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {budget !== null && (budget.spent > 0 || limited) && (
         <div class="ah-spend" id="budget">
           <p><span class="ah-usd">{usd(budget.spent)}</span><span class="ah-of">{budget.budget !== null ? ` of ${usd(budget.budget)}` : " spent"}</span></p>
+          {/* What Spend shows beside its own amount, so somebody coming from there can add the two up (githost#388). */}
+          {usd(budget.spentBelow) !== usd(0) && <p class="ah-below ink-links">{usd(budget.spentBelow)} of it by <a href={`/agents/tree?${new URLSearchParams({ under: login })}`}>agents below it</a></p>}
           {limited && <div class="ah-meter" aria-hidden="true"><span style={`--spent: ${spentShare}`} class:list={{ out: budget.exhausted }}></span>{givenShare > 0 && <span class="given" style={`--spent: ${givenShare}`}></span>}</div>}
           {limited && budget.allotted > 0 && <p class="ah-given"><slot name="given">{usd(budget.allotted)} given to the agents it started{low === null && <> · {usd(left)} left</>}</slot></p>}
           {low !== null && <p class="ah-low">{low}</p>}
@@ -426,7 +428,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   /* What's gone of its budget: a quiet bar under the figure that backs up the words. */
   .ah-meter { display: flex; height: 4px; margin-top: var(--space-pair); border-radius: 2px; background: var(--border-muted); overflow: hidden; } /* spacing: a drawn mark's corner, smaller than any control's */
   .ah-meter span.given { background: var(--fg-muted); opacity: 0.5; }
-  .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
+  .ah-spend p.ah-below, .ah-spend p.ah-given { font-size: var(--text-meta); color: var(--fg-muted); margin-top: var(--space-pair); }
   /* In ink, as the next: each is there only when there's something to know. */
   .ah-spend p.ah-low { font-size: var(--text-meta); color: var(--fg-default); margin-top: var(--space-pair); }
   /* Said in ink, not muted: it's there only when the spend has outrun the work. */

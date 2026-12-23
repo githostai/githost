@@ -2215,7 +2215,7 @@ void describe("server rendering", () => {
   });
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
-    const headers = { cookie: `githost_session=${SESSION}` };
+    const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
     // Home and the Agents page lead to it.
     for (const from of ["/", "/agents"])
       assert.match(
@@ -2238,8 +2238,14 @@ void describe("server rendering", () => {
       week,
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
+    // What came of the money, to judge it by, where there's something.
+    assert.equal(
+      week.match(/1 pull request merged, 12 commits on the default branch/g)
+        ?.length,
+      1,
+    );
     // What the agents it started spent is said beside its own, once, and not for one that started none.
-    assert.equal(week.match(/and \$5\.00 by agents it started/g)?.length, 1);
+    assert.equal(week.match(/and \$5\.00 by agents below it/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.
     assert.match(week, />A deleted agent</);
     assert.match(week, /Tidy the &lt;docs/);

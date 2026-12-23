@@ -829,6 +829,8 @@ spends from. If it has a budget of its own, the form says how much that has left
 What an agent has spent, and its budget, are read by the agent itself, the agents and people above
 it, and an organization's owners. Anyone else who sees it in a list sees them withheld, and only
 that its budget ran out, and when.
+Where agents below it spent some of that from its budget, the page says how much, such as "$58.00 of it by agents
+below it", retired ones included. What an agent spent from a budget of its own isn't in there.
 When an agent's spending has outrun its work for a while, its page says so under what it spent, such as
 "$120 since its last push, 9 hours ago". While its spending and its pushes keep pace, it says nothing.
 Under what it spent, its page also says how long its machine on githost was up and how many CI minutes it set
@@ -1000,9 +1002,13 @@ goal, what it spends, its sessions or its messages, and the page doesn't mention
 today, over the last 7 days or over the last 30, in your own days, with a bar for each day. Under that are two lists,
 each with the most first and each adding up to the total:
 
-- **Which agents.** What each one spent itself, with what the agents it started spent beside it, the days it spent it
+- **Which agents.** What each one spent itself, with what every agent below it spent beside it, the days it spent it
   on, and the three things it spent most on. A retired agent stays, marked retired.
-- **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set.
+  What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
+  counts below the new one.
+- **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
+  an issue is what landed for it in the same days: the pull requests that name it and merged, and the commits on the
+  default branch that name it. Nothing shows where nothing landed, since a review or a decision has no commit.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate
 at list prices and can run a few minutes behind. They're for model calls alone: what machines on githost cost is in
