@@ -124,6 +124,8 @@ export interface WaitingFrom {
   readonly asked: readonly AskedThere[];
   /** The messages those agents asked in, by id, in their words. */
   readonly messages: ReadonlyMap<string, string>;
+  /** When the reader answered those messages, by id: only those they have. */
+  readonly answered: ReadonlyMap<string, number>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   readonly self: number | null;
@@ -250,6 +252,7 @@ function needsRow(
   const since = Date.parse(a.since);
   const on = onNeeds(a);
   if (on !== null && overOn(from.asked, on, since) !== null) return null;
+  if (answeredInMessage(a, from.answered) !== null) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const ask = from.led.find((l) => l.login === login)?.ask ?? null;
   const held =
@@ -268,6 +271,15 @@ function needsRow(
       : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
   };
 }
+
+/** When the reader answered what `a` asked them in a message, whether or not it has read that; null where they haven't. */
+export const answeredInMessage = (
+  a: Needs["agents"][number],
+  answered: ReadonlyMap<string, number>,
+): number | null =>
+  a.need === "asks" && a.why === "message" && a.message_id != null
+    ? (answered.get(a.message_id) ?? null)
+    : null;
 
 /** Where one of the reader's agents asked them in a comment; null for anywhere else. */
 function onNeeds(a: Needs["agents"][number]): On | null {

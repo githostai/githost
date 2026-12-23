@@ -368,7 +368,7 @@ async function getRunner(
 
 /**
  * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
- * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
+ * An organization's gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
  * turn it on again (githost#229). A failure to tell them throws, so the queue it came by sends it again, and the
  * same word again tells them: one line however often, by its event (githost#858).
  */
@@ -394,14 +394,14 @@ async function linkRunner(
 }
 
 /**
- * A computer's person, told that it went offline with agents on it, or that it's back (3 calls at
- * most): for a person's own computer or codespace, that person; for an organization's computer,
- * whoever added it, while they're still among its members, who can read its computers (1), the rule
- * runnerBack's page link follows (session-ops.ts): if that page narrows to owners, this moves with it. An agent is named only where its
- * person sees it on the computer's page: always on their own computer; on an organization's, the
- * organization's agents and their own. The rest are counted. The logins from the directory (1), and one
- * delivery (1), one line for the leaving, which its coming back settles. Its agents' makers hear
- * theirs from each agent's Account; one who's this person too hears only this (session-ops.ts).
+ * The person an organization's computer is looked after by, told that it went offline with agents on it, or that it's
+ * back (3 calls at most): whoever added it, while they're still among its members, who can read its computers (1), the
+ * rule runnerBack's page link follows (session-ops.ts): if that page narrows to owners, this moves with it. An agent is
+ * named only where that person sees it on the computer's page: the organization's agents and their own. The rest are
+ * counted. The logins from the directory (1), and one delivery (1), one line for the leaving, which its coming back
+ * settles. Its queue doesn't know which agents were in a turn, so the line says only that they were on it. Of a
+ * person's own computer or codespace that person hears from each agent it cut off (telling-ops.ts oweLost), as its
+ * agents' makers do.
  */
 async function tellComputersPerson(
   access: Account.ContextAccess,
@@ -412,6 +412,8 @@ async function tellComputersPerson(
   const { context } = access;
   const { entity } = context;
   if (entity.type === "Bot") return;
+  // A person's own computer back: this settles a line deploy 59 sent them. It goes in 61 (githost#931).
+  if (entity.type === "User" && !online) return;
   const person = entity.type === "User" ? entity.accountId : runner.createdBy;
   if (isAgentId(person)) return;
   if (entity.type === "Organization") {
@@ -430,7 +432,7 @@ async function tellComputersPerson(
         runner.name,
         stopped,
         (await namedByIds(context.directory, stopped.agents)).agents,
-        entity.type === "User" ? undefined : [entity.accountId, person],
+        [entity.accountId, person],
       );
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
@@ -471,10 +473,8 @@ async function tellComputersPerson(
 }
 
 /**
- * "studio went offline, and 2 agents stopped with it: githost/round-44 and 1 you can't see. They start
- * again when studio is back with githost-runner running." `seers` are on an organization's computer
- * the owners whose agents its person sees (the organization's and their own); on a person's own
- * computer, undefined: every agent is named.
+ * "studio went offline with 2 agents on it: githost/round-44 and 1 you can't see. They go on when studio is back with
+ * githost-runner running." `seers` are the owners whose agents its person sees: the organization's and their own.
  */
 function offlineLine(
   name: string,
@@ -483,10 +483,9 @@ function offlineLine(
     number,
     { readonly login: string; readonly ownerId: number }
   >,
-  seers: readonly number[] | undefined,
+  seers: readonly number[],
 ): string {
-  const seen = (ownerId: number): boolean =>
-    seers === undefined || seers.includes(ownerId);
+  const seen = (ownerId: number): boolean => seers.includes(ownerId);
   const named = stopped.agents
     .map((id) => agents.get(id))
     .filter((a) => a !== undefined && seen(a.ownerId))
@@ -505,13 +504,13 @@ function offlineLine(
   const one = stopped.count === 1;
   return (
     name +
-    " went offline, and " +
+    " went offline with " +
     (one ? "1 agent" : String(stopped.count) + " agents") +
-    " stopped with it" +
+    " on it" +
     (named.length > 0 ? ": " + list : "") +
     ". " +
-    (one ? "It starts" : "They start") +
-    " again when " +
+    (one ? "It goes" : "They go") +
+    " on when " +
     name +
     " is back with githost-runner running."
   );

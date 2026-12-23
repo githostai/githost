@@ -1271,7 +1271,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. Gone with agents on it, or back after that, its person hears: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. An organization's, gone with agents on it, or back after that, has whoever added it hear: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
   },
   {
     aspect: "runner",
@@ -2244,16 +2244,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "session",
-    method: "POST",
-    path: "/session/undo",
-    accepts: [service(["auth"], "session")],
-    subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 32 read and 13 written past the floor.
-    rows: { read: 50, written: 19 },
-    summary: "Undo a start whose enqueue failed: the start's own compensation.",
-  },
-  {
-    aspect: "session",
     method: "GET",
     path: "/session",
     accepts: [principal, service(FRONTS, "session")],
@@ -2290,7 +2280,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/session/list",
     accepts: [principal, service(FRONTS, "session")],
-    // One more while a start waits: whether its organization's owners have heard; or while it sleeps on a
+    // One more while a start waits: whether its organization's owners have heard; or while it's on a
     // computer: whether that's online.
     subrequests: 3,
     // The longest page (MAX_LIST_PAGE): each session with its guide and what renewed it, looked for among
@@ -2420,10 +2410,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/back",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 2,
-    rows: { read: 10, written: 0 },
+    subrequests: 3,
+    rows: { read: 70, written: 22 },
     summary:
-      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): the line its maker got, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and one delivery (1), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
+      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): an agent asleep on it for that alone waits for it no more, and its home hears (githost#944). The line that whoever made the agent got, and the person whose own computer it is, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and a delivery to each (2), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
   },
   {
     aspect: "session",

@@ -42,6 +42,7 @@ type MessageRow = {
   readonly session: string | null;
   readonly via: string | null;
   readonly steering: number;
+  readonly question: string | null;
   readonly heardAt: number | null;
   readonly heardIn: string | null;
   readonly heardAs: string | null;
@@ -50,7 +51,8 @@ type MessageRow = {
 
 const COLUMNS =
   "seq, at, account_id AS accountId, direction, from_id AS fromId, from_kind AS fromKind, " +
-  "to_id AS toId, to_kind AS toKind, text, session, via, steering, heard_at AS heardAt, " +
+  "to_id AS toId, to_kind AS toKind, text, session, via, steering, " +
+  "CASE WHEN direction = 'sent' AND asks = 1 THEN message_id END AS question, heard_at AS heardAt, " +
   "heard_in AS heardIn, heard_as AS heardAs, heard_again_at AS heardAgainAt";
 
 /** One message for one agent; nothing when it's already there. True when it was new. */
@@ -316,8 +318,15 @@ function selectLastFrom(
     .toArray()[0];
 }
 
-/** The newest message agent `accountId` sent `other`, its text cut to `max`: one index seek. */
-function selectLastTo(
+/** The newest questions of an agent's looked through for one it asked `other`: it may ask others too. */
+const QUESTIONS_LOOKED = 50;
+
+/**
+ * The newest question agent `accountId` asked `other` in a message, its text cut to `max`: never what it has sent them
+ * since, such as how it's getting on (githost#953). Through the index of its questions alone, so its other messages cost
+ * nothing.
+ */
+function selectQuestionTo(
   sql: SqlStorage,
   accountId: number,
   other: number,
@@ -325,10 +334,15 @@ function selectLastTo(
 ): WithRow | undefined {
   return sql
     .exec<WithRow>(
-      WITH_COLUMNS + "'sent' ORDER BY at DESC, seq DESC LIMIT 1",
+      "SELECT message_id AS id, at, seq, substr(text, 1, ?) AS text, length(text) > ? AS cut, heard_at AS heardAt " +
+        "FROM timeline_message WHERE seq = (SELECT seq FROM (" +
+        "SELECT seq, at, other_id, asks FROM timeline_message INDEXED BY timeline_message_asks " +
+        "WHERE account_id = ? AND direction = 'sent' AND asks <> 0 ORDER BY at DESC, seq DESC LIMIT ?" +
+        ") WHERE other_id = ? AND asks = 1 ORDER BY at DESC, seq DESC LIMIT 1)",
       max,
       max,
       accountId,
+      QUESTIONS_LOOKED,
       other,
     )
     .toArray()[0];
@@ -377,7 +391,7 @@ export {
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
-  selectLastTo,
+  selectQuestionTo,
   selectRuns,
   selectActsOf,
   selectMessages,

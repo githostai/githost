@@ -1316,6 +1316,40 @@ function clearTitles(
   return rows.length < limit ? undefined : rows.at(-1)?.seq;
 }
 
+/** Those of `oids` that a push moved `ref` to: a seek of ref_log_new each. */
+function selectPushedTo(
+  sql: SqlStorage,
+  ref: string,
+  oids: readonly Repo.Oid[],
+): ReadonlySet<Repo.Oid> {
+  return new Set(
+    sql
+      .exec<{ oid: string }>(
+        "SELECT DISTINCT l.new AS oid FROM json_each(?) o JOIN ref_log l ON l.new = o.value " +
+          "WHERE l.ref = ? AND l.reason IN ('push', 'bypass')",
+        JSON.stringify(oids),
+        ref,
+      )
+      .toArray()
+      .map((r) => r.oid),
+  );
+}
+
+/** What the ref's newest move was titled, where that move put it at `oid`: one seek of ref_log_ref. */
+function selectTitle(
+  sql: SqlStorage,
+  ref: string,
+  oid: unknown,
+): string | null {
+  const row = sql
+    .exec<{ new: string; title: string | null }>(
+      "SELECT new, title FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT 1",
+      ref,
+    )
+    .toArray()[0];
+  return row !== undefined && row.new === oid ? row.title : null;
+}
+
 /** ref_log's last seq: 0 when nothing was ever logged. */
 function selectLogSeq(sql: SqlStorage): number {
   return (
@@ -1693,7 +1727,9 @@ function selectLastMove(
 }
 
 export {
+  selectPushedTo,
   clearTitles,
+  selectTitle,
   selectForPush,
   forgetKeptRefs as forget,
   selectHeldTips,

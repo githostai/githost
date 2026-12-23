@@ -10,18 +10,29 @@ export const askedThere = async (
   on: readonly On[],
 ): Promise<readonly AskedThere[]> => (await askedWords(s, on, [])).asked;
 
+/** What the viewer's Inbox holds of what they were asked. */
+export interface AskedWords {
+  readonly asked: readonly AskedThere[];
+  readonly messages: ReadonlyMap<string, string>;
+  /** When they answered each, by id, whether or not its sender has read that: only those they have (githost#953). */
+  readonly answered: ReadonlyMap<string, number>;
+}
+
+export const NOTHING_ASKED: AskedWords = {
+  asked: [],
+  messages: new Map(),
+  answered: new Map(),
+};
+
 /** The same, and in the same call the messages they were sent, by id: where an agent asked in one (githost#716). */
 export async function askedWords(
   s: Services,
   on: readonly On[],
   messages: readonly string[],
-): Promise<{
-  readonly asked: readonly AskedThere[];
-  readonly messages: ReadonlyMap<string, string>;
-}> {
+): Promise<AskedWords> {
   const { viewerId: accountId } = s;
   if (accountId === null || on.length + messages.length === 0)
-    return { asked: [], messages: new Map() };
+    return NOTHING_ASKED;
   return s.withSeal(async (seal) => {
     s.budget.spend("inbox asked");
     const { inbox } = await s.rest(seal);
@@ -29,6 +40,11 @@ export async function askedWords(
     return {
       asked: got.asked,
       messages: new Map(got.messages.map((m) => [m.id, m.text])),
+      answered: new Map(
+        got.messages.flatMap((m) =>
+          m.answeredAt === null ? [] : [[m.id, m.answeredAt] as const],
+        ),
+      ),
     };
   });
 }

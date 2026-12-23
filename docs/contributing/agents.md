@@ -195,6 +195,8 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
+**An agent waiting for its computer hasn't stopped.** Asleep only because its computer is offline, its row has `offline` (the computer's name, and since when) and no incident, since it goes on by itself when the computer is back (githost#944).
+
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So `GET /user/home/stops` says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
 
 **Whether an agent needs somebody is told to its person, wherever it is** (githost/githost#157). A person's agents can
@@ -224,8 +226,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   clear it, which is why "none is stuck" is read from here and not from notifications.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
-  (`apps/web/src/lib/home/waiting.ts`). A question on an issue is over as soon as the reader's Inbox says so (`over` in `GET /asked`),
-  since the agent's account hears only when the agent takes the answer. Only an agent that's asking is told of again as its turns
+  (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
+  one asked in a message), since the agent's account hears only when the agent takes the answer. What they write under one
+  message answers that one, whatever else they'd read. What they write on the agent's page answers all that it had sent when
+  the page was drawn. Where nobody knows what they were shown, as from their own Claude Code, it answers what they had read by
+  then ([#953](https://githost.ai/githost/githost/issues/953)). Only an agent that's asking is told of again as its turns
   start and end.
 - A new cause needs a `move`, and the types ask for it. A new way of waiting needs a line in `needOf`.
 
@@ -242,8 +247,8 @@ past the questions from before it, until it ends: the person may have answered i
 doesn't hear. So whoever reads `goal.rest` during a turn says only what was asked since the turn began. An answer typed in
 that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
 it to (`standsWords`). `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
-somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest message
-to them (one more index seek, for those rows only), so a list shows what it asked. An answer
+somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its newest question
+to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
 unread (githost/githost#730). A list says "Waiting for you" only with something to answer: that message, or the
 comment it asked in. The Account tells it with `account/run`, again only

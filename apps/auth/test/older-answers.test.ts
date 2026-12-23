@@ -32,9 +32,8 @@ const answering = (answer: unknown): AccountAccess => ({
 const ref = { accountId: 1 };
 /** A page part its viewer may not read. */
 const closed = { refused: 403 };
-/** A goal and a codespace as deploy 57 sent them, cut to what's asked about here. */
+/** A goal as deploy 57 sent it, cut to what's asked about here. */
 const goal = { goal: { sentence: "Build it", started: true }, met: null };
-const codespace = { name: "wren", signedIn: true, save: null };
 
 void describe("an Account on the version before", () => {
   void it("has its goal's reading not known", async () => {
@@ -91,26 +90,6 @@ void describe("an Account on the version before", () => {
       { sessions: 1, ledger: 1, tokens: false, spentSince: null },
     );
     assert.deepEqual(page.sessions, { value: whole });
-  });
-
-  void it("has nothing unsaved to say of its codespaces", async () => {
-    const whole = { ...codespace, unsaved: null };
-    assert.deepEqual(
-      await CodespaceClient.get(answering(codespace), ref, "wren"),
-      whole,
-    );
-    const page = await CodespaceClient.list(
-      answering({ codespaces: [codespace], next: null }),
-      ref,
-      { limit: 10, repoId: null, waiting: false, after: null },
-    );
-    assert.deepEqual(page.codespaces, [whole]);
-    // Deploy 58 says nothing of files too large to save (githost#904).
-    const save = { failed: null, unkept: ["acme/atlas"] };
-    assert.deepEqual(
-      await CodespaceClient.get(answering({ ...codespace, save }), ref, "wren"),
-      { ...whole, save: { ...save, left: null } },
-    );
   });
 
   void it("doesn't know which agents were used on a computer", async () => {

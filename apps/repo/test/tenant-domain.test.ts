@@ -13770,6 +13770,24 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).questions).toEqual([
       { account: A.person, repoId: null, thing: null, at: hours(0.35) },
     ]);
+    // The timeline says which message asked, by the id its reader's Inbox knows it by, and none of the others.
+    const page = (await ok(
+      home,
+      "GET",
+      "/timeline?accountId=" + String(A.agent) + "&kinds=message&limit=5",
+      as("person"),
+    )) as Timeline.Page;
+    expect(
+      page.events.flatMap((e) =>
+        e.kind === "message" ? [[e.at, e.question]] : [],
+      ),
+    ).toEqual([
+      [hours(0.2), null],
+      [hours(0.25), null],
+      [hours(0.3), null],
+      [hours(0.35), "a1"],
+      [hours(0.4), null],
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);
@@ -14670,6 +14688,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       waits: true,
       goal: null,
       stopped: null,
+      offline: null,
     });
     // The old session ended unasked; the new one waits on a limit, then is back.
     const first = await deliver(home, agentStream, [
@@ -15332,6 +15351,25 @@ describe("the feed and reviews, as a reader sees them", () => {
       null,
       null,
       "Pushed since",
+    ]);
+    // Moved to another owner, who alone hears of a commit removed there later: what was copied before goes now.
+    await deliver(org, orgStream, [
+      {
+        type: "repo/removed",
+        seq: 7,
+        at: now + 7,
+        repoId: REPOS.orgRepo,
+        why: "repository-transferred",
+        cause: null,
+      },
+    ]);
+    await settle();
+    expect(await titles(activityAt, home)).toEqual([
+      "A pull request",
+      "Another repository's",
+      null,
+      null,
+      null,
     ]);
     // Nothing of the words is left in any row, the outbox's included.
     for (const name of [org, home])
@@ -19746,6 +19784,34 @@ describe("retention", () => {
     expect(rejected[0]?.event).toContain('"elsewhere"');
   });
 
+  it("keeps a push it couldn't apply without its title, which nothing goes back to clear", async () => {
+    const t = tenantName("org");
+    const pushed = {
+      type: "feed/event" as const,
+      at: 0,
+      repoId: 999,
+      actorId: A.person,
+      actorHome: null,
+      payload: { ref: "refs/heads/main" },
+      involved: [],
+      subject: { kind: "ref", id: "refs/heads/main" } as const,
+    };
+    expect(
+      await deliver(t, orgStream, [
+        { ...pushed, seq: 2, kind: "refs.pushed", title: "SECRET" },
+        { ...pushed, seq: 3, kind: "issues.opened", title: "An issue" },
+      ]),
+    ).toEqual({ acked: 3, refused: [2, 3] });
+    const kept = await inOrg((sql) =>
+      sql
+        .exec<{ title: string | null }>(
+          "SELECT json_extract(event, '$.title') AS title FROM rejected ORDER BY seq",
+        )
+        .toArray(),
+    );
+    expect(kept).toEqual([{ title: null }, { title: "An issue" }]);
+  });
+
   it("forgets what it refused of a repository that starts its stream over", async () => {
     const t = tenantName("org");
     const renamed = {
@@ -24151,6 +24217,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             },
             null,
             null,
+            null,
             1,
           );
           if (spent !== null || budget !== null)
@@ -24199,6 +24266,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             machine: null,
             machineName: null,
           },
+          null,
           null,
           null,
           2,

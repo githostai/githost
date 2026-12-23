@@ -10,10 +10,10 @@ import Time from "../Time.astro";
 import HelpersAtWork from "./HelpersAtWork.astro";
 import StartedBy from "../sessions/StartedBy.astro";
 import type { TasksShown, TimerShown } from "../../lib/account/agent-header";
-import type { AgentKeys } from "../../lib/account/agent-keys";
+import { namedKeys, type AgentKeys } from "../../lib/account/agent-keys";
 import type { TimeUsed } from "../../lib/account/time-used";
 import type { AgentSession } from "../../lib/sessions";
-import type { Started } from "../../lib/started";
+import { namesNobody, type Started } from "../../lib/started";
 import { AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
 import { gist } from "../../lib/feedrows";
 import { agentPath, dayOf, orgPath, profilePath, sessionsPath } from "../../lib/format";
@@ -45,14 +45,14 @@ const { login, viewer, creator, newest, person, org, app, tasks, timer, uses, se
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const who = (l: string) => (l === viewer ? "you" : l);
 // Whose it is, to everyone signed in who sees the page, wherever the row doesn't already say so by naming them as
-// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person.
-const starter = newest !== undefined ? (newest.cause?.kind === "rule" ? null : newest.startedBy) : creator;
+// its starter. Whoever assigned it is named there too; a rule's line names the rule, not a person, and one begun in a window names nobody.
+const starter = newest !== undefined ? (newest.cause?.kind === "rule" || namesNobody(newest) ? null : newest.startedBy) : creator;
 const forWhom = person !== null && person !== starter ? person : null;
 const inOrg = org !== null && !login.startsWith(`${org}/`) ? org : null;
 // The row names two keys at most, then counts the rest: What it may do, further down, lists them all.
-const keys = uses?.keys ?? [];
+const keys = uses === null ? [] : namedKeys(uses);
 const rest = keys.length - 2;
-const moreKeys = uses !== null && uses.next !== null ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
+const moreKeys = uses !== null && (uses.next !== null || uses.through?.more === true) ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
 // Resting, the header says when it wakes and what for; here, only a timer it isn't resting on.
 const set = timer !== null && !timer.wakes ? timer : null;
 const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
@@ -61,9 +61,11 @@ const setToday = set !== null && dayOf(set.at) === dayOf(Date.now());
   {app !== null && <div><dt>App</dt><dd>{app.line}{app.act !== null && <>{" "}<a href={app.act.href}>{app.act.text}</a></>}</dd></div>}
   {tasks !== null && <div><dt>Helpers</dt><dd><HelpersAtWork tasks={tasks} labeled /></dd></div>}
   {set !== null && <div><dt>{set.more > 0 ? "Next timer" : "Timer"}</dt><dd><Time at={set.at} format={setToday ? "time" : "day-time"} />{set.every !== null && `, ${set.every}`}{set.words !== null && <>: <q>{gist(set.words)}</q></>}{set.more > 0 && ` (${set.more} more ${set.more === 1 ? "timer" : "timers"} set)`}</dd></div>}
-  {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.repository !== null && ` in ${k.repository}`}</>)}{moreKeys}. <a href={`${agentPath(login)}#may-keys`}>See {keys.length === 1 && moreKeys === "" ? "it" : "them all"}</a></dd></div>}
+  {keys.length > 0 && !revoked && !retired && <div><dt>Keys</dt><dd>{keys.slice(0, 2).map((k, i) => <>{i > 0 && " and "}<span class="mono">{k.name}</span>{k.in?.length === 1 && ` in ${k.in[0]}`}</>)}{moreKeys}. <a href={`${agentPath(login)}#may-keys`}>See {keys.length === 1 && moreKeys === "" ? "it" : "them all"}</a></dd></div>}
   {setup?.skipped !== undefined && <div><dt>Setup</dt><dd>{setup.skipped} The agent was told. If its work needs something from that file, ask the agent to install it. <a href="/docs/using/devcontainer#whose-repositories-its-applied-from">When a setup runs</a></dd></div>}
   {setup?.failed !== undefined && <div><dt>Setup</dt><dd>{setup.failed}, so the rest of its repository's setup didn't run on this machine. The agent was told. Its next machine tries the setup again. <a href="/docs/using/devcontainer#when-a-setup-fails">When a setup fails</a></dd></div>}
+  {setup?.getting === true && <div><dt>Setup</dt><dd>Getting the repository's newest files. The agent begins once they're here.</dd></div>}
+  {setup?.settings !== undefined && <div><dt>Settings</dt><dd>{setup.settings} The agent was told. <a href="/docs/using/claude-code-settings">How a repository's settings are used</a></dd></div>}
   {setup?.size !== undefined && <div><dt>Machine</dt><dd>{AGENT_SIZE_WORDS[setup.size]}, as its repository asks. <a href="/docs/using/devcontainer#whats-honored">How it's chosen</a></dd></div>}
   {timeUsed !== null && <div><dt>Time used</dt><dd>{timeUsed.machine !== null && <a href={timeUsed.several ? `/agents/tree?${new URLSearchParams({ under: login })}` : sessionsPath(login)}>{timeUsed.machine}</a>}{timeUsed.machine !== null && timeUsed.ci !== null && ", "}{timeUsed.ci}{timeUsed.below && ", with the agents below it"}{timeUsed.since !== null && <>, since <Time at={timeUsed.since} format="date" /></>}</dd></div>}
   {(newest !== undefined || creator !== null || forWhom !== null || inOrg !== null) && (
