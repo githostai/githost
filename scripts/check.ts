@@ -9,7 +9,8 @@
 // The scans, format, lint and types run here before it asks for a machine there (--quick is those alone): about 20 s of
 // processor, where 20 of 22 failed checks had failed on lint or types after half an hour in line (2026-12-20).
 //
-// The source scans, the format of its files, lint over them and all that imports them, the types of
+// The source scans, the format of its files, lint over them and all that imports them, the fields it reads that the last
+// release doesn't send, the types of
 // the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Four kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
@@ -165,6 +166,13 @@ if (everyones || changed.includes(".oxlintrc.json") || reached.length > 500)
   step("lint", "pnpm", "exec", "oxlint");
 else if (reached.length > 0)
   step("lint", "pnpm", "exec", "oxlint", ...reached.sort());
+
+// What a change reads from another part's answer that the last release doesn't send yet (its own page says more).
+const crossing = changed.filter((f) =>
+  /^(?:apps|packages)\/[^/]+\/src\/.*\.ts$/.test(f),
+);
+if (crossing.length > 0)
+  step("answers", "node", "apps/astro-check/answers.ts", ...crossing);
 
 /**
  * The parts whose types these files can break, each a tsc of its own: a package's folder, "tests/ui", or "." for the
@@ -465,7 +473,7 @@ const wanted = args.includes("--types")
   ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
   : args.includes("--quick")
     ? soon.filter((s) =>
-        /^(?:scans|format|lint|astro-types|types)/.test(s.name),
+        /^(?:scans|format|lint|astro-types|answers|types)/.test(s.name),
       )
     : steps;
 console.log(

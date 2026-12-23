@@ -2,6 +2,7 @@
 // and counted, its rules (triage, the direct loop, another owner's issue only while this repository is
 // public), a close or reopen told to each end elsewhere with ids and state only, what the other end
 // tells this one, and a repository turned private dropping its ends with other owners a page at a time.
+import { accountOf } from "../src/issues/outside.ts";
 import { describe, expect, it } from "vitest";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as IssuesDelete from "../src/issues/issues-delete.ts";
@@ -459,7 +460,10 @@ describe("dependencies with issues in other repositories", () => {
         types: eventTypes(access).filter((t) => t.includes("blocked_by")),
         timeline: rows
           .filter((e) => e.data.event.startsWith("blocked_by"))
-          .map((e) => ({ data: e.data, actor: e.actor?.accountId ?? null })),
+          .map((e) => ({
+            data: e.data,
+            actor: e.actor === null ? null : accountOf(e.actor).accountId,
+          })),
       };
     });
     expect(out.types).toEqual([

@@ -1,0 +1,132 @@
+// The github-import aspect's table (migrations/github-import): one row, the copy made here.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import type { Migration } from "@githost/lib/migrate";
+import migration0001 from "../../migrations/github-import/0001-tables.sql";
+import type * as GithubImport from "./github-import.ts";
+import type { List } from "./github-read.ts";
+
+const githubImportMigrations: readonly Migration[] = [
+  { aspect: "github-import", version: 1, name: "tables", sql: migration0001 },
+];
+
+type Row = {
+  readonly run: string;
+  readonly repository: string;
+  readonly act: number;
+  readonly ownerId: number;
+  readonly token: string | null;
+  readonly state: "running" | "stopped" | "done";
+  readonly list: List;
+  readonly next: string | null;
+  readonly waitUntil: number | null;
+  readonly failed: number;
+  readonly stopped: GithubImport.Stopped | null;
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  readonly came: string;
+  readonly missed: string;
+};
+
+function select(sql: SqlStorage): Row | undefined {
+  return sql
+    .exec<Row>(
+      "SELECT run, repository, act, owner_id AS ownerId, token, state, list, next, wait_until AS waitUntil, failed, " +
+        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed FROM github_import WHERE id = 1",
+    )
+    .toArray()[0];
+}
+
+/** Begun, or going on from where it stopped with a new run, act and token. */
+function putRun(
+  sql: SqlStorage,
+  run: Pick<Row, "run" | "repository" | "act" | "ownerId" | "token">,
+  first: List,
+  now: number,
+): void {
+  sql.exec(
+    "INSERT INTO github_import (id, run, repository, act, owner_id, token, state, list, started_at) " +
+      "VALUES (1, ?, ?, ?, ?, ?, 'running', ?, ?) ON CONFLICT (id) DO UPDATE SET run = excluded.run, act = excluded.act, " +
+      "owner_id = excluded.owner_id, token = excluded.token, state = 'running', wait_until = NULL, failed = 0, " +
+      "stopped = NULL, ended_at = NULL",
+    run.run,
+    run.repository,
+    run.act,
+    run.ownerId,
+    run.token,
+    first,
+    now,
+  );
+}
+
+/** Where run `run` is after a page: `from` is the page it read, so one that another step passed changes nothing. */
+function advance(
+  sql: SqlStorage,
+  run: string,
+  from: Pick<Row, "list" | "next">,
+  to: Pick<Row, "list" | "next" | "came" | "missed">,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE github_import SET list = ?, next = ?, came = ?, missed = ?, wait_until = NULL, failed = 0 " +
+          "WHERE id = 1 AND run = ? AND state = 'running' AND list = ? AND next IS ? RETURNING id",
+        to.list,
+        to.next,
+        to.came,
+        to.missed,
+        run,
+        from.list,
+        from.next,
+      )
+      .toArray().length > 0
+  );
+}
+
+function wait(
+  sql: SqlStorage,
+  run: string,
+  until: number,
+  failed: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE github_import SET wait_until = ?, failed = ? WHERE id = 1 AND run = ? AND state = 'running' RETURNING id",
+        until,
+        failed,
+        run,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Over, for `why` or because everything came (null). The token goes with it. → whether it was running. */
+function end(
+  sql: SqlStorage,
+  run: string,
+  why: GithubImport.Stopped | null,
+  now: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE github_import SET state = ?, stopped = ?, ended_at = ?, token = NULL, wait_until = NULL " +
+          "WHERE id = 1 AND run = ? AND state = 'running' RETURNING id",
+        why === null ? "done" : "stopped",
+        why,
+        now,
+        run,
+      )
+      .toArray().length > 0
+  );
+}
+
+export type { Row };
+export {
+  advance,
+  end,
+  githubImportMigrations as migrations,
+  putRun,
+  select,
+  wait,
+};
