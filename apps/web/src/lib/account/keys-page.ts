@@ -379,7 +379,7 @@ function didOf(q: URLSearchParams, key: AccountKey): Did | undefined {
     case "took-all":
       return {
         title: "Taken from everyone.",
-        text: "The next use of it fails, wherever it is.",
+        text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too.",
       };
     case "took":
       return { title: "Taken away.", text: "The next use of it there fails." };

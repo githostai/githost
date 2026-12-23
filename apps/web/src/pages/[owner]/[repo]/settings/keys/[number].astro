@@ -179,7 +179,7 @@ const did: { title: string; text: string } | undefined =
   posted !== undefined ? undefined
   : didOf === "saved" ? { title: "Saved.", text: key.workflows === null ? "Nothing may use it until you let it." : `Workflows in ${repo} may use it. No agent may until you let one.` }
   : didOf === "gave" && gaveTo !== undefined ? { title: "Done.", text: `${shown(gaveTo)} may use it, by the name ${key.name}.${where.calls === null ? "" : " It never gets the key."}` }
-  : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is." }
+  : didOf === "took-all" ? { title: "Taken from everyone.", text: "The next use of it fails, wherever it is. If somebody may have the key itself, end it at the service too." }
   : didOf === "took" ? { title: "Taken away.", text: "The next use of it there fails." }
   : didOf === "gave-workflows" && key.workflows !== null ? { title: "Done.", text: `Workflows in ${repo} may use it, by the name ${key.name}, from their next job.` }
   : didOf === "took-workflows" ? { title: "Taken away.", text: "A workflow's next use of it fails, in a job that's running too." }

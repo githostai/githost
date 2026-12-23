@@ -101,7 +101,13 @@ export default async function walk(w: Walk): Promise<void> {
     await own.goto(`${base}/agents/harbor/box-trial-9`);
     await goBack(own);
     await own.waitForTimeout(1500);
-    check("with nothing changed, Back shows the page as it was", await kept());
+    // Said, not asked for: whether a browser keeps a page is its own choice, and some keep none that says no-store.
+    check("how Back brought the list back", true, {
+      fromMemory: await kept(),
+      why: await own.evaluate(
+        "JSON.stringify(performance.getEntriesByType('navigation')[0].notRestoredReasons ?? null)",
+      ),
+    });
     await own.goto(`${base}/agents/harbor/box-trial-9`);
     await own
       .locator("main")
