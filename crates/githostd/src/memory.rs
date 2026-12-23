@@ -2202,7 +2202,7 @@ mod tests {
         assert_eq!(m.coming().histories(), vec![clone.clone()]);
         // Where it was put, it's as it was saved: a gigabyte isn't sent again.
         assert_eq!(m.save().unwrap().changed, 0);
-        assert_eq!(crate::history::whole_again(&clone), Ok(true));
+        assert!(crate::history::whole_again(&clone).unwrap().whole);
         m.whole(&clone);
         assert!(m.coming().histories().is_empty());
         all_there(&clone);

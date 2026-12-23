@@ -7724,13 +7724,13 @@ impl Runner {
             match done {
                 // Moved or taken away meanwhile.
                 Ok(None) => return,
-                Ok(Some(whole)) => {
+                Ok(Some(again)) => {
                     if let Some(mut m) = self.memory_within(None) {
                         m.whole(clone);
                     }
                     record(
                         &self.home,
-                        json!({ "history_back": true, "folder": clone, "whole": whole, "ms": took.ms as u64, "bytes": took.bytes }),
+                        json!({ "history_back": true, "folder": clone, "whole": again.whole, "names_not_back": again.names_not_back, "ms": took.ms as u64, "bytes": took.bytes }),
                     );
                     return;
                 }
