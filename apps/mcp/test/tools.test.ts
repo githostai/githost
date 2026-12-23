@@ -10086,10 +10086,39 @@ describe("the Projects tools", () => {
     };
     const fields = [...P_FIELDS, sprint];
     const w = fakeWorld({
-      project: (s) =>
-        s.method === "GET" && s.path === "/fields"
-          ? { status: 200, body: { project: P_PROJECT, fields } }
-          : projectAnswer(s),
+      project: (s) => {
+        if (s.method === "GET" && s.path === "/fields")
+          return { status: 200, body: { project: P_PROJECT, fields } };
+        if (s.path === "/fields/deleted")
+          return {
+            status: 200,
+            body: {
+              deleted: [
+                { fieldId: 9, name: "Points" },
+                { fieldId: 8, name: "Points" },
+              ],
+            },
+          };
+        const answered = projectAnswer(s);
+        if (s.method === "DELETE")
+          return {
+            status: 200,
+            body: {
+              ...Object(answered.body),
+              restorableUntil: Date.UTC(2027, 2, 23, 12),
+            },
+          };
+        return s.path === "/fields/9/restore"
+          ? {
+              status: 200,
+              body: {
+                ...Object(answered.body),
+                field: P_FIELD(9, "Points (restored)", "NUMBER"),
+                was: "Points",
+              },
+            }
+          : answered;
+      },
       tenant: tenantAnswer,
     });
     const change = (more: object) =>
@@ -10161,16 +10190,32 @@ describe("the Projects tools", () => {
     expect(at(gone.body, "result", "isError")).toBeUndefined();
     expect(writes()[2]?.method).toBe("DELETE");
     expect(writes()[2]?.path).toBe("/fields/3");
+    expect(JSON.stringify(gone.body)).toContain(
+      "Until 2027-03-23, project_change_field with restore: true",
+    );
+
+    // Of two deleted under one name, the one deleted last; and one that isn't there names those that are.
+    const back = await change({ field: "points", restore: true });
+    expect(at(back.body, "result", "isError")).toBeUndefined();
+    expect([writes()[3]?.method, writes()[3]?.path]).toEqual([
+      "POST",
+      "/fields/9/restore",
+    ]);
+    expect(JSON.stringify(back.body)).toContain("as Points (restored)");
+    const none = await change({ field: "Effort", restore: true });
+    expect(at(none.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(none.body)).toContain("restored: Points, Points");
 
     for (const wrong of [
       { field: "Points" },
       { field: "Points", delete: true, new_name: "P" },
+      { field: "Points", restore: true, delete: true },
       { field: "Points", add_iterations: 1 },
       { field: "Points", options: [] },
       { field: "Effort", new_name: "Size" },
     ])
       expect(at((await change(wrong)).body, "result", "isError")).toBe(true);
-    expect(writes().length).toBe(3);
+    expect(writes().length).toBe(4);
   });
 
   it("project_save_view saves a view whole by field names, and moves it", async () => {
