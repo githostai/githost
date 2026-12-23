@@ -592,9 +592,11 @@ describe("a start in its person's codespaces (program#474)", () => {
       why: "no-codespace",
       name: null,
     });
-    const refused = await start();
-    expect(refused.status).toBe(422);
-    expect(field(refused.body, "type")).toBe("no-codespace");
+    // Its person's own start waits until agents may work there (githost#870).
+    expect(await start()).toMatchObject({
+      status: 202,
+      body: { id: null, type: "no-codespace" },
+    });
     await runInDurableObject(stubOf("person"), (_i, state) => {
       expect(
         CodespaceSql.selectById(state.storage.sql, "harbor"),
@@ -965,9 +967,11 @@ describe("with nobody having chosen, the page and the start agree", () => {
   it("that one that ran on githost isn't sent to a computer when its credential is gone", async () => {
     await world();
     await ranOn("c1", "githost");
-    const { status, body } = await start();
-    expect(status).toBe(422);
-    expect(body).toMatchObject({ type: "no-container" });
+    // It waits for one (githost#870).
+    expect(await start()).toMatchObject({
+      status: 202,
+      body: { id: null, type: "no-container" },
+    });
   });
 
   it("that one whose computer is off waits for it, and never goes to githost", async () => {
@@ -991,11 +995,21 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",
     });
-    expect(String(field((await start()).body, "message"))).toContain(
+    const waits = await start();
+    expect(waits).toMatchObject({ status: 202, body: { id: null } });
+    expect(String(field(waits.body, "why"))).toContain(
       "runs on a computer that isn't there now. Choose where it runs",
     );
     expect((await choose(on("githost"))).body).toMatchObject({
       next: on("githost"),
+    });
+    // The choice is what it waited for (githost#870).
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      expect(
+        state.storage.sql
+          .exec("SELECT 1 FROM actor_queue WHERE type = 'waiting-start/look'")
+          .toArray(),
+      ).toHaveLength(1);
     });
     expect((await start()).body).toMatchObject({ place: "githost" });
   });
