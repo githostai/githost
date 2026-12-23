@@ -154,14 +154,7 @@ async function getReach(
     "/session/reach",
     null,
   );
-  // For a few minutes after a deploy an object still on the version before this answers without them.
-  const reach =
-    await response.json<Older<Session.Reach, "unheardAt" | "asks">>();
-  return {
-    ...reach,
-    unheardAt: reach.unheardAt ?? null,
-    asks: reach.asks ?? false,
-  };
+  return response.json<Session.Reach>();
 }
 
 /** A list as an object on the version before answers it: whether its computer is offline isn't known then. */

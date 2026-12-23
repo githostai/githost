@@ -180,13 +180,4 @@ void describe("an Account on the version before", () => {
       { ...older, used: [], usedAll: false },
     );
   });
-
-  void it("isn't said to be unheard or to have asked, for a comment box", async () => {
-    const reach = { state: "running", taking: true };
-    assert.deepEqual(await SessionClient.getReach(answering(reach), ref), {
-      ...reach,
-      unheardAt: null,
-      asks: false,
-    });
-  });
 });
