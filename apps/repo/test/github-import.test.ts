@@ -876,6 +876,54 @@ describe("copying a GitHub repository's issues", () => {
 });
 
 describe("copying a GitHub repository's pull requests", () => {
+  it("counts each line comment a review brings together among its page's rows", async () => {
+    const many = 400;
+    const world: World = {
+      ...PULLS,
+      lines: Array.from({ length: many }, (_, i) =>
+        line(i + 1, 1, { pull_request_review_id: 1 }),
+      ),
+      reviews: { 1: [review(1)] },
+    };
+    const { rows } = GithubImportActor.policies["github-import/step"];
+    if (rows?.each === undefined) throw new Error("no rows for each item");
+    const { each } = rows;
+    await inNew(async (context) => {
+      const github = githubOf(world, 100);
+      await start(context, github);
+      while (viewOf(context).list !== "reviews") await next(context, github);
+      let items = 0;
+      const cost = await rowsIn(
+        context.sql,
+        async () => {
+          items = await itemsOf(() => next(context, github));
+        },
+        true,
+      );
+      expect(items).toBe(many + 1);
+      expect(cost.read).toBeLessThanOrEqual(rows.read + items * each.read);
+      expect(cost.written, JSON.stringify(cost)).toBeLessThanOrEqual(
+        rows.written + items * each.written,
+      );
+      expect(cost.written).toBeGreaterThan(many);
+      expect(
+        context.sql
+          .exec(
+            "SELECT count(*) AS n FROM review_comments WHERE review_id IS NOT NULL",
+          )
+          .one(),
+      ).toEqual({ n: many });
+    });
+  });
+
+  it("closes no issue here for a merge made on GitHub", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      expect(pullAt(context, 1)?.merged?.oid).toBe(oid(77));
+      expect(PullsSql.selectMergedBy(context.sql, [oid(77)])).toEqual([]);
+    });
+  });
+
   /** Branches here, as a push from GitHub leaves them. */
   const branch = (context: Repo.Context, name: string, at: string): void => {
     context.sql.exec(

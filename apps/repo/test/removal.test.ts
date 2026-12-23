@@ -786,6 +786,77 @@ describe("removing a commit for good: confirming", () => {
     });
   });
 
+  it("looks at comments copied from GitHub after the ones written here, so they crowd none out", async () => {
+    const started: JobRequest[] = [];
+    await repository(9415, started);
+    await inRepo(9415, (c) => {
+      const comment = (id: number, at: string, outside: string | null) =>
+        c.sql.exec(
+          "INSERT INTO review_comments (comment_id, number, author_id, author_outside, github_id, author_relation, body, path, side, commit_oid, original_commit_oid, original_line, diff_hunk, created_at) VALUES (?, 2, ?, ?, ?, 'none', 'x', 'a.txt', 'RIGHT', ?, ?, 1, '+secret', 1)",
+          id,
+          outside === null ? 11 : 0,
+          outside,
+          outside === null ? null : id,
+          at,
+          at,
+        );
+      comment(1, oid(5), null);
+      comment(2, oid(6), "github:2:hubot");
+      comment(3, oid(7), "github:2:hubot");
+    });
+    const commit = oid(9);
+    const id = await ready(9415, started, commit, []);
+    await inRepo(9415, (c) => {
+      RemovalOps.confirm(c, id, ADMIN2, Date.now());
+      unqueue(c);
+    });
+    /** The step now, its roots, answered with `value`. */
+    const step = async (
+      value: Partial<ReturnType<typeof holds>>,
+    ): Promise<readonly string[] | undefined> => {
+      await look(9415, id);
+      const job = started.at(-1);
+      if (job?.job.kind !== "reaches") throw new Error("no step started");
+      await answer(9415, job, {
+        ok: true,
+        kind: "reaches",
+        value: { ...holds(commit, []), ...value },
+      });
+      return stored.get(job.job.rootsKey);
+    };
+    const now = () =>
+      inRepo(9415, (c) => RemovalOps.state(c.sql, id) as object);
+    await step({});
+    // The one written here, alone, and its commit can't be read.
+    expect(await step({ broken: [oid(5)], broken_total: 1 })).toEqual([oid(5)]);
+    expect(await now()).toMatchObject({
+      state: "clearing",
+      commentsUnchecked: 1,
+    });
+    // Then the copied ones: one is on a commit that's here and holds it, and the other's never was.
+    expect(
+      (
+        await step({
+          holding: [oid(6)],
+          holding_total: 1,
+          broken: [oid(7)],
+          broken_total: 1,
+        })
+      )?.toSorted(),
+    ).toEqual([oid(6), oid(7)]);
+    expect(await now()).toMatchObject({
+      state: "removing",
+      commentsCleared: 1,
+      commentsUnchecked: 1,
+      commentsCopied: 1,
+    });
+    // Counted as the clearing ended, and kept.
+    await inRepo(9415, (c) => {
+      c.sql.exec("DELETE FROM review_comments");
+    });
+    expect(await now()).toMatchObject({ commentsCopied: 1 });
+  });
+
   it("looks again when a root appeared during the round, and stops a count that can't tell", async () => {
     const started: JobRequest[] = [];
     await repository(9409, started);

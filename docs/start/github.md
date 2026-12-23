@@ -55,7 +55,8 @@ and pull requests, with their reviews, comments, labels and milestones.
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. GitHub doesn't say which
-  comments on lines were resolved, so none of them is marked.
+  comments on lines were resolved, so none of them is marked. Nor can githost tell that
+  somebody here is the person who opened one there, so they can approve it here, and that counts.
 - **A public repository needs no token, but one is worth giving for more than about 50 pull requests.**
   githost asks GitHub once for each pull request's reviews, and without a token GitHub answers at most 60
   requests an hour, so 1,000 pull requests take about 17 hours. With one they take well under an hour. The

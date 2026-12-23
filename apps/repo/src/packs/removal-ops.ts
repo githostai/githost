@@ -16,7 +16,8 @@
 //    the removal holds it.
 // 5. Comments: a review comment made on a commit that descends from it may quote it in its diff
 //    hunk, on a pull that never held it as a whole (force-pushed past it). Once the rounds are done, a
-//    `reaches` job over the commits of every comment with a hunk (PullsSql.COMMENT_ROOTS) names
+//    `reaches` job over the commits of every comment with a hunk (PullsSql.COMMENT_ROOTS, then those
+//    copied from GitHub, by themselves) names
 //    those that reach it, and their hunks are cleared; comments whose commit can't be read are
 //    counted. Then it's released: a root no more, and reclaim, asked for, drops it (removing).
 // 6. The check at the end, once that reclaim has settled: a `reaches` job with no roots. Reclaim rewrites any pack
@@ -160,6 +161,7 @@ function afterJob(sql: SqlStorage, now: number): void {
  */
 function stepOf(
   state: "looking" | "counting" | "confirmed" | "clearing" | "removing",
+  { commentsCopied }: PacksSql.Removal,
 ): {
   readonly step: "look" | "count" | "round" | "clear" | "end";
   readonly queries: readonly string[];
@@ -177,7 +179,14 @@ function stepOf(
         files: false,
       };
     case "clearing":
-      return { step: "clear", queries: PullsSql.COMMENT_ROOTS, files: false };
+      return {
+        step: "clear",
+        queries:
+          commentsCopied === null
+            ? PullsSql.COMMENT_ROOTS
+            : PullsSql.COPIED_COMMENT_ROOTS,
+        files: false,
+      };
     case "removing":
       return { step: "end", queries: [], files: false };
   }
@@ -264,7 +273,7 @@ async function look(
         PacksSql.selectJob(sql, removal.jobId)?.state === "running"
         ? {
             removal,
-            step: stepOf(removal.state),
+            step: stepOf(removal.state, removal),
             jobId: removal.jobId,
           }
         : undefined;
@@ -297,7 +306,7 @@ async function look(
       startedAt: now,
       deadline: now + JOB_DEADLINE_MS,
     };
-    const step = stepOf(removal.state);
+    const step = stepOf(removal.state, removal);
     PacksSql.insertJob(sql, def);
     PacksSql.setRemovalJob(sql, removal.id, step.step, def.jobId);
     QueueSql.enqueue<SwapMessage>(
@@ -360,7 +369,7 @@ async function start(
       removal.state !== "removing"
     )
       return undefined;
-    const step = stepOf(removal.state);
+    const step = stepOf(removal.state, removal);
     const { commit } = removal;
     const { count } = PacksSql.countJobRoots(sql);
     // Each root it sends is one of the message's items (packs-actor.ts's rows for packs/removal-start).
@@ -580,7 +589,7 @@ function state(sql: SqlStorage, id: number): Removal.State | undefined {
         letGo: removal.letGo,
         commentsCleared: removal.commentsCleared,
         commentsUnchecked: removal.commentsUnchecked,
-        commentsCopied: PullsSql.countCopiedHunks(sql),
+        commentsCopied: removal.commentsCopied ?? 0,
       };
     default:
       return failed("This removal is in a state that isn't served yet");
@@ -713,7 +722,7 @@ function round(
     if (PullsSql.hasCommentRoots(sql)) {
       PacksSql.setRemovalState(sql, removal.id, "clearing", null);
       send(sql, removal.id, now);
-    } else release(sql, removal.id, now);
+    } else clearCopied(sql, removal.id, now);
     return;
   }
   const blocking = Holders.inTheWay(sql, answer.holding);
@@ -736,6 +745,18 @@ function round(
   send(sql, removal.id, now);
 }
 
+/** The comments copied from GitHub, once those written here are done; with none, released. */
+function clearCopied(sql: SqlStorage, id: number, now: number): void {
+  const copied = PullsSql.countCopiedHunks(sql);
+  if (copied === 0) {
+    release(sql, id, now);
+    return;
+  }
+  PacksSql.setRemovalCopied(sql, id, copied);
+  PacksSql.setRemovalState(sql, id, "clearing", null);
+  send(sql, id, now);
+}
+
 /** Released: nothing holds it, nor does the removal any more, so reclaim is asked to drop it. */
 function release(sql: SqlStorage, id: number, now: number): void {
   // A clone's cover built before now may hold the removed commit, and no ref_log row says so.
@@ -750,7 +771,8 @@ function release(sql: SqlStorage, id: number, now: number): void {
  * A clearing step's answer, at its swap: the hunks of the comments made on the commits it names
  * (each reaches the removed commit) are cleared, and those of commits it couldn't read counted.
  * More named than fit the answer: another step, within MAX_CLEARS; past it, the commits not named
- * are counted with the unchecked, whose hunks stay. Then released.
+ * are counted with the unchecked, whose hunks stay. Then the ones copied from GitHub, the same way, but
+ * counted once at the end, however many of their commits couldn't be read. Then released.
  */
 function clearing(
   sql: SqlStorage,
@@ -759,20 +781,28 @@ function clearing(
   now: number,
 ): void {
   const cleared = PullsSql.clearHunksAt(sql, JSON.stringify(answer.holding));
-  const unchecked = PullsSql.countHunksAt(sql, JSON.stringify(answer.broken));
   const left = answer.holding_total - answer.holding.length;
   const more = left > 0 && removal.clears < MAX_CLEARS;
+  const copied = removal.commentsCopied !== null;
   PacksSql.addRemovalComments(
     sql,
     removal.id,
     cleared,
-    unchecked + (more ? 0 : left),
+    copied
+      ? removal.commentsUnchecked
+      : PullsSql.countHunksAt(sql, JSON.stringify(answer.broken)) +
+          (more ? 0 : left),
   );
   if (more) {
     PacksSql.setRemovalState(sql, removal.id, "clearing", null);
     send(sql, removal.id, now);
     return;
   }
+  if (!copied) {
+    clearCopied(sql, removal.id, now);
+    return;
+  }
+  PacksSql.setRemovalCopied(sql, removal.id, PullsSql.countCopiedHunks(sql));
   release(sql, removal.id, now);
 }
 

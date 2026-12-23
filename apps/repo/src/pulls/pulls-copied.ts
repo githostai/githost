@@ -8,6 +8,7 @@
 //   Its code owners count as asked at that commit: a copy asks nobody, and the next push asks them.
 // - No copied verdict counts toward a merge: nobody here gave it, so its act is nobody's.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { countItems } from "@githost/lib/row-meter-part";
 import * as Acts from "../acts/acts.ts";
 import type * as GithubRead from "../github-import/github-read.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
@@ -178,7 +179,14 @@ function putReview(
     review.submittedAt,
     review.id,
   );
-  // Its line comments came first, and were waiting for it.
+  // Its line comments came first, and were waiting for it: each a row more than the review's own.
+  const { waiting } = sql
+    .exec<{ waiting: number }>(
+      "SELECT count(*) AS waiting FROM review_comments WHERE github_review = ?",
+      review.id,
+    )
+    .one();
+  countItems(waiting);
   sql.exec(
     "UPDATE review_comments SET review_id = ?, github_review = NULL WHERE github_review = ?",
     id,

@@ -3120,7 +3120,7 @@ function selectMergedBy(
       "SELECT p.number, p.merged_oid AS mergedOid, p.merged_by_id AS mergedById, " +
         "p.merged_by_owner_id AS mergedByOwnerId, i.body, p.merge_method AS mergeMethod, p.head_oid AS headOid " +
         "FROM pulls p JOIN issues i ON i.number = p.number " +
-        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) AND p.merged_by_id IS NOT NULL",
+        "WHERE p.merged_oid IN (SELECT value FROM json_each(?)) AND p.merged_by_id <> 0",
       JSON.stringify(oids),
     )
     .toArray();
@@ -3188,11 +3188,18 @@ function selectPullsAt(
 /**
  * The commits review comments were made on that still carry diff text (a hunk), for removing a
  * commit for good (packs/removal-ops.ts): a hunk of a commit that descends from it may quote it.
- * SELECTs of `oid` run inside packs' SQL, as ROOTS are; never roots for reclaim.
+ * SELECTs of `oid` run inside packs' SQL, as ROOTS are; never roots for reclaim. The ones written here:
+ * those copied from GitHub are looked at after them (COPIED_COMMENT_ROOTS), since most of their commits were
+ * never here, and an answer names only its first 500 it couldn't read.
  */
 const COMMENT_ROOTS: readonly string[] = [
-  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != ''",
+  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != '' AND github_id IS NULL",
   "SELECT rowid AS k, commit_oid AS oid FROM pending_comments WHERE diff_hunk != ''",
+];
+
+/** The same, for the comments copied from GitHub. */
+const COPIED_COMMENT_ROOTS: readonly string[] = [
+  "SELECT rowid AS k, original_commit_oid AS oid FROM review_comments WHERE diff_hunk != '' AND github_id IS NOT NULL",
 ];
 
 /**
@@ -3203,12 +3210,12 @@ const HUNKS_AT =
   "diff_hunk != '' AND (original_commit_oid IN (SELECT value FROM json_each(?1)) OR root_id IN " +
   "(SELECT comment_id FROM review_comments WHERE original_commit_oid IN (SELECT value FROM json_each(?1))))";
 
-/** Whether any comment still carries a hunk: COMMENT_ROOTS has a root. */
+/** Whether any comment written here still carries a hunk: COMMENT_ROOTS has a root. */
 function hasCommentRoots(sql: SqlStorage): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM review_comments WHERE diff_hunk != '' UNION ALL SELECT 1 FROM pending_comments WHERE diff_hunk != '' LIMIT 1",
+        "SELECT 1 FROM review_comments WHERE diff_hunk != '' AND github_id IS NULL UNION ALL SELECT 1 FROM pending_comments WHERE diff_hunk != '' LIMIT 1",
       )
       .toArray().length > 0
   );
@@ -3238,7 +3245,7 @@ function clearHunksAt(sql: SqlStorage, oids: string): number {
 function countHunksAt(sql: SqlStorage, oids: string): number {
   return sql
     .exec<{ n: number }>(
-      "SELECT (SELECT count(*) FROM review_comments WHERE author_outside IS NULL AND " +
+      "SELECT (SELECT count(*) FROM review_comments WHERE github_id IS NULL AND " +
         HUNKS_AT +
         ") + (SELECT count(*) FROM pending_comments WHERE diff_hunk != '' AND commit_oid IN (SELECT value FROM json_each(?1))) AS n",
       oids,
@@ -3412,6 +3419,7 @@ export {
   letGo,
   letGoWhy,
   COMMENT_ROOTS,
+  COPIED_COMMENT_ROOTS,
   hasCommentRoots,
   clearHunksAt,
   countCopiedHunks,
