@@ -64,6 +64,7 @@ type ReachMessage =
   | AccessSetOps.RetiredMessage
   | ReachOps.TeamGoneMessage
   | ReachOps.BroughtEndedMessage
+  | ReachOps.BlockedRolesMessage
   | TeamRanksOps.Message
   | ReachOwnersMessage
   | ReachInvitedOps.InvitedMessage
@@ -147,6 +148,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // BROUGHT_ENDED_PAGE (20) rows a page, each with its path, its indexes and audit entry, a told message
     // and a withdrawal mark queued for the agents below, and its views. Worked out from the code, not
     // measured yet: about 25 read and 18 written a row.
+    rows: { read: 600, written: 450 },
+  },
+  "reach/blocked-roles": {
+    kind: "must-not-be-lost",
+    why: "Queued with a block of somebody with more roles on deleted repositories than its act takes away (BLOCKED_ROLES_PAGE), one page a message: lost, restoring one of the rest would give a blocked person's role back. The page and the next message are one transaction, so a step that throws runs again.",
+    cost: 0,
+    // As reach/brought-ended: BLOCKED_ROLES_PAGE (20) rows a page, each with its indexes and audit entry, a told
+    // message and its views. Not measured yet.
     rows: { read: 600, written: 450 },
   },
   "reach/team-ranks": {
@@ -297,6 +306,9 @@ async function receiveReachMessage(
       return;
     case "reach/brought-ended":
       ReachOps.broughtEnded(access.context, Date.now());
+      return;
+    case "reach/blocked-roles":
+      ReachOps.blockedRoles(access.context, message, Date.now());
       return;
     case "reach/team-ranks":
       TeamRanksOps.step(access.context, Date.now());

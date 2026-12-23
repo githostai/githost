@@ -1561,13 +1561,13 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 0,
     summary:
-      "Block them (the account itself, or an owner of the organization; never an organization, which the front refuses). 422 `has-standing` for a member or someone with a direct role here, which is taken away first; 422 for this account itself or past 1,000. Their pending invitations here are withdrawn in the same act, each repository asking hears it at once, and it's audited. Again, nothing changes. 204.",
+      "Block them (the account itself, or an owner of the organization; never an organization, which the front refuses). 422 `has-standing` for a member or someone with a direct role here, which is taken away first; 422 for this account itself or past 1,000. Their pending invitations here are withdrawn and their roles on deleted repositories taken away in the same act, each repository asking hears it at once, and it's audited. Again, nothing changes. 204.",
     // Their standing (a member row, any direct grant), the count, the row and its audit entry, their invitations
-    // (at most one to the org and one per repository, each removed and its home told: 10 read, 9 written), and the
-    // askers told (reach-askers' bound).
+    // (at most one to the org and one per repository, each removed and its home told: 10 read, 9 written), a page of
+    // their roles on deleted repositories (reach/blocked-roles' bound), and the askers told (reach-askers' bound).
     rows: {
-      read: 1_100 + 10 * MAX_INVITATIONS,
-      written: 60 + 9 * MAX_INVITATIONS,
+      read: 1_700 + 10 * MAX_INVITATIONS,
+      written: 510 + 9 * MAX_INVITATIONS,
     },
   },
   {

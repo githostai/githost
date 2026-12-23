@@ -468,7 +468,7 @@ that: storage is rewritten without the commits.
 
 You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. The menu on their comment and their profile lead there with their login filled in. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
 
-You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered, and you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
+You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered and takes away any role they still have on a repository you deleted, so restoring it doesn't bring them back. While they're blocked, you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
 
 ## Protect a branch
 
