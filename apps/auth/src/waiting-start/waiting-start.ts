@@ -50,10 +50,27 @@ interface WaitingList {
   readonly starts: readonly Waiting[];
 }
 
+/** What an organization's owners were last told of its agents that wait (waiting-start-line-ops.ts). */
+interface WaitingLine {
+  readonly title: string;
+  readonly url: string;
+  /** When it was said, and which saying it is. */
+  readonly at: number;
+  /** Nothing waits any more. */
+  readonly over: boolean;
+  /** When every owner had heard that an agent waits; undefined until they have. */
+  readonly heardAt: number | undefined;
+}
+
+/** GET /waiting-starts/told: whether the owners of the organization have heard that agents of its wait. */
+interface WaitingTold {
+  readonly told: boolean;
+}
+
 /** The most GET /waiting-starts names. */
 const MAX_NAMED = 20;
 
 export type { AskedStart as Asked };
 export type { Start, StartKind as Kind, Waiting as Val, WaitingList as List };
-export type { WaitsHere as Here };
+export type { WaitsHere as Here, WaitingLine as Line, WaitingTold as Told };
 export { MAX_NAMED };

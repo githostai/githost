@@ -1948,6 +1948,36 @@ describe("merge queue: judged as things stand", () => {
     expect(out?.credential).toEqual(credential);
   });
 
+  it("auto-merge turned off while it's being tried enters no queue", async () => {
+    const out = await withCollab(async (access) => {
+      world(access);
+      protect(access, config);
+      const a = open(access, "a", G1);
+      const { sql } = access.context;
+      MergeSql.putAutoMerge(
+        sql,
+        a,
+        {
+          method: "squash",
+          commitTitle: null,
+          commitMessage: null,
+          enabledBy: { accountId: OWNER, ownerId: null },
+        },
+        actOf(OWNER),
+        T0,
+      );
+      const tried = MergeActor.receive(
+        { context: access.context },
+        { type: "merge/auto", number: a },
+      );
+      const before = MergeQueueSql.selectEntry(sql, a);
+      MergeSql.deleteAutoMerge(sql, a);
+      await tried;
+      return [before, MergeQueueSql.selectEntry(sql, a)];
+    });
+    expect(out).toEqual([undefined, undefined]);
+  });
+
   it("auto-merge on a strict base enters the queue with its head behind: the queue builds on the tip", async () => {
     const out = await withCollab(async (access) => {
       world(access);

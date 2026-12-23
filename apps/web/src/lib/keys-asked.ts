@@ -10,6 +10,8 @@ export interface KeyAsk {
   readonly id: number;
   /** `owner/name`; undefined when the directory has it no more. */
   readonly agent: string | undefined;
+  /** The agent is retired, or its account is gone: nobody is waiting for an answer. */
+  readonly gone: boolean;
   readonly name: string;
   /** Where the agent would have it go: its suggestion, never what's saved. */
   readonly place: KeyPlace.Place;
@@ -27,6 +29,14 @@ export interface KeyAsk {
   readonly usualHosts: boolean;
 }
 
+/** Whether an agent, as the directory has it, is retired (its credentials revoked, or for good) or gone. */
+export const agentGone = (
+  agent:
+    | { readonly retiredAt: number | undefined; readonly revoked: boolean }
+    | undefined,
+): boolean =>
+  agent === undefined || agent.revoked || agent.retiredAt !== undefined;
+
 /** One ask, waiting or over. */
 export interface AskedKey {
   readonly ask: KeyAsk;
@@ -36,6 +46,8 @@ export interface AskedKey {
     /** Undefined for someone the directory has no more. */
     readonly by: string | undefined;
     readonly byViewer: boolean;
+    /** Nobody answered: it ended with the agent that asked. */
+    readonly unanswered: boolean;
     readonly given: boolean;
     /** A no's reason, in the words of whoever said it. */
     readonly because: string | null;

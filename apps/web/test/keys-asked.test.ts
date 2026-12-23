@@ -2,6 +2,7 @@
 import { deepStrictEqual, match, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
 import {
+  agentGone,
   became,
   beyond,
   directedToo,
@@ -70,4 +71,12 @@ void test("directedToo: names who else can have the agent use the key, and says 
     directedToo("ada/bot", null) ?? "",
     /^Other people and agents may direct ada\/bot too/,
   );
+});
+
+void test("agentGone: revoked, retired for good, or not in the directory; never one that's only there", () => {
+  const live = { retiredAt: undefined, revoked: false };
+  strictEqual(agentGone(live), false);
+  strictEqual(agentGone({ ...live, revoked: true }), true);
+  strictEqual(agentGone({ ...live, retiredAt: 1 }), true);
+  strictEqual(agentGone(undefined), true);
 });

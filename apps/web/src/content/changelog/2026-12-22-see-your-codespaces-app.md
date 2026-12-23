@@ -1,0 +1,12 @@
+---
+title: "See your app beside its files"
+date: "2026-12-22"
+order: 1
+added: "2026-12-23T03:27:57Z"
+docs:
+  label: "Apps you run there"
+  href: "/docs/using/codespaces#apps-you-run-there"
+---
+
+Start an app in your codespace, such as a dev server, and press its name above the terminal. The app opens beside your
+files, and you can press, scroll and type in it, or see it as wide as a phone.

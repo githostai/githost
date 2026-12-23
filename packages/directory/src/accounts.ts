@@ -269,7 +269,7 @@ export async function setRetired(
 /**
  * Mark an organization deleted, restorable until `until` (githost/githost#362), a copy of its auth
  * Account's mark: from now its login resolves to nothing and none of its repositories is found
- * (read.ts). The row stays, holding its login. The same mark again changes nothing; a later
+ * (read.ts). The row stays, holding its login until releaseLogin. The same mark again changes nothing; a later
  * deletion's replaces one whose clearing was lost. One subrequest.
  * Whether it changed.
  */
@@ -300,6 +300,35 @@ export async function clearOrgDeleted(w: Writer, id: number): Promise<boolean> {
     }),
   ]);
   return rows.length > 0;
+}
+
+/** The longest login. */
+const MAX_LOGIN = 39;
+
+/**
+ * An organization removed for good (githost/githost#862), whose deletion at `at` was marked here: its login is free, and
+ * its earlier ones, which redirect no more. The row stays, still deleted, since what its agents wrote elsewhere
+ * is shown under it, so it takes a login nobody can have: the old one, an underscore, which no new login may
+ * have, and its id. Again, it changes nothing. One subrequest.
+ */
+export async function releaseLogin(
+  w: Writer,
+  org: { readonly id: number; readonly login: string; readonly at: number },
+): Promise<void> {
+  const end = "_" + String(org.id);
+  const login = org.login.slice(0, MAX_LOGIN - end.length) + end;
+  await write(w, [
+    {
+      sql: "DELETE FROM owner_redirects WHERE account_id = ?",
+      params: [org.id],
+    },
+    {
+      sql:
+        "UPDATE accounts SET login = ?, login_lc = ?, login_v = login_v + 1 " +
+        "WHERE id = ? AND type = 'Organization' AND deleted_at = ? AND login_lc != ?",
+      params: [login, lc(login), org.id, org.at, lc(login)],
+    },
+  ]);
 }
 
 /** An owned agents' id block: ids first..last, all the owner's. */

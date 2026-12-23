@@ -16,7 +16,7 @@ import * as OwnersSql from "../reach/owners-sql.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Waiting from "../waiting/waiting.ts";
-import * as WaitingSql from "../waiting/waiting-sql.ts";
+import * as WaitingActor from "../waiting/waiting-actor.ts";
 import type * as AccountKeys from "./account-keys.ts";
 import * as AccountKeysOps from "./account-keys-ops.ts";
 
@@ -123,7 +123,7 @@ async function ask(
     saver,
     async (id) => mayGive(context, id),
   );
-  WaitingSql.setKey(sql, {
+  WaitingActor.setKey(context, {
     agentId,
     ask: keysName(home) + "." + String(asked.ask.id),
     on: {
