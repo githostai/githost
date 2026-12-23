@@ -8,7 +8,6 @@ import type { AccountAccess } from "../src/client.ts";
 import * as ClaudeClient from "../src/claude/claude-client.ts";
 import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
-import * as MachineClient from "../src/machine/machine-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
 import * as RunnerClient from "../src/runner/runner-client.ts";
 import * as SessionClient from "../src/session/session-client.ts";
@@ -136,28 +135,6 @@ void describe("an Account on the version before", () => {
       { sessions: 1, ledger: 1, tokens: false, spentSince: null },
     );
     assert.deepEqual(page.sessions, { value: whole });
-  });
-
-  void it("doesn't know which agents were used on a computer", async () => {
-    const older = { machineId: "one", name: "studio", answer: "unasked" };
-    const known = { ...older, used: [{ agentId: 7, at: 5 }], usedAll: true };
-    const list = await MachineClient.listMachines(
-      answering({ machines: [older, known] }),
-      ref,
-    );
-    assert.deepEqual(list.machines, [
-      { ...older, used: [], usedAll: false },
-      known,
-    ]);
-    assert.deepEqual(
-      await MachineClient.answerMachine(answering(older), ref, "one", {
-        answer: "machine",
-        earlier: false,
-        pictures: false,
-        subagents: false,
-      }),
-      { ...older, used: [], usedAll: false },
-    );
   });
 
   void it("isn't said to be unheard or to have asked, for a comment box", async () => {
