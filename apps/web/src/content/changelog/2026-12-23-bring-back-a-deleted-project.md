@@ -1,7 +1,7 @@
 ---
 title: "Bring back a deleted Project"
 date: "2026-12-23"
-order: 2
+order: 3
 added: "2026-12-23T06:08:42Z"
 docs:
   label: "Delete a Project"
