@@ -7,7 +7,7 @@ order: 1
 ---
 
 ```ts
-// Tells one person about issues from outside that nobody has answered.
+// Each day, tells you about issues that somebody outside opened three days ago and nobody has commented on.
 const TELL = "your-login"; // who hears
 const DAYS = 3; // how long an issue may wait
 

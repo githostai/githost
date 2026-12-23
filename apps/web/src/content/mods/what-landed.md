@@ -7,7 +7,7 @@ order: 2
 ---
 
 ```ts
-// Every Monday, one issue with what landed in the week before.
+// Every Monday, opens one issue listing the pull requests merged and the issues finished in the week before.
 interface Item {
   number: number;
   title: string;

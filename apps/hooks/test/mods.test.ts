@@ -74,7 +74,7 @@ void it("are kept to by every mod a repository is offered", () => {
     const code = /^```ts\n([\s\S]*?)^```$/m.exec(
       readFileSync(join(folder, name), "utf8"),
     )?.[1];
-    ok(code?.includes("function register(on)"), name);
+    ok(code?.includes("function register(on)") === true, name);
     files[name.replace(/\.md$/, ".ts")] =
       `import type { On } from "./githost.d.ts";\n${code.replace("function register(on)", "function register(on: On)")}`;
   }
