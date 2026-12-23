@@ -142,14 +142,15 @@ await machineWalk(async (w) => {
     await press("Control+p", 700);
     await page.keyboard.type("moon");
     await page.waitForTimeout(800);
-    // Its names may not have come yet: Enter is kept until they have.
-    if (
-      !on(
-        "a file found is ready to type in",
-        await press("Enter", 6000),
-        editor,
-      )
-    )
+    // Its names may not have come yet: Enter is kept until they have. That can take a while here: `docker commit`
+    // freezes the machine as its disk is first saved (scripts/agent-container-host.ts).
+    await page.keyboard.press("Enter");
+    await page
+      .locator(".ws-find")
+      .waitFor({ state: "detached", timeout: 60_000 })
+      .catch(() => undefined);
+    await page.waitForTimeout(800);
+    if (!on("a file found is ready to type in", await here(), editor))
       console.log(
         "  the finder says: " +
           (await page.evaluate<string>(
