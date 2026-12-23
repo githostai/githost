@@ -1,6 +1,7 @@
 // An agent that asks its person something and goes on working in the same turn (githost/githost#157), walked on a
 // served githost signed in as mara (scripts/look.ts --walk): whether Home, Ready for you, the Agents list and the
-// agent's own page say that it waits for her, while it works and once its turn is over. A lead asks like this, and one
+// agent's own page say that it waits for her, while it works and once its turn is over; and that the question stands
+// until she answers, it takes it back, or it's retired (githost#886). A lead asks like this, and one
 // turn of its may last an hour. Only made-up people and work.
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
@@ -232,4 +233,54 @@ export default async function walk(w: Walk): Promise<void> {
   await says("and it still waits once that's over", "/", WAITS);
   await answer("Meters for the depths too.");
   await says("until she answers", "/", WAITS, true);
+
+  // It asks, and then says more there without asking: the question stands (githost#886), until it takes it back.
+  const NEEDS = /tidewater \(agent\) needs your answer/;
+  const tell = async (markdown: string, asks?: boolean): Promise<void> => {
+    const told = await live.host.mcp.call("githost", "comment", {
+      repo: "mara/tides",
+      number: issue.body.number,
+      markdown,
+      ...(asks === undefined ? {} : { asks }),
+      session: id,
+    });
+    check(
+      `it says "${markdown}"`,
+      told.isError !== true &&
+        JSON.stringify(told).includes("is taken back") === (asks === false),
+      told,
+    );
+  };
+  await turn(3, "working");
+  await ask("@mara Do the tables start on Sunday or on Monday?");
+  await tell("@mara The harbors are in now, all twelve.");
+  await says("it said more: Home still says it", "/", WAITS);
+  await turn(3, "idle");
+  await live.host.mcp.call("githost", "turn_end", { session: id });
+  await says("its turn over: Home still says it", "/", WAITS);
+  await says("and Notifications", "/notifications", NEEDS);
+  await four("said-more-notifications");
+  await turn(4, "working");
+  await tell("@mara I found it in the old tables: Monday.", false);
+  await says("taken back: Home says it no more", "/", WAITS, true);
+  await says("nor Notifications", "/notifications", NEEDS, true);
+  await four("taken-back-notifications");
+  // Retired with a question open, it waits for nobody.
+  await ask("@mara May I publish them?");
+  await says("asked once more: Notifications", "/notifications", NEEDS);
+  await turn(4, "idle");
+  await live.host.mcp.call("githost", "turn_end", { session: id });
+  const retired = await call(
+    "POST",
+    "/api/v3/users/mara%2Ftidewater/retire",
+    seed.token,
+  );
+  check("she retires it", retired.status < 300, retired.body);
+  await says(
+    "retired: Notifications says it no more",
+    "/notifications",
+    NEEDS,
+    true,
+  );
+  await says("nor Home", "/", WAITS, true);
 }
