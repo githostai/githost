@@ -43,7 +43,7 @@ const GLOB_STEPS: u64 = 2_000_000;
 pub const MOD_MAX: u64 = 128 * 1024;
 /// Mods whose source is answered, at most: past it a file is named without, and the gateway refuses the push
 /// (it holds the limit on mods; this bounds the answer).
-pub const MODS: usize = 16;
+pub const MODS: usize = 30;
 
 /// The matchers, as the gateway sends them (`x-githost-hooks`, URI-encoded JSON).
 #[derive(Deserialize, Debug, Default)]

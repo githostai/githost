@@ -5,7 +5,7 @@
 //
 // Subrequests: none when nothing matches; one /pre-receive when a mod's hook matches, whichever mods' they are;
 // one /register when the update brings new mods. Fixed, whatever the push carries. The hooks Worker runs each
-// file in a sandbox of its own, MODS_MAX at most.
+// file in a sandbox of its own, MODS_A_PUSH at most of each.
 import {
   register as leafRegister,
   judge as leafJudge,
@@ -15,6 +15,7 @@ import { HOOKS_WALL_MS, type HooksAnswer } from "@githost/hooks/contract";
 import {
   hookId,
   isModFile,
+  MODS_A_PUSH,
   MODS_DIR,
   MODS_MAX,
   nameIn,
@@ -332,6 +333,8 @@ async function register(
     if ("error" in stripped) return stripped.error;
     fresh.push({ file: m.name, bundle: m.oid, code: stripped.code });
   }
+  if (fresh.length > MODS_A_PUSH)
+    return `this adds or changes ${String(fresh.length)} mods, and ${String(MODS_A_PUSH)} is the most at a time: land some of them first, and the rest after`;
   if (registering.count + fresh.length > registering.limit)
     return pastRegistering(registering, leaf.now);
   if (fresh.length > 0) {
@@ -346,6 +349,11 @@ async function register(
     }
   }
   mods.sort((a, b) => (a.file < b.file ? -1 : 1));
+  const judging = mods.filter((m) =>
+    m.hooks.some((h) => h.event === "pre-receive"),
+  );
+  if (judging.length > MODS_A_PUSH)
+    return `this would make ${String(judging.length)} mods with a pre-receive hook (${judging.map((m) => m.file).join(", ")}), and ${String(MODS_A_PUSH)} is the most: put some of those hooks in one file`;
   const over = tooMany(mods);
   if (over !== null) return over;
   return { write: { ref: g.ref, mods }, warnings, loaded: fresh.length };

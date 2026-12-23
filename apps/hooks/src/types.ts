@@ -267,12 +267,14 @@ export function permissionsProblem(v: unknown): string | null {
 
 /** Where a repository keeps its mods, on its default branch: each `.ts` file directly in it is one. */
 export const MODS_DIR = ".githost/mods";
+/** Mods a repository may have, at most: what an event is matched against, and queues a message for each of. */
+export const MODS_MAX = 30;
 /**
- * Mods a repository may have, at most. A push asks githost's hooks Worker once, which runs each file that judges
- * it in a sandbox of its own, and Cloudflare allows a request 32 Worker invocations. A push makes about 12 without
- * them, so 8 leave room for judging it all once more, as when its packs were rewritten meanwhile.
+ * Mods that may judge pushes in a repository, and mods one push may add or change, at most. Each is a sandbox
+ * started in the push's own request, of which Cloudflare allows 32 Worker invocations. A push makes about 12
+ * without them, so 8 leave room for judging it all once more, as when its packs were rewritten meanwhile.
  */
-export const MODS_MAX = 8;
+export const MODS_A_PUSH = 8;
 /** A mod's file name: what a path, a message and an address can hold as it is. */
 const MOD_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.ts$/;
 export const isModFile = (name: string): boolean => MOD_FILE.test(name);

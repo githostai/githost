@@ -237,3 +237,66 @@ describe("a repository's one register.ts, carried over", () => {
     expect(asked).toHaveLength(1);
   });
 });
+
+describe("how many mods", () => {
+  it("lets a repository have 30, of which 8 judge pushes, and a push land 8", async () => {
+    const JUDGES: RegisteredHook = { ...REST, event: "pre-receive" };
+    const land = (
+      had: number,
+      judging: number,
+      fresh: number,
+      hook = REST,
+    ): Promise<unknown> => {
+      const current: Mod[] = Array.from({ length: had }, (_, i) => ({
+        file: `m${String(i)}.ts`,
+        bundle: BLOB,
+        hooks: [
+          {
+            ...(i < judging ? JUDGES : REST),
+            name: `m${String(i)}/greet`,
+          },
+        ],
+        permissions: null,
+      }));
+      return PushHooksJudge.register(
+        {
+          key: "k",
+          now: 0,
+          hooks: {
+            fetch: () =>
+              Promise.resolve(
+                Response.json(
+                  Array.from({ length: fresh }, () => ({
+                    ran: true,
+                    ms: 1,
+                    result: { hooks: [hook] },
+                  })),
+                ),
+              ),
+          },
+        },
+        {
+          ref: "refs/heads/main",
+          tree: "c".repeat(40),
+          outside: true,
+          mods: [
+            ...current.map((m) => ({ name: m.file, oid: BLOB })),
+            ...Array.from({ length: fresh }, (_, i) => ({
+              name: `new${String(i)}.ts`,
+              oid: "d".repeat(40),
+              source: "x",
+            })),
+          ],
+        },
+        current,
+        { count: 0, limit: 100, resets: 1 },
+      );
+    };
+    expect(await land(22, 8, 8)).toMatchObject({ loaded: 8 });
+    expect(await land(23, 0, 8)).toContain("make 31 mods, and 30 is the most");
+    expect(await land(0, 0, 9)).toContain("adds or changes 9 mods, and 8");
+    expect(await land(8, 8, 1, JUDGES)).toContain(
+      "make 9 mods with a pre-receive hook",
+    );
+  });
+});

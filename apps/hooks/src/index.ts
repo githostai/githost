@@ -35,7 +35,7 @@ import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
 import {
   isFetchTarget,
   isModFile,
-  MODS_MAX,
+  MODS_A_PUSH,
   type DoorAnswer,
   type FetchTarget,
 } from "./types.ts";
@@ -213,8 +213,8 @@ function bundlesOf(
 ): { readonly b: HooksBundle; readonly input: unknown }[] | string {
   if (!isObject(body)) return "the body isn't a JSON object";
   const { key, mods } = body;
-  if (!Array.isArray(mods) || mods.length > MODS_MAX)
-    return `mods: a list of at most ${MODS_MAX}`;
+  if (!Array.isArray(mods) || mods.length > MODS_A_PUSH)
+    return `mods: a list of at most ${MODS_A_PUSH}`;
   const out: { b: HooksBundle; input: unknown }[] = [];
   for (const m of mods as unknown[]) {
     const b = bundleOf(isObject(m) ? { ...m, key } : m);
