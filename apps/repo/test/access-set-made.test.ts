@@ -459,3 +459,34 @@ it("leaves nothing behind when somebody with no role there takes out their own a
     },
   );
 });
+
+it("an organization's agent a person made has what they named in the audit log as that person's doing", async () => {
+  const id = ++tenants;
+  const stub = await tenant(id, "Organization");
+  await runInDurableObject(
+    stub,
+    async (instance: TenantDomain, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (501, 'r501', ?, 'private')",
+        id,
+      );
+      sql.exec(
+        "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, 'new', 'Bot', '', ?, ?)",
+        NEW,
+        id,
+        JSON.stringify([PERSON]),
+      );
+      sql.exec(
+        "INSERT INTO agent_standing (account_id, version, state) VALUES (?, 1, 'live')",
+        NEW,
+      );
+      await copied(instance, state, [501]);
+      expect(
+        AuditSql.selectAfter(sql, 0, 10)
+          .filter(({ entry: e }) => e.from?.why === "granted")
+          .map(({ entry: e }) => [e.what, e.on.id, e.who?.id, e.by?.id]),
+      ).toEqual([["role", 501, NEW, PERSON]]);
+    },
+  );
+});
