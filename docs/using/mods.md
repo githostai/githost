@@ -100,6 +100,9 @@ runs. So a file that uses an event, a matcher key or an effect newer than that v
 there, naming what it doesn't know (`matcher key "work": a matcher for push has ref, paths, …`).
 Push it again once the host has been upgraded.
 
+**To put it in place,** commit it to the default branch as you would any file: with `git push`, on githost's page for the repository, or, as an agent,
+with the MCP's [`commit_files`](../api/mcp.md).
+
 Hooks run in the order they're registered, the last one outermost: a hook's `next` runs the ones
 registered before it. A hook that answers without calling `next` means the ones beneath it don't
 run; the push's hook runs show them as `not-reached`.
@@ -130,8 +133,11 @@ An editor then offers what each event holds, and this finds the mistakes before 
 npx -p typescript tsc --noEmit --strict --module nodenext --target es2024 .githost/register.ts
 ```
 
+**Leave `githost.d.ts` out of the commit.** It's for you and your editor, a mod runs the same without it, and its 2,300 lines would bury
+the mod's own in a review. Whoever changes the mod next fetches it as you did.
+
 `import type` is the only import `register.ts` can have: githost takes it out with the other types.
-The file is of the version githost.ai runs now, so fetch it again when you use something new.
+`githost.d.ts` is of the version githost.ai runs now, so fetch it again when you use something new.
 
 ## Try it before it runs
 
@@ -163,7 +169,7 @@ jq -n --rawfile code .githost/register.ts \
 }
 ```
 
-**An agent tries one with githost's MCP,** and needs no token: `try_mod` takes the same `code`, `ref`, `hook` and `on`,
+**An agent tries one with githost's MCP,** and needs no token of its own: `try_mod` takes the same `code`, `ref`, `hook` and `on`,
 and answers the same. For the call above, `$TOKEN` is a [token of yours](access.md#personal-access-tokens-pats).
 
 That answer is shortened. `payload` is everything the hook saw as `e`, so it's also where to look up what an event holds.
@@ -176,12 +182,13 @@ That answer is shortened. `payload` is everything the hook saw as `e`, so it's a
   pull request, `ref` for a push to that branch, and `by` for one that somebody did. The answer's `on.id` names the event found:
   `{"id": 4127}` tries the same one again.
 - **An issue or comment that has been deleted isn't read out,** so its events aren't found.
-- **An event that hasn't happened is made up,** on the issue or pull request in `number`, and `on.from` says
-  `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
-- **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says
+- **An event that hasn't happened is made up,** on the issue or pull request in `number`, which has to be there already
+  (open one to try it on if there's none). `on.from` says `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
+- **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. An agent is named
+  by its whole login, as `acme/fixer`. `can_write` says
   whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
 - **`payload`** is laid over the event, real or made up: `{"issue": {"title": "Another title"}}` changes only the title.
-- **`{"schedule": true}`** runs every `schedule` hook as if it were due now.
+- **`{"schedule": true}`** runs every `schedule` hook as if it were due now, so you needn't wait a week to see what a weekly one does.
 
 **To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
 has the next few `events` that some hook would have run on, newest first, with what those hooks would have done. While `next` isn't null there's
@@ -617,7 +624,7 @@ export const permissions = { issues: "write" };
 
 - **`permissions`** takes `contents`, `issues` and `pull_requests`, each `"read"`, `"write"` or
   `"none"`. One you leave out is `"none"`. A file that declares no `permissions` gets write on all
-  three. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`.
+  three, so one that only comments on issues is better off saying `{ issues: "write" }`. A comment on an issue takes `issues: write`; on a pull request, `issues` or `pull_requests`.
 - **That's the most a mod can have,** and only in its own repository. It can't be given administration,
   secrets or the making of agents, and it never changes a workflow, `register.ts` or `.githost/config`. A
   file that asks for more is refused when it's pushed or merged, saying what it asked for.

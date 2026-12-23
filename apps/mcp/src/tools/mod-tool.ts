@@ -18,7 +18,7 @@ const tryMod: Tool = {
   name: "try_mod",
   title: "Try a mod",
   description:
-    "What a repository's mod (`.githost/register.ts`) would do, with nothing done: send its `code` before you commit it, or a branch that has it (`ref`), or neither for the one that runs now. Answers each hook's outcome, comments, notices, start and calls, or why it wouldn't run; `payload` is what the hook saw as `e`. The guide is docs/using/mods on githost.",
+    "What a repository's mod (`.githost/register.ts`) would do, with nothing done: send its `code` before you commit it, or a branch that has it (`ref`), or neither for the one that runs now. Answers each hook's outcome, comments, notices, start and calls, or why it wouldn't run; `payload` is what the hook saw as `e`, with what others wrote as they wrote it. The guide is docs/using/mods on githost.",
   inputSchema: object(
     {
       repo: S.repo,
