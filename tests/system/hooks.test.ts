@@ -4,6 +4,7 @@
 // the repository's queue, and what its readers see.
 import { deepStrictEqual, match, ok, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -22,6 +23,8 @@ import { claimFirstAdmin, claimIdp } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const TOKEN = "t";
+/** What the first administrator claims the instance with. */
+const CODE = randomBytes(32).toString("base64url");
 const MAIN = "refs/heads/main";
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "system-hooks-"));
 let serve: ChildProcess | undefined;
@@ -288,7 +291,7 @@ before(async () => {
       ...process.env,
       PORT: String(port),
       ACCEPTANCE_TOKEN: TOKEN,
-      ADMIN_CLAIM: "claim",
+      ADMIN_CLAIM: CODE,
       ...idp.env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -325,7 +328,7 @@ before(async () => {
       writers: ["ana", "cy"],
       readers: ["bo"],
     });
-  ada = { name: "ada", token: await claimFirstAdmin(base, "claim", "ada") };
+  ada = { name: "ada", token: await claimFirstAdmin(base, CODE, "ada") };
   await call(ada.token, "POST", "/api/v3/user/repos", {
     name: "offered",
     private: false,
