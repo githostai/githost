@@ -72,5 +72,30 @@ export default async function walk(w: Walk): Promise<void> {
     if (after > 0) await four(key, path);
   }
   check("something needs mara", seen.size > 0, [...seen]);
+
+  // One press for all that hear nothing. A message waits a minute untaken before its agent counts, so by now there are several.
+  const deaf = "/agents/needs?need=unheard";
+  await page.goto(base + deaf);
+  const all = page.getByRole("link", {
+    name: /^Restart (all \d+|\d+ of them)…$/,
+  });
+  check("one press restarts them all", (await all.count()) === 1);
+  if ((await all.count()) === 1) {
+    await four("restart-all", `${deaf}&confirm=restart#restart`);
+    const named = await page.locator('input[name="agent"]').count();
+    await page.locator(".confirm button[type=submit]").click();
+    await page.waitForURL(/(done|failed)=/);
+    const said = (await page.locator(".flash").first().innerText()).replace(
+      /\s+/g,
+      " ",
+    );
+    check("it says what came of it", said.includes("Restarting"), {
+      named,
+      said,
+    });
+    await shot("restarted-all-1440-light");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await shot("restarted-all-390-light");
+  }
   await four("none", "/agents/needs?need=stuck&why=disk-full");
 }

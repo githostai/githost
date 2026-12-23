@@ -14,6 +14,7 @@ import {
 } from "@githost/directory/read";
 import { MAX_OWNERS } from "@githost/rest/owners";
 import * as HomeRest from "@githost/rest/home";
+import { HttpError } from "@githost/lib/http-error";
 import { soonAt } from "../format";
 import { isOwnNeed, needSaid, type NeedSaid } from "../home/answer.ts";
 import type { Services } from "../services/request";
@@ -23,6 +24,8 @@ import {
   listsOf,
   type FoundAgents,
 } from "./find-agents";
+import { agentAct } from "./profile";
+import type { Restarted } from "./restart-words.ts";
 
 export interface AgentsNeeding extends Pick<
   FoundAgents,
@@ -71,4 +74,58 @@ export async function agentsNeeding(
   const answer = await askOwners(s, "", owners.slice(0, MAX_OWNERS));
   // One whose owner wasn't asked, or didn't answer, is still there, by name.
   return { said, ...(await agentsShown(s, listed, answer, mine)) };
+}
+
+/** How many one press restarts: each is a call or two of its own to that agent's object, so the number is fixed. */
+export const RESTART_MOST = 10;
+
+/**
+ * Restart those of `logins` that still don't get what's sent to them, each as its own page's Restart does: it goes on
+ * with its conversation and files, and the turn it's in starts over. One that hears again by now isn't cut off for
+ * nothing. auth decides who may restart each.
+ * Bounds, in subrequests: 2 for what needs the reader now, then 2 for each (profile.ts agentAct), at most RESTART_MOST.
+ */
+export async function restartUnheard(
+  s: Services,
+  logins: readonly string[],
+): Promise<Restarted> {
+  const asked = [...new Set(logins)].slice(0, RESTART_MOST);
+  const needs = await s.withSeal(async (on) => {
+    s.budget.spend("tenant needs");
+    s.budget.spend("directory names of what needs them");
+    return HomeRest.homeNeeds(await s.rest(on), { need: "unheard", why: null });
+  });
+  const now = new Set(
+    needs.agents
+      .filter(isOwnNeed)
+      .flatMap((a) =>
+        a.agent.login === null ? [] : [a.agent.login.toLowerCase()],
+      ),
+  );
+  const still = asked.filter((login) => now.has(login.toLowerCase()));
+  const name = (login: string): string => login.slice(login.indexOf("/") + 1);
+  const did = await Promise.all(
+    still.map(async (login) => {
+      try {
+        await agentAct(s, login, { kind: "restart" });
+        return { name: name(login), why: null };
+      } catch (e) {
+        // The rest went their own way, so one that failed is said beside them, never in place of them.
+        return {
+          name: name(login),
+          why:
+            e instanceof HttpError && e.status < 500
+              ? e.message
+              : "githost couldn't reach it just now",
+        };
+      }
+    }),
+  );
+  return {
+    restarting: did.flatMap((d) => (d.why === null ? [d.name] : [])),
+    refused: did.flatMap((d) =>
+      d.why === null ? [] : [{ name: d.name, why: d.why }],
+    ),
+    fine: asked.filter((login) => !still.includes(login)).map(name),
+  };
 }
