@@ -1,0 +1,36 @@
+---
+/**
+ * Which agents start by themselves once what's being set up here is there (githost#870), said before the press that
+ * makes it so: what each starts on, since when that has waited, and what it may spend. An agent is called off on its own
+ * page, by stopping it. Nothing where none waits.
+ *
+ * @example <WhoStarts waiting={waiting} once="once this key is saved" />
+ */
+import Flash from "../Flash.astro";
+import Time from "../Time.astro";
+import type { Waiting } from "../../lib/account/waiting";
+import { agentPath, sessionsPath } from "../../lib/format";
+
+interface Props {
+  waiting: Waiting | null;
+  /** What it waits for, as the end of the sentence. */
+  once: string;
+}
+const { waiting, once } = Astro.props;
+const short = (login: string) => login.split("/")[1] ?? login;
+const only = waiting?.total === 1 ? waiting.starts[0] : undefined;
+---
+{waiting !== null && waiting.total > 0 && (
+  <Flash variant="attention" title={only !== undefined ? `${short(only.login)} starts by itself ${once}.` : `${String(waiting.total)} agents start by themselves ${once}.`} class="who-starts">
+    <ul class="who-list">
+      {waiting.starts.map((w) => (
+        <li>{only === undefined ? <a href={agentPath(w.login)} target="_blank" rel="noopener">{short(w.login)}</a> : "It"} starts on <a href={w.href} target="_blank" rel="noopener">{w.on}</a>{w.message && " from"} <Time at={w.at} />.{w.spend !== undefined && <>{" "}{w.spend}</>}{w.unlimited && <>{" "}<a href={sessionsPath(w.login, { give: "1" })} target="_blank" rel="noopener" aria-label={`Set a budget for ${short(w.login)}`}>Set a budget</a></>}</li>
+      ))}
+    </ul>
+    {waiting.total > waiting.starts.length && <p class="who-more">And {String(waiting.total - waiting.starts.length)} more.</p>}
+  </Flash>
+)}
+<style>
+  .who-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-pair); overflow-wrap: anywhere; }
+  .who-more { margin: var(--space-pair) 0 0; }
+</style>

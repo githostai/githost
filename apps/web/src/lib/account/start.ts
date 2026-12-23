@@ -35,6 +35,7 @@ import {
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
+import { writeToAgent } from "./write-to";
 
 export { amountWords, dollars };
 
@@ -65,29 +66,6 @@ export async function claudeHere(
     throw e;
   }
 }
-
-/**
- * Where an account's Claude API key is set: its Codespaces secret ANTHROPIC_API_KEY, the form filled in but for the key.
- * githost holds it back to Anthropic, so no agent sees it. `elsewhere`: the secret already kept for other hosts or
- * calls, if any. When that's the key itself, a key for Claude goes in its place, on its own page.
- */
-export function claudeKeyPath(
-  owner: { readonly login: string; readonly org: boolean },
-  elsewhere?: string,
-): string {
-  if (elsewhere === "ANTHROPIC_API_KEY")
-    return owner.org
-      ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/${elsewhere}`
-      : secretPath(elsewhere);
-  const at = owner.org
-    ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces/new`
-    : "/settings/codespaces/secrets/new";
-  return `${at}?name=ANTHROPIC_API_KEY&held=1&hosts=api.anthropic.com`;
-}
-
-/** One secret's page, where which agents use it is chosen. */
-export const secretPath = (name: string): string =>
-  `/settings/codespaces/secrets/${encodeURIComponent(name)}/edit`;
 
 /** What the form was sent with, as it's shown again after a refusal. */
 export interface StartValues {
@@ -190,6 +168,70 @@ function beganWords(
 }
 
 /**
+ * Start, pressed before there's anything to run it on (githost#870): the budget, then what it should do as a message, which
+ * starts it by itself once there's a way. At most 6 calls: the budget 2, the message's own.
+ */
+export async function startLater(
+  s: Services,
+  to: StartFor,
+  form: FormData,
+): Promise<StartOutcome | "waits"> {
+  const field = (k: string) => {
+    const v = form.get(k);
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const refuse = (why: string, at: StartRefusal["at"]): StartOutcome => ({
+    started: false,
+    values: {
+      what: field("message"),
+      goal: "",
+      where: "",
+      amount: field("amount"),
+      model: "",
+      effort: "",
+      modelName: "",
+      role: "",
+      program: "",
+    },
+    refused: { why, at },
+    roles: undefined,
+    status: 422,
+  });
+  const amount = dollars(field("amount"));
+  if (!Number.isFinite(amount) || amount <= 0)
+    return refuse(
+      "A budget is a number of dollars above zero, as 20 or 12.50.",
+      "amount",
+    );
+  if (field("message") === "")
+    return refuse("Say what it should do, then press Start.", "form");
+  try {
+    const more = to.left === null ? amount : amount - centsUp(to.left);
+    if (more > 0)
+      await agentAct(s, to.agent, {
+        kind: "fund",
+        dollars: Math.round(more * 100) / 100,
+        was: to.was,
+      });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return refuse(
+      e.status === 409 && e.type === "changed"
+        ? `${to.agent}'s budget changed since you opened this, so nothing was added and nothing was sent. Check its budget, then press Start.`
+        : `Nothing was sent: ${e.message.replace(/\.$/, "")}.`,
+      "form",
+    );
+  }
+  const words = new FormData();
+  words.set("action", "message");
+  words.set("text", field("message"));
+  const sent = await writeToAgent(s, to.agent, words);
+  return sent !== null && "failed" in sent
+    ? refuse(sent.failed, "form")
+    : "waits";
+}
+
+/**
  * The start form's POST: the budget, then the start. Throws what
  * isn't a refusal (a 5xx) for the page's error.
  */
@@ -264,14 +306,14 @@ export async function startPost(
     const wrong = roleWrong(roles, values.role);
     if (wrong !== null) return refuse({ why: wrong, at: "role" });
   }
-  // The money goes first, so whatever refuses after it says that it went.
+  // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
   const didnt = (why: string): StartOutcome =>
     refuse({
       why:
         added === null
           ? `${to.agent} didn't start: ${why}.`
-          : `${amountWords(added)} was added to ${to.agent}'s budget, but it didn't start: ${why}.`,
+          : `${to.agent} didn't start: ${why}. Its budget has the ${amountWords(added)} you gave it.`,
       at: "form",
     });
   try {

@@ -19,6 +19,7 @@ import {
 import {
   agentState,
   atRest,
+  needsAWay,
   offOf,
   restingSince,
   type AgentState,
@@ -446,6 +447,8 @@ export function waitsFor(
   if (h.state.unbegun === true) {
     if (!h.startsByWriting)
       return `${h.short} hasn't started yet. It reads this once it's started.`;
+    if (h.state.noWay === true)
+      return `${needsAWay(h.short)} Send this, and ${h.short} starts by itself once that's set up.`;
     return h.budget?.exhausted === true
       ? `${h.short} hasn't started yet, and its budget is spent. It reads this once it's funded and started.`
       : `${h.short} hasn't started yet. Sending this starts it.`;
