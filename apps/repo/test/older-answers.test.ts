@@ -77,12 +77,7 @@ describe("a Tenant on the version before", () => {
       goals: [],
     });
     const read = (days: readonly number[], of?: number) =>
-      TenantClient.spent(
-        tenant(answer(days)),
-        { tenantId: 1 },
-        [0, 1, 2],
-        of,
-      );
+      TenantClient.spent(tenant(answer(days)), { tenantId: 1 }, [0, 1, 2], of);
     await expect(read([1, 2], 1)).rejects.toMatchObject({ status: 503 });
     expect(await read([2], 1)).toEqual(answer([2]));
     expect(await read([1, 2])).toEqual(answer([1, 2]));
