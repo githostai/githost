@@ -1,0 +1,103 @@
+---
+/**
+ * "May I run this?": the question Claude Code has open in an agent's session, for the one person who may answer it
+ * (githost/githost#841). All of what would run comes before the buttons, however long, so nobody allows what they
+ * haven't passed. Where all of it can't be shown there's no Allow, and it says why. What became of an answer is said only
+ * once it's known: a press alone is never "Allowed".
+ *
+ * @example <AskToRun short="scout" login="ines/scout" on="studio" ask={ask} about="Add the harbor table" more={0} action="/agents/ines/scout" />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import Time from "../Time.astro";
+import type { AskedToRun } from "../../lib/account/asked-to-run";
+
+interface Props {
+  short: string;
+  login: string;
+  /** The computer or codespace its session is on; null where the page can't name it. */
+  on: string | null;
+  ask: AskedToRun;
+  /** What the person last asked of it, in their words; null for nothing to show. */
+  about: string | null;
+  /** How many more it has open after this one. */
+  more: number;
+  /** Where the answer posts. */
+  action: string;
+}
+const { short, login, on, ask, about, more, action } = Astro.props;
+const there = on ?? "its computer";
+const { stands } = ask;
+const open = stands.kind === "open" || stands.kind === "unreached";
+const title =
+  stands.kind === "allowed" ? `Allowed. ${short} is working again.`
+  : stands.kind === "refused" ? `Not allowed. ${short} has your answer.`
+  : stands.kind === "sending" ? `Sending your answer to ${short}…`
+  : stands.kind === "elsewhere" ? `This was answered on ${there}.`
+  : stands.kind === "gone" ? `${short} isn't waiting for this any more.`
+  : `${short} wants to run a command${on === null ? "" : ` on ${on}`}`;
+const ID = `ask-${ask.id}`;
+---
+<section class="ask" id="question" aria-labelledby={`${ID}-h`} data-awaits={open ? "" : undefined} data-live-key="question">
+  <header class="ask-head">
+    <span class:list={["ask-mark", stands.kind === "allowed" ? "is-allowed" : open && "is-open"]}><Icon name={stands.kind === "allowed" ? "check-circle" : open ? "terminal" : "info"} /></span>
+    <div class="ask-title">
+      <h2 id={`${ID}-h`} role={open ? undefined : "status"}>{title}</h2>
+      <p class="ask-meta">{open ? <>Asked <Time at={ask.since} format="words" />{more > 0 && ` · ${more} more after this`}</> : stands.kind === "elsewhere" ? <Time at={stands.at} format="words" /> : stands.kind === "gone" ? `If ${short} still needs to, it'll ask again.` : null}</p>
+    </div>
+  </header>
+  {stands.kind === "unreached" && <p class="ask-note" role="status"><Icon name="alert" /><span>Your answer didn't reach {short}: {stands.why}. Nothing ran.</span></p>}
+  {ask.command !== null && <div class="ask-body">
+    {ask.reason !== null && open && <p class="ask-reason">{ask.reason}</p>}
+    <pre class="ask-command" tabindex="0" aria-label={ask.hidden === null ? "The whole command" : "The command, part of it kept back"}><code>{ask.command}</code></pre>
+    {ask.folder !== null && <p class="ask-about">In <span class="mono">{ask.folder}</span></p>}
+    {about !== null && open && <p class="ask-about">You last asked: <q>{about}</q></p>}
+  </div>}
+  {open && (
+    <form method="post" action={action} class="ask-form">
+      <input type="hidden" name="question" value={ask.id} />
+      <input type="hidden" name="read" value={ask.digest} />
+      {ask.hidden !== null && (
+        <p class="ask-note"><Icon name="lock" /><span>{ask.hidden === "masked" ? `Part of this command looks like a secret, so ${there} kept it back.` : "This command is too long to send whole."} To allow it, read it on {there} and answer there.</span></p>
+      )}
+      <label for={`${ID}-words`}>{ask.hidden === null ? `Write to ${short} with your answer` : `Tell ${short} why`} <span class="hint">(optional)</span></label>
+      <textarea id={`${ID}-words`} name="words" rows="1" placeholder="Such as: use the test database"></textarea>
+      <div class="ask-acts">
+        {ask.hidden === null && <Button type="submit" name="answer" value="allow" variant="primary">Allow once</Button>}
+        <Button type="submit" name="answer" value="refuse">Don't allow</Button>
+      </div>
+    </form>
+  )}
+  {/* The next one is opened by a press of its own: it never arrives under a thumb that has just pressed Allow. */}
+  {(stands.kind === "allowed" || stands.kind === "refused" || stands.kind === "elsewhere") && more > 0 && (
+    <div class="ask-acts ask-form"><Button href={`${action}?question=next#question`}>Next question{more > 1 && <span class="ask-more"> · {more} left</span>}</Button></div>
+  )}
+  {stands.kind === "gone" && <div class="ask-acts ask-form"><Button href="#write-text" icon="comment">Write to {short}</Button></div>}
+</section>
+<style>
+  .ask { background: var(--bg-canvas); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .ask-head { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--pad-sheet); }
+  .ask-mark { flex: none; color: var(--fg-muted); translate: 0 0.15em; }
+  .ask-mark.is-open { color: var(--fg-attention); }
+  .ask-mark.is-allowed { color: var(--fg-success); }
+  .ask-title { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); }
+  h2 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  .ask-meta { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .ask-body { display: flex; flex-direction: column; gap: var(--space-parts); padding-inline: var(--pad-inline); }
+  .ask-body p { margin: 0; }
+  /* Wrapped and never boxed: a scroll inside a scroll could hide its end. */
+  .ask-command { margin: 0; padding: var(--space-parts); background: var(--bg-inset); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ask-more { font-weight: var(--fw-normal); }
+  .ask-about { font-size: var(--text-sm); color: var(--fg-muted); }
+  .ask-note { margin: 0; display: flex; gap: var(--space-inline); align-items: baseline; font-size: var(--text-sm); }
+  .ask > .ask-note { padding: 0 var(--pad-inline) var(--space-parts); }
+  .ask-note > :global(svg) { flex: none; translate: 0 0.15em; }
+  .ask-form { display: flex; flex-direction: column; gap: var(--space-inline); padding: var(--pad-sheet); }
+  .ask-form label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
+  .ask-form .hint { font-weight: var(--fw-normal); }
+  textarea { width: 100%; min-height: 0; field-sizing: content; }
+  /* Apart, so a thumb that means one doesn't press the other. */
+  .ask-acts { display: flex; flex-wrap: wrap; gap: var(--gap-columns); padding-top: var(--space-inline); }
+  .ask-form.ask-acts { flex-direction: row; padding: var(--pad-sheet); }
+  .ask:not([data-awaits]) .ask-body { padding-bottom: var(--gap-rows); }
+</style>
