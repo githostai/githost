@@ -55,9 +55,10 @@ const came = copied === undefined ? [] : cameWords(copied.came);
 const missed = copied === undefined ? [] : missedWords(copied.missed);
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 const takes = admin && copied?.state !== "running" && copied?.state !== "done";
+const title = copied === undefined ? "Copy issues from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
 const has = (found.view.openIssues ?? 0) > 0;
 ---
-<Layout title={`Copied from GitHub · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+<Layout title={`${title} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   {nothing ? (
     <ErrorState status={404} title="Nothing copied from GitHub" icon="repo">
       <p>{name}'s issues were all opened here.</p>
@@ -66,12 +67,12 @@ const has = (found.view.openIssues ?? 0) > 0;
   ) : (
     <Follow on={copied?.state === "running"} now={copied === undefined ? undefined : copied.state === "running" ? "Copying" : copied.state === "stopped" ? "Stopped" : "Copied"}>
       <div class="stack-lg gi">
-        <PageHeader title={copied === undefined ? "Copy issues from GitHub" : "Copied from GitHub"}>
+        <PageHeader title={title}>
           <Fragment slot="description">
             {copied === undefined ? (
               <>A repository's issues, comments, labels and milestones, with their numbers, authors and dates. Nobody is notified.</>
             ) : (
-              <><a href={there}>{copied.repository}</a>{by !== undefined && <>, by <Who name={by.login} kind={kindOf(by)} /></>}, <Time at={copied.startedAt} />. What changed on GitHub since then isn't here.</>
+              <><a href={there}>{copied.repository}</a>{by !== undefined && <>, by <Who name={by.login} kind={kindOf(by)} /></>}, <Time at={copied.startedAt} />.{copied.state === "done" && " What changed on GitHub since then isn't here."}</>
             )}
           </Fragment>
         </PageHeader>
