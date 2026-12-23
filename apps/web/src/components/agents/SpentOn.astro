@@ -19,7 +19,7 @@ const w = onWords(on, links);
 const number = w.short?.slice(w.short.indexOf("#"));
 ---
 <span class:list={["so", full && "full", w.href === undefined && w.quoted !== true && "muted"]} title={full ? undefined : [w.text, w.short].filter((t) => t !== undefined).join(", ")}>
-  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && <span class="so-ref">{full ? w.short : number}</span>}
+  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && <span class="so-ref">{full ? w.short : number}{full && w.state !== undefined && <> · {w.state}</>}</span>}
 </span>
 <style>
   .so { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

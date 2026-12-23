@@ -6,6 +6,7 @@ import {
   periodOf,
   refsIn,
   shareWords,
+  spentBy,
   whenWords,
 } from "../src/lib/account/spent-words.ts";
 
@@ -28,6 +29,26 @@ void describe("where the money went, in words", () => {
     assert.equal(shareWords(0.01, 12), "<1%");
   });
 
+  void it("says who spent what went to a goal, and that others did too", () => {
+    const on = { kind: "none" } as const;
+    const agent = (login: string, usd: number) => ({
+      agent: { login, id: 1, type: "Bot" as const, html_url: null },
+      usd,
+      days: [],
+      goals: [{ on, usd, days: [] }],
+    });
+    const agents = [agent("ada/a", 2), agent("ada/b", 5)];
+    assert.deepEqual(spentBy({ on, usd: 7, days: [] }, agents), {
+      logins: ["ada/b", "ada/a"],
+      more: false,
+    });
+    assert.equal(spentBy({ on, usd: 9, days: [] }, agents).more, true);
+    assert.deepEqual(
+      spentBy({ on: { kind: "unknown" }, usd: 1, days: [] }, agents).logins,
+      [],
+    );
+  });
+
   void it("names an issue by its title only where the reader may see it", () => {
     const on = {
       kind: "issue",
@@ -44,6 +65,7 @@ void describe("where the money went, in words", () => {
       text: "Read the tide tables",
       href: "/ada/tides/issues/4",
       short: "ada/tides#4",
+      state: "open",
     });
     assert.deepEqual(onWords(on, new Map([["ada/tides#4", null]])), {
       text: "ada/tides#4",

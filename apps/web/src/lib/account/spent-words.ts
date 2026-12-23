@@ -54,6 +54,8 @@ export interface OnWords {
   readonly href?: string | undefined;
   /** `owner/name#12`, beside a title. */
   readonly short?: string | undefined;
+  /** Whether what it paid for is done. */
+  readonly state?: "open" | "closed" | "merged" | undefined;
   /** A goal's own words, quoted. */
   readonly quoted?: boolean | undefined;
 }
@@ -75,9 +77,37 @@ export function onWords(on: SpentOn, links: RefsNow): OnWords {
       const href = issuePath(now?.repo ?? on.repository, on.number);
       return now === undefined
         ? { text: short, href }
-        : { text: now.title, href, short };
+        : { text: now.title, href, short, state: now.state };
     }
   }
+}
+
+/** Names shown of who spent an amount. */
+const BY_SHOWN = 3;
+
+/**
+ * Who spent what went to `goal`, the most first, as far as the agents' own rows say; `more` where
+ * others spent some of it too.
+ */
+export function spentBy(
+  goal: Spent["goals"][number],
+  agents: Spent["agents"],
+): { readonly logins: readonly string[]; readonly more: boolean } {
+  const key = JSON.stringify(goal.on);
+  const by = agents
+    .flatMap((a) =>
+      a.goals.flatMap((g) =>
+        a.agent.login !== null && JSON.stringify(g.on) === key
+          ? [{ login: a.agent.login, usd: g.usd }]
+          : [],
+      ),
+    )
+    .toSorted((a, b) => b.usd - a.usd)
+    .slice(0, BY_SHOWN);
+  return {
+    logins: by.map((b) => b.login),
+    more: goal.usd - by.reduce((n, b) => n + b.usd, 0) >= 0.005,
+  };
 }
 
 /** The issues an answer names, the most spent on first. */

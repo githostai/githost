@@ -16,7 +16,7 @@ import Time from "../../components/Time.astro";
 import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { readSpent } from "../../lib/account/spent";
-import { PERIODS, dateWords, periodOf, shareWords, shows, whenWords } from "../../lib/account/spent-words.ts";
+import { PERIODS, dateWords, periodOf, shareWords, shows, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
 import { usd, usdRow } from "../../lib/money";
 
@@ -114,15 +114,16 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
             <section aria-labelledby="what-h">
               <div class="sec-head"><h2 id="what-h">What it went to</h2></div>
               <ol class="sheet sheet-rows" aria-labelledby="what-h">
-                {goals.map((g) => (
+                {goals.map((g) => { const by = spentBy(g, s.agents); return (
                   <li class="item-row sp-row">
                     <div class="sp-line">
                       <SpentOn on={g.on} links={links} full />
                       <span class="sp-amt">{usdRow(g.usd)} <span>{shareWords(g.usd, s.total_usd)}</span></span>
                     </div>
                     <span class="sp-bar" aria-hidden="true"><i style={`width:${((g.usd / s.total_usd) * 100).toFixed(1)}%`} /></span>
+                    {by.logins.length > 0 && <p class="sp-by">by {by.logins.map((l, i) => <>{i > 0 && (i === by.logins.length - 1 && !by.more ? " and " : ", ")}<a href={agentPath(l)} title={l}>{agentShown(l, me.name)}</a></>)}{by.more && " and others"}</p>}
                   </li>
-                ))}
+                ); })}
                 {shows(s.goals_rest_usd) && <li class="item-row sp-row"><div class="sp-line"><span class="muted">Everything else</span><span class="sp-amt">{usdRow(s.goals_rest_usd)} <span>{shareWords(s.goals_rest_usd, s.total_usd)}</span></span></div></li>}
               </ol>
               {unknown && <p class="sp-note">Goal not recorded: githost hadn't started keeping what each amount was for, or the agent changed goals too often to list each one.</p>}
@@ -152,6 +153,8 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-amt span { width: 2.5rem; text-align: right; font-weight: var(--fw-normal); color: var(--fg-muted); }
   .sp-bar { display: block; height: 4px; border-radius: 2px; background: var(--bg-muted); overflow: hidden; } /* spacing: a drawn mark */
   .sp-bar i { display: block; height: 100%; min-width: 2px; background: var(--fg-accent); }
+  .sp-by { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .sp-by a { color: inherit; }
   .sp-on { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-on li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap-rows); min-width: 0; }
   .sp-sub { flex: none; min-width: 6.5rem; padding-right: calc(2.5rem + var(--space-inline)); text-align: right; font-variant-numeric: tabular-nums; }
