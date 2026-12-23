@@ -18561,6 +18561,12 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
+      // A login box, on an organization's page: its members and everybody, then who one login is.
+      await at("/-/read/people", [guild], async () => {
+        const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
+        await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);
+        await asked(`/-/read/who?login=ada&org=${String(id)}`, 200);
+      });
       // An open agent's page asking whether it's fallen behind: the agent, its home's row, then its session and its answers.
       await asked(
         `/-/read/agent?agent=ada%2Fada-runs&of=${"0".repeat(20)}.${"0".repeat(8)}`,

@@ -1,0 +1,88 @@
+/* The suggestions under a text box (lib/suggest-list.ts): a Project's filter, and a login (LoginBox.astro).
+   Its box is `position: relative`; the list lies over what's below, so nothing moves as it opens. */
+.suggest-box {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.login-box {
+  display: grid;
+  gap: var(--space-pair);
+  min-width: 0;
+}
+.suggest-box > input {
+  flex: 1;
+  min-width: 0;
+}
+.suggest {
+  position: absolute;
+  z-index: var(--z-overlay);
+  inset-inline: 0;
+  top: calc(100% + var(--space-pair));
+  max-height: 18rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: var(--space-pair);
+  list-style: none;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--bg-overlay, var(--bg-canvas));
+  box-shadow: var(--shadow-card);
+}
+.suggest > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  padding: 6px var(--space-inline); /* spacing: a target around one line, as Add item's list */
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.suggest > li[aria-selected="true"] {
+  background: var(--bg-selected);
+}
+@media (hover: hover) {
+  .suggest > li:hover {
+    background: var(--bg-selected);
+  }
+}
+@media (pointer: coarse) {
+  .suggest > li {
+    min-height: 44px;
+  }
+}
+.suggest-l {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggest-n {
+  flex: none;
+  color: var(--fg-muted);
+  text-align: end;
+}
+
+/* Who a login box names: under the box, and it stays once somebody is chosen. */
+.login-picked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: 24px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.set-add > .login-picked {
+  flex-basis: 100%;
+}
+.login-picked[hidden] {
+  display: none;
+}
+.login-picked-n {
+  min-width: 0;
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+.login-picked-w {
+  color: var(--fg-muted);
+}

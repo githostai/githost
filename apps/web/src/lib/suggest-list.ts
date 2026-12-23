@@ -1,0 +1,157 @@
+// A list of suggestions under a text box (WAI-ARIA's combobox with a list): the roles, the keys, and which
+// press counts. What to suggest, and what taking one does, are the caller's. Used by LoginBox.astro and by a
+// Project's filter (projects/ViewBar.astro); the look is styles/components/suggest.css.
+//
+// - Nothing is chosen until the arrows choose it, so Enter still sends the form with what was typed.
+// - The list changes all at once, and a press just after it changed is passed over: it was meant for
+//   whatever was there a moment ago.
+// - Once somebody is choosing, by the arrows or a finger, `choosing` stops what would change the list.
+
+/** How long after the list changes a press doesn't count: about as long as it takes to stop a finger. */
+const SETTLES_MS = 350;
+
+export interface SuggestList<T> {
+  /** Shows `items` in place of what was there; none closes it. */
+  readonly show: (items: readonly T[]) => void;
+  readonly close: () => void;
+}
+
+export interface SuggestParts<T> {
+  readonly input: HTMLInputElement;
+  /** `<ul role="listbox" hidden>`, with an id. */
+  readonly list: HTMLUListElement;
+  /** A live region that says how many there are. */
+  readonly said: HTMLElement;
+  /** What one shows, inside its row. */
+  readonly row: (item: T) => readonly Node[];
+  readonly take: (item: T) => void;
+  /** The down arrow in a closed list: show what suits the text, if there's any. */
+  readonly open: () => void;
+  readonly choosing?: (() => void) | undefined;
+}
+
+export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
+  const { input, list, said } = p;
+  let items: readonly T[] = [];
+  let active = -1;
+  let changedAt = 0;
+  let pressed: Element | null = null;
+
+  const close = (): void => {
+    items = [];
+    active = -1;
+    pressed = null;
+    list.hidden = true;
+    list.replaceChildren();
+    said.textContent = "";
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+
+  const mark = (k: number): void => {
+    if (items.length === 0) return;
+    p.choosing?.();
+    active = (k + items.length) % items.length;
+    [...list.children].forEach((li, j) => {
+      li.setAttribute("aria-selected", String(j === active));
+    });
+    const li = list.children[active];
+    if (li instanceof HTMLElement) {
+      li.scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", li.id);
+    }
+  };
+
+  /** On a phone the keyboard covers the page's foot: bring the list into what's left, never the box out of it. */
+  const reveal = (): void => {
+    const seen = window.visualViewport;
+    if (seen === null) return;
+    const foot = seen.offsetTop + seen.height;
+    const below = list.getBoundingClientRect().bottom - foot;
+    const room = input.getBoundingClientRect().top - seen.offsetTop - 72;
+    const by = Math.min(below, room);
+    if (by > 0) window.scrollBy({ top: by });
+  };
+
+  const show = (next: readonly T[]): void => {
+    if (next.length === 0) {
+      close();
+      return;
+    }
+    items = next;
+    active = -1;
+    pressed = null;
+    changedAt = performance.now();
+    input.removeAttribute("aria-activedescendant");
+    list.replaceChildren(
+      ...next.map((item, k) => {
+        const li = document.createElement("li");
+        li.id = `${list.id}-${String(k)}`;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", "false");
+        li.append(...p.row(item));
+        return li;
+      }),
+    );
+    list.hidden = false;
+    list.scrollTop = 0;
+    input.setAttribute("aria-expanded", "true");
+    said.textContent =
+      next.length === 1 ? "1 suggestion" : `${String(next.length)} suggestions`;
+    reveal();
+  };
+
+  const take = (k: number): void => {
+    const item = items[k];
+    if (item !== undefined) p.take(item);
+  };
+
+  input.addEventListener("blur", () =>
+    setTimeout(() => {
+      if (document.activeElement !== input) close();
+    }, 150),
+  );
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (items.length === 0) {
+      if (e.key === "ArrowDown") {
+        p.open();
+        if (list.hidden !== false) return;
+        e.preventDefault();
+        mark(0);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      mark(active + (e.key === "ArrowDown" ? 1 : active < 0 ? 0 : -1));
+    } else if ((e.key === "Enter" || e.key === "Tab") && active >= 0) {
+      e.preventDefault();
+      take(active);
+    } else if (e.key === "Escape") {
+      // The list closes, and the box keeps what's typed.
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+
+  const rowOf = (e: Event): Element | null =>
+    e.target instanceof Element ? e.target.closest("[role=option]") : null;
+  // The box keeps its focus, and so a phone its keyboard, while a row is pressed.
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("pointerdown", (e) => {
+    pressed = performance.now() - changedAt < SETTLES_MS ? null : rowOf(e);
+    if (pressed !== null) p.choosing?.();
+  });
+  // Taken as the press ends, on the row it began on: a finger that scrolls the list takes nothing.
+  list.addEventListener("click", (e) => {
+    const li = rowOf(e);
+    // A click with no pointer behind it (a screen reader's) says what it means.
+    if (li === null || (li !== pressed && e.detail !== 0)) return;
+    pressed = null;
+    take([...list.children].indexOf(li));
+  });
+
+  return { show, close };
+}
