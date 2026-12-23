@@ -93,12 +93,14 @@ const MERGE_ROUTES: readonly Route[] = [
     aspect: "merge",
     method: "DELETE",
     path: "/pulls/:number(\\d+)/auto-merge",
+    movesRoots: true,
     accepts: merging,
     subrequests: 1,
     summary:
-      "Turn off auto-merge (its enabler, or pulls:write). 204, also when it was off.",
-    // Rows: measured at most 80 R / 20 W past the floor (rows, system and api suites, 2026-12-20: api-2 80/20), and a quarter more.
-    rows: { read: 110, written: 27 },
+      "Turn off auto-merge (its enabler, or pulls:write), and take the pull out of the merge queue it entered (MANUAL). 204, also when it was off.",
+    // Rows: measured at most 80 R / 20 W past the floor (rows, system and api suites, 2026-12-20: api-2 80/20), and a
+    // quarter more; and leaving the queue besides, as DELETE /pulls/:n/queue declares it.
+    rows: { read: 280, written: 69 },
   },
 ];
 

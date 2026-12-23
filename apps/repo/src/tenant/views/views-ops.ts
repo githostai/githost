@@ -81,8 +81,9 @@ function standingChanged(
   if (home === null || home === tenantId) return null;
   const member = ReachSql.selectMember(context.sql, accountId);
   const deleted = context.entity.deletion !== undefined;
-  const item: Views.Item =
-    member !== undefined
+  const item: Views.Item = isGoing(context.storage)
+    ? { kind: "unsource", accountId }
+    : member !== undefined
       ? { kind: "source", accountId, role: member.role, deleted }
       : ReachSql.hasAccess(context.sql, accountId)
         ? { kind: "source", accountId, role: null, deleted }
@@ -90,6 +91,17 @@ function standingChanged(
   ViewsSql.append(context.sql, home, item);
   scheduleDelivery(context, home, now, 0);
   return home;
+}
+
+/** Where it's kept that the organization here is being removed for good: nobody has a place here from then on. */
+const GOING = "going-for-good";
+const isGoing = (storage: Tenant.Context["storage"]): boolean =>
+  storage.kv.get<boolean>(GOING) === true;
+
+/** In the caller's transaction: every home with a source here is told it's none (githost/githost#862). */
+function goingForGood(context: Tenant.Context, now: number): void {
+  context.storage.kv.put(GOING, true);
+  queueDeletion(context, 0, now);
 }
 
 /** Accounts a views/deletion step goes through. */
@@ -1188,6 +1200,8 @@ export {
   issueStands,
   deletionChanged,
   tellDeletion,
+  goingForGood,
+  isGoing,
   MAX_SOURCES,
   acted,
   needsTold,
