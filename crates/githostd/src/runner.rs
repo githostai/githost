@@ -4353,11 +4353,12 @@ impl Runner {
         }] }] });
         if let Some(c) = &self.cfg.container {
             if !c.codespace {
-                // Everything that works on this machine or reads the web, and githost's own tools. Not
+                // Everything that works on this machine or reads the web, skills (one that names its own
+                // `allowed-tools` is refused otherwise, #918), and githost's own tools. Not
                 // Claude Code's bypass mode: that asks a person to accept a disclaimer, which isn't
                 // githost's to accept for them.
                 settings["permissions"] = json!({ "allow": [
-                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
+                    "Bash", "Read", "Edit", "Write", "NotebookEdit", "Skill", "WebFetch", "WebSearch",
                     "mcp__githost"
                 ] });
             }
