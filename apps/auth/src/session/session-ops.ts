@@ -2732,7 +2732,8 @@ async function startAs(
           saves: savesOf(leftWork, leftWork.id === lost?.id),
           saved: savedOf(leftWork),
           unsaved:
-            leftWork.kept?.some((k) => k.result === "failed") === true
+            leftWork.kept?.some((k) => k.result === "failed") === true ||
+            Inbound.leftOutOf(leftWork.kept) > 0
               ? (true as const)
               : undefined,
           deleted: leftWork.deletedWith ?? undefined,

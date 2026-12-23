@@ -1667,6 +1667,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     return undefined;
   const lines = notes.filter((n): n is string => typeof n === "string");
   if (lines.length !== notes.length) return undefined;
+  const leftOut = Inbound.leftOutCountOf(value["leftOut"]);
   return {
     repo,
     repository: repository ?? null,
@@ -1674,6 +1675,7 @@ function readKept(value: unknown): Inbound.KeptWork | undefined {
     sha,
     result,
     notes: lines,
+    ...(leftOut === undefined ? {} : { leftOut }),
   };
 }
 

@@ -792,6 +792,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
         const ref = str(o["ref"], 300);
         const sha = str(o["sha"], 64);
         const download = Inbound.leftDownloadOf(o["download"]);
+        const leftOut = Inbound.leftOutCountOf(o["left_out"]);
         const r = o["result"];
         const result: RunnerQueue.KeptWork["result"] =
           r === "nothing" || r === "skipped" || r === "failed" ? r : undefined;
@@ -810,6 +811,7 @@ const keptOf = (value: unknown): RunnerQueue.KeptWork[] | undefined =>
             ...(result !== undefined ? { result } : {}),
             ...(notes.length > 0 ? { notes } : {}),
             ...(download !== undefined ? { download } : {}),
+            ...(leftOut !== undefined ? { left_out: leftOut } : {}),
           },
         ];
       })

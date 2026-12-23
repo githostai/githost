@@ -264,6 +264,20 @@ interface InboundKeptWork {
   readonly notes: readonly string[];
   /** Where its person can have what couldn't be saved. Absent where there's no download of it. */
   readonly download?: InboundLeftDownload | undefined;
+  /** How many of its files weren't saved with the rest, and are only in the agent's folder. Absent: none. */
+  readonly leftOut?: number | undefined;
+}
+
+/** A count of files left out, as a runner or a stored entry says it; undefined for none, or for anything else. */
+function leftOutCountOf(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0
+    ? v
+    : undefined;
+}
+
+/** The files an end couldn't save with the rest, in every repository of its. */
+function leftOutOf(kept: readonly InboundKeptWork[] | null): number {
+  return (kept ?? []).reduce((n, k) => n + (k.leftOut ?? 0), 0);
 }
 
 /**
@@ -758,7 +772,9 @@ function isKeptWork(v: unknown): v is InboundKeptWork {
       v["result"] === "skipped" ||
       v["result"] === "failed") &&
     isStrings(v["notes"]) &&
-    (v["download"] === undefined || leftDownloadOf(v["download"]) !== undefined)
+    (v["download"] === undefined ||
+      leftDownloadOf(v["download"]) !== undefined) &&
+    (v["leftOut"] === undefined || leftOutCountOf(v["leftOut"]) !== undefined)
   );
 }
 
@@ -1594,6 +1610,8 @@ export {
   LEFT_NAME,
   NO_REPOSITORY,
   leftDownloadOf,
+  leftOutCountOf,
+  leftOutOf,
   WHOLE_FOLDER,
   WAKE_QUEUE,
   SESSION_MOVED_QUEUE,

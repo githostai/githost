@@ -8575,6 +8575,10 @@ impl Runner {
                 }
             }
             if k["result"] == "kept" {
+                // The entry beside it says these now.
+                if let Some(saved) = k.as_object_mut() {
+                    saved.remove("left_out");
+                }
                 beside.push(left_out);
             } else {
                 *k = left_out;
@@ -12284,6 +12288,15 @@ fn saved_here(v: &serde_json::Value) -> String {
     }
     if kept.iter().any(|k| k["result"] == "failed") {
         said += " Some of its work couldn't be pushed, and is still in its folder here.";
+    }
+    match kept.iter().filter_map(|k| k["left_out"].as_u64()).sum() {
+        0u64 => {}
+        1 => said += " 1 file couldn't be saved with the rest, and is only in its folder here.",
+        n => {
+            said += &format!(
+                " {n} files couldn't be saved with the rest, and are only in its folder here."
+            )
+        }
     }
     said
 }
@@ -16961,6 +16974,12 @@ mod tests {
                  couldn't be pushed, and is still in its folder here."
             )
         );
+        let partly = json!({ "ok": true, "kept": [
+            { "repo": "atlas", "result": "kept", "ref": "ended/harbor/scout/1", "left_out": 2 },
+        ] });
+        assert!(said_of(&moved, &partly).unwrap().ends_with(
+            "in atlas. 2 files couldn't be saved with the rest, and are only in its folder here."
+        ));
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(
             said_of(&job("start", goal, None), &refused).unwrap(),
