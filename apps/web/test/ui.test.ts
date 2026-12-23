@@ -6420,7 +6420,7 @@ void describe("server rendering", () => {
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
-    // Without Homebrew: the same code, with install.sh, run from where that puts it, and how to take it off there.
+    // First, install.sh, which needs nothing there: the same code, run from where that puts it, and how to take it off.
     assert.match(
       madeHtml,
       new RegExp(
@@ -6429,7 +6429,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       madeHtml,
-      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave<\/code>, then delete that file\./,
+      /run <code[^>]*>~\/\.local\/bin\/githost-runner leave &amp;&amp; rm ~\/\.local\/bin\/githost-runner<\/code> there\./,
+    );
+    assert.ok(
+      madeHtml.indexOf("install.sh") < madeHtml.indexOf("brew install"),
+    );
+    assert.match(
+      madeHtml,
+      /run <code[^>]*>githost-runner leave &amp;&amp; brew uninstall githost-runner<\/code> there\./,
     );
     // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
     assert.match(

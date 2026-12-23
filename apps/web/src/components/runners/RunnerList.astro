@@ -14,7 +14,7 @@ import RunnerRows from "./RunnerRows.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
-import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
+import { joinCommand, UNINSTALL, UNINSTALL_HOMEBREW, type JoinMade } from "../../lib/account/join";
 
 interface Props {
   runners: Runner[];
@@ -44,20 +44,20 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
         <h3 class="rl-made-h">Add a computer</h3>
         <ol class="rl-steps">
           <li>
-            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner, on a Mac or Linux, and joins with a code. It needs <a href="https://brew.sh">Homebrew</a> and Claude Code there first:</p>
+            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner, on a Mac or Linux, and joins with a code. It needs Claude Code there first:</p>
             <div class="rl-cmd-box" data-copy-scope>
-              <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
+              <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code, "script").slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
               <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
               <p class="sr-only" role="status"><span class="copy-status"></span></p>
             </div>
             <details class="rl-windows">
-              <summary>Without Homebrew, on a Mac or Linux</summary>
+              <summary>With Homebrew, on a Mac or Linux</summary>
               <div class="rl-cmd-box" data-copy-scope>
-                <pre class="rl-cmd"><code id="join-command-script">{joinCommand(host, made.code, "script").slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
-                <button type="button" class="btn copy-btn" data-copy="join-command-script" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command without Homebrew</span></button>
+                <pre class="rl-cmd"><code id="join-command-homebrew">{joinCommand(host, made.code, "homebrew").slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
+                <button type="button" class="btn copy-btn" data-copy="join-command-homebrew" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the Homebrew command</span></button>
                 <p class="sr-only" role="status"><span class="copy-status"></span></p>
               </div>
-              <p class="rl-hint">To take it off later, stop githost-runner (Ctrl-C), run <code>~/.local/bin/githost-runner leave</code>, then delete that file.</p>
+              <p class="rl-hint">To take it off later, stop githost-runner (Ctrl-C), run <code>{UNINSTALL_HOMEBREW}</code> there.</p>
             </details>
             <details class="rl-windows">
               <summary>On Windows, in PowerShell</summary>

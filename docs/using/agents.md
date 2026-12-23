@@ -476,19 +476,13 @@ and you go between two places: a terminal on that computer, and this site in a b
 sign in. What your agents use counts against that Claude account.
 
 1. **Make a code.** In the browser, open the menu under your picture, then **Settings › Computers**, and choose
-   **Add a computer**. githost shows a command with a code in it. The code works once, for 15 minutes, and installing
-   counts, so go straight on. For an organization's agents, start from its **Settings › Runners** instead.
+   **Add a computer**. githost shows a command with a code in it, which works once, for 15 minutes, installing included.
+   For an organization's agents, start from its **Settings › Runners** instead.
 
 2. **Run the command.** Only ever run a code you made on githost yourself: somebody else's lets their agents onto your
-   computer. Copy the command into a terminal on the computer:
-
-   - **With [Homebrew](https://brew.sh),** the command shown first. Homebrew may ask a question or two of its own, about
-     what it's installing.
-   - **On a Mac or Linux without it,** the one under **Without Homebrew, on a Mac or Linux**.
-   - **On Windows,** the one under **On Windows, in PowerShell**.
-
-   Each installs `githost-runner`, the program that runs your agents. It then shows three words and asks if your
-   agents may work on this computer. The browser moves on by itself.
+   computer. Copy the command into a terminal on the computer. The one shown is for a Mac or Linux, and those under it are
+   for Homebrew and for Windows. It installs `githost-runner`, the program that runs your agents, then shows three words
+   and asks if your agents may work there.
 
 3. **Answer in the terminal.** If the browser shows three words too, check they're the same. If it shows none, it asks
    you for them in the next step. Then type `y` and press Enter. What you're saying yes to:
@@ -516,9 +510,8 @@ press Ctrl-C. To have them carry on, run `githost-runner` again.
 **If something doesn't go as it says here:**
 
 - **The code ran out, or the words differ.** If they differ, answer no. Then make a new code. A wrong word typed in the
-  browser ends the code too. What's installed stays, so the next time is quick.
-- **The terminal can't find `githost-runner`** when you run it again. Installed without Homebrew on a Mac or Linux, it's
-  at `~/.local/bin/githost-runner`. On Windows, open a new terminal.
+  browser ends the code too.
+- **The terminal can't find `githost-runner`** when you run it again. On a Mac or Linux, run `~/.local/bin/githost-runner`. On Windows, open a new terminal.
 - **The terminal says something about Claude Code** instead of standing by. Do what the message says, and
   `githost-runner` goes on by itself once Claude Code is installed, signed in and
   [new enough](computers.md#what-it-needs-there).

@@ -25,13 +25,7 @@ has the steps, from nothing to an agent at work. This page is what to know once 
 
 The command under **Add a computer** installs it. To install it first, or to see what that does:
 
-On a Mac or on Linux, with Homebrew:
-
-```sh
-brew install githostai/tap/githost-runner
-```
-
-On a Mac or on Linux, without Homebrew:
+On a Mac or on Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.sh | sh
@@ -40,6 +34,12 @@ curl -fsSL https://raw.githubusercontent.com/githostai/githost/main/scripts/rele
 That checks the newest release's download against its sums and puts `githost-runner` in `~/.local/bin`, with no
 administrator. It writes nothing else. If that folder isn't on your PATH, it says how to add it. For Claude Code's sandbox on Linux,
 install `bubblewrap` and `socat` yourself.
+
+On a Mac or on Linux, with Homebrew:
+
+```sh
+brew install githostai/tap/githost-runner
+```
 
 On Windows, in PowerShell:
 
