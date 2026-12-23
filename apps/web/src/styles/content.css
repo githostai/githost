@@ -111,6 +111,22 @@
   font-size: var(--text-sm);
   text-align: center;
 }
+/* A day, over what happened on it; each row says its time. */
+.fe-day-h {
+  margin: 0;
+  padding: var(--space-inline) var(--pad-inline);
+  font-size: var(--text-meta);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-muted);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-muted);
+}
+.fe-day + .fe-day {
+  border-top: 1px solid var(--border-muted);
+}
+.fe-day:first-child > .fe-day-h {
+  border-radius: calc(var(--radius-container) - 1px) calc(var(--radius-container) - 1px) 0 0;
+}
 .feed-list {
   list-style: none;
   margin: 0;
