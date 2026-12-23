@@ -466,15 +466,18 @@ function leftOf(body: Json): Inbox.LeftBody {
 
 function questionAnsweredOf(body: Json): Inbox.QuestionAnsweredBody {
   const live = body["live"];
+  const until = body["until"];
   if (
     !isStr(body.sessionId) ||
-    !isInt(body["until"]) ||
+    (until !== null && !isInt(until)) ||
     (live !== undefined && !isInt(live))
   )
-    return contract("question-answered takes {sessionId, live?, until}");
+    return contract(
+      "question-answered takes {sessionId, live?, until: a time or null}",
+    );
   return {
     sessionId: body.sessionId,
-    until: body["until"],
+    until,
     ...(live === undefined ? {} : { live }),
   };
 }
@@ -1090,12 +1093,13 @@ class InboxDomain extends DurableObject<Env> {
         if (key === "POST /question-answered") {
           const body = questionAnsweredOf(await readObject(request));
           const answer = WordOps.answered(context, body, context.ports.now());
-          console.log(
-            "inbox: a question the agent asked is answered; the plugin hears",
-            context.entity.accountId,
-            body.sessionId,
-            answer.hears,
-          );
+          if (body.until !== null)
+            console.log(
+              "inbox: a question the agent asked is answered; the plugin hears",
+              context.entity.accountId,
+              body.sessionId,
+              answer.hears,
+            );
           return json(answer);
         }
         if (key === "POST /let-in") {

@@ -115,6 +115,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type { Ingest } from "@githost/repo/tenant";
+import * as QuestionOps from "../question/question-ops.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as TranscriptTasks from "../transcript/transcript-tasks.ts";
@@ -655,10 +656,13 @@ function recompact(
 ): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const open =
+  let open =
     known !== undefined && SessionSql.isLive(known)
       ? known
       : SessionSql.selectOpen(sql, accountId);
+  // A question asked where the agent no longer is, is over with it.
+  if (QuestionOps.settle(context, open, Date.now()))
+    open = SessionSql.selectOpen(sql, accountId);
   const next = SessionSql.compactOf(sql, accountId, open);
   const computer =
     open === undefined || next.state === "none" || next.state === "stopping"
@@ -10651,6 +10655,7 @@ function putListed(
 export type {
   RunnerAccess,
   HandedOver,
+  MachineOpener,
   SessionRenewed as Renewed,
   SessionRoleAsk as RoleAsk,
 };
@@ -10678,6 +10683,7 @@ export {
   portsAnswered,
   wakeMachine,
   codespaceOf,
+  recordNow,
   requireMachineOpener,
   requireMachineOpenerFor,
   tunnelOf,

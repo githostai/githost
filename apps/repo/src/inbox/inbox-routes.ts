@@ -489,7 +489,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "question-answered")],
     subrequests: 0,
     summary:
-      "Somebody answered a question the agent's session asked (from auth, as it's written, githost#841): the plugin that asked hears that there's an answer on the wait it has open, or as its next one opens. Answers which, or that nobody's there. Nothing of the question or the answer passes here.",
+      "Somebody answered a question the agent's session asked (from auth, as it's written, githost#841): the plugin that asked hears that there's an answer on the wait it has open, or as its next one opens. Answers which, or that nobody's there. With `until` null nobody has answered, and it only asks whether the plugin is there. Nothing of the question or the answer passes here.",
     // The live window and the wake's row, by key. The word is kept in memory, never a row.
     rows: { read: 4, written: 0 },
   },

@@ -21,6 +21,7 @@ import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
 import * as StopActor from "../stop/stop-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
+import * as QuestionActor from "../question/question-actor.ts";
 import * as TimerActor from "../timer/timer-actor.ts";
 import * as TranscriptActor from "../transcript/transcript-actor.ts";
 import * as TreeActor from "../tree/tree-actor.ts";
@@ -49,6 +50,7 @@ type AccountMessage =
   | SessionActor.Message
   | StopActor.Message
   | StreamActor.Message
+  | QuestionActor.Message
   | TimerActor.Message
   | TranscriptActor.Message
   | TreeActor.Message
@@ -76,6 +78,7 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...SessionActor.policies,
   ...StopActor.policies,
   ...StreamActor.policies,
+  ...QuestionActor.policies,
   ...TimerActor.policies,
   ...TranscriptActor.policies,
   ...TreeActor.policies,
@@ -125,6 +128,8 @@ async function receiveAccountMessage(
     case "left/drop":
     case "left/forget":
       return await LeftActor.receive(access, message);
+    case "question/look":
+      return QuestionActor.receive(access);
     case "timer/look":
       return TimerActor.receive(access);
     case "machine/ask":

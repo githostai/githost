@@ -73,7 +73,7 @@ function hear(context: Ctx.Kept, waiter: string, now: number): boolean {
 }
 
 /**
- * Somebody answered: tell the plugin that asked, and whether it hears. The word is kept for its next wait
+ * Somebody answered: tell the plugin that asked, and whether it hears. `until` null only asks that. The word is kept for its next wait
  * even when it was sent, because a wait that's just ending can take a frame nobody reads. `nobody` only
  * where the Inbox knows it: the agent went on in another window, nothing has listened since its session was
  * told gone, or its plugin's last wait closed longer ago than it ever pauses. Otherwise, as after an
@@ -93,7 +93,8 @@ function answered(
     return { hears: "nobody" };
   let sent = false;
   for (const ws of context.state.getWebSockets())
-    if (attached(ws, "waiter") === waiter && !told(ws)) sent = tell(ws) || sent;
+    if (attached(ws, "waiter") === waiter && !told(ws))
+      sent = until === null || tell(ws) || sent;
   if (!sent) {
     const { waited } = context;
     if (
@@ -102,7 +103,7 @@ function answered(
     )
       return { hears: "nobody" };
   }
-  context.word = { waiter, until };
+  if (until !== null) context.word = { waiter, until };
   return { hears: sent ? "now" : "next" };
 }
 

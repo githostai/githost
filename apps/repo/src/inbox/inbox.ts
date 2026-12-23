@@ -562,8 +562,9 @@ interface QuestionAnsweredBody {
   readonly sessionId: string;
   /** The window that asked. Absent for a runner's session. */
   readonly live?: number | undefined;
-  /** Until when the answer may be taken: a wait that opens before then hears of it. */
-  readonly until: number;
+  /** Until when the answer may be taken: a wait that opens before then hears of it. Null: nobody has answered,
+   * and only whether the plugin is there is asked. */
+  readonly until: number | null;
 }
 
 /**
