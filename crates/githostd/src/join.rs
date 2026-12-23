@@ -148,8 +148,9 @@ pub fn join(
          port, and a name such as \"node vite\". When an agent's session is ended, work it hadn't \
          pushed is saved to a branch of its repository on {site}.\n\n\
          {}\n\n\
-         The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
-         Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
+         For the page where you made the code, these are this computer's three words:\n\n    {words}\n\n\
+         Say yes only if you made the code on {site} yourself, and the page shows the same words or asks you \
+         to type them.\n",
         changes(home, trusts)
     );
     let said = yes(&format!(
@@ -165,8 +166,8 @@ pub fn join(
     told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
 
     warn!(
-        "\nNow add this computer on that page, where the same three words are: {words}. If they're \
-         different there, choose \"Not this computer\".\nWaiting for the page (Ctrl-C to give up)"
+        "\nNow add this computer on that page. Its three words are: {words}. If the page shows \
+         different ones, choose \"Not this computer\".\nWaiting for the page (Ctrl-C to give up)"
     );
     let token = loop {
         match http.join_collect(&offer.join, &secret) {
@@ -309,9 +310,22 @@ pub(crate) fn name() -> String {
         .flatten();
     mac.or_else(|| said("hostname", &[]))
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .map(|s| s.trim().to_string())
+        .map(|s| first_part(s.trim()).to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "a computer".to_string())
+}
+
+/// "studio" of "studio.corp.example.com": the rest says which network it's on, not which computer it is.
+/// A name with a space is one somebody wrote, and an address has no such part, so both stay whole.
+fn first_part(name: &str) -> &str {
+    match name.split_once('.') {
+        Some((first, _))
+            if !name.contains(' ') && first.contains(|c: char| c.is_ascii_alphabetic()) =>
+        {
+            first
+        }
+        _ => name,
+    }
 }
 
 /// What kind of computer it is, such as "macOS 26.1 (arm64)".
@@ -399,6 +413,21 @@ mod tests {
             "https://",
         ] {
             assert!(site(reads_as_another).is_err(), "{reads_as_another}");
+        }
+    }
+
+    #[test]
+    fn a_computer_is_called_by_its_own_part_of_a_network_name() {
+        for (whole, called) in [
+            ("studio.corp.example.com", "studio"),
+            ("studio.local", "studio"),
+            ("studio", "studio"),
+            ("Kit's Mac v2.1", "Kit's Mac v2.1"),
+            ("10.0.0.5", "10.0.0.5"),
+            (".example", ".example"),
+            ("", ""),
+        ] {
+            assert_eq!(first_part(whole), called);
         }
     }
 
