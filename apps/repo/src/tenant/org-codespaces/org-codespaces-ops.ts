@@ -63,7 +63,9 @@ function useHere(
     may: true,
     yours:
       entity.kind === "User"
-        ? entity.tenantId === personId
+        ? entity.tenantId === personId &&
+          // Still its agent's own: what it holds is that agent's (starts-from.ts).
+          ReachSql.selectMade(sql, repo.repoId)?.own !== true
         : member !== undefined,
   };
   if (repo.visibility === "public") return yes;
@@ -158,20 +160,25 @@ async function filesTheirs(
     sub: { kind: "service", purpose: "members", anonymous: true },
     rid: crypto.randomUUID(),
   });
-  const why = await StartsFrom.stranger({ tenantId, above }, personId, {
-    directory: context.directory,
-    hasMember: async (orgId, id) => {
-      // This one's own is known here, and was asked already (useHere).
-      if (orgId === tenantId)
-        return ReachSql.selectMember(context.sql, id) !== undefined;
-      const which = await TenantClient.membersWhich(
-        { TenantDomain: context.env.TenantDomain, token },
-        { tenantId: orgId },
-        { ids: [id] },
-      );
-      return which.members.includes(id);
+  const why = await StartsFrom.stranger(
+    // useHere has said it isn't an agent's own.
+    { tenantId, above, anotherAgents: () => Promise.resolve(false) },
+    personId,
+    {
+      directory: context.directory,
+      hasMember: async (orgId, id) => {
+        // This one's own is known here, and was asked already (useHere).
+        if (orgId === tenantId)
+          return ReachSql.selectMember(context.sql, id) !== undefined;
+        const which = await TenantClient.membersWhich(
+          { TenantDomain: context.env.TenantDomain, token },
+          { tenantId: orgId },
+          { ids: [id] },
+        );
+        return which.members.includes(id);
+      },
     },
-  });
+  );
   return why === null;
 }
 

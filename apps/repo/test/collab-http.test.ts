@@ -178,6 +178,7 @@ function fakes(
           }),
         teamIds: async () => [],
         owns: async () => false,
+        madeBy: () => Promise.resolve(null),
         hasMember: async () => false,
         issueTypes: async () => [],
         approvers: async () => [],

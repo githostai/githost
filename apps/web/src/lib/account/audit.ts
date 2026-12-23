@@ -904,7 +904,9 @@ function sentenceOf(
     case "shut-out":
       return made
         ? `${by} shut ${who} out of ${r.on}`
-        : `${by} let ${who} back into ${r.on}`;
+        : !gone
+          ? `${by} shut ${who} out of ${r.on}, whose own side had taken it off already`
+          : `${by} let ${who} back into ${r.on}`;
     case "webhook":
       return made
         ? `${by} added a webhook to ${r.on}`

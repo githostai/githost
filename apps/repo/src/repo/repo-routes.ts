@@ -143,10 +143,20 @@ const REPO_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/",
     accepts: [principal, COLLAB],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Delete (admin): 204 at once, its wiki told first (503 with Retry-After if it couldn't be), and the owner's Tenant (1), so no listing or search shows it after. Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
+      "Delete (admin; or the owner's agent that made it, writing there, while the owner's Tenant says it's still its own, 1): 204 at once, its wiki told first (503 with Retry-After if it couldn't be), and the owner's Tenant (1), so no listing or search shows it after. Restorable for 90 days (POST /restore), then purged; the name stays held meanwhile.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "repo",
+    method: "DELETE",
+    path: "/own",
+    accepts: [principal, COLLAB],
+    subrequests: 4,
+    summary:
+      "Delete, as `DELETE /` does, only as the agent that made it, while it's still its own: 403 for anyone else who may read it, an administrator too. MCP's delete_repository.",
     rows: { read: 60, written: 40 },
   },
   {

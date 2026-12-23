@@ -6,13 +6,21 @@ import { getAccount } from "@githost/auth/account-client";
 import { accountByLogin, repoByName } from "@githost/directory/read";
 import { commitFiles } from "@githost/repo/commits-client";
 import { repos as readRepos } from "@githost/repo/reads";
+import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
 import {
   FIRST_FILES_CALLS,
   addFirstFiles,
   firstFiles,
 } from "@githost/rest/starters";
-import { COLLAB_PURPOSE, collab } from "./collab-kit.ts";
+import {
+  COLLAB_PURPOSE,
+  S,
+  collab,
+  isResult,
+  repoName,
+  resolve,
+} from "./collab-kit.ts";
 import {
   READ,
   badArguments,
@@ -89,7 +97,7 @@ const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. The same checks as the REST API: a fine-grained token needs every repository and administration: write. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
@@ -260,4 +268,43 @@ const createRepository: Tool = {
   },
 };
 
-export { createRepository, repos };
+/**
+ * `delete_repository` (githost#883): what an agent made for its work and no longer needs. Only that: never one it
+ * merely administers, so a wrong name costs nobody their repository. Its object asks the owner's Tenant.
+ */
+const deleteRepository: Tool = {
+  name: "delete_repository",
+  title: "Delete a repository you made",
+  description:
+    "Deletes a repository you made yourself, once your work doesn't need it. Refused for any other, and once a person has given anybody a role there. Its owner can restore it for 90 days, and its name stays taken until then.",
+  inputSchema: object({ repo: S.repo }, ["repo"]),
+  annotations: {
+    title: "Delete a repository you made",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  purpose: COLLAB_PURPOSE,
+  // The directory read, the Repo's delete.
+  bound: 2,
+  write: true,
+  async handler(a, ctx) {
+    const r = repoName(a);
+    if (typeof r === "string") return badArguments(r);
+    const names = await resolve(ctx, r.owner, r.name, []);
+    if (isResult(names)) return names;
+    const { id } = names.repo;
+    await ctx.call("repo", (token) =>
+      RepoClient.remove(collab(ctx, token), id, true),
+    );
+    const full = r.owner + "/" + r.name;
+    return toolResult(
+      false,
+      { full_name: full, deleted: true },
+      "Deleted " + full + ". Its owner can restore it for 90 days.",
+    );
+  },
+};
+
+export { createRepository, deleteRepository, repos };

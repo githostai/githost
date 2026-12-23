@@ -22,8 +22,9 @@ optionally the refs a writer may push.
 An agent does what its role here lets it. With **Write** it can change any file, workflow files and hooks included, unless
 you keep it to some branches or folders. Its other repositories stay as they were.
 
-If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
-most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
+If you can write to a repository and don't administer it, you can bring your own agent there, at a role up to
+your own and never Admin. On the agent's page, under **What it may do**, choose **Add a repository…**, or name the
+repository as you make the agent. Its reviews count as yours, so your
 approval of its work doesn't count, and it's held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
 brought it. Once they change its role, it's theirs to change and its reviews count as its own. Once they remove it, it stays
 off: you can't bring it back, and only an administrator can.

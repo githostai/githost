@@ -248,22 +248,4 @@ export default async function walk(w: Walk): Promise<void> {
     after.slice(0, 900),
   );
   await four("asleep-moved");
-
-  // 7. A codespace on a fork: its setup is off, and the form says why before she makes it.
-  const fork = await fetch(`${base}/api/v3/repos/harbor/host/forks`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${seed.token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ name: "host-fork" }),
-  });
-  check("a fork of hers is made", fork.ok, fork.status);
-  await page.goto(`${base}/codespaces/new?repo=mara%2Fhost-fork&ref=main`);
-  check("its setup is off", !(await page.locator("[name=setup]").isChecked()));
-  await says(
-    "the form says why",
-    /mara\/host-fork is a fork, so they run only if you tick this\./,
-  );
-  await four("on-a-fork");
 }

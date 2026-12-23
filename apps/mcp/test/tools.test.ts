@@ -301,6 +301,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       repo: "mona/kiosk",
       archive: "refs/archive/heads/scratch/20261216T200000Z-7",
     },
+    delete_repository: { repo: "mona/kiosk" },
   };
 
 const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
@@ -1104,6 +1105,8 @@ function repoAnswer(s: Sent): Answer {
     return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
+  if (s.path === "/own" && s.method === "DELETE")
+    return { status: 204, body: null };
   if (s.path.startsWith("/refs/kept"))
     return s.method === "DELETE"
       ? { status: 202, body: { removed: 1 } satisfies Refs.KeptRemoved }
@@ -9562,6 +9565,34 @@ describe("commit_files' replace", () => {
         true,
       );
     expect(w.repoCalls()).toEqual([]);
+  });
+});
+
+describe("delete_repository", () => {
+  it("asks for the delete of what the agent made itself, and says why not in the repository's words", async () => {
+    for (const refused of [false, true]) {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.method !== "DELETE"
+            ? repoAnswer(s)
+            : refused
+              ? {
+                  status: 403,
+                  body: { type: "forbidden", message: "Only what it made" },
+                }
+              : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "delete_repository", {
+        repo: "mona/kiosk",
+      });
+      expect(repoWork(w).map((s) => [s.method, s.path])).toEqual([
+        ["DELETE", "/own"],
+      ]);
+      expect(at(r.body, "result", "isError") === true).toBe(refused);
+      expect(JSON.stringify(r.body)).toContain(
+        refused ? "Only what it made" : "restore it for 90 days",
+      );
+    }
   });
 });
 

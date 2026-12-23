@@ -47,7 +47,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Acting from "./acting.ts";
 import * as Can from "./can.ts";
-import { can } from "./can.ts";
+import { callerOf, can } from "./can.ts";
 import { personOwner } from "./person-owner.ts";
 import type * as Repo from "./repo.ts";
 import * as SubscriptionsSql from "../subscriptions/subscriptions-sql.ts";
@@ -149,7 +149,11 @@ function constructRepo(
         type: "conflict",
         message: "Already constructed",
       });
-    const made = RepoSql.insert(context.sql, def, now);
+    const made = RepoSql.insert(
+      context.sql,
+      { ...def, madeBy: makers[0] ?? null },
+      now,
+    );
     AuditSql.entry(context.sql, {
       what: "repository",
       who: null,
@@ -422,14 +426,35 @@ async function editRepo(
  * In one transaction: the tombstone (`deleted`, restorable for RESTORE_WINDOW_DAYS), the job row,
  * the `deleted` event, `repo/delete` for the window's parts now, and `repo/purge` at the window's end.
  * The owner's Tenant is told first, as for an edit that hides it (editRepo). Then the request
- * answers 204, and the rest drains from the queue.
+ * answers 204, and the rest drains from the queue. An administrator's; and the agent's that made it, writing
+ * there, while its owner's Tenant says it may (githost#883).
  */
 async function removeRepo(
   access: Repo.ContextAccess,
   now: number,
+  /** Refuse any it didn't make itself, whatever its role: what an agent's own tool asks (MCP's delete_repository). */
+  onlyItsOwn = false,
 ): Promise<void> {
-  const { subject, act } = await can(access, "members:admin");
   const { context } = access;
+  const caller = callerOf(access);
+  const { tenantId } = context.entity;
+  // Only its owner's agents are ever recorded as having made it.
+  const made =
+    caller?.kind === "agent" && caller.owner === context.entity.ownerId
+      ? await context.ports.tenant.madeBy(tenantId, context.entity.repoId)
+      : null;
+  const itsOwn = made !== null && made.mayDelete && made.agentId === caller?.id;
+  if (onlyItsOwn && !itsOwn) {
+    // Said only to one who may read it: to anyone else it isn't there.
+    await can(access, "contents:read");
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "An agent deletes only a repository it made itself, while no person has given anybody a role there and it was never deleted before: ask whoever owns it",
+    });
+  }
+  const { subject, act } = await can(access, "members:admin", { itsOwn });
   notAWiki(context);
   // The acceptance battery's repositories stay, as on main: the battery writes there.
   if (context.entity.ownerId === ACCEPTANCE_ORG_ID)
