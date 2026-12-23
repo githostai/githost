@@ -8654,7 +8654,7 @@ describe("a session's run, for its supervisors", () => {
       cause: "disk-full",
     });
     // Its computer gone past the grace with it running: the line is the computer's, naming it, one
-    // with every other agent it stopped (githost#229). It's owed, so nothing is sent as the move is.
+    // with every other agent it stopped (githost#229). It takes the place of what was said of its wake.
     await move(moveOf(third, 5, "running"));
     const lostBefore = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
@@ -8668,7 +8668,21 @@ describe("a session's run, for its supervisors", () => {
     const told = (
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))
     ).filter((s) => s.path === "/deliver");
-    expect(told).toHaveLength(lostBefore);
+    const gone = "studio went offline. mona/scout goes on when it's back";
+    expect(told.slice(lostBefore).map((s) => s.body)).toEqual([
+      expect.objectContaining({
+        subject: expect.objectContaining({
+          id: "runner-lost:r1:1000",
+          title: gone,
+        }) as unknown,
+      }),
+      expect.objectContaining({
+        subject: expect.objectContaining({
+          id: "agent:" + String(AGENT),
+          title: gone,
+        }) as unknown,
+      }),
+    ]);
     expect(
       TellingOps.lostFold(
         "machine-lost: studio went offline",
