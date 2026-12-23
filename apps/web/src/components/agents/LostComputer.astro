@@ -1,28 +1,30 @@
 ---
 /**
- * Why an agent waits whose computer went offline under it (githost#237): which computer, since when, and what
- * happens next. It goes on when the computer is back; once something woke it, or somewhere else after it has waited, if
- * it may: githost finds that out only when it tries (githost#944). Text for a line of its own.
+ * Why an agent waits whose computer went offline under it (githost#237), in one sentence for its header: which
+ * computer, since when, and when it goes on. Once something woke it, it goes somewhere else after it has waited, where
+ * there's somewhere: what that means is folded, since nobody has to do anything (githost#944).
  *
- * @example <p><LostComputer computer="studio" since={at} movesAt={at + 900000} /></p>
+ * @example <LostComputer short="scout" computer="studio" since={at} movesAt={at + 900000} />
  */
 import { goesAlong } from "../../lib/account/agent-state";
 import Time from "../Time.astro";
 
 interface Props {
+  short: string;
   computer: string;
   since: number;
   /** Null: nothing moves it by itself. */
   movesAt: number | null;
 }
-const { computer, since, movesAt } = Astro.props;
+const { short, computer, since, movesAt } = Astro.props;
 const now = Date.now();
 // The time of day while it's recent; the day too once that could be another one.
-const format = now - since < 12 * 3600_000 ? "clock" : "moment";
+const format = now - since < 12 * 3600_000 ? "time" : "day-time";
 ---
-Its computer, {computer}, has been offline since <Time at={since} format={format} />.{" "}
-{movesAt === null
-  ? <>It goes on when {computer} is back.</>
-  : movesAt <= now
-    ? <>It goes on when {computer} is back, or somewhere else, if it may, any moment now.</>
-    : <>It goes on when {computer} is back, or somewhere else, if it may, <Time at={movesAt} />.</>}{movesAt !== null && <> {goesAlong(computer, "There")}</>}
+<p class="ah-need">{computer} has been offline since <Time at={since} format={format} />. {short} goes on when it's back{movesAt !== null && (movesAt <= now ? <>, or somewhere else any moment now</> : <>, or somewhere else <Time at={movesAt} /></>)}.</p>
+{movesAt !== null && <details class="lc"><summary>What moving means</summary><p>{goesAlong(computer, "Somewhere else")}</p></details>}
+<style>
+  .lc { font-size: var(--text-sm); }
+  .lc summary { width: fit-content; cursor: pointer; color: var(--fg-muted); }
+  .lc p { margin: var(--space-inline) 0 0; }
+</style>

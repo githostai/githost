@@ -24,7 +24,7 @@ import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { fundedRecently, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
+import { fundedRecently, goesAlong, needsAWay, notHeard, stateWords, type AgentState } from "../../lib/account/agent-state";
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
@@ -861,6 +861,8 @@ const wrote = (() => {
 const stands: AgentState = (noWay && head !== null ? { ...head.state, noWay } : head?.state) ?? { state: "none", label: undefined, at: null, live: false, by: null, why: null, session: null, next: "none" };
 // Nowhere else to go: what's written to it is read when its computer is back, and nothing on the page says otherwise.
 const st: AgentState = canMove || stands.lost === undefined ? stands : { ...stands, lost: { ...stands.lost, movesAt: null } };
+/** The computer it would leave behind if it's started somewhere else now. */
+const movesFrom = st.lost?.computer ?? st.stoppedOn;
 // Claude refused an organization's key: whether the reader is the owner who saves a new one, asked only then.
 const keyMine = tab === "overview" && st.keyRefused === true && canAct && asPerson && startOwner?.org === true && (await readOrg(s, startOwner.login))?.viewerRole === "owner";
 // Waiting for a place among its owner's agents running at once: how many run, for whoever may know (1, only then; a
@@ -1014,6 +1016,13 @@ const haltRunner = live === undefined ? null : (() => {
         </Fragment>
         <p>Until {short} is started again, {short} does nothing on githost, wherever it runs: no turns, no schedules or runs acting for it, no writes, and messages wait for it. It keeps its memory, its access and what's left of its budget.</p>
         <p>{endsHow("stop")}</p>
+      </Confirm>
+    </div>
+  )}
+  {retired === null && canAct && confirm === "move" && movesFrom !== undefined && canMove && (
+    <div class="profile-flash">
+      <Confirm id="move" level={2} neutral title={st.lost !== undefined ? `Move ${short} now?` : `Start ${short} elsewhere?`} action={here} value="move" confirm={st.lost !== undefined ? `Move ${short}` : `Start ${short}`} cancel={here}>
+        <p>{goesAlong(movesFrom, "Somewhere else")}</p>
       </Confirm>
     </div>
   )}
