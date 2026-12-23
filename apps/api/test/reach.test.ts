@@ -89,6 +89,15 @@ describe("GET /api/v3/users/:agent/reach", () => {
     ]);
   });
 
+  it("answers while the agent's object still runs the version before, as for a few minutes of a deploy", async () => {
+    const w = world({ older: true });
+    const r = await call(w, "GET", PATH, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ state: "working", unheard_since: null });
+  });
+
   it("asked about an issue, says whether the agent has read its assignment, within its bound", async () => {
     const at = Date.UTC(2026, 11, 21, 18, 40);
     const told = async (heard: unknown, query = "") => {

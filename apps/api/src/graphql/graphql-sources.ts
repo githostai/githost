@@ -406,6 +406,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     1,
     "the Project's one write (a field, an item, its values, a draft, a link, its template mark)",
   ),
+  S(
+    "projectDelete",
+    3,
+    "whether the Project's object can restore what's deleted (1, or 2 when it can't yet), then the delete (1)",
+  ),
 ];
 
 const SOURCE: ReadonlyMap<string, GraphqlSource> = new Map(
@@ -750,15 +755,15 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.createProjectV2", "createProjectV2"],
   ["Mutation.copyProjectV2", "copyProjectV2"],
   ["Mutation.updateProjectV2Collaborators", "projectCollaborators"],
+  ["Mutation.deleteProjectV2", "projectDelete"],
+  ["Mutation.deleteProjectV2Field", "projectDelete"],
   ...[
     "updateProjectV2",
-    "deleteProjectV2",
     "markProjectV2AsTemplate",
     "unmarkProjectV2AsTemplate",
     "convertProjectV2DraftIssueItemToIssue",
     "createProjectV2Field",
     "updateProjectV2Field",
-    "deleteProjectV2Field",
     "createProjectV2View",
     "updateProjectV2View",
     "deleteProjectV2View",
