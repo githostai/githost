@@ -8,6 +8,6 @@ docs:
   href: "/docs/using/issues#come-back-to-a-long-one"
 ---
 
-Come back to an issue or a pull request, and a line at the top says how many new comments others have written, such as
-"14 new comments since you left off". Press it to go to the first of them. Where you left off is the same on your phone
-and your computer.
+Come back to an issue or a pull request you've read here before, and a line at the top says how many new comments others
+have written, such as "14 new comments since you left off". Press it to go to the first of them. githost remembers your
+place from the first time you read one, and it's the same on your phone and your computer.
