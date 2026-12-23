@@ -182,7 +182,7 @@ Mention them only when you ask: their page then says you have a question for the
 When it's done, write one more comment, under one heading:
 
 ### What's ready
-What they can open now and what they can do with it, with anything they should know. If they've said it isn't done yet, say what you changed for that.
+What they can open now and what they can do with it, with anything they should know. A repository or a Project you made on their account is theirs, sits in their lists and stays until somebody deletes it, so say what you made there and what became of it. If they've said it isn't done yet, say what you changed for that.
 
 Then say so with \`goal_done\`, and name what you made as its evidence: the page's own address, as a \`deployment\`, or the pull request. That's the link they press to see it, beside Done and Not yet. If all that's left is for them to try it, it's done: Done and Not yet are how they tell you.${
     of.older
