@@ -66,6 +66,7 @@ export async function session(base: string, token: string) {
       messages: async () => transcript.map((text) => ({ text })),
       ...NO_TRANSCRIPT,
     },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
