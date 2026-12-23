@@ -845,3 +845,184 @@ describe("a deleted organization's private repositories' forks (githost/githost#
     expect(used.written).toBeLessThanOrEqual(route?.rows?.written ?? 0);
   });
 });
+
+/** The organization's Tenant, listing nothing, with the mark given. */
+async function tenantSaying(
+  org: Person,
+  mark: { readonly at: number; readonly until: number } | null,
+): Promise<void> {
+  const post = async (
+    method: string,
+    path: string,
+    purpose: string,
+    body: unknown,
+  ): Promise<void> => {
+    const res = await env.TenantDomain.getByName("t" + String(org.id)).fetch(
+      "https://repo" + path,
+      {
+        method,
+        headers: {
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: { kind: "service", purpose, anonymous: true },
+            })),
+          ...(body === null ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      },
+    );
+    expect(res.status).toBeLessThan(300);
+    await res.body?.cancel();
+  };
+  await post("DELETE", "/", "delete", null);
+  await post("POST", "/", "construct", {
+    tenantId: org.id,
+    kind: "Organization",
+    firstOwner: null,
+    ownerless: true,
+  });
+  await post("POST", "/replication/deliver", "replication", {
+    stream: { kind: "account", id: org.id },
+    events: [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: org.id,
+        login: org.login,
+        kind: "Organization",
+        ownerId: null,
+        name: org.login,
+      },
+      {
+        type: "account/deletion",
+        seq: 2,
+        at: 1,
+        accountId: org.id,
+        deletion: mark === null ? null : { ...mark, by: org.id },
+      },
+    ],
+  });
+}
+
+/** The organization's Account tells a repository to go for good (auth's deletion-end.ts). */
+async function goWithOrg(
+  w: World,
+  repoId: number,
+  body: { readonly org: number; readonly at: number },
+): Promise<{ readonly status: number; readonly answer: unknown }> {
+  await within(w, repoId, () => undefined);
+  const res = await domain(repoId).fetch("https://repo/org-removed", {
+    method: "POST",
+    headers: {
+      authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: { kind: "service", purpose: "org-removed", for: body.org },
+        })),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const said: unknown = await res.json();
+  return { status: res.status, answer: Reflect.get(Object(said), "answer") };
+}
+
+describe("a repository whose organization is removed for good (githost/githost#862)", () => {
+  const over = { at: 1_000, until: 2_000 };
+
+  it("stays unless its own Tenant says that this deletion is over", async () => {
+    const w = world();
+    const { host, parent } = await forked(w, "private", "private");
+    const told = { org: host.id, at: over.at };
+    const stays = async (): Promise<void> => {
+      expect((await goWithOrg(w, parent, told)).status).toBe(409);
+      expect(await stateOf(w, parent)).toBe("live");
+    };
+    // No Tenant to agree; one whose organization stands; one deleted again since; and one with time left.
+    await stays();
+    await tenantSaying(host, null);
+    await stays();
+    await tenantSaying(host, { at: 1_500, until: 2_500 });
+    await stays();
+    await tenantSaying(host, { at: over.at, until: Date.now() + DAY });
+    await stays();
+    // Another account pays for it now.
+    await tenantSaying(host, over);
+    await within(w, parent, (instance, state) => {
+      const context = instance.initContext(reads(env.directory));
+      if (context === undefined) throw new Error("no repository");
+      AuditActs.byNobody(context, { now: Date.now() }, () => {
+        state.storage.sql.exec("UPDATE repo SET tenant_id = ?", host.id + 1);
+      });
+      instance.context = undefined;
+    });
+    expect(await goWithOrg(w, parent, told)).toEqual({
+      status: 200,
+      answer: "not-its",
+    });
+    expect(await stateOf(w, parent)).toBe("live");
+  });
+
+  it("goes in one act, by nobody, and takes the fork that went with it, whose owner hears once more", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await orgStands(w, parent, {
+      org: host.id,
+      at: over.at,
+      deletion: { by: host.id, until: over.until },
+    });
+    await settle(w, parent, fork);
+    await tenantSaying(host, over);
+    const told = { org: host.id, at: over.at };
+    expect(await goWithOrg(w, parent, told)).toEqual({
+      status: 200,
+      answer: "going",
+    });
+    // Told again, as the job does until it's gone, nothing more happens.
+    expect(await goWithOrg(w, parent, told)).toEqual({
+      status: 200,
+      answer: "going",
+    });
+    const events = await within(w, parent, (_i, s) =>
+      s.storage.sql
+        .exec(
+          "SELECT type, actor_id FROM repo_events WHERE type IN ('repo.deleted', 'repo.purged') ORDER BY seq",
+        )
+        .toArray(),
+    );
+    expect(events).toEqual([
+      { type: "repo.deleted", actor_id: null },
+      { type: "repo.purged", actor_id: null },
+    ]);
+    await settle(w, parent, fork);
+    expect(["deleting", "none"]).toContain(await stateOf(w, fork));
+    expect(heardBy(w, ines)).toHaveLength(2);
+    expect(heardBy(w, ines)[1]).toContain(`Nobody restored ${host.login}`);
+  });
+
+  it("leaves a fork that never heard the organization was deleted, and goes though it was deleted by itself", async () => {
+    const w = world();
+    const { host, ines, parent, fork } = await forked(w, "private", "private");
+    await tenantSaying(host, over);
+    const told = { org: host.id, at: over.at };
+    expect((await goWithOrg(w, parent, told)).answer).toBe("going");
+    await settle(w, parent, fork);
+    expect(await stateOf(w, fork)).toBe("live");
+    expect(heardBy(w, ines)).toEqual([]);
+
+    const second = await forked(w, "private", "private");
+    await tenantSaying(second.host, over);
+    await send(w, second.parent, "DELETE", "/", second.host);
+    expect(
+      (await goWithOrg(w, second.parent, { ...told, org: second.host.id }))
+        .answer,
+    ).toBe("going");
+    expect(["deleting", "none"]).toContain(await stateOf(w, second.parent));
+  });
+});

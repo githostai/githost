@@ -150,6 +150,8 @@ async function receiveAccountMessage(
     case "deletion/told":
     case "deletion/agents":
     case "deletion/remind":
+    case "deletion/end":
+    case "deletion/part":
       return await DeletionActor.receive(access, message);
     case "proposal/step":
       return await ProposalActor.receive(access, message);
