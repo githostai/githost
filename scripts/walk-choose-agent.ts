@@ -54,6 +54,11 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const first = await rows.allInnerTexts();
   check("ten are offered before anything is typed", first.length === 10, first);
+  check(
+    "whose work changed last, not the first by name",
+    first.some((t) => t > "harbor/c"),
+    first.map((t) => t.split("\n")[0]),
+  );
 
   await four("typed", async () => {
     await box.fill("docs");
@@ -62,8 +67,9 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const typed = await rows.allInnerTexts();
   check(
-    "each one offered starts so",
-    typed.length > 0 && typed.every((t) => t.startsWith("harbor/docs")),
+    "each one offered has it in its name",
+    typed.length > 0 &&
+      typed.every((t) => (t.split("\n")[0] ?? "").includes("docs")),
     typed,
   );
 
@@ -92,6 +98,10 @@ export default async function walk(w: Walk): Promise<void> {
     (await box.inputValue()) === "harbor/team-pages",
     [await box.inputValue(), await picked.innerText()],
   );
+
+  // The middle of a name, as somebody who knows the team's work but not how its names start.
+  await box.fill("tests");
+  await rows.filter({ hasText: "harbor/routes-tests" }).waitFor();
 
   // A name nobody has is answered as it's typed.
   await box.fill("zz");

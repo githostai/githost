@@ -454,6 +454,24 @@ try {
   step("its turn failed for good: githost is told why it sleeps");
   await ends();
 
+  // Somebody presses Wake: the real Claude Code takes another turn, told why the last one failed (githost#844).
+  const unpressed = state().answers.length;
+  job("j14w", "wake", "s6", { pressed: true });
+  boot();
+  await until("woken by somebody, and answered", (x) =>
+    x.answers
+      .slice(unpressed)
+      .some((a) => a.said.includes("Somebody pressed Wake")),
+  );
+  step("woken by somebody, it carries on, told that its turn was refused");
+  await until(
+    "asleep again",
+    (x) =>
+      x.states.filter((y) => y.session === "s6" && y.state === "asleep")
+        .length > 1,
+  );
+  await ends();
+
   s = state();
   // What it was started on, through every wake and resume, whatever pays for it.
   assert.deepEqual(
