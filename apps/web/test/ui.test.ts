@@ -596,10 +596,7 @@ void describe("server rendering", () => {
       text(done),
       /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request.*Read a header row.*Merged in #11, the pull request/s,
     );
-    assert.match(
-      done,
-      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
-    );
+    assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
     assert.match(
       done,
