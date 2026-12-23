@@ -1221,6 +1221,13 @@ void describe("server rendering", () => {
       await (await get("/agents/ada/builder-1")).text(),
       /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
     );
+    // How its machine's setup went, and that its repository chose the size.
+    const builder = await (await get("/agents/ada/builder-1")).text();
+    assert.match(builder, /postCreateCommand failed, so the rest of/);
+    assert.match(
+      builder,
+      /4 vCPU, 12 GiB memory, 20 GB disk, as its repository/,
+    );
     // On its other pages, the state alone: the message is on this one.
     const itsSessions = await (
       await get("/agents/ada/ledger-bot?tab=sessions")

@@ -59,6 +59,7 @@ import { markAgentStopped } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { meetEffort, meetModels } from "@githost/lib/start-limits";
 import * as Goal from "../goal/goal.ts";
+import type { GoalMessage } from "../goal/goal-actor.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
@@ -73,6 +74,7 @@ import * as Queue from "@githost/lib/queue";
 import * as ChainSince from "@githost/lib/chain-since";
 import type { Principal } from "@githost/lib/claims";
 import * as InboxClient from "@githost/repo/inbox";
+import { SETUP_LOG, type SessionSetup } from "@githost/lib/session-setup";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as Inbound from "@githost/lib/inbound";
 import * as StartsClient from "@githost/repo/starts-client";
@@ -7380,8 +7382,12 @@ async function reachOf(access: Account.ContextAccess): Promise<Session.Reach> {
     halted: StopOps.markOf(context) !== undefined,
     held: sees ? heldOf(context, live, personAsking(access)) : null,
     limitedUntil: sees ? (live?.waitsUntil ?? null) : null,
+    // With a question open it takes nothing until that's answered: a restart isn't what it needs.
     unheardAt:
-      sees && live?.state === "running" ? (live.unheardAt ?? null) : null,
+      sees && live?.state === "running" && live.asking === null
+        ? live.unheardAt
+        : null,
+    asks: sees && live?.state === "running" && live.asking !== null,
     exhausted:
       (await BudgetSpendOps.standing(context, access.rid)).spentAt !== null,
     manage: AccountOps.isPersonOwner(access) || chain.includes(viewer.id),
@@ -8865,6 +8871,7 @@ async function sessionMoved(
       after === undefined
     )
       recordNow(context);
+    noteSetup(context, session, body.setup ?? null, now);
     // Its link, which only the login's person reads (withLink), likewise.
     if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -10267,6 +10274,44 @@ function lookAtLink(
     { type: "session/link", since },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
+}
+
+/**
+ * In sessionMoved's transaction: how its machine's setup went (githost#569). One that stopped partway is told to
+ * the agent too, in its session, since it's working without what the rest would have installed. Once for each
+ * thing that failed, however many new machines fail the same way: its page says how the last one went.
+ */
+function noteSetup(
+  context: Account.Context,
+  session: Session.Val,
+  setup: SessionSetup | null,
+  now: number,
+): void {
+  // Most moves say what the last one did, and `session` was read just before: no row for those.
+  if (JSON.stringify(setup) === JSON.stringify(session.setup)) return;
+  const ref = { accountId: session.accountId, id: session.id };
+  SessionSql.setSetup(context.sql, ref, setup);
+  const failed = setup?.failed;
+  if (
+    failed === undefined ||
+    !SessionSql.setSetupTold(context.sql, ref, failed)
+  )
+    return;
+  // The agent's own word to itself, as a timer's is (timer-ops.ts): nobody else said it.
+  const told: GoalMessage = {
+    type: "goal/message",
+    id: crypto.randomUUID().replaceAll("-", ""),
+    to: ref.accountId,
+    from: ref.accountId,
+    at: now,
+    text:
+      "Your repository's setup stopped on this machine: " +
+      failed +
+      ". What came after it didn't run, so a tool you expect may be missing. What it printed is in " +
+      SETUP_LOG +
+      ". Put right what your work needs and carry on. If the repository's devcontainer.json is wrong, fix it there or tell whoever can, since each new machine runs it again.",
+  };
+  QueueSql.enqueue(context.sql, told, { priority: Queue.PRIORITY_BACKGROUND });
 }
 
 /**
