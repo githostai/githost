@@ -337,6 +337,8 @@ interface RunnerStartSecrets {
   readonly repo: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
+  /** The time zone of the person who owns it, which its machine keeps time by; null: not known, or an organization's. */
+  readonly zone: string | null;
 }
 
 interface RunnerVerified {

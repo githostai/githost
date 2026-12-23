@@ -7469,6 +7469,11 @@ void describe("server rendering", () => {
       ),
       /failed=That didn't work: no billing account yet/,
     );
+    // Before it's deleted, its owner reads what becomes of what it pays for (githost#862).
+    assert.match(
+      await get("/orgs/acceptance/settings?confirm=delete"),
+      /<strong>What it pays for:<\/strong> The Team plan isn(?:'|&#39;)t renewed, so you don(?:'|&#39;)t pay for another period\. If you restore the organization before (?:December 31, 2026|January 1, 2027), it has the plan until then\./,
+    );
     // The org's: Team, subscribed, on its own Billing and plans page; a checkout says so in words.
     const org = await get("/orgs/acceptance/settings/billing");
     assert.match(org, /Team plan/);
@@ -7511,6 +7516,10 @@ void describe("server rendering", () => {
     });
     const bioPage = await bio.text();
     assert.equal(bio.status, 409);
+    assert.match(
+      bioPage,
+      /This description of ledger-bot changed while you were editing it\./,
+    );
     assert.match(bioPage, /id="conflict-bio"[^>]*value="Counts the pennies\."/);
     assert.match(bioPage, /name="bio_was" value="Keeps the books balanced\."/);
     assert.equal(
@@ -10610,7 +10619,7 @@ void describe("server rendering", () => {
       });
       // A form that can't make one counts down nothing beside the note.
       const form = await (await ask("/codespaces/new")).text();
-      assert.doesNotMatch(form, /is left\.|data-left=|nobody charges you/);
+      assert.doesNotMatch(form, /is left\.|data-left=|isn't billed/);
       // A start refused for it comes back to the note, and says nothing failed.
       const start = await ask("/codespaces", {
         action: "start",
@@ -11040,6 +11049,16 @@ void describe("server rendering", () => {
         ["said", "atlas"],
       ),
       /done=atlas is back, asleep as it was\./,
+    );
+    // One that was up says which it was, so its row answers before its queue has heard.
+    assert.match(
+      await press(
+        ["action", "put-back"],
+        ["name", `atlas-${"8".repeat(16)}`],
+        ["said", "atlas"],
+        ["up", "1"],
+      ),
+      /back=atlas-8{16}/,
     );
     // Choosing several, they're in the one list with the rest.
     // Several at once: a box beside each, and what a delete takes from each before it's done.

@@ -48,12 +48,12 @@ interface PacksOrphansMessage {
  * that ran before it would find it not yet due and arm nothing, so the message keeps the mark's time
  * exactly (replace) rather than the earliest asked.
  */
-function armAt(sql: SqlStorage, at: number): void {
+function armAt(sql: SqlStorage, at: number, failing?: true): void {
   PacksSql.setWork(sql, "orphans", at);
   QueueSql.replace<PacksOrphansMessage>(
     sql,
     { type: "packs/orphans" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 
@@ -137,7 +137,7 @@ async function sweep(context: Repo.Context): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`packs: ${repo} orphan sweep failed: ${message}`);
     context.storage.transactionSync(() => {
-      armAt(sql, Date.now() + ORPHAN_RETRY_MS);
+      armAt(sql, Date.now() + ORPHAN_RETRY_MS, true);
     });
     return;
   }

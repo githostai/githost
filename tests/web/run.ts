@@ -6259,7 +6259,7 @@ jobs:
       );
       const after = await b.get(branches);
       expect(
-        after.html.includes("No branches deleted in the last 90 days"),
+        after.html.includes("No deleted branches to restore"),
         "nothing left deleted",
       );
 
@@ -18546,6 +18546,19 @@ jobs:
         const got = (await b.send("/-/read/changelog", body)).status;
         expect(got === 200, `/-/read/changelog: ${got}, not 200`);
       });
+      // The time zone the reader's browser is in, which the next page they open has from their account.
+      await at("/-/zone", [], async () => {
+        const body = new TextEncoder().encode(
+          JSON.stringify({ zone: "Asia/Kathmandu" }),
+        );
+        const got = (await b.send("/-/zone", body)).status;
+        expect(got === 204, `/-/zone: ${got}, not 204`);
+      });
+      const kept = '<meta name="githost-zone" content="Asia/Kathmandu"';
+      expect(
+        (await b.get("/settings/profile")).html.includes(kept),
+        "a page doesn't have the zone the last one said",
+      );
       // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
       // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
       const aheadOfMain = async (): Promise<void> => {

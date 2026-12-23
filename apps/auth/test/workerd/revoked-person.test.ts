@@ -706,6 +706,28 @@ describe("an organization's agent whose creator leaves the organization", () => 
     expect(await spend(ACCOUNTS.org, agent)).toMatchObject({ may: true });
   });
 
+  it("is stopped though word of their leaving comes after they're back, and keeps the tokens they made since", async () => {
+    await world();
+    await setMembers("org", ["person", "stranger"], []);
+    const theirs = await made("org", "org-theirs");
+    const other = await made("org", "org-other", "stranger");
+    const since = await mintedBy(other.id);
+    // They left a minute ago and are back: the message was a long time coming (githost-dead put it back).
+    await hear("left", Date.now() - 60_000);
+    await settle(ACCOUNTS.org);
+    expect(await verifies(other.id, since)).toBe(true);
+    const stoppedAt = async (id: number) =>
+      field(
+        (await call(id, await seal("stranger"), "GET", "/tree")).body,
+        "stopped",
+      );
+    expect(await stoppedAt(other.id)).toBeNull();
+    // Until an owner starts it again or takes it over, as after any leaving.
+    // The owners' notice says they left, though they're back by now.
+    expect(await stoppedAt(theirs.id)).not.toBeNull();
+    expect(await stoppedAt(theirs.id)).toBeDefined();
+  });
+
   it("is stopped when the person leaves again while the walk for their last leaving runs", async () => {
     await world();
     await setMembers("org", ["person", "stranger"], []);

@@ -209,7 +209,7 @@ async function share(context: Repo.Context): Promise<void> {
     console.warn(
       `wiki share of r${String(entity.repoId)}: ${error instanceof Error ? error.message : String(error)}`,
     );
-    noteShare(sql, Date.now() + SHARE_RETRY_MS);
+    noteShare(sql, Date.now() + SHARE_RETRY_MS, true);
     return;
   }
   storage.transactionSync(() => {

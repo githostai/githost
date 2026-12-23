@@ -67,6 +67,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
+  "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
   "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/unread.ts": 3, // marking it unread again, in the viewer's Inbox (1), plus the shell's 2
@@ -329,7 +330,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/invitation.astro": 5, // the caller's pending memberships (one call); answering is one more, then a redirect
   // An org's settings pages (SettingsLayout's org scope): the org (3), the sign-in info's switches for
   // the nav's Billing entry (1), the shell's 2, then each page's own.
-  "orgs/[org]/settings.astro": 7, // General: saving its description is one write, then a redirect
+  "orgs/[org]/settings.astro": 9, // General: saving its description is one write, then a redirect; asked to delete it, its counts, its computers and its plan (3)
   "orgs/[org]/settings/member-privileges.astro": 8, // the org with its base permissions (4); saving them is one write
   "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead

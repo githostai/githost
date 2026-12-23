@@ -73,6 +73,16 @@ export function actOf(
       icon: "comment",
       said: saidOf(e.body),
     };
+  if (e.type === "issues")
+    return {
+      key,
+      session: null,
+      at: e.at,
+      verb: e.action,
+      what: where,
+      href,
+      icon: e.action === "closed" ? "issue-closed" : "issue-opened",
+    };
   const verb =
     e.merged === true
       ? "merged"

@@ -920,6 +920,7 @@ function holdBehind(
   QueueSql.replace(context.sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled: retryAt(now, attempt),
+    failing: true,
   });
 }
 
@@ -1070,6 +1071,7 @@ async function retryQueued(context: Repo.Context, dest: string): Promise<void> {
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: retryAt(now, attempt),
+        failing: true,
       },
     );
   });

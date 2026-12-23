@@ -405,6 +405,30 @@ describe("images", () => {
     expect(f.calls).toContain("settle " + String(PNG.length) + " res-1");
   });
 
+  it("says it's failing while the owner's Tenant doesn't answer its settle", async () => {
+    const f = fakes();
+    const { tenant } = f.ports;
+    const repoId = nextRepo++;
+    const stub = await repo(repoId, {
+      ...f,
+      ports: {
+        ...f.ports,
+        tenant: {
+          ...tenant,
+          settle: () => Promise.reject(new Error("no answer")),
+        },
+      },
+    });
+    expect((await upload(OWNER, repoId, PNG)).status).toBe(201);
+    await runDurableObjectAlarm(stub);
+    const waits = await runInDurableObject(stub, (_instance, state) =>
+      state.storage.sql
+        .exec("SELECT failing FROM actor_queue WHERE type = 'packs/settle'")
+        .toArray(),
+    );
+    expect(waits).toEqual([{ failing: expect.any(Number) as number }]);
+  });
+
   it("refuses what isn't a PNG, JPEG, GIF or WebP by its bytes, before anything is reserved", async () => {
     const f = fakes();
     const repoId = nextRepo++;

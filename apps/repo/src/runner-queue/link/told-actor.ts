@@ -133,6 +133,7 @@ async function receiveToldMessage(
     QueueSql.ensure<ToldMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: now + RETRY_MS,
+      failing: true,
     });
     return;
   }

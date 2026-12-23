@@ -176,11 +176,13 @@ function enqueueTeamPage(
   sql: Repo.Context["sql"],
   message: Omit<TeamPageMessage, "type">,
   scheduled?: number,
+  failing?: true,
 ): void {
   const queued: TeamPageMessage = { type: "notify/team-page", ...message };
   QueueSql.enqueue(sql, queued, {
     priority: Queue.PRIORITY_BACKGROUND,
     scheduled,
+    failing,
   });
 }
 

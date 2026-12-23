@@ -358,6 +358,11 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
   part that changed. They leave out each request's headers, which hold tokens and cookies. Keep it that way
   (`invocationLogs: false` in `config/worker-config.ts`).
 
+**Pages that are open keep the version they were loaded with** until they're loaded again. So that they go on working, each
+deploy uploads the scripts and styles of earlier versions beside the new ones, for a week after they were last used. It
+fetches them from your live site, which lists what it serves at `/scripts.json`. The first deploy with this in it finds
+no list, so it keeps none. If a fix is one people need at once, tell them to reload.
+
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
@@ -733,6 +738,8 @@ sets secrets. Delete them in Cloudflare's dashboard (or with `cf`) to turn billi
 - **Managing:** "Manage billing" opens a Stripe customer portal session for the account's recorded customer. There the owner changes plan, updates the card, sees invoices, or cancels.
 - **Webhooks:** `POST /billing/webhook` verifies `Stripe-Signature` (HMAC-SHA256, five minutes' tolerance) before reading anything else. It finds the account from githost's metadata, which is only a pointer. It checks the event's customer against the one the account recorded, and records the event id. Then it answers 200 straight away, with one Durable Object call. The account's own queue then applies the event, one at a time: it re-reads the subscription from Stripe, checks that the customer is again the account's, and sets the plan the subscription's current state entitles. So repeated, late and out-of-order deliveries all end at Stripe's current state.
 - **Downgrades:** `active`, `trialing` and `past_due` keep the paid plan (`past_due` means Stripe is still retrying the card). `unpaid`, `canceled`, `incomplete_expired` and `paused` fall back to the default plan. Nothing is deleted. Over a limit, the exceeded resource becomes read-only until usage is back under it or the plan rises.
+
+- **Deleting an organization:** its Account sets `cancel_at_period_end` on what it pays for, or cancels it at once where it isn't paid up (`past_due`, `unpaid` or `paused`), so Stripe stops collecting and makes no more invoices. Its queue tries again for about three and a half days if Stripe can't be reached. A subscription bought as the organization was being deleted ends the same way. Restoring the organization doesn't renew it.
 
 githost calls Stripe's API at version `2026-11-18.endive`. The webhook endpoint should use the same
 version.

@@ -279,7 +279,9 @@ function wantLines(sql: Repo.Context["sql"], number: number): void {
 function enqueue(sql: Repo.Context["sql"], message: PullsLinesMessage): void {
   QueueSql.enqueue(sql, message, {
     priority: Queue.PRIORITY_BACKGROUND,
-    ...(message.tries === 0 ? {} : { scheduled: Date.now() + LINES_RETRY_MS }),
+    ...(message.tries === 0
+      ? {}
+      : { scheduled: Date.now() + LINES_RETRY_MS, failing: true }),
   });
 }
 

@@ -1,5 +1,6 @@
 // What somebody has to put right about the agent (githost#821): a start that failed, an end nobody asked
-// for, a wake refused, a disk filling, a move off its computer. Each account told has one line about the
+// for, a wake refused, a disk filling, a move off its computer, a message or an assignment that couldn't
+// start it. Each account told has one line about the
 // agent, that says the latest, and it's settled once it's over: the agent is at work again, was started
 // again, was retired, or answers to somebody else.
 //
@@ -67,6 +68,8 @@ function owe(context: Account.Context, news: News, at: number): void {
   const before = kept.find((o) => o.to === news.to);
   if (
     before !== undefined &&
+    // Each message or assignment that couldn't start it is answered, though the reason is the same.
+    news.kind !== "not-started" &&
     before.kind === news.kind &&
     before.title === news.title &&
     before.session === news.session &&
@@ -141,6 +144,8 @@ function over(
       return another ? login + " was started again" : undefined;
     case "removed-moved":
       return another ? login + " was started again" : undefined;
+    case "not-started":
+      return live === undefined ? undefined : login + " was started";
   }
 }
 
@@ -175,6 +180,19 @@ function makerMoved(context: Account.Context): void {
       owe(context, theirs, Date.now());
   }
 }
+
+/** Whether `to` is owed word of `kind`, and it isn't over. */
+const stands = (
+  context: Account.Context,
+  to: number,
+  kind: Session.Owed["kind"],
+): boolean =>
+  owedOf(context).some(
+    (o) =>
+      o.to === to &&
+      o.kind === kind &&
+      over(context, o, open(context)) === undefined,
+  );
 
 /** Whether `to` has, or is about to have, a line of the agent's own, that its being back at work settles. */
 const hasLine = (context: Account.Context, to: number): boolean =>
@@ -259,10 +277,11 @@ async function tell(
       {
         priority: Queue.PRIORITY_BACKGROUND,
         scheduled: Date.now() + Session.listedRetryMs(attempt),
+        failing: true,
       },
     );
   }
 }
 
 export type { News };
-export { hasLine, look, lookNow, makerMoved, owe, tell };
+export { hasLine, look, lookNow, makerMoved, owe, stands, tell };

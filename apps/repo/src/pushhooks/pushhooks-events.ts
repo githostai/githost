@@ -96,7 +96,11 @@ function again(context: Repo.Context, m: EventMessage): void {
     QueueSql.enqueue<EventMessage>(
       sql,
       { ...m, attempt: m.attempt + 1 },
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: againAt(m.attempt) },
+      {
+        priority: Queue.PRIORITY_BACKGROUND,
+        scheduled: againAt(m.attempt),
+        failing: true,
+      },
     );
     QueueSql.finish(sql);
   });

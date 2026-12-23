@@ -22,7 +22,7 @@ import MyRepos from "../components/home/MyRepos.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import Troubles from "../components/home/Troubles.astro";
-import { answerOf, askersOf, troublesOf, waitsHref } from "../lib/home/answer";
+import { answerOf, askersOf, troublesOf } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { waitsSince } from "../lib/home/led";
@@ -89,13 +89,11 @@ const needs = home.needs === UNREAD ? null : home.needs;
  * Everyone who waits for the reader: those by their rows, and any agent that asked, as Ready for you has it, whether
  * or not it ever had a session (githost#157). One that did both is one.
  */
-const listedWaiting = [
+const waitingLogins = [...new Set([
   ...waitsOnThem.flatMap((a) => { const u = home.who(a.agentId); return u.type === "Bot" ? [u.login] : []; }),
+  ...home.asking.map((q) => q.login),
   ...(needs === null ? [] : askersOf(needs)),
-];
-const askingLogins = home.asking.map((q) => q.login);
-const waitingLogins = [...new Set([...listedWaiting, ...askingLogins])];
-const waitsAt = waitsHref({ waiting: waitingLogins, listed: listedWaiting, asking: askingLogins, more: home.readyMore });
+])];
 const follows = waitingLogins.length > 0 || led.some((a) => a.stopped === null && a.wroteBack !== null);
 /** Home read the agents who spoke last; whether others have spoken since, past the last one read. */
 const othersToo = home.readBackTo !== null && home.readBackTo > 0 && since(home.readBackTo);
@@ -182,7 +180,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   <header class="hm-head">
     <div class="hm-live" data-live-part="answer">
     {firstRun || answer === null ? <h1>Home</h1> : (
-      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href={waitsAt}>{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
+      <h1 class="hm-answer">{answerParts.map((p, k) => <>{k > 0 && " "}{p.link ? <a class="hm-waits" href="/agents#day-asking">{p.words}</a> : p.quiet ? <span class="hm-rest">{p.words}</span> : p.words}</>)}</h1>
     )}
     </div>
     {!firstRun && mine === null && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
@@ -245,7 +243,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="agents-h" class="hm-sec" data-live-part="agents">
           <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
-          <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} waitsAt={waitsAt} />
+          <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} />
           {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
           {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
@@ -378,7 +376,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {led.length > 0 ? (
-            <LedAgents agents={led} goals={false} me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} waitsAt={waitsAt} />
+            <LedAgents agents={led} goals={false} me={me} who={home.who} askedIn={home.led.askedIn} asked={home.led.asked} questions={home.asking} waiting={waitingLogins} />
           ) : home.agentsUnread ? null : home.led.quiet > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (

@@ -63,6 +63,7 @@ QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
 - The time of the first failure goes from one try to the next, even when the payload changes.
 - Leave it out for the next page, or for waiting on something that's only slow.
 - `failing: "still"` is for a walk that comes back later to what failed: this step didn't meet it, and it isn't over.
+- A step whose work goes on in a job after the step ends can't say it: name its type in `packages/lib/src/stuck-unseen.ts`, which administrators are shown.
 
 **Order holds within an aspect, never between two.** A handler that needs another aspect's work done reads it again, or is queued by it. Don't loosen this by letting later messages pass a failed one, or by asking each type to say whether its order matters. Both were tried. The answer depends on what every other handler reads, and a wrong one passes the tests and corrupts state only when something fails in production.
 
@@ -71,6 +72,8 @@ QueueSql.enqueue(sql, message, { priority, scheduled, failing: true });
 ## A message from one Worker to another
 
 These go through Cloudflare's Queues, such as a session's move, which repo sends auth. A deploy replaces the Workers one after another, so for some seconds one can be sent a message it can't read yet. **A consumer retries what it can't read, and never acknowledges it.** The new version takes it up a moment later. One that nobody ever reads ends in `githost-dead`, which logs it.
+
+**Work that ends somebody's access is never given up on:** ending a leaked token, or what follows when somebody leaves an organization, is made a member of it, or may no longer use a codespace. auth tries it for about three days. Then `githost-dead` logs it and puts it back on its own queue, marked `again`, for three days more. Such a message can be very late, so it carries the time of the change, and a token made since is left alone.
 
 ## An operation with several parts
 

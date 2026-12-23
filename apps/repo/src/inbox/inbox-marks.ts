@@ -69,8 +69,8 @@ function writeMark(
 
 /**
  * A cause: the aspect has work due at `due`. Moves the mark earlier, and enqueues `message` (of
- * class `bit`), or brings forward the one of that class already pending. Call inside the cause's
- * transaction.
+ * class `bit`), or brings forward the one of that class already pending. `failing`: a handler's own
+ * successor, after a call that failed. Call inside the cause's transaction.
  */
 function armMark(
   sql: SqlStorage,
@@ -78,6 +78,7 @@ function armMark(
   due: number,
   bit: number,
   message: Message,
+  failing?: true,
 ): void {
   const row = selectMark(sql, spec);
   if (row.dueAt !== null && row.dueAt <= due) return;
@@ -85,6 +86,7 @@ function armMark(
   QueueSql.ensure(sql, message, {
     priority: PRIORITY_FOREGROUND,
     scheduled: due,
+    failing,
   });
 }
 

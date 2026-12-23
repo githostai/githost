@@ -127,6 +127,7 @@ async function receiveBack(
     QueueSql.ensure<BackMessage>(context.sql, message, {
       priority: Queue.PRIORITY_BACKGROUND,
       scheduled: Date.now() + BACK_RETRY_MS,
+      failing: true,
     });
     return;
   }

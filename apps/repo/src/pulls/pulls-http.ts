@@ -20,6 +20,7 @@ import {
   writer,
   writerOrJob,
 } from "../issues/issues-http.ts";
+import * as CommentOrder from "../issues/comment-order.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { MAX_MENTION_TEAMS } from "../tenant/reach/reach.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
@@ -867,12 +868,14 @@ async function routePulls(
     case "GET /pulls/:number(\\d+)/comments": {
       await allows(access, "pulls:read");
       PullsOps.mustPull(access, number());
+      const { order, after } = CommentOrder.commentOrderOf(url);
       return json(
         PullsSql.selectReviewComments(
           sql,
           repoId,
           number(),
-          Parse.queryAfter(url),
+          order,
+          after,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
           Parse.queryInt(url, "since"),
@@ -962,11 +965,13 @@ async function routePulls(
     }
     case "GET /pulls/comments": {
       await allows(access, "pulls:read");
+      const { order, after } = CommentOrder.commentOrderOf(url);
       return json(
         PullsSql.selectRepoReviewComments(
           sql,
           repoId,
-          Parse.queryAfter(url),
+          order,
+          after,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
           Parse.queryInt(url, "since"),

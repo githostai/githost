@@ -23,14 +23,19 @@ const RETRY_MS = 60_000;
  * Queue a step for `at`, unless one is due by then. A mark older than a refresh is taken as lost
  * (its message never ran), so it never blocks the sweep for good.
  */
-function arm(context: Tenant.Context, at: number, now: number): void {
+function arm(
+  context: Tenant.Context,
+  at: number,
+  now: number,
+  failing?: true,
+): void {
   const due = ReachSql.selectLoginsDue(context.sql);
   if (due !== null && due <= at && due > now - REFRESH_MS) return;
   ReachSql.setLoginsDue(context.sql, at);
   QueueSql.enqueue(
     context.sql,
     { type: "reach/logins" },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at, failing },
   );
 }
 
@@ -52,7 +57,7 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
       found = await namedByIds(context.directory, ids);
     } catch (e) {
       console.error("reach/logins: the directory read failed", e);
-      arm(context, now + RETRY_MS, now);
+      arm(context, now + RETRY_MS, now, true);
       return;
     }
     context.storage.transactionSync(() => {
