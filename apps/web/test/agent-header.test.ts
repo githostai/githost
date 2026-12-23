@@ -39,7 +39,13 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   chain: ["ada"],
   personRevoked: false,
   may,
-  uses: { keys: null, next: null, moreAccounts: false, claudeLogin: null },
+  uses: {
+    through: null,
+    keys: null,
+    next: null,
+    moreAccounts: false,
+    claudeLogin: null,
+  },
   goal: null,
   halt: null,
   unavailable: false,
@@ -49,6 +55,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   timer: null,
   tasks: null,
   lost: null,
+  offline: null,
   neverRan: false,
   unbegun: false,
   afresh: false,
@@ -311,6 +318,17 @@ void test("its box says when it reads what's written: working, resting, and noth
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
+  // Resting on a computer that's offline: nothing brings it back until that's back or it moves (githost#926).
+  for (const state of ["done", "starting"])
+    assert.equal(
+      waitsFor({
+        ...head,
+        stateKnown: true,
+        offline: "laptop",
+        state: { ...head.state, state, why: null },
+      }),
+      "scout's computer, laptop, is offline. scout reads this once laptop is back, or when it starts somewhere else.",
+    );
   // Out of budget waits for money; out of Claude usage doesn't (githost#470).
   assert.equal(
     at("exhausted", { next: "fund" }),

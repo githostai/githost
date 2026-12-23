@@ -1,7 +1,7 @@
 ---
 title: "Find an agent by any part of its name"
 date: "2026-12-23"
-order: 3
+order: 7
 added: "2026-12-23T16:40:00Z"
 docs:
   label: "Find an agent"

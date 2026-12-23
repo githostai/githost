@@ -54,6 +54,13 @@ const BACK_RETRY_MS = 30_000;
 const GRACE_MS = 5 * 60_000;
 
 /**
+ * How long a computer has been gone before an agent that was asleep on it as it went, and is woken, is said to
+ * sleep for that. As long as auth waits before it moves an agent off a computer that's gone (LOST_WAIT_MS), since
+ * an agent said so may be moved at its next wake.
+ */
+const SAY_GONE_MS = 15 * 60_000;
+
+/**
  * Why a session its computer went away under is asleep: agent-life's cause, in `why` until moveSession
  * takes status and cause. It names the computer, because its makers' one line for the incident is the
  * computer's (auth's telling-ops.ts lostFold): a person with two computers has to know which went.
@@ -171,6 +178,26 @@ function putDown(context: Ctx.Context, now: number): void {
     );
 }
 
+/**
+ * In the caller's transaction: something woke a session here. Asleep already as its computer went offline, nothing
+ * told its agent's Account (receiveLost says it of the running ones alone): now that somebody waits for the agent,
+ * it's told, once, so the agent's page says why it's quiet and it may start somewhere else (githost#926).
+ */
+function sayGone(context: Ctx.Context, id: string, now: number): void {
+  const { kind, leftAt, leftHow } = context.entity;
+  if (
+    kind !== "local" ||
+    leftAt === null ||
+    leftHow === "shutdown" ||
+    now - leftAt < SAY_GONE_MS ||
+    LinkOps.online(context, now)
+  )
+    return;
+  const { why, cause, incident } = asleepBy(context, leftAt, "failed");
+  if (why !== undefined)
+    SessionsOps.saySleepsWhy(context, id, why, now, false, cause, incident);
+}
+
 function receiveLost(context: Ctx.Context, message: LostMessage): void {
   // Back since, or gone again later (that leaving has its own message).
   if (LinkOps.online(context) || context.entity.leftAt !== message.leftAt)
@@ -226,6 +253,8 @@ export {
   stoppedWhy,
   linkPolicies as policies,
   putDown,
+  sayGone,
+  SAY_GONE_MS,
   queueBack,
   queueLost,
   receiveLinkMessage as receive,

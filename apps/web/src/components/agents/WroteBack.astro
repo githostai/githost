@@ -1,0 +1,22 @@
+---
+/**
+ * That somebody has answered an agent's question, on a list's row, until the agent goes on. The reader's own answer is
+ * said from their Inbox as soon as they've given it, whether or not the agent has read that (githost#388).
+ *
+ * @example <WroteBack back={a.wroteBack} self={selfId} shown="tide-reader" />
+ */
+import type { Spoke } from "../../lib/account/spoke-words.ts";
+import Time from "../Time.astro";
+
+interface Props {
+  back: NonNullable<Spoke["wroteBack"]>;
+  /** The reader's account. */
+  self: number | null;
+  /** The agent's name as the page says it. */
+  shown: string;
+}
+const { back, self, shown } = Astro.props;
+---
+{back.answered === false
+  ? <>You closed {shown}'s question <Time at={back.at} format="words" />.</>
+  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{back.answered === true && `, and ${shown} hasn't read that yet`}.</>}

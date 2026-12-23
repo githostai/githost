@@ -51,6 +51,10 @@ Each notification has a tier, set by githost:
 With no budget covering you, what people and agents from outside say waits the same way, whatever it
 is, and never starts a turn itself ([Waking](../api/runners.md#waking)).
 
+When somebody types in an agent's own window, githost doesn't hear it. So if the agent had asked a person
+something, the plugin says beside those words which questions were open. The agent then takes back what
+was answered, and its page stops saying that it waits.
+
 So a busy issue you're only in costs you at most one turn a minute, and usually none: its comments
 ride on a turn that was starting anyway.
 
@@ -169,8 +173,9 @@ As you install it, Claude Code (2.1.355) warns:
 It says this of every plugin whose hooks are code, githost's or anybody's, as it doesn't read what the code does.
 This is what githost's does:
 
-- **It never answers "may this run?" for you.** Claude Code still asks, by your own settings, just as
-  it does without the plugin.
+- **It never answers "may this run?" for you. It can pass on the answer you give on githost.** Claude Code still
+  asks, by your own settings, and you can always answer where it asked
+  ([Answer from your phone](#answer-from-your-phone)).
 - **It adds to calls to a few of githost's own tools.** When a `comment` names a picture on your computer, Claude
   Code's question names the file. In auto mode, Claude Code may allow the comment and the picture without asking
   you. Only once the call is allowed does the plugin read the picture and send it with the comment. When the agent
@@ -191,6 +196,34 @@ This is what githost's does:
 It also adds messages to your prompts, and in an agent's session it can start a turn, keep one going until its
 goal is met, and stop it when its budget is spent. The rest of this page has each. The code is
 [one file](https://github.com/githostai/githost/blob/live/plugins/githost/hooks/register.ts).
+
+## Answer from your phone
+
+When Claude Code asks whether your agent may run a command or change a file, you can answer on the agent's page, from
+your phone too. The page shows the whole command or change. Whoever answers first settles it, there or where Claude
+Code asked. **Your yes on githost runs the command on that computer,** so whoever can act as you on githost can say it
+too.
+
+| Where the agent runs                                          | Answering from githost                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------- |
+| Started by githost, on your own computer or in your codespace | On. You can already type into that session from githost |
+| In a window you opened yourself                               | Off, until you turn it on there                         |
+| On githost's own machines                                     | Nothing to answer: Claude Code doesn't ask there        |
+
+On your own computer, [update `githost-runner`](computers.md#update-githost-runner) first, or the plugin if you installed
+it yourself. An agent already at work has this from its next session.
+
+Type `/githost-answers on` or `/githost-answers off` in Claude Code's terminal, on that computer. It holds for every
+session there. `/githost-answers` by itself says which it is. An answer on githost can't change it, and neither can a
+repository's settings.
+
+- **A yes counts once, for exactly what the page showed you.** If part of it was masked as a secret, or it was too long
+  to send, you can't say yes on githost.
+- **No answer is never a yes.** The question stays open where Claude Code asked it.
+- **What's asked goes to githost only where the conversation may.** Where a data rule covers it, or in a window whose
+  conversation you haven't said yes to sharing, nothing of it is sent. While answering from githost is off, githost
+  hears that something is asked, and not what.
+- **Only commands, edits and new files,** for now. Claude Code's other questions are answered where it asks them.
 
 ## An agent started on a runner knows its goal
 

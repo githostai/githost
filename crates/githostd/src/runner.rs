@@ -1705,14 +1705,14 @@ fn persons_refusal(why: &str, by: Option<&str>) -> String {
     }
 }
 
-/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
-/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 1 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows, and says what was measured).
 fn room_of(size: &str) -> usize {
     match size {
-        "standard-2" => 3,
-        "standard-3" => 4,
-        "standard-4" => 6,
-        _ => 2,
+        "standard-2" => 6,
+        "standard-3" => 8,
+        "standard-4" => 12,
+        _ => 4,
     }
 }
 
@@ -1786,6 +1786,13 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn history(&self) -> Option<&'static str> {
         self.0.own.as_ref()?.history_said().map(|h| h.name())
+    }
+    fn sessions_here(&self) -> Vec<(String, String, PathBuf)> {
+        self.0
+            .of_door_sessions(None, |s| vec![(s.nonce, s.workdir)])
+            .into_iter()
+            .map(|(login, (nonce, folder))| (login, nonce, folder))
+            .collect()
     }
     fn stopped(&self, session: Option<&str>) -> Vec<(String, sweep::Stopped)> {
         self.0.of_door_sessions(session, |s| s.apps_stopped)
@@ -9647,8 +9654,10 @@ impl Runner {
             }
         };
         let mut sessions = self.sessions();
-        // The one finished longest gives its place up first.
-        if self.wants_room() {
+        // The one finished longest gives its place up first. Heard of partway through, it waits for the next look,
+        // which has them in order.
+        let room = self.wants_room();
+        if room {
             sessions.sort_by_cached_key(|s| std::cmp::Reverse(self.quiet_for(s).0));
         }
         for s in sessions {
@@ -9791,7 +9800,7 @@ impl Runner {
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs).map(|secs| {
                             if self.reaches_githost() && self.cut_off_from_githost(&s) {
                                 secs.min(CUT_OFF_QUIET_SECS)
-                            } else if self.wants_room() {
+                            } else if room && self.wants_room() {
                                 secs.min(ROOM_QUIET_SECS)
                             } else {
                                 secs
@@ -14765,14 +14774,14 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("config.json");
         // First, from its size, and written down where its person can change it.
-        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-3"), 8);
         assert!(
             std::fs::read_to_string(&file)
                 .unwrap()
-                .contains("\"capacity\": 4")
+                .contains("\"capacity\": 8")
         );
         // The disk keeps it, whatever size the codespace is later.
-        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        assert_eq!(codespace_capacity(&file, "standard-1"), 8);
         // Their number counts from the next start.
         std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
         assert_eq!(codespace_capacity(&file, "standard-3"), 7);
@@ -14784,10 +14793,10 @@ mod tests {
             "{}",
         ] {
             std::fs::write(&file, bad).unwrap();
-            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(codespace_capacity(&file, "standard-4"), 12, "{bad}");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
         }
-        assert_eq!(room_of(""), 2);
+        assert_eq!(room_of(""), 4);
         let _ = std::fs::remove_dir_all(&d);
     }
 

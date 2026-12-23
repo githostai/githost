@@ -3072,7 +3072,12 @@ fn a_finished_agent_gives_its_place_to_one_that_waits() {
     });
     fake.state.0.lock().unwrap().wants_room = false;
     std::thread::sleep(std::time::Duration::from_secs(12));
-    assert!(!slept("ivy") && !slept("wren"));
+    assert!(
+        !slept("ivy") && !slept("wren"),
+        "{:?}\n{}",
+        fake.calls("/api/runner/sessions/"),
+        std::fs::read_to_string(r.home.join("records.jsonl")).unwrap_or_default()
+    );
 }
 
 /// Claude refuses its key while it's up, in a container githost started: it sleeps at once, whatever its idle

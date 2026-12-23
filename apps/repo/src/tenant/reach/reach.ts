@@ -287,6 +287,23 @@ interface AgentKeyAccount {
   readonly keys: readonly AgentKey[];
 }
 
+/** The keys an agent has through the repositories it may write in. */
+interface AgentKeysThrough {
+  readonly keys: readonly {
+    readonly number: number;
+    readonly name: string;
+    /** Where, as `rhea/ledger`, each with when it ends there; null: until it's taken away. */
+    readonly at: readonly {
+      readonly fullName: string;
+      readonly until: number | null;
+    }[];
+  }[];
+  /** Whether it may have others: the organization gave more than one answer holds. */
+  readonly more: boolean;
+  /** Whether the reader owns the organization, so may open its keys and take them away. */
+  readonly mayTakeAway: boolean;
+}
+
 /** A key an agent was given, with who gave it by name. */
 interface AgentKey extends Keys.Given {
   /** A person's login or an agent's `owner/name`; null for one the directory doesn't have now. */
@@ -295,8 +312,8 @@ interface AgentKey extends Keys.Given {
 
 /**
  * `GET /reach/agent-keys/:accountId/uses`: the keys an agent has, read from each repository, and each person or
- * organization that gave it one by name, as it is now. A key an organization gave to a repository isn't among them:
- * whoever writes there has it, only while working there.
+ * organization that gave it one by name, as it is now; and those its organization gave to a repository it may write in
+ * (`through`), which it has only while working there.
  * It doesn't say whether the agent may use them this moment: a stopped one may not, and has them again
  * once it's started.
  */
@@ -305,6 +322,12 @@ interface AgentKeyUses {
   readonly accounts: readonly AgentKeyAccount[];
   /** Whether it may have been given a key by more people or organizations than the page asks; false on a later one. */
   readonly moreAccounts: boolean;
+  /**
+   * What the agent's organization gave the repositories the agent may write in, which it has only while it works
+   * there: those the reader may read, all on the first page. Null for a person's agent, on a later page, and where
+   * the organization's keys couldn't be asked.
+   */
+  readonly through: AgentKeysThrough | null;
   /** Those with any; a page may have none and still have a `next`. */
   readonly repos: readonly AgentKeyRepo[];
   /** The `after` of the next page; null: that's all. */
@@ -926,10 +949,12 @@ interface PeopleByRoleAnswer {
   readonly everywhere: number | null;
   /**
    * Of those who can write here, how many can write to `ref`, and how many only elsewhere: their limit on refs leaves it
-   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Null
+   * out, or one on an agent above them does. A rule on the branch isn't counted: it asks the same of them all. Absent
    * without `ref`, where they weren't all read, and on a trimmed page.
    */
-  readonly writers: { readonly ref: number; readonly elsewhere: number } | null;
+  readonly writers?:
+    | { readonly ref: number; readonly elsewhere: number }
+    | undefined;
   /** As PeopleAnswer's, for the people this read looked at. */
   readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
@@ -1152,6 +1177,7 @@ export type {
   AgentKey,
   AgentKeyAccount,
   AgentKeyUses,
+  AgentKeysThrough,
   AgentKeyRepo,
   KeysBy,
   KeysByRepo,

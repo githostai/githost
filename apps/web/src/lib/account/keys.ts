@@ -356,14 +356,14 @@ export async function accountKey(
             at: taken.at,
             transferred: false,
             all:
-              taken.all != null
-                ? {
+              taken.all === undefined
+                ? null
+                : {
                     agents: taken.all.agents.map((id) => n.login(id)),
                     repositories: taken.all.repositories.map((id) =>
                       n.repo(id),
                     ),
-                  }
-                : null,
+                  },
           },
     restored: k.restored,
   };

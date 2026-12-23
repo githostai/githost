@@ -4877,7 +4877,7 @@ describe("lists", () => {
       a.groups.flatMap((g) => g.people.map((p) => p.accountId));
     const main = "&ref=refs/heads/main";
     const all = await asked("");
-    expect(all.writers).toBeNull();
+    expect(all.writers).toBeUndefined();
     expect(ids(all)).toEqual(expect.arrayContaining([LEAD, HELPER]));
     // helper has no limit of its own: its pushes to main are refused all the same, by lead's.
     const there = await asked(main);
@@ -4893,7 +4893,7 @@ describe("lists", () => {
       elsewhere: 0,
     });
     // Asked for a name, it wasn't everyone, so nothing is counted.
-    expect((await asked(main + "&find=lead")).writers).toBeNull();
+    expect((await asked(main + "&find=lead")).writers).toBeUndefined();
     // Nor does looking for helper alone hide lead's limit, which still holds it.
     expect(ids(await asked(main + "&writesRef=1&find=helper"))).toEqual([]);
     expect(ids(await asked(main + "&find=helper"))).toEqual([HELPER]);
@@ -9425,6 +9425,9 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Theirs as its owner: no role was given there to change.
+      mayChange: false,
     };
     const whole = {
       every: null,
@@ -9435,8 +9438,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: false,
+          mayChange: false,
         },
-        { repoId: 509, tenantId: A.person, role: "admin", effective: true },
+        {
+          repoId: 509,
+          tenantId: A.person,
+          role: "admin",
+          effective: true,
+          isPublic: false,
+          mayChange: false,
+        },
       ],
       next: null,
     };
@@ -9507,6 +9519,8 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
           tenantId: A.org,
           role: "write",
           effective: false,
+          isPublic: true,
+          mayChange: false,
         },
       ],
       next: null,
@@ -9555,12 +9569,17 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       tenantId: A.person,
       role: "admin",
       effective: true,
+      isPublic: true,
+      // Given there, and read by somebody who administers it.
+      mayChange: true,
     };
     const granted = {
       repoId: REPOS.orgRepo,
       tenantId: A.org,
       role: "write",
       effective: false,
+      isPublic: false,
+      mayChange: false,
     };
     // Its person's repository, with the role it acts with; org's, as granted.
     expect(await repos("person", "")).toEqual({
@@ -9620,7 +9639,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     ]);
     expect(await repos("member", "")).toEqual({
       every: null,
-      repos: [{ ...mine, role: "read" }, granted],
+      repos: [{ ...mine, role: "read", mayChange: false }, granted],
       next: null,
     });
     // A role on all of its person's repositories is said once, for those made later too (githost#734).
@@ -11354,6 +11373,64 @@ describe("the audit log, read (GET /audit)", () => {
 
     const none = await call(t(), "GET", "/audit?before=999999", as("person"));
     expect(none.status).toBe(400);
+  });
+
+  it("a page of nothing but keys stays in its rows, with each key and its repository named", async () => {
+    const n = AuditSql.MAX_PAGE;
+    await ok(t(), "POST", "/audit/copies", repoSvc("audit"), {
+      origin: "k904",
+      copies: Array.from({ length: n }, (_, i) => {
+        const key = `r904.${String(i + 1)}`;
+        return {
+          seq: i + 1,
+          entry: JSON.stringify({
+            ...(JSON.parse(made(904, 9_000 + i)) as object),
+            from: null,
+            what: "key-use",
+            who: { kind: "account", id: 2 ** 40 + 7_000 + i },
+            on: { kind: "key", id: key },
+            before: null,
+            after: { givenBy: A.person, givenAt: 9_000 + i },
+          }),
+          names: [
+            { id: A.person, name: "mona" },
+            { id: 2 ** 40 + 7_000 + i, name: `mona/a${String(i)}` },
+          ],
+          key: { id: key, name: `KEY_${String(i + 1)}` },
+        };
+      }),
+    });
+    const { page, read } = await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (_d: unknown, { storage: { sql } }: DurableObjectState) => {
+        AuditSql.noteName(sql, "repository", 904, "orbit", 1);
+        const cursors: ReturnType<SqlStorage["exec"]>[] = [];
+        const exec = sql.exec.bind(sql);
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (query: string, ...bindings: unknown[]) => {
+            const cursor = exec(query, ...bindings);
+            cursors.push(cursor);
+            return cursor;
+          },
+        });
+        const page = AuditSql.selectPage(sql, {
+          before: undefined,
+          limit: n,
+          what: "key-use",
+          why: undefined,
+        });
+        Reflect.deleteProperty(sql, "exec");
+        return { page, read: cursors.reduce((sum, c) => sum + c.rowsRead, 0) };
+      },
+    );
+    expect(page?.entries.map((l) => l.key)).toEqual(
+      Array.from({ length: n }, (_, i) => `KEY_${String(n - i)}`),
+    );
+    expect(page?.entries.every((l) => l.repository === "orbit")).toBe(true);
+    console.log("audit page of keys, rows read: " + String(read));
+    // Beside the 1,000 entries a page may look at, within the route's ceiling (tenant-routes.ts).
+    expect(read).toBeLessThanOrEqual(1_250);
   });
 
   it("names the agents and teams its entries name, where nothing sent their names: an agent by its login, a team by its slug, as now", async () => {
@@ -13152,7 +13229,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const at = Date.now() - 60_000;
     const answer = async (tenant: string): Promise<Waiting.Waiting> =>
       (await ok(tenant, "GET", "/waiting", agent)) as Waiting.Waiting;
-    const nothing = { waiting: [], lapsed: null, elsewhere: [] };
+    const nothing = { waiting: [], questions: [], lapsed: null, elsewhere: [] };
     expect(await answer(home)).toEqual(nothing);
     expect(await answer(org)).toEqual(nothing);
 
@@ -13349,6 +13426,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
   });
@@ -13631,6 +13709,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // One it asked in stands for its kind over a later report to someone else, until it's answered.
@@ -13646,6 +13725,10 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect((await answer()).waiting).toMatchObject([
       { asks: true, until: null, person: true },
     ]);
+    // It's named by itself too, so the agent can take it back when it's answered where githost doesn't hear.
+    expect((await answer()).questions).toEqual([
+      { account: A.person, repoId: null, thing: null, at: hours(0.35) },
+    ]);
     await say("a4b", hours(0.19), true, "person", false);
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("a4c", hours(0.18), true, "person", true);
@@ -13654,6 +13737,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
     // Its time run out in the last hour with no answer, it's said, until there is one.
@@ -13661,6 +13745,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: { on: "mention", account: A.person, at: hours(24.5) },
+      questions: [],
       elsewhere: [],
     });
     await tell(wrote("person", 14, [], hours(0.1)));
@@ -13701,6 +13786,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
+      questions: [],
       elsewhere: [],
     });
 
@@ -13724,7 +13810,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 56, written: 0 });
+    expect({ read, written }).toEqual({ read: 58, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.

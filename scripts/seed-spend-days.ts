@@ -2,7 +2,7 @@
 // Everything a seed's agents spend, they spend now, so the page that says where the money went
 // (/agents/spend) and Home's bars show one day. scripts/demo-team.ts runs this after seed-team-clock.ts, with
 // serve stopped, where SEED_SPEND_DAYS says how many days. The amounts, and what they were for, are what
-// githost's routes counted; only their days move. It isn't the usual demo: the rest of the story is a day long.
+// githost's routes counted; only their days move. It also makes up what githost's machines cost this month. It isn't the usual demo: the rest of the story is a day long.
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -162,7 +162,29 @@ function spreadIn(db: DatabaseSync): number {
     JSON.stringify(window(own.get(0) ?? {})),
     Date.now() - days * 86_400_000,
   );
+  machinesIn(
+    db,
+    listed.map((r) => r.id),
+  );
   return own.size - 1;
+}
+
+/** What githost's machines cost this month: up to 90 cents for each of its first 20 agents. */
+function machinesIn(db: DatabaseSync, agents: readonly number[]): void {
+  const period = new Date().toISOString().slice(0, 7);
+  const each = agents
+    .slice(0, 20)
+    .map((id) => ({ id, micros: ((id % 9) + 1) * 100_000 }));
+  const put = db.prepare(
+    "INSERT OR REPLACE INTO machine_spend (period, agent_id, micros) VALUES (?, ?, ?)",
+  );
+  for (const { id, micros } of each) put.run(period, id, micros);
+  db.prepare(
+    "INSERT INTO machine_months (period, micros) VALUES (?, ?) ON CONFLICT (period) DO UPDATE SET micros = excluded.micros",
+  ).run(
+    period,
+    each.reduce((n, { micros }) => n + micros, 0),
+  );
 }
 
 let agents = 0;
