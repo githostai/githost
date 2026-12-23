@@ -5,7 +5,6 @@ import type {
   RunnerCodespaceUnsavedMessage,
   RunnerCodespaceMessage,
 } from "@githost/lib/inbound";
-import type { Older } from "@githost/lib/older";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -440,13 +439,8 @@ async function agentSecretsOf(
     "/codespaces/agent-secrets",
     { json: { codespace, ...of } },
   );
-  const { start } = await response.json<{
-    start: Older<NonNullable<Codespace.AgentSecrets>, "worksFor"> | null;
-  }>();
-  if (start === null) return null;
-  // As Session's getStartOf fills it in.
-  const { worksFor = start.repo } = start;
-  return { ...start, worksFor };
+  const { start } = await response.json<{ start: Codespace.AgentSecrets }>();
+  return start;
 }
 
 /** `POST /codespaces/org-secrets`, on the engine's claim: keep that it's given these; whether they may be. */

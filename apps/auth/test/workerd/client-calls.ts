@@ -72,8 +72,10 @@ import {
   str,
   str1,
   type AnyFixture,
+  streamService,
   type Sent,
 } from "./client-replay.ts";
+import * as AsTheApp from "@githost/repo/github-as-the-app";
 import type { Fixture } from "../fixtures/fixture.ts";
 import * as CodespacesClient from "../../src/codespaces/codespaces-client.ts";
 import * as AuditClient from "../../src/audit/audit-client.ts";
@@ -614,6 +616,8 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.markAgentListed(access, ref, f.body);
   },
+  "GET /tree/room": (f: AnyFixture, sent: Sent[]) =>
+    AgentsClient.requireRoomBack(account(f, sent), refOf(f)),
   "POST /tree/children": (
     f: Fixture<Agents.ChildBody, unknown>,
     sent: Sent[],
@@ -1684,6 +1688,10 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.setInstanceName(access, f.body);
   },
+  "POST /service/github/page": (
+    f: Fixture<AsTheApp.Page, unknown>,
+    sent: Sent[],
+  ) => AsTheApp.getPage(streamService(f, sent), f.body),
   "GET /service/version": (f: AnyFixture, sent: Sent[]) => {
     const access = service(f, sent);
     return ServiceClient.getVersion(access);
