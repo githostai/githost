@@ -289,6 +289,15 @@ function tenantPort(env: Env): Tenant.Port {
       );
       return which.owners.includes(accountId);
     },
+    async hasMember(tenantId, accountId) {
+      const ref = { tenantId };
+      const which = await TenantClient.membersWhich(
+        await tenantAccess(env, ref, "members"),
+        ref,
+        { ids: [accountId] },
+      );
+      return which.members.includes(accountId);
+    },
     async issueTypes(tenantId) {
       const ref = { tenantId };
       return TenantClient.issueTypes(

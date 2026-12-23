@@ -2,6 +2,7 @@
 import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import type {
+  LfsTold,
   PathsOutside,
   ProtectCheck,
   TipInfo,
@@ -342,6 +343,7 @@ function outcome(v: unknown): ReceiveOutcome {
     sessions: strings(v.sessions, "outcome.sessions"),
     sessionsTruncated: bool(v.sessionsTruncated, "outcome.sessionsTruncated"),
     sessionsIgnored: size(v.sessionsIgnored, "outcome.sessionsIgnored"),
+    lfs: lfsOf(v.lfs),
     githost: nullableStr(v.githost, "outcome.githost"),
     tokens: tokensOf(v.tokens),
     tokensMore:
@@ -353,6 +355,16 @@ function outcome(v: unknown): ReceiveOutcome {
       v.outsideMore === undefined
         ? false
         : bool(v.outsideMore, "outcome.outsideMore"),
+  };
+}
+
+/** `outcome.lfs`: the files the push's Git LFS pointers stand for; absent is none. */
+function lfsOf(v: unknown): LfsTold | null {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v)) return contract("outcome.lfs must be an object or null");
+  return {
+    files: size(v.files, "outcome.lfs.files"),
+    bytes: size(v.bytes, "outcome.lfs.bytes"),
   };
 }
 
