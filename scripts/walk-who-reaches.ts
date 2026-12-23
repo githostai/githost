@@ -70,7 +70,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open("/harbor/host/settings/access");
   await page.fill("input[name=find]", "box-trial-9");
   await page.keyboard.press("Enter");
-  await page.waitForLoadState("load");
+  await page.waitForURL(/[?&]find=box-trial-9/);
   await says("found by name", /Admin 1 harbor\/box-trial-9/);
   await four("collaborators-found");
   await press(/^Remove harbor\/box-trial-9/);
