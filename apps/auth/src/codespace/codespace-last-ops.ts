@@ -509,7 +509,8 @@ function tell(
           (missing === 1 ? " file or folder" : " files or folders") +
           " couldn't be read, and " +
           (missing === 1 ? "isn't" : "aren't") +
-          " in them."),
+          " in them.") +
+      Codespace.unbegunWords(c),
     "/codespaces#downloads",
     now,
   );
