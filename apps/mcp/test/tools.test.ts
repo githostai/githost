@@ -301,6 +301,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       repo: "mona/kiosk",
       archive: "refs/archive/heads/scratch/20261216T200000Z-7",
     },
+    delete_repository: { repo: "mona/kiosk" },
   };
 
 const argsFor = (t: Tool) => VALID_ARGS[t.name] ?? {};
@@ -1104,6 +1105,8 @@ function repoAnswer(s: Sent): Answer {
     return { status: 201, body: askedKey(["mona"]) };
   // Whether the caller reads the repository, asked when a call ends in an error: they do here.
   if (s.path === "/" && s.method === "GET") return { status: 200, body: {} };
+  if (s.path === "/own" && s.method === "DELETE")
+    return { status: 204, body: null };
   if (s.path.startsWith("/refs/kept"))
     return s.method === "DELETE"
       ? { status: 202, body: { removed: 1 } satisfies Refs.KeptRemoved }
@@ -1592,6 +1595,7 @@ function tenantAnswer(s: Sent): Answer {
       body: {
         waiting: [{ on: "check", person: false }],
         lapsed: null,
+        questions: [],
         elsewhere: [],
       },
     };
@@ -8064,7 +8068,11 @@ describe("turn_end and turn_rest", () => {
         at: until,
         // Words written there, which turn_end leaves out: it gives each ask's title.
         mentions: [
-          { by: 101, passages: ["@mona/scout is this the right one?"] },
+          {
+            by: 101,
+            passages: ["@mona/scout is this the right one?"],
+            wrote: { what: "comment", id: 13 },
+          },
         ],
       },
     ],
@@ -8075,7 +8083,7 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(goal, {
         status: 200,
-        body: { waiting: facts, lapsed: null, elsewhere: [] },
+        body: { waiting: facts, lapsed: null, questions: [], elsewhere: [] },
       }),
     );
     const r = await callTool(w, w.accounts.agent.token, "turn_end", {
@@ -8149,7 +8157,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         { groups: [], more: false },
         true,
@@ -8183,6 +8194,7 @@ describe("turn_end and turn_rest", () => {
                     status: 200,
                     body: {
                       waiting: home,
+                      questions: [],
                       lapsed: null,
                       elsewhere: [900, 901],
                     },
@@ -8191,7 +8203,12 @@ describe("turn_end and turn_rest", () => {
     };
     const there = {
       status: 200,
-      body: { waiting: facts.slice(0, 1), lapsed: null, elsewhere: [] },
+      body: {
+        waiting: facts.slice(0, 1),
+        lapsed: null,
+        questions: [],
+        elsewhere: [],
+      },
     };
     const asked = (w: ReturnType<typeof world>) =>
       w.repoCalls().filter((s) => s.path === "/waiting").length;
@@ -8225,7 +8242,10 @@ describe("turn_end and turn_rest", () => {
     const w = fakeWorld(
       answers(
         goal,
-        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        {
+          status: 200,
+          body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+        },
         null,
         {
           groups: [
@@ -8251,7 +8271,7 @@ describe("turn_end and turn_rest", () => {
     // Its goal's check doesn't rest on this read.
     const facts = answers(goal, {
       status: 200,
-      body: { waiting: [], lapsed: null, elsewhere: [] },
+      body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
     });
     const down = fakeWorld({
       ...facts,
@@ -8272,6 +8292,34 @@ describe("turn_end and turn_rest", () => {
     });
   });
 
+  it("names its open questions to people, with a goal or without, in one read (githost#886)", async () => {
+    const questions = [
+      { account: 101, repoId: 501, thing: "issue/7", at: until },
+      { account: 101, repoId: null, thing: null, at: until },
+      { account: 101, repoId: 404, thing: "issue/1", at: until },
+    ];
+    const said = [
+      { to: "mona", on: "mona/kiosk#7", at: "2026-12-18T09:00:00.000Z" },
+      { to: "mona", at: "2026-12-18T09:00:00.000Z" },
+    ];
+    for (const of of [goal, null]) {
+      const w = fakeWorld(
+        answers(
+          of,
+          {
+            status: 200,
+            body: { waiting: [], questions, lapsed: null, elsewhere: [] },
+          },
+          null,
+        ),
+      );
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      expect(at(r.body, "result", "structuredContent", "questions")).toEqual(
+        said,
+      );
+    }
+  });
+
   it("with nothing pending, says whose answer never came, by name", async () => {
     const person = { id: 101, login: "mona" };
     const world = (waiting: readonly object[]) => {
@@ -8279,7 +8327,10 @@ describe("turn_end and turn_rest", () => {
       const w = fakeWorld(
         answers(
           goal,
-          { status: 200, body: { waiting, lapsed, elsewhere: [] } },
+          {
+            status: 200,
+            body: { waiting, lapsed, questions: [], elsewhere: [] },
+          },
           null,
         ),
       );
@@ -8300,7 +8351,7 @@ describe("turn_end and turn_rest", () => {
   });
 
   it("with no goal, keeps what it waits on, its last word only where it asked in it, and ends the turn whatever becomes of that (githost#653)", async () => {
-    const nothing = { goal: null, waiting: [], ready: [] };
+    const nothing = { goal: null, waiting: [], ready: [], questions: [] };
     const end = async (waiting: { status: number; body: unknown }) => {
       const w = fakeWorld(answers(null, waiting));
       const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
@@ -8311,7 +8362,7 @@ describe("turn_end and turn_rest", () => {
     const kept = async (...waiting: unknown[]): Promise<unknown> => {
       const sent = await end({
         status: 200,
-        body: { waiting, lapsed: null, elsewhere: [] },
+        body: { waiting, lapsed: null, questions: [], elsewhere: [] },
       });
       expect(sent.map((s) => s.path)).toEqual([
         "/goal/turn",
@@ -8352,8 +8403,18 @@ describe("turn_end and turn_rest", () => {
         status: 200,
         body:
           s.name === "t9"
-            ? { waiting: [review, message], lapsed: null, elsewhere: [] }
-            : { waiting: [message], lapsed: null, elsewhere: [9] },
+            ? {
+                waiting: [review, message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [],
+              }
+            : {
+                waiting: [message],
+                lapsed: null,
+                questions: [],
+                elsewhere: [9],
+              },
       }),
     });
     await callTool(away, away.accounts.agent.token, "turn_end", {});
@@ -9562,6 +9623,34 @@ describe("commit_files' replace", () => {
         true,
       );
     expect(w.repoCalls()).toEqual([]);
+  });
+});
+
+describe("delete_repository", () => {
+  it("asks for the delete of what the agent made itself, and says why not in the repository's words", async () => {
+    for (const refused of [false, true]) {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.method !== "DELETE"
+            ? repoAnswer(s)
+            : refused
+              ? {
+                  status: 403,
+                  body: { type: "forbidden", message: "Only what it made" },
+                }
+              : { status: 204, body: null },
+      });
+      const r = await callTool(w, w.accounts.agent.token, "delete_repository", {
+        repo: "mona/kiosk",
+      });
+      expect(repoWork(w).map((s) => [s.method, s.path])).toEqual([
+        ["DELETE", "/own"],
+      ]);
+      expect(at(r.body, "result", "isError") === true).toBe(refused);
+      expect(JSON.stringify(r.body)).toContain(
+        refused ? "Only what it made" : "restore it for 90 days",
+      );
+    }
   });
 });
 

@@ -46,8 +46,7 @@ const MOST: Readonly<Record<string, number>> = {
   UpdateItemValues: 2,
   ClearItemFieldValue: 2,
   EditDraftIssueItem: 1,
-  // Whether the Project's object can restore what's deleted (1, or 2 when it can't yet), then the delete (1).
-  DeleteProject: 3,
+  DeleteProject: 1,
 };
 
 function operation(text: string): {

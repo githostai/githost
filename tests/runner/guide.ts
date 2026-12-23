@@ -1,5 +1,5 @@
 // The guide, followed by somebody who already uses Claude Code (docs/using/agents.md, "Set up a computer to
-// run agents"): install, join an organization at a terminal, which goes on running, start an agent, stop it
+// run agents", then docs/using/computers.md): install, join an organization at a terminal, which goes on running, start an agent, stop it
 // with Ctrl-C, run it again, join a project to another account beside it, leave, uninstall. Then
 // every difference in their home folder has to have a reason, and their own Claude Code has to be as it was.
 //
@@ -77,8 +77,18 @@ let last: Running | undefined;
 
 // ---- the guide's own words
 
-const guide = readFileSync(join(root, "docs/using/agents.md"), "utf8");
-let reached = guide.indexOf("## Set up a computer to run agents");
+/** The steps, in docs/using/agents.md, then the rest of what a computer needs, in docs/using/computers.md. */
+const guide = ((): string => {
+  const agents = readFileSync(join(root, "docs/using/agents.md"), "utf8");
+  const from = agents.indexOf("## Set up a computer to run agents");
+  const to = agents.indexOf("\n## ", from);
+  if (from < 0 || to < 0) throw new Error("the guide's steps aren't there");
+  return (
+    agents.slice(from, to) +
+    readFileSync(join(root, "docs/using/computers.md"), "utf8")
+  );
+})();
+let reached = 0;
 /** The next place the guide says `words`, after the last one: the commands are run in its order. */
 function says(words: string): string {
   const at = guide.indexOf(words, reached);
@@ -796,7 +806,7 @@ async function walk(
       permission_mode: "acceptEdits",
     }),
   );
-  says("**Run it.**");
+  says("## Run it and stop it");
   running = await runs("run it", says("githost-runner"));
 
   const sessions = async (): Promise<{ id: string; state: string }[]> =>

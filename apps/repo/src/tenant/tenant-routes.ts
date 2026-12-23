@@ -883,6 +883,16 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "reach",
     method: "GET",
+    path: "/reach/repos/:repoId/made",
+    accepts: [service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "The owner's agent that made a repository, for the repository deciding whether it may delete it, and for one asked to lend it workflows: {made: {agentId, own, mayDelete}}, or {made: null}.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "reach",
+    method: "GET",
     path: "/reach/repos/:repoId/makers",
     accepts: [service(["api"], "reach"), service(["api"], "admin")],
     subrequests: 1,
@@ -919,7 +929,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory twice, once for them all: the agent's home, and its path.
     subrequests: 2 + TOLD_AT_ONCE,
     summary:
-      "{repos ≤100 or \"all\", role, agentId, making} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing. 200 {refused: [{repoId, why: not-found|not-admin|removed|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
+      "{repos ≤100 or \"all\", role, agentId, making, checkFor?} on the seal of the agent's person, or of an owner of its organization: each repository here, or \"all\" of this owner's as PUT /reach/agents/:accountId/all gives it, given to it as PUT /reach/access gives one, where that credential administers it (githost#648). agentId null writes nothing, and checkFor is the agent it asks for, where that is made already. 200 {refused: [{repoId, why: not-found|not-admin|removed|admin-set|too-many|org-no}]}, the rest given; one they can't read answers not-found. 422 for an agent that isn't theirs, 403 for an agent asking.",
     // Rows: 65 R / 25 W for one, 5,510 R / 2,203 W for a hundred (reach-rows.test.ts), and a quarter more.
     rows: {
       read: 30,
@@ -1196,7 +1206,9 @@ const TENANT_ROUTES: readonly Route[] = [
       "Hold bytes (and a repository's slot) before a push or an upload, in one transaction. 403 over-limit with the readable refusal.",
     // What's reserved is a row however many are in flight; up to RELEASE (10) expired ones are
     // released first, and past them usage/expired is queued for the rest.
-    rows: { read: 40 + 20, written: 6 + 20 },
+    // An agent's create also counts what its tree has of its own and made today (20 of each, placeMade), names some
+    // of them in a refusal, and clears up to 10 that never came to be.
+    rows: { read: 40 + 20 + 160, written: 6 + 20 + 65 },
   },
   {
     aspect: "usage",
@@ -1824,7 +1836,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "codespace-use")],
     subrequests: 7,
     summary:
-      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true, yours}, `yours` where everyone its files came from is this person or an organization they're in, the owners of a fork's parent and of the first original too (starts-from.ts, ≤3), and it isn't still the own of an agent of theirs that made it, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read anymore). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
     rows: { read: 30, written: 0 },
   },
   {
@@ -2050,12 +2062,12 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
+    // GET /agents/spend's 25, the team's month (1), what a merge got done (githost#218): OutcomesOps.READ_ROWS, 44, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8.
-    rows: { read: 177, written: 0 },
+    rows: { read: 178, written: 0 },
     summary:
-      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
+      "Home's read 2, what a merge got done since and what there is to try since, in one call: {spend, month, done, toTry, machines}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2479,7 +2491,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. `questions`: its newest open questions to people, at most 3, in repositories it reads now. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
     // At its home, 32 at most, and a row for each agent it wrote to or mentioned. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
@@ -2492,6 +2504,16 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At an agent's home, from where it asked for a key, on a seal for that agent: Waiting.Key without its agentId, the ask and the first person told who answers for the agent, or `on` null once it's over. 204, and again the same.",
+    rows: { read: 4, written: 3 },
+  },
+  {
+    aspect: "waiting",
+    method: "POST",
+    path: "/waiting/closed",
+    accepts: [principal, service(["repo"], "authorize")],
+    subrequests: 0,
+    summary:
+      "{asker, on}: a person closes what agents asked them, without answering (githost#886), themself or by Done in their Inbox. `on` {repoId, number} is an issue here, with `asker` the agent or null for every one that asked them there; `on` null is what `asker` asked by message, at its home. Queued: each agent hears it as a message from them, and its question ends. 204, also with nothing to close.",
     rows: { read: 4, written: 3 },
   },
   {

@@ -73,7 +73,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const asked = await says(
     "the invitation is the first thing on Home",
-    /Ready for you.*harbor/,
+    /Waiting for you.*harbor/,
   );
   check(
     "and it says something waits for her",
@@ -142,7 +142,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const back = await says(
     "changes requested: it's hers to answer",
-    /Ready for you.*Add the spring tides mara asked for changes on your pull request/,
+    /Waiting for you.*mara waiting .*Asked for changes on your pull request Add the spring tides/,
   );
   check(
     "and Home says so first",
@@ -164,7 +164,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says(
     "approved: it's hers to merge",
-    /Something's waiting for you\. Ready for you.*Add the spring tides mara approved your pull request/,
+    /Something's waiting for you\. Waiting for you.*mara waiting .*Approved your pull request Add the spring tides/,
   );
   await shots("approved");
 }

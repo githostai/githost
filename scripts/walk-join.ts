@@ -155,6 +155,67 @@ export default async function walk(w: Walk): Promise<void> {
   await four("join-added");
   const got = await two.collect();
   check("the computer collects its credential", got["state"] === "joined", got);
+  await says(
+    "it waits for the computer to connect",
+    new RegExp(`Waiting for ${NAME} to connect`),
+  );
+  await four("join-connecting");
+  const heard = await fetch(new URL("/api/runner/report", base), {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${String(got["token"])}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sessions: [],
+      folders: [],
+      disk_free: 120e9,
+      budgets: true,
+    }),
+  });
+  check("it reports", heard.ok, heard.status);
+  await page.getByText(`${NAME} is connected.`).waitFor({ timeout: 20_000 });
+  check("the page says so by itself", true);
+  await four("join-connected");
+
+  // 8b. It leads to an agent on that computer: a new one, or one she already has.
+  await open(second.join);
+  const already = page.getByRole("link", {
+    name: /^start one you already have$/,
+  });
+  check(
+    "with no agent of her own, none is offered",
+    (await already.count()) === 0,
+  );
+  await page
+    .getByRole("link", { name: new RegExp(`^Start an agent on ${NAME}$`) })
+    .click();
+  await page.waitForLoadState("load");
+  await says(
+    "New agent says it's for the computer",
+    /what it should do on the computer you added/,
+  );
+  await four("join-new-agent");
+  await page.getByLabel("Login", { exact: true }).fill("tide-keeper");
+  await page.getByRole("button", { name: /^Create agent$/ }).click();
+  await page.waitForLoadState("load");
+  const chosen = page.locator(
+    "input[name=where]:checked, input[name=where][type=hidden]",
+  );
+  check(
+    "the computer is already chosen",
+    (await chosen.count()) === 1 &&
+      new RegExp(NAME).test(
+        (await chosen.getAttribute("type")) === "hidden"
+          ? await main()
+          : await page.locator(".wf-choice:has(input:checked)").innerText(),
+      ),
+    await main(),
+  );
+  await four("join-start");
+  await open(second.join);
+  check("now she has one, it's offered", (await already.count()) === 1);
+  await four("join-added-again");
 
   // 9. The list with it, its page, and removing it.
   await open("/settings/runners");

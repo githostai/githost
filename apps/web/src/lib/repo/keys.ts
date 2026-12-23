@@ -267,12 +267,12 @@ export async function keyPage(
             at: k.taken.at,
             transferred: k.taken.why === "repository-transferred",
             all:
-              k.taken.all != null
-                ? {
+              k.taken.all === undefined
+                ? null
+                : {
                     agents: k.taken.all.agents.map((id) => loginOf(n, id)),
                     repositories: [],
-                  }
-                : null,
+                  },
           },
     lastUsedAt: k.lastUsedAt,
     restored: k.restored,
