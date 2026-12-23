@@ -99,6 +99,16 @@ function queueTell(context: Account.Context, told: Tell): void {
   );
 }
 
+/** Its line has other words from `now`; their phone has rung, and doesn't again. */
+function sayAnew(
+  context: Account.Context,
+  notice: Question.Notice,
+  now: number,
+): void {
+  QuestionSql.setNotice(context.sql, { ...notice, at: now, sent: true });
+  queueTell(context, { person: notice.person, again: now });
+}
+
 /**
  * Who is to be told, as the agent's questions stand now: `waiting` are those no plugin has an answer to, the oldest
  * first. In the caller's transaction (QuestionOps.settle).
@@ -129,8 +139,9 @@ function look(
       )
         continue;
       const title = titleOf(context, live, oldest);
-      QuestionSql.setNotice(sql, { ...n, at: now, title, sent: false });
-      queueTell(context, { person, ...(n.sent ? { again: now } : {}) });
+      // Before their phone has rung, the ring says the new words, or `tell` sends them after it.
+      if (n.sent) sayAnew(context, { ...n, title }, now);
+      else QuestionSql.setNotice(sql, { ...n, title });
       continue;
     }
     QuestionSql.setNotice(sql, { ...n, over: true });
@@ -162,7 +173,10 @@ async function tell(
     (n) => n.person === person,
   );
   if (agent.type !== "Bot" || notice === undefined) return;
-  if (notice.sent && !notice.over) return;
+  // Saying it anew is of one that has been sent; a later word, or its end, has a message of its own.
+  if (again === undefined ? notice.sent && !notice.over : again !== notice.at)
+    return;
+  if (again !== undefined && notice.over) return;
   const deliver = (
     title: string,
     kind: string,
@@ -185,15 +199,16 @@ async function tell(
       how,
     );
   // A newer one kept meanwhile stands, and has a message of its own.
-  const same = (): boolean =>
-    QuestionSql.selectNotices(sql).some(
+  const done = (): void => {
+    const kept = QuestionSql.selectNotices(sql).find(
       (n) =>
         n.person === person && n.at === notice.at && n.over === notice.over,
     );
-  const done = (): void => {
-    if (!same()) return;
+    if (kept === undefined) return;
     if (notice.over) QuestionSql.deleteNotice(sql, person);
-    else QuestionSql.setNotice(sql, { ...notice, sent: true });
+    else if (kept.title === notice.title)
+      QuestionSql.setNotice(sql, { ...kept, sent: true });
+    else sayAnew(context, kept, Date.now());
   };
   try {
     // Settled whether or not its send was heard to arrive: where there's no line, this makes none.
@@ -208,7 +223,7 @@ async function tell(
           notice.title,
           "question",
           notice.at,
-          again === notice.at
+          again !== undefined
             ? {}
             : { push: agent.login + " is waiting for you" },
         ));

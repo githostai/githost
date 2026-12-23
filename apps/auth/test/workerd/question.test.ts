@@ -722,6 +722,20 @@ describe("the notice that an agent waits for its person", () => {
     expect((await heard()).at(-1)).toEqual(OVER);
   });
 
+  it("rings once, however many of them end before their line has changed (githost#948)", async () => {
+    const one = await asked();
+    const two = await asked({ step: "toolu_2", tool: "Write" });
+    await asked({ step: "toolu_3", tool: "mcp__bank__pay" });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([WAITS]);
+    await over(one, "allowed_there");
+    await over(two, "allowed_there");
+    expect(await heard()).toEqual([
+      WAITS,
+      { ...WAITS, title: "It wants to use a tool", push: null },
+    ]);
+  });
+
   it("isn't sent for one just answered, or where only somebody else may answer", async () => {
     await inboxSays("next");
     const id = await asked();
