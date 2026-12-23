@@ -10,6 +10,7 @@ import {
   projectsOwnedAfter,
 } from "../src/project-reads.ts";
 import {
+  claimProject,
   releaseProject,
   setDeleted,
   setListing,
@@ -49,6 +50,7 @@ const ROADMAP: ProjectListing = {
   shortDescription: undefined,
   readme: undefined,
   template: false,
+  makerId: undefined,
   items: 4,
   fields: 12,
   status: undefined,
@@ -89,6 +91,7 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
       title: "Roadmap",
       deletedAt: 1_000,
       deletedBy: 4,
+      makerId: undefined,
     });
     const own = await listedProjects(w.reads, { owner: 3 }, seen, all);
     assert.deepEqual(
@@ -111,6 +114,7 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
         deletedAt: 1_000,
         deletedBy: 4,
         deletedByLogin: "ada",
+        makerLogin: undefined,
       },
     ]);
   });
@@ -126,6 +130,7 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
         title: "Roadmap",
         deletedAt: 1_000,
         deletedBy: 4,
+        makerId: undefined,
       });
     for (let i = 0; i < 2; i++) await setListing(w, 1, 3, ROADMAP);
     assert.deepEqual(rows(d1, 1), was);
@@ -136,14 +141,63 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
     );
   });
 
+  void it("says which agent made it, there and deleted, and nothing for one a person made", async () => {
+    const { d1, w } = world();
+    d1.db.exec("INSERT INTO project_numbers (owner_id, last) VALUES (3, 3)");
+    const maker = 1073741900;
+    const makers = async () => [
+      (await listedProjects(w.reads, { owner: 3 }, seen, all)).projects.map(
+        (p) => [p.title, p.makerLogin],
+      ),
+      (await deletedProjects(w.reads, 3, undefined, 10)).items.map((p) => [
+        p.title,
+        p.makerLogin,
+      ]),
+    ];
+    await setListing(w, 1, 3, { ...ROADMAP, updatedAt: 800, makerId: maker });
+    const there = [
+      [
+        ["Roadmap", "ada/tidy"],
+        ["Next", undefined],
+        ["Launch", undefined],
+      ],
+      [],
+    ];
+    assert.deepEqual(await makers(), there);
+    await setDeleted(w, 1, {
+      title: "Roadmap",
+      deletedAt: 1_000,
+      deletedBy: 4,
+      makerId: maker,
+    });
+    assert.deepEqual((await makers())[1], [["Roadmap", "ada/tidy"]]);
+    await setListing(w, 1, 3, { ...ROADMAP, updatedAt: 800, makerId: maker });
+    assert.deepEqual(await makers(), there);
+    const made = await claimProject(w, {
+      ownerId: 3,
+      title: "Scratch",
+      makerId: maker,
+    });
+    assert.equal(
+      (await projectByNumber(w.reads, "acme", made.number))?.makerLogin,
+      "ada/tidy",
+    );
+  });
+
   void it("deleted again before its restore was heard of, is deleted as it was last", async () => {
     const { d1, w } = world();
     await setDeleted(w, 1, {
       title: "Roadmap",
       deletedAt: 1_000,
       deletedBy: 4,
+      makerId: undefined,
     });
-    await setDeleted(w, 1, { title: "Plan", deletedAt: 2_000, deletedBy: 77 });
+    await setDeleted(w, 1, {
+      title: "Plan",
+      deletedAt: 2_000,
+      deletedBy: 77,
+      makerId: undefined,
+    });
     const { items } = await deletedProjects(w.reads, 3, undefined, 10);
     assert.deepEqual(
       items.map((p) => [p.title, p.deletedAt, p.deletedBy]),
@@ -159,13 +213,20 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
       title: "Roadmap",
       deletedAt: 1_000,
       deletedBy: 4,
+      makerId: undefined,
     });
     await setDeleted(w, 2, {
       title: "Launch",
       deletedAt: 3_000,
       deletedBy: 1073741900,
+      makerId: undefined,
     });
-    await setDeleted(w, 5, { title: "Next", deletedAt: 1_000, deletedBy: 77 });
+    await setDeleted(w, 5, {
+      title: "Next",
+      deletedAt: 1_000,
+      deletedBy: 77,
+      makerId: undefined,
+    });
     const first = await deletedProjects(w.reads, 3, undefined, 2);
     assert.deepEqual(
       first.items.map((p) => [p.id, p.deletedByLogin]),
@@ -184,7 +245,12 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
 
   void it("is among those an organization's removal goes through, and gone for good it doesn't come back", async () => {
     const { d1, w } = world();
-    await setDeleted(w, 2, { title: "Launch", deletedAt: 1_000, deletedBy: 4 });
+    await setDeleted(w, 2, {
+      title: "Launch",
+      deletedAt: 1_000,
+      deletedBy: 4,
+      makerId: undefined,
+    });
     assert.deepEqual(
       (await projectsOwnedAfter(w.reads, 3, 0, 2)).map((p) => p.id),
       [1, 2],
@@ -199,7 +265,12 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
       [1, 5],
     );
     await setListing(w, 2, 3, { ...ROADMAP, title: "Launch" });
-    await setDeleted(w, 2, { title: "Launch", deletedAt: 2_000, deletedBy: 4 });
+    await setDeleted(w, 2, {
+      title: "Launch",
+      deletedAt: 2_000,
+      deletedBy: 4,
+      makerId: undefined,
+    });
     assert.deepEqual(rows(d1, 2).project, []);
     assert.equal(await deletedProjectId(w.reads, "acme", 2), undefined);
   });

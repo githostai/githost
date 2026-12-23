@@ -343,6 +343,10 @@ async function standingOf(
 }
 
 /** What the directory's row says of the Project's own settings. */
+/** The agent that made it; undefined where a person did. */
+const makerOf = (p: Projects.ProjectVal): number | undefined =>
+  p.creator.type === "Bot" ? p.creator.id : undefined;
+
 const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   title: p.title,
   public: p.public,
@@ -350,6 +354,7 @@ const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   shortDescription: p.shortDescription ?? undefined,
   readme: p.readme ?? undefined,
   template: p.template,
+  makerId: makerOf(p),
 });
 
 /**
@@ -509,6 +514,7 @@ function portsOf(
         title: p.title,
         deletedAt: d.at,
         deletedBy: d.by.id,
+        makerId: makerOf(p),
       }),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
     teamsTold: (id, ownerId, teams) =>
@@ -830,6 +836,7 @@ class ProjectDomain extends DurableObject<Env> {
             shortDescription: project.shortDescription ?? undefined,
             readme: project.readme ?? undefined,
             template: false,
+            makerId: makerOf(project),
           },
         );
       return json(project, 201);
