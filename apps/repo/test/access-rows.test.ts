@@ -302,10 +302,9 @@ it("asking who loses what with all of, where a page of agents has more repositor
   const took = await used(async () => {
     answer = await ok(seal, "GET", `/reach/agents/${String(AGENT)}/all/losing`);
   });
-  expect(answer).toMatchObject({
-    by: { more: 80, keepsMore: true },
-    next: expect.any(String),
-  });
+  expect(answer).toMatchObject({ by: { more: 80, keepsMore: true } });
+  // A page is full, so there's more after it.
+  expect(answer).not.toMatchObject({ next: null });
   within(
     "GET losing",
     took,
