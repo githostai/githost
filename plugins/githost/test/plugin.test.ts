@@ -199,6 +199,7 @@ function host(stub: Stub, session: Session, logs: string[] = []): Host {
       messages: async () => session.transcript.map((text) => ({ text })),
       ...NO_TRANSCRIPT,
     },
+    command: { register: async () => undefined },
     clock: {
       every: () => undefined,
       // A wait left over once its call was answered keeps nothing alive.
@@ -1744,6 +1745,63 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(heard, 1);
   });
 
+  void test("a message that can't go in yet, as at a question to a person, keeps neither the answer nor other messages from it (githost#841)", async () => {
+    const s = await stub();
+    const line = (n: number) => ({
+      delivery: {
+        id: `${String(n).repeat(8)}beef`,
+        lines: [
+          {
+            ...issue(n),
+            thread: `m${String(n)}`,
+            reason: "message",
+            tier: "ready_for_you",
+            from: { login: "mara", kind: "user", your_person: true },
+            text: `words ${String(n)}`,
+          },
+        ],
+        more: 0,
+      },
+    });
+    const answers: unknown[] = [
+      line(1),
+      line(2),
+      { delivery: null, answered: true },
+    ];
+    let takes = 0;
+    const sent: string[] = [];
+    let goIn: () => void = () => undefined;
+    const c = new Courier({
+      ...port(host(s, new Session(), [])),
+      take: async () => {
+        takes++;
+        return answers.shift() ?? { delivery: null };
+      },
+      holds: async (text) => sent.some((t) => t.includes(text)),
+      submit: async (text) => {
+        sent.push(text);
+        if (sent.length === 1) await new Promise<void>((ok) => (goIn = ok));
+        return undefined;
+      },
+    });
+    let answered = 0;
+    c.onAnswered = () => answered++;
+    // Each second, whether or not the last has ended.
+    for (let i = 0; i < 12; i++) {
+      void c.tick();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal(answered, 1, `${String(takes)} takes`);
+    assert.equal(sent.length, 1);
+    goIn();
+    await new Promise((r) => setTimeout(r, 20));
+    await c.retry();
+    assert.equal(sent.length, 2);
+    assert.match(sent[0] ?? "", /words 1/);
+    assert.match(sent[1] ?? "", /words 2/);
+    assert.doesNotMatch(sent[1] ?? "", /words 1/);
+  });
+
   void test("a runner hears that Claude Code gave up on githost's server: after a minute where it was connected, five where it never was, and when it's over (githost#775)", async () => {
     const NOT_CONNECTED = 'no tool "take_delivery" on a server named "githost"';
     const s = await stub();
@@ -2936,6 +2994,7 @@ void describe("metering", () => {
     let type = "too-late";
     const $ = {
       ...bareHost(),
+      command: { register: async () => undefined },
       clock: {
         every: () => undefined,
         sleep: () => new Promise<void>(() => undefined),
@@ -3665,13 +3724,16 @@ void describe("the budget", () => {
 });
 
 void describe("in Claude Code", () => {
-  // The install guide says what these do and that none approves a call (docs/using/claude-code-plugin.md,
-  // "What the plugin does in your session"): a hook added here is said there.
-  void test("hooks only the tool events the install guide tells of, and none that approves a call", () => {
+  // The install guide says what these do, and that only its person's own answer ever allows a call
+  // (docs/using/claude-code-plugin.md, "What the plugin does in your session"): a hook added here is said there.
+  // question.test.ts holds the one that can allow, `classic.PermissionRequest`, to that.
+  void test("hooks only the tool events the install guide tells of", () => {
     const events: string[] = [];
     register((event: string) => events.push(event));
     assert.deepEqual(events.toSorted(), [
+      "classic.PermissionRequest",
       "classic.Stop",
+      "command.run",
       "prompt.compose",
       "prompt.submit",
       "session.end",
@@ -3679,7 +3741,10 @@ void describe("in Claude Code", () => {
       "tool.call",
       "tool.call",
       "tool.call",
+      "tool.call",
+      "tool.check",
       "tool.offer",
+      "tool.run",
       "tool.run",
       "tool.run",
       "turn.complete",
@@ -3732,6 +3797,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__turn_end",
       "mcp__githost__turn_rest",
       "mcp__githost__keep_timers",
+      "mcp__githost__carry_question",
     ]);
 
     const s = await startStub();
@@ -4036,6 +4102,7 @@ void describe("in Claude Code", () => {
           ...NO_TRANSCRIPT,
         },
         env: { get: async () => "a-runner-started-this" },
+        command: { register: async () => undefined },
         clock: { every: (_ms, fn) => void ticks.push(fn), sleep },
         ui: {
           log: () => undefined,

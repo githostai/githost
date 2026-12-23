@@ -74,6 +74,8 @@ interface Version {
   readonly checker: ts.TypeChecker;
   /** By file and the functions around it, in order. */
   readonly reads: ReadonlyMap<string, readonly Read[]>;
+  /** The type of that name a file declares, unless it takes type parameters. */
+  readonly declared: (file: string, name: string) => ts.Type | undefined;
   /** Where a node is: its file from the root, and its line. */
   readonly at: (node: ts.Node) => string;
 }
@@ -253,6 +255,18 @@ function versionAt(root: string, installed: string): Version {
   return {
     checker,
     at,
+    declared: (file, name) => {
+      const found = program
+        .getSourceFile(join(root, file))
+        ?.statements.find(
+          (s): s is ts.InterfaceDeclaration | ts.TypeAliasDeclaration =>
+            (ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) &&
+            s.name.text === name,
+        );
+      return found === undefined || found.typeParameters !== undefined
+        ? undefined
+        : checker.getTypeAtLocation(found);
+    },
     reads,
   };
 }
@@ -431,6 +445,21 @@ function lacking(
   return either(reader, answer, "", new Set());
 }
 
+/**
+ * What the older version answers `read` with: the type of the same name as it declares it, which is what its own code
+ * sends. Its read of it may let a field be missing for the sake of the version before that.
+ */
+function answered(was: Version, is: Version, read: Read, old: Read): ts.Type {
+  const symbol = read.type.aliasSymbol ?? read.type.getSymbol();
+  const [node] = symbol?.declarations ?? [];
+  if (symbol === undefined || node === undefined) return old.type;
+  const place = is.at(node);
+  return (
+    was.declared(place.slice(0, place.lastIndexOf(":")), symbol.name) ??
+    old.type
+  );
+}
+
 /** The version at `now` beside the older one at `then`; `installed`: a checkout with its dependencies. */
 export function compared(
   then: string,
@@ -475,7 +504,8 @@ export function compared(
       count++;
       const newer = [is.checker, read.type] as const;
       const older = [was.checker, old.type] as const;
-      const lacks = lacking(newer, older, "newer");
+      const sent = [was.checker, answered(was, is, read, old)] as const;
+      const lacks = lacking(newer, sent, "newer");
       note(
         added,
         read.where,

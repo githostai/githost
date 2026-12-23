@@ -79,6 +79,7 @@ import { commitFiles } from "./commit-tools.ts";
 import { saveWikiPage, wikiPages } from "./wiki-tools.ts";
 import { askForKey } from "./key-tools.ts";
 import { promote } from "./promote-tools.ts";
+import { tryMod } from "./mod-tool.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
@@ -120,6 +121,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   compare,
   search,
   commitFiles,
+  tryMod,
   saveWikiPage,
   wikiPages,
   archivedRefs,

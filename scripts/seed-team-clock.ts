@@ -51,11 +51,12 @@ const SKIP_TABLE =
 const SKIP_COLUMN = /lease|due|scheduled|until|expire|retry|next|alarm/i;
 const SKIP_CLASS = /^(githost-engine-|miniflare-(KV|Cache|R2))/;
 
-/** The JSON columns whose `at` is moved: table, column, and the table's key. */
+/** The JSON columns whose `at` is moved, in one value or in each of a list: table, column, and the table's key. */
 const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
   ["GoalRest", "rest", ["accountId", "session"]],
   ["Goal", "claim", ["accountId"]],
   ["Goal", "lastCall", ["accountId"]],
+  ["MachineAnswer", "used", ["accountId", "machineId"]],
 ];
 
 const files: string[] = [];
@@ -152,13 +153,17 @@ for (const f of files) {
       `UPDATE ${table} SET ${column} = ? WHERE ${keys.map((k) => `${k} = ?`).join(" AND ")}`,
     );
     for (const r of rows) {
-      const value = JSON.parse(String(r["json"])) as Record<string, unknown>;
-      const at = value["at"];
-      if (typeof at !== "number" || at < lo || at > hi) continue;
-      set.run(
-        JSON.stringify({ ...value, at: toStory(at) }),
-        ...keys.map((k) => r[k]!),
-      );
+      type Timed = Record<string, unknown>;
+      const value = JSON.parse(String(r["json"])) as Timed | Timed[];
+      const told = (v: Timed): Timed => {
+        const at = v["at"];
+        if (typeof at !== "number" || at < lo || at > hi) return v;
+        return { ...v, at: toStory(at) };
+      };
+      const now = Array.isArray(value) ? value.map(told) : told(value);
+      const text = JSON.stringify(now);
+      if (text === JSON.stringify(value)) continue;
+      set.run(text, ...keys.map((k) => r[k]!));
       moved += 1;
     }
   }
