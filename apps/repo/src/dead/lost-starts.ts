@@ -44,15 +44,14 @@ function lineOf(
   const page = "/agents/" + agent;
   switch (start.kind) {
     case "assign-start": {
-      const what = start.pull ? "pull request" : "issue";
       return {
-        title: `${agent} wasn't started on ${start.repo.name}#${String(start.issue)}: ${TRIED}. To try again, unassign ${agent} from the ${what} and assign ${agent} again`,
+        title: `${agent} wasn't started on ${start.repo.name}#${String(start.issue)}: ${TRIED}. To try again, unassign ${agent} and assign it again`,
         url: `/${start.repo.name}/${start.pull ? "pull" : "issues"}/${String(start.issue)}`,
       };
     }
     case "message-start":
       return {
-        title: `${agent} has your message, but githost couldn't work out whether to start ${agent} for it. If ${agent} isn't running, whoever may start it can do that on this page`,
+        title: `${agent} has your message, but may not have been started to read it. If ${agent} isn't running, somebody who can start it can press Start on its page`,
         url: page,
       };
     case "asked-start":

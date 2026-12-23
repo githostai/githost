@@ -579,13 +579,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
   const live: Dispatch.Val[] = [];
   for (const d of due) {
     if (d.createdAt <= now - DISPATCH_HORIZON_MS)
-      fail(
-        access,
-        d,
-        now,
-        "It couldn't be started in 6 hours" +
-          (d.error !== null ? " (last: " + d.error + ")" : ""),
-      );
+      fail(access, d, now, "githost tried for 6 hours", d.error);
     else if (d.actorId === null) fail(access, d, now, "No one to run it as");
     else live.push(d);
   }
@@ -1615,6 +1609,8 @@ function fail(
   d: Dispatch.Val,
   now: number,
   why: string,
+  /** The last try's error, for whoever wants it. */
+  last: string | null = null,
 ): void {
   const { context } = access;
   const { sql, storage } = context;
@@ -1633,7 +1629,8 @@ function fail(
             : "This commit's workflows didn't start. ") +
             why +
             ". " +
-            againWords(d.body),
+            againWords(d.body) +
+            lastWords(last),
           now,
         );
       else
@@ -1643,7 +1640,10 @@ function fail(
             access,
             d,
             path,
-            why + ". Run it again to start it.",
+            "This workflow didn't start. " +
+              why +
+              ". Run it again to start it." +
+              lastWords(last),
             now,
           );
           if (run !== undefined)
@@ -1657,9 +1657,18 @@ function fail(
             );
         }
     }
-    CiDispatchSql.markEnded(sql, d, "failed", why);
+    CiDispatchSql.markEnded(
+      sql,
+      d,
+      "failed",
+      why + (last === null ? "" : " (last: " + last + ")"),
+    );
   });
 }
+
+/** The last error, on a line of its own after what somebody does about it. */
+const lastWords = (error: string | null): string =>
+  error === null ? "" : "\n\nThe last error: " + error;
 
 /** A failed run at `path`, as `d` would have made it, saying `why` it didn't start. In its caller's transaction. */
 function notStarted(
@@ -1718,6 +1727,7 @@ export {
   armDispatch as arm,
   sendDue,
   againWords,
+  lastWords,
   notStarted,
   WORKFLOWS_DIR,
 };

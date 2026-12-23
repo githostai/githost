@@ -459,14 +459,7 @@ async function receiveTrigger(
   const failed = await learn(context, now);
   if (failed !== null) {
     if (!again(context, message, failed, now))
-      triggerFailed(
-        context,
-        message,
-        "githost couldn't read the default branch's workflow files in 6 hours (last: " +
-          failed +
-          ")",
-        now,
-      );
+      triggerFailed(context, message, failed, now);
     return;
   }
   if (CiDefaultSql.unread(sql, refOf(context.entity)) !== undefined)
@@ -490,12 +483,7 @@ async function receiveTrigger(
   } catch (error) {
     const why = "the event's body: " + CiDispatchOps.messageOf(error);
     if (!again(context, message, why, now))
-      triggerFailed(
-        context,
-        message,
-        "They couldn't be started in 6 hours (last: " + why + ")",
-        now,
-      );
+      triggerFailed(context, message, why, now);
     return;
   }
   dispatch(
@@ -522,7 +510,7 @@ async function receiveTrigger(
 function triggerFailed(
   context: Repo.Context,
   message: TriggerMessage,
-  why: string,
+  last: string,
   now: number,
 ): void {
   const { sql, entity } = context;
@@ -550,7 +538,7 @@ function triggerFailed(
       paths.length === 1 && only !== undefined
         ? only
         : CiDispatchOps.WORKFLOWS_DIR,
-      `The workflows this ${what} starts didn't start. ${why}. ${CiDispatchOps.againWords(body)}`,
+      `The workflows this ${what} starts didn't start. githost tried for 6 hours. ${CiDispatchOps.againWords(body)}${CiDispatchOps.lastWords(last)}`,
       now,
     ),
   );

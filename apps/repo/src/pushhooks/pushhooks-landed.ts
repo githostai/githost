@@ -41,15 +41,17 @@ interface Said {
 }
 
 /** What's said once every try to check has failed: the page it opens asks again. */
-const NOT_CHECKED: readonly Said[] = [
-  {
-    hook: "register.ts",
-    text: "githost couldn't check whether the hooks in register.ts can start their agents. The repository's Mods page checks again when you open it",
-    brief:
-      "githost couldn't check whether the hooks in register.ts can start their agents. Open the Mods page to check now",
-    why: "githost couldn't check",
-  },
-];
+function notChecked(repo: string): readonly Said[] {
+  const why = `githost couldn't check whether the mods in ${repo} can start their agents`;
+  return [
+    {
+      hook: "register.ts",
+      text: `${why}. Its Mods page checks when you open it`,
+      brief: `${why}. Open its Mods page to check now`,
+      why,
+    },
+  ];
+}
 
 /** The most hooks the title says; it counts the rest. */
 const TITLE_HOOKS = 3;
@@ -175,7 +177,7 @@ async function receiveLanded(
         QueueSql.finish(sql);
       });
     console.error("pushhooks: a landing's starts not checked", error);
-    said = NOT_CHECKED;
+    said = notChecked(context.entity.name);
   }
   if (said.length === 0) return finish();
   const now = Date.now();

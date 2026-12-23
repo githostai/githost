@@ -317,7 +317,7 @@ describe("githost-dead", () => {
   it("says what wasn't started and what to do, and nothing of the agent to someone who only wrote to it", () => {
     expect(LostStarts.lineOf(assigned, "acme/scout")).toEqual({
       title:
-        "acme/scout wasn't started on PRIVATE/repo#5: githost tried for over two hours. To try again, unassign acme/scout from the issue and assign acme/scout again",
+        "acme/scout wasn't started on PRIVATE/repo#5: githost tried for over two hours. To try again, unassign acme/scout and assign it again",
       url: "/PRIVATE/repo/issues/5",
     });
     expect(
@@ -325,7 +325,7 @@ describe("githost-dead", () => {
     ).toMatchObject({ url: "/PRIVATE/repo/pull/5" });
     expect(LostStarts.lineOf(wrote, "acme/scout")).toEqual({
       title:
-        "acme/scout has your message, but githost couldn't work out whether to start acme/scout for it. If acme/scout isn't running, whoever may start it can do that on this page",
+        "acme/scout has your message, but may not have been started to read it. If acme/scout isn't running, somebody who can start it can press Start on its page",
       url: "/agents/acme/scout",
     });
   });

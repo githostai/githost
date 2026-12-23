@@ -2817,7 +2817,7 @@ describe("assigning an issue to an agent", () => {
           reason: "account",
           subject: {
             type: "AccountNotice",
-            title: `The agent you assigned to flows#${String(number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent from the issue and assign it again`,
+            title: `The agent you assigned to flows#${String(number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent and assign it again`,
             url: `/repos/${String(context.entity.repoId)}/issues/${String(number)}`,
           },
         });
@@ -3636,7 +3636,7 @@ describe("whether a mod's named starts would be refused (githost#476)", () => {
       expect(got.map((n) => n.to)).toEqual([`inbox:${String(WRITER)}`]);
       expect(got[0]?.delivery.subject).toMatchObject({
         title:
-          "githost couldn't check whether the hooks in register.ts can start their agents. Open the Mods page to check now",
+          "githost couldn't check whether the mods in flows can start their agents. Open its Mods page to check now",
         url: expect.stringMatching(/^\/repos\/\d+\/mods$/) as unknown,
       });
     });

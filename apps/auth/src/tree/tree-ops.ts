@@ -1981,11 +1981,6 @@ function retiredNews(
             : String(unreached) +
               " items couldn't be handed to anyone and were left unassigned",
         ]),
-    ...(still
-      ? [
-          "some of its open items couldn't be handed to anyone and are still assigned to it: assign them to someone else",
-        ]
-      : []),
     ...(moved === 0
       ? []
       : [
@@ -2024,6 +2019,14 @@ function retiredHeard(
  * them leads it. Not those items alone: only how many there were is counted.
  */
 const OPEN_WORK = "/search?type=issues&q=is%3Aopen";
+
+/** `title`, a retirement's line, and that some of the agent's work couldn't be handed on. */
+const withStill = (title: string, login: string): string =>
+  title +
+  (title === login + " was retired" ? ", but githost" : ". githost") +
+  " couldn't hand over all of its open issues and pull requests. Some are still assigned to " +
+  login +
+  ". Assign them to somebody else";
 
 /** The open issues and pull requests still assigned to a retired agent, of those the reader may see. */
 const stillAssigned = (login: string): string =>
@@ -2264,7 +2267,7 @@ async function tellNotice(
         repo: null,
         subject: {
           type: "AccountNotice",
-          title,
+          title: notice.still === true ? withStill(title, entity.login) : title,
           url:
             notice.still === true
               ? stillAssigned(entity.login)

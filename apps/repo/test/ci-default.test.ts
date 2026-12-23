@@ -647,7 +647,7 @@ describe("the default branch's events", () => {
     });
     expect((await why(w, run?.runId ?? 0))[0]).toMatch(
       new RegExp(
-        `^The workflows this change to #${String(number)} starts didn't start\\. githost couldn't read`,
+        `^The workflows this change to #${String(number)} starts didn't start\\. githost tried for 6 hours\\.`,
       ),
     );
     // Once, and it isn't started late.

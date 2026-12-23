@@ -268,7 +268,7 @@ describe("ci/dispatch", () => {
     expect(w.admits).toHaveLength(2);
     expect(await rows(w)).toMatchObject([{ state: "failed" }]);
     expect((await rows(w))[0]?.error).toBe(
-      "It couldn't be started in 6 hours (last: the engine is down)",
+      "githost tried for 6 hours (last: the engine is down)",
     );
     // A required check waits for these, so what became of them is on the commit, with what to do.
     expect(await runNow(w)).toMatchObject({
@@ -278,7 +278,7 @@ describe("ci/dispatch", () => {
       conclusion: "failure",
     });
     expect(await said(w)).toEqual([
-      "This commit's workflows didn't start. It couldn't be started in 6 hours (last: the engine is down). Push again to start them.",
+      "This commit's workflows didn't start. githost tried for 6 hours. Push again to start them.\n\nThe last error: the engine is down",
     ]);
     expect(await queued(w)).toEqual([]);
   });

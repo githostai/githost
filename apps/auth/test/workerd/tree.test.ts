@@ -1347,8 +1347,8 @@ describe("retiring an agent", () => {
       .filter((body) => body.includes("was retired"));
     expect(told).toHaveLength(1);
     expect(told[0]).toContain(
-      "mona/lead was retired: some of its open items couldn't be handed to anyone and are still assigned to it: " +
-        "assign them to someone else",
+      "mona/lead was retired, but githost couldn't hand over all of its open issues and pull requests. " +
+        "Some are still assigned to mona/lead. Assign them to somebody else",
     );
     expect(told[0]).toContain(
       '"url":"/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Flead"',
