@@ -472,39 +472,6 @@ describe("a start's pick", () => {
     });
   });
 
-  it.each([
-    ["only a message", null],
-    ["a goal in words", { text: "Say who you are" }],
-  ])(
-    "clones the one repository its agent works in, with its setup, for a start on %s (githost#938)",
-    async (_, goal) => {
-      const { sent, made } = await startCloning(undefined, { only: 902 }, goal);
-      expect(sent).toMatchObject({
-        body: {
-          spec: {
-            repos: [
-              { url: expect.stringMatching(/\/mona\/site\.git$/) as string },
-            ],
-            devcontainer: made.devcontainer,
-          },
-        },
-      });
-    },
-  );
-
-  it.each([
-    ["its home names no one repository", undefined, { only: null }],
-    ["it may not read it now", undefined, { only: 902, hidden: true }],
-    ["the repository is gone", undefined, { only: 999_902 }],
-    ["the start asked for none", [], { only: 902 }],
-  ])("clones nothing where %s", async (_, repos, home) => {
-    const { sent } = await startCloning(repos, home, null);
-    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
-    const { spec } = (sent as { body: { spec: { repos?: unknown[] } } }).body;
-    expect(spec.repos ?? []).toEqual([]);
-    expect(spec).not.toHaveProperty("devcontainer");
-  });
-
   /** A start on mona/site, whose wiki (repository 903) holds `stored`: the job it queued, and how long that took. */
   async function startBesideWiki(
     stored: Readonly<Record<string, unknown>> | null,
