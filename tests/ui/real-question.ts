@@ -74,9 +74,9 @@ const browser =
 let claude: ReturnType<typeof spawn> | undefined;
 
 /** Between Claude Code and githost, so its connection can be cut as a computer's is when it sleeps. */
-let away = false;
+const computer = { away: false };
 const line = createServer((req, res) => {
-  if (away) return void req.socket.destroy();
+  if (computer.away) return void req.socket.destroy();
   const up = request(
     system.base + (req.url ?? "/"),
     {
@@ -151,7 +151,7 @@ try {
   // whether the computer is connected.
   void (async () => {
     for (;;) {
-      if (away) await sleep(500);
+      if (computer.away) await sleep(500);
       else
         await api(runner.token, "/api/runner/jobs/take", { wait: 20 }).catch(
           () => sleep(1000),
@@ -329,7 +329,7 @@ try {
         String((await first("open"))?.["input"]).includes("asleep-allowed"),
       );
       const awake = freeze(claude.pid, 360_000);
-      away = true;
+      computer.away = true;
       line.closeAllConnections();
       await stands("just after the cut");
       await press("just after the cut");
@@ -342,7 +342,7 @@ try {
       await sleep(35_000);
       await stands("35 seconds after that");
       assert.equal(made("asleep-allowed"), false, "nothing ran meanwhile");
-      away = false;
+      computer.away = false;
       await awake;
       await sleep(20_000);
       await stands("awake again for 20 seconds");
