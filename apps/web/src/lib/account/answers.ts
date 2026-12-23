@@ -1,6 +1,8 @@
 // What an agent said back to the messages written to it (githost#874), under each of them on its pages. An
 // agent answers where it reads, in its session, and auth keeps where in the conversation it did (GET /answers).
 import * as Session from "@githost/auth/session";
+import type { AgentSession } from "../sessions";
+import { restingSince, workingSince } from "./agent-state.ts";
 
 type Answer = Session.Answers["answers"][number];
 type Words = NonNullable<Answer["first"]>;
@@ -31,7 +33,11 @@ export type Under =
   | { readonly kind: "with"; readonly by: string }
   /** It has said nothing yet, and is still in the turn that read the message. */
   | { readonly kind: "working"; readonly session: string }
-  /** That turn is over, and it said nothing in it. */
+  /** That turn is just over, and what it said may still be on its way to githost. */
+  | { readonly kind: "arriving"; readonly session: string }
+  /** Nothing said that githost has, and what the session is doing isn't known here. */
+  | { readonly kind: "yet"; readonly session: string }
+  /** That turn is over with all of it here, and it said nothing in it. */
   | { readonly kind: "silent"; readonly session: string };
 
 /** Most messages asked about at once, the newest (auth's own limit). */
@@ -39,6 +45,32 @@ export const ANSWERS_ASKED = Session.MAX_ANSWERS;
 
 /** How long after a turn its last lines may still be on their way: its answer is asked for once more within it. */
 export const SETTLES_MS = 30_000;
+
+/** How long after a message is read the first of its conversation may take to come here: a page may be read before any has. */
+export const ARRIVES_MS = 300_000;
+
+/** A message is heard as its turn begins, and either may be told first. */
+const BEGINS_MS = 10_000;
+
+/** What the agent's session is doing: in a turn, or between two, since then. */
+export interface Doing {
+  readonly session: string;
+  readonly working: boolean;
+  readonly since: number;
+}
+
+/** What a session does, as its own page has it; null where nothing has said. */
+export function doingOf(
+  s: Pick<AgentSession, "id" | "state" | "since" | "usage"> | undefined,
+): Doing | null {
+  if (s === undefined) return null;
+  const working = workingSince(s);
+  if (working !== null) return { session: s.id, working: true, since: working };
+  const resting = restingSince(s);
+  return resting === null
+    ? null
+    : { session: s.id, working: false, since: resting };
+}
 
 /** Two messages read within this of each other, the first with a turn of its own and no words in it, were taken in one after the other. */
 const TOGETHER_MS = 60_000;
@@ -61,13 +93,47 @@ export function toAsk(messages: readonly Asked[]): readonly string[] {
   return [...new Set(keys)].slice(0, ANSWERS_ASKED);
 }
 
+/** A message auth has no entry for, while the turn that read it goes on or has just ended: none of its lines are here yet. */
+function beforeAny(
+  m: Asked,
+  doing: Doing | null,
+  now: number,
+): Answer | undefined {
+  if (askedKey(m) === null || m.heard === null || doing === null)
+    return undefined;
+  const { at, session, delivery } = m.heard;
+  if (session === null || delivery === null || session !== doing.session)
+    return undefined;
+  const its = doing.working
+    ? at >= doing.since - BEGINS_MS
+    : at <= doing.since &&
+      doing.since - at < ARRIVES_MS &&
+      now - doing.since < SETTLES_MS;
+  return its ? { session, delivery, over: false } : undefined;
+}
+
+/** With nothing said, how that stands. */
+const unsaid = (a: Answer, doing: Doing | null): Under => ({
+  kind: a.over
+    ? "silent"
+    : doing?.session !== a.session
+      ? "yet"
+      : doing.working
+        ? "working"
+        : "arriving",
+  session: a.session,
+});
+
 /**
  * What goes under each of these messages, newest first, by its id. Somebody's messages that share words have
- * them once, under the last; two people's have them each. One with no entry says only that it was read.
+ * them once, under the last; two people's have them each. One with no entry says only that it was read, unless
+ * its turn goes on or has just ended (`doing`, where the page knows).
  */
 export function answersUnder(
   messages: readonly Asked[],
   answers: readonly Answer[],
+  doing: Doing | null,
+  now: number,
 ): ReadonlyMap<string, Under> {
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
   const under = new Map<string, Under>();
@@ -76,7 +142,8 @@ export function answersUnder(
   const newer = new Map<string, { readonly id: string; readonly at: number }>();
   for (const m of messages) {
     const key = askedKey(m);
-    const a = key === null ? undefined : byKey.get(key);
+    const a =
+      (key === null ? undefined : byKey.get(key)) ?? beforeAny(m, doing, now);
     if (a === undefined) continue;
     const { session } = a;
     const at = m.heard?.at ?? 0;
@@ -95,7 +162,7 @@ export function answersUnder(
       after === undefined ||
       (said.length === 0 && a.over && after.at - at > TOGETHER_MS)
     )
-      under.set(m.id, { kind: a.over ? "silent" : "working", session });
+      under.set(m.id, unsaid(a, doing));
     else {
       // With no words of its own, its answer is the next one's, wherever that is.
       const next = under.get(after.id);
@@ -111,18 +178,29 @@ export function answersUnder(
 export interface Unsettled {
   readonly of: readonly string[];
   readonly stamp: string;
+  /** When what's said under one of them stops being so by itself; null for never. */
+  readonly until: number | null;
 }
 
-/** Those of these messages whose turn goes on, or whose turn's last lines may still be coming. */
+/** Those of these messages whose turn goes on, or whose turn's first or last lines may still be coming. */
 export function unsettled(
   messages: readonly Asked[],
   answers: readonly Answer[],
+  doing: Doing | null,
   now: number,
 ): Unsettled {
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
+  const byAsked = new Map(messages.map((m) => [askedKey(m), m] as const));
+  let until: number | null = null;
   const of = toAsk(messages).filter((key) => {
     const a = byKey.get(key);
-    if (a === undefined) return false;
+    const m = byAsked.get(key);
+    if (a === undefined) {
+      if (m === undefined) return false;
+      const going = beforeAny(m, doing, now) !== undefined;
+      if (going && doing?.working === false) until = doing.since + SETTLES_MS;
+      return going || now - (m.heard?.at ?? 0) < ARRIVES_MS;
+    }
     const last = a.last ?? a.first;
     // Nothing said, and nothing to say when: until the page is next read whole.
     return (
@@ -132,7 +210,11 @@ export function unsettled(
       now - last.at < SETTLES_MS
     );
   });
-  return { of, stamp: answersStamp(of.flatMap((key) => byKey.get(key) ?? [])) };
+  return {
+    of,
+    stamp: answersStamp(of.flatMap((key) => byKey.get(key) ?? [])),
+    until,
+  };
 }
 
 /** What of these answers an open page compares: it changes when words come, and when a turn ends. */

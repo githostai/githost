@@ -4916,7 +4916,7 @@ describe("its items follow their issues", () => {
       await ok(call(P, repoSeal, "PUT", path, stale));
     expect(await items()).toEqual(hidden);
 
-    // A field deleted meanwhile doesn't come back with it.
+    // A field deleted meanwhile doesn't come back with it. Its value is kept, for as long as the field may be.
     await ok(call(P, owner, "DELETE", "/fields/" + String(doomed.fieldId)));
     await ok(call(R, owner, "POST", `/issues/${String(secret)}/restore`));
     within(await rowsOf(P, drain));
@@ -4933,6 +4933,15 @@ describe("its items follow their issues", () => {
     expect(lessDoomed(await items(Q, "?archived=yes"))).toEqual(
       lessDoomed(wasArchived),
     );
+    expect(await holding(P, "lost words")).toEqual(["item_values"]);
+    await ok(
+      call(P, owner, "DELETE", `/fields/${String(doomed.fieldId)}/deleted`),
+    );
+    // What its alarm does, which may be under way.
+    await runInDurableObject(P, (o: ProjectDomain) => {
+      while (ProjectsSql.openValuesPending(o.sql))
+        ProjectsSql.fillOpenValues(o.sql);
+    });
     expect(await holding(P, "lost words")).toEqual([]);
     // The kept copy in memory and the rows agree: read again from the rows, it's the same.
     await runInDurableObject(P, (_o, state: DurableObjectState) => {
@@ -5591,7 +5600,7 @@ describe("its items follow their issues", () => {
     expect(await parentTitle()).toBe("Plan the new harbor");
   });
 
-  it("fills what it keeps on waking with a read of each table, 1 + fields + options + iterations + views", async () => {
+  it("fills what it keeps on waking with a read of each table, 2 + fields + options + iterations + views", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Woken");
     const P = projectOf(p.id);
@@ -5625,7 +5634,8 @@ describe("its items follow their issues", () => {
           )
           .one().n,
     );
-    expect(cold.read - warm.read).toBeLessThanOrEqual(1 + tables);
+    // The Project's row, and a look at its deleted fields, of which there are none.
+    expect(cold.read - warm.read).toBeLessThanOrEqual(2 + tables);
     expect(cold.written).toBe(warm.written);
   });
 

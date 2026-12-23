@@ -6,8 +6,7 @@
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-devcontainer.ts           (Linux, away.ts)
 //
-// WALK_ORG=1 walks the other side: the repository is an organization's, which the agent's owner can write to
-// but doesn't own, so the file is withheld: the creation log says so, and nothing in it ran.
+// WALK_ORG=1 walks the same in an organization's repository, whose member the agent's owner is.
 //
 // Starts its own serve with agents' containers on (GITHOST_AGENT_CONTAINERS=1: githostd under Docker,
 // scripts/agent-container-host.ts). Prints what each step answered. SYSTEM_LOG=1 shows the serve's log.
@@ -133,32 +132,6 @@ async function machine(
   );
 }
 
-/** The agents' containers up now. */
-const running = (): readonly string[] =>
-  execFileSync("docker", ["ps", "-q", "--filter", "name=githost-ac-"], {
-    encoding: "utf8",
-  })
-    .split("\n")
-    .filter((id) => id !== "");
-
-/** What the machine's creation log says so far: empty until there's one. */
-const creationLog = (): string =>
-  running()
-    .map(
-      (id) =>
-        spawnSync(
-          "docker",
-          [
-            "exec",
-            id,
-            "cat",
-            "/workspaces/.codespaces/.persistedshare/creation.log",
-          ],
-          { encoding: "utf8" },
-        ).stdout,
-    )
-    .join("");
-
 let failed = false;
 try {
   const { token, session } = await claimFirstAdminSession(BASE, code, PERSON);
@@ -216,8 +189,7 @@ try {
   let listed = "";
   let made: string | null = null;
   let up = false;
-  let withheld: string | null = null;
-  while (Date.now() < until && made === null && withheld === null) {
+  while (Date.now() < until && made === null) {
     await new Promise((r) => setTimeout(r, 5_000));
     const ls = await machine(session, "ls", { agent: agentLogin, path: "" });
     const now = `${String(ls.status)} ${(await ls.text()).slice(0, 800)}`;
@@ -226,10 +198,6 @@ try {
     // It ran and has gone: nothing more will be written.
     if (up && !ls.ok) break;
     up ||= ls.ok;
-    if (ORG !== null && up) {
-      const log = creationLog();
-      if (log.includes("isn't applied")) withheld = log;
-    }
     for (const path of [
       "shop/walk-made.txt",
       "walk-made.txt",
@@ -247,36 +215,7 @@ try {
     "GET /-/machine/file walk-made.txt (written by postCreateCommand from containerEnv)",
     made ?? "not found",
   );
-  if (ORG === null) {
-    if (made === null || !made.includes("devcontainer-applied")) failed = true;
-  } else {
-    step(
-      "the creation log (the file was there, and withheld)",
-      withheld ?? "never said so",
-    );
-    // It's written once the repository is cloned, when the commands would have run.
-    const env = running().map((id) =>
-      spawnSync(
-        "docker",
-        [
-          "exec",
-          id,
-          "sh",
-          "-c",
-          "cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c ^WALK=",
-        ],
-        { encoding: "utf8" },
-      ).stdout.trim(),
-    );
-    step("processes in the machine with the file's WALK set", env);
-    if (
-      withheld === null ||
-      made !== null ||
-      env.length !== 1 ||
-      env[0] !== "0"
-    )
-      failed = true;
-  }
+  if (made === null || !made.includes("devcontainer-applied")) failed = true;
 } catch (e) {
   failed = true;
   console.error(e);

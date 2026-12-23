@@ -145,6 +145,12 @@ Use `LoginBox` wherever a page asks for a person's or an agent's login. It sugge
 under it says who the login is, because giving access to the wrong one is the costly mistake. "Not in harbor yet." is said only
 when githost asked about that one account and the answer was no (`/-/read/who`), never because a list stopped short of them.
 
+Where a page asks for an agent, give `LoginBox` its `agents`: `{ in: "harbor/host" }` for those who can work in a repository
+(`readers: true` for whoever has any access), or `{ of: "harbor" }` for an account's own. The box then offers those alone, each
+with what it last said it's doing: whoever's work changed last before anything is typed, then those with what's typed in their name. A plain list of names is no use past a handful: "bench-1" to
+"bench-14" tells nobody which is the right one, and the wrong one gets a key or a job. The page still refuses an agent who
+isn't one of them, and keeps what was typed.
+
 Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which hold the parts that are easy to get wrong. Nothing is
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.
@@ -284,6 +290,12 @@ people would mind seeing twice should carry one too. A comment held for a pendin
   itself, the page that says the save didn't happen sends them to sign in and back to the form, filled in. Anything else a page
   keeps in the browser says whose it is, and goes with the rest when they sign out or somebody else opens a page
   (`components/AppHeader.astro`), as words to an agent do (`lib/write-draft.ts`).
+- **A page whose parts each save by themselves stops before one part's Save loses what's changed in another.** The first press waits,
+  says so beside every part with changes, and puts focus on the first one's Save. The same press again goes on.
+  `SettingsLayout` does this for every form on it. A page in another layout with several Saves calls `stopAtUnsaved()`
+  (`lib/unsaved-parts.ts`), as a Project's settings do. Give a field that a refused save sends back its `<name>_was`, so
+  it still counts as unsaved. Leaving any other way asks only where a text area changed. Where two parts are one
+  decision, give them one Save instead.
 - **People type while an answer is on its way.** When one field makes the page ask again, or a switch saves by itself, what
   the answer brings must not write over a box someone has typed in since, nor draw it anew under them. Drop the answer,
   hold it until they leave the box, or give the box `data-keep`. `scripts/walk-asks-again.ts` types through slowed answers.

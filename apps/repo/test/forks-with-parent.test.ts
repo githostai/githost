@@ -119,6 +119,7 @@ const tenantOf = (w: World): Tenant.Port => ({
     Promise.resolve(ownerId === undefined ? [] : [ownerId]),
   owns: () => Promise.resolve(false),
   madeBy: () => Promise.resolve(null),
+  hasMember: async () => false,
   issueTypes: () => Promise.resolve([]),
 });
 

@@ -36,6 +36,8 @@ export interface DirectoryProject {
   readonly targetDate: string | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** The login of the agent that made it; undefined where a person did. */
+  readonly makerLogin: string | undefined;
 }
 
 interface ProjectRow {
@@ -56,10 +58,18 @@ interface ProjectRow {
   target_date: string | null;
   created_at: number;
   updated_at: number;
+  maker_login: string | null;
 }
 
+/** The login of the agent `of`'s maker_id names: read only where an agent made it. */
+const makerLogin = (of: string): string =>
+  "(SELECT mo.login || '/' || mg.name FROM agents mg JOIN accounts mo ON mo.id = mg.owner_id WHERE mg.id = " +
+  of +
+  ".maker_id) AS maker_login";
+
 const COLUMNS =
-  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.status, p.target_date, p.created_at, p.updated_at";
+  "p.id, p.owner_id, a.login, a.type, p.number, p.title, p.public, p.closed, p.template, p.short_description, p.readme, p.items, p.fields, p.status, p.target_date, p.created_at, p.updated_at, " +
+  makerLogin("p");
 
 const project = (r: ProjectRow): DirectoryProject => ({
   id: r.id,
@@ -79,6 +89,7 @@ const project = (r: ProjectRow): DirectoryProject => ({
   targetDate: r.target_date ?? undefined,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  makerLogin: r.maker_login ?? undefined,
 });
 
 /** The most of an owner's or a repository's Projects one page lists (GitHub's `first` ≤ 100). */
@@ -188,6 +199,8 @@ export interface DeletedProject {
   /** Who deleted it, and their login as it is now; null once nobody has that account. */
   readonly deletedBy: number;
   readonly deletedByLogin: string | null;
+  /** The login of the agent that made it; undefined where a person did. */
+  readonly makerLogin: string | undefined;
 }
 
 /** An owner's deleted Projects, a page. */
@@ -219,11 +232,13 @@ export async function deletedProjects(
     deleted_at: number;
     deleted_by: number;
     deleted_by_login: string | null;
+    maker_login: string | null;
   }>(r, {
     sql:
       // Whoever deleted it may be an agent, which accounts never holds: its login is its owner's and its name.
       "SELECT d.id, d.number, d.title, d.created_at, d.deleted_at, d.deleted_by," +
-      " coalesce(a.login, go.login || '/' || g.name) AS deleted_by_login" +
+      " coalesce(a.login, go.login || '/' || g.name) AS deleted_by_login, " +
+      makerLogin("d") +
       " FROM deleted_projects d LEFT JOIN accounts a ON a.id = d.deleted_by" +
       " LEFT JOIN agents g ON g.id = d.deleted_by LEFT JOIN accounts go ON go.id = g.owner_id" +
       " WHERE d.owner_id = ? AND (d.deleted_at < ? OR (d.deleted_at = ? AND d.id < ?))" +
@@ -239,6 +254,7 @@ export async function deletedProjects(
     deletedAt: x.deleted_at,
     deletedBy: x.deleted_by,
     deletedByLogin: x.deleted_by_login,
+    makerLogin: x.maker_login ?? undefined,
   }));
   const last = items.at(-1);
   return {

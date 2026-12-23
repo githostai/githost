@@ -81,6 +81,7 @@ const tenant: Tenant.Port = {
   approvers: () => Promise.resolve([]),
   owns: async () => false,
   madeBy: () => Promise.resolve(null),
+  hasMember: async () => false,
   issueTypes: async () => [],
 };
 

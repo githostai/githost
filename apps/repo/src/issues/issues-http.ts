@@ -1085,7 +1085,7 @@ async function routeIssues(
                 body: words,
                 mentions,
                 teamMentions,
-                ...(asks === true ? { asks } : {}),
+                ...(asks === undefined ? {} : { asks }),
                 // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
                 ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
               },

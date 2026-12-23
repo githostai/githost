@@ -299,9 +299,9 @@ The limits and headers are in [Rate limits](../api/rate-limits.md#rate-limits).
 
 ## CI
 
-### `Invalid workflow file` (a failed job)
+### `Invalid workflow file` (a failed job named Not started)
 
-The workflow file doesn't parse, or uses something githost doesn't support. The log lists each
+The workflow file doesn't parse, or uses something githost doesn't support. The top of the job's page lists each
 error as `<path>:<line>: <message>`, such as
 `jobs.<id> needs runs-on (ubuntu-latest, for githost's runner)`.
 [The supported subset](ci.md#workflow-files-the-supported-subset)

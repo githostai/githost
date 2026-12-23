@@ -337,6 +337,7 @@ async function world(): Promise<World> {
           Promise.resolve([OWNER].filter((id) => id !== except)),
         owns: () => Promise.resolve(false),
         madeBy: () => Promise.resolve(null),
+        hasMember: async () => false,
         issueTypes: () => Promise.resolve([]),
         audit: () => Promise.resolve(),
         removeStatus: () => Promise.resolve(),

@@ -330,6 +330,8 @@ interface AssignableQuery {
   readonly q: string;
   /** A prefix of its own for who can be asked to review, listed too when it's given; "" for everyone. */
   readonly reviewersQ?: string | undefined;
+  /** Accounts that come before the rest, in their order: at most 100. */
+  readonly first?: readonly number[] | undefined;
   /** 1–100, of each list. */
   readonly limit: number;
 }

@@ -138,8 +138,10 @@ const askedOnly = rows.filter((r) => inboxAskOf(r) !== undefined && !answers.inc
 const elsewhere = [...inboxAsks.values()].filter((x) => !rows.some((r) => same(r.login, x.login)) && (only === null || same(ownerOf(x.login), only)));
 /** As many of those as are named; the rest are counted. */
 const NAMED = 4;
+/** Those that have stopped until they're answered, before those that asked and go on (githost#157). */
+const stoppedFirst = (of: readonly Spoke[]) => [...of].sort((x, y) => Number(x.working) - Number(y.working));
 // One that stopped with a goal of theirs not done waits for a word too, after those that can't go on without an answer, as on Home (githost#834).
-const asking = before === undefined && selfId !== null ? [...answers, ...askedOnly, ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r) && !askedOnly.includes(r))] : [];
+const asking = before === undefined && selfId !== null ? [...stoppedFirst([...answers, ...askedOnly]), ...longestFirst((r) => idleForYou(r, self)).filter((r) => !answers.includes(r) && !askedOnly.includes(r))] : [];
 /** One waits for the reader's word, or has it and hasn't gone on yet: the newest page keeps up while it's looked at (githost#746). */
 const following = before === undefined && called === null && rows.some((r) => r.trouble === null && ((selfId !== null && waitsOnYou(r, selfId, self) !== null) || r.wroteBack !== null));
 const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);

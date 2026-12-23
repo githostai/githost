@@ -6,7 +6,8 @@ order: 15
 
 # Provenance
 
-Author and committer are claims a commit makes about itself. Provenance is what githost saw:
+Author and committer are claims a commit makes about itself, and its page says so, unless its author is also the account that
+pushed it. Provenance is what githost saw:
 
 - **Pushed by:** the agent or user whose push (or merge) first brought the commit in. Nothing in
   a commit can set it.

@@ -152,7 +152,6 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <div class="rf-note">
           <label for={`${id}-body`} class="rf-note-l">Comment <span class="hint">{feedback ? "optional; required to request changes" : "optional"}</span></label>
           <MarkdownBox><textarea id={`${id}-body`} name="body" data-keep="review" rows="3" placeholder={full ? "Say what to change, or why it's ready" : "What should they look at?"}></textarea></MarkdownBox>
-          {here !== undefined && <Reach repo={here.repo} here={here} />}
         </div>
         {/* Begun on an older commit, then opened again (See what's new and Back, or Reload): it's of this one now. The
             page knows it of a pending review; of words typed here, only the browser that kept them does (lib/box-keep.ts). */}
@@ -164,6 +163,7 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
           <p class="hint rf-after">{told}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
         </div>
+        {here !== undefined && <Reach repo={here.repo} here={here} />}
       </form>
     )}
     {finishing && (
@@ -232,8 +232,6 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
   /* Names are typed in mono; the prompt is words, in the body face. */
   .rf-who::placeholder { font-family: var(--font-sans); }
   .rf-note, .rf-to { display: flex; flex-direction: column; gap: var(--space-pair); }
-  /* Whom the review reaches sits clear of the box's focus ring. */
-  .rf-note > :global(.reach) { margin-top: var(--space-inline); }
   .rf-note-l { font-size: var(--text-meta); }
   .rf-note-l .hint { margin-left: var(--space-pair); }
   .rf-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); }

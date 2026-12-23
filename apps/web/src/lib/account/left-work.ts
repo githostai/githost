@@ -286,7 +286,7 @@ export function leftWorkWords(
       : {
           line: left.githosts
             ? `What ${whose} hadn't pushed is being saved.`
-            : `What ${whose} hadn't pushed isn't saved until ${codespace} next starts.`,
+            : `What ${whose} hadn't pushed is saved nowhere but in ${codespace}. githost saves it when ${on ?? "that"} next starts.`,
           more: null,
           warn: false,
         };

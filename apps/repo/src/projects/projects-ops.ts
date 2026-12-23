@@ -1304,6 +1304,7 @@ async function deleted(
     title: project.title,
     deletedAt: deletion.at,
     deletedBy: deletion.by,
+    creator: project.creator,
     restorableUntil: restorableUntil(deletion.at),
   };
 }
@@ -1438,10 +1439,14 @@ function checkDate(raw: string, what: string): string {
   return d;
 }
 
+/** The longest name of a field, an option or a view, in characters. */
+const MAX_NAME = 100;
+
 function checkName(name: string): string {
   const n = name.trim();
   if (n === "") invalid("name can't be blank");
-  if (n.length > 100) invalid("name is longer than 100 characters");
+  if (n.length > MAX_NAME)
+    invalid(`name is longer than ${String(MAX_NAME)} characters`);
   return n;
 }
 
@@ -1667,15 +1672,96 @@ async function patchOption(
 async function deleteField(
   ctx: ProjectContext,
   fieldId: number,
-): Promise<WithField> {
+): Promise<Projects.FieldRemoved> {
   await allowed(ctx, "write");
   const had = ProjectsSql.selectField(ctx.sql, fieldId) ?? notFound();
   if (!CUSTOM.has(had.dataType) || had.name === "Status")
     invalid(`${had.name} is built in: it can't be deleted`);
-  ProjectsSql.deleteField(ctx.sql, fieldId);
+  if (
+    ProjectsSql.selectDeletedFields(ctx.sql).length >=
+    Projects.MAX_DELETED_FIELDS
+  )
+    invalid(
+      `${String(Projects.MAX_DELETED_FIELDS)} deleted fields are kept here already, the most a Project keeps. ` +
+        "Restore one, or ask a person who can edit the Project to delete one for good in its settings",
+    );
+  ProjectsSql.deleteField(ctx.sql, fieldId, ctx.now, callerOf(ctx));
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   await recount(ctx);
-  return { ...framed(ctx), field: had };
+  return {
+    ...framed(ctx),
+    field: had,
+    restorableUntil: restorableUntil(ctx.now),
+  };
+}
+
+/** The fields that can be restored now: the alarm may be late to end one whose time is over. */
+const restorableFields = (ctx: ProjectContext): Projects.DeletedFieldVal[] =>
+  ProjectsSql.selectDeletedFields(ctx.sql)
+    .map((f) => ({ ...f, restorableUntil: restorableUntil(f.deletedAt) }))
+    .filter((f) => f.restorableUntil > Date.now());
+
+async function deletedFields(
+  ctx: ProjectContext,
+): Promise<Projects.DeletedFields> {
+  await allowed(ctx, "write");
+  return { deleted: restorableFields(ctx) };
+}
+
+/** `name`, or where a field has it by now, "name (restored)", then "name (restored 2)" and on. */
+function restoredName(ctx: ProjectContext, name: string): string {
+  const taken = (n: string) => ProjectsSql.fieldNamed(ctx.sql, n) !== undefined;
+  if (!taken(name)) return name;
+  for (let i = 1; ; i++) {
+    const end = i === 1 ? " (restored)" : ` (restored ${String(i)})`;
+    const next = name.slice(0, MAX_NAME - end.length).trimEnd() + end;
+    if (!taken(next)) return next;
+  }
+}
+
+/** POST /fields/:fieldId/restore: a deleted field back with its values, for whoever may delete one. */
+async function restoreField(
+  ctx: ProjectContext,
+  fieldId: number,
+): Promise<Projects.FieldRestored> {
+  await allowed(ctx, "write");
+  const { name } =
+    restorableFields(ctx).find((f) => f.fieldId === fieldId) ?? notFound();
+  if (ProjectsSql.countFields(ctx.sql) >= Projects.MAX_FIELDS)
+    invalid(
+      `a Project has at most ${String(Projects.MAX_FIELDS)} fields: delete one to restore this one`,
+    );
+  ProjectsSql.restoreField(ctx.sql, fieldId, restoredName(ctx, name), ctx.now);
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  await recount(ctx);
+  return { ...withField(ctx, fieldId), was: name };
+}
+
+/** DELETE /fields/:fieldId/deleted: a deleted field gone for good, by a person who can edit the Project. */
+async function endField(ctx: ProjectContext, fieldId: number): Promise<void> {
+  await allowed(ctx, "write");
+  if (!restorableFields(ctx).some((f) => f.fieldId === fieldId)) notFound();
+  if (!ctx.asPerson)
+    throw new HttpError({
+      status: 403,
+      type: "sign-in-required",
+      message:
+        "Deleting a field for good can't be undone, so a person who can edit the Project does it themselves: signed in, on a full-access token or in an app they connected, never an agent or a fine-grained token",
+    });
+  ProjectsSql.endField(ctx.sql, fieldId);
+}
+
+/** When the alarm next ends a deleted field; null with none. */
+function fieldEndNext(sql: SqlStorage): number | null {
+  const first = ProjectsSql.selectDeletedFields(sql).at(-1);
+  return first === undefined ? null : restorableUntil(first.deletedAt);
+}
+
+/** The deleted fields whose time is over go for good (the object's alarm): at most MAX_DELETED_FIELDS. */
+function endFieldsOver(sql: SqlStorage, now: number): void {
+  for (const f of ProjectsSql.selectDeletedFields(sql))
+    if (restorableUntil(f.deletedAt) <= now)
+      ProjectsSql.endField(sql, f.fieldId);
 }
 
 // ---- items ----
@@ -5804,6 +5890,11 @@ export {
   create,
   createField,
   deleteField,
+  deletedFields,
+  restoreField,
+  endField,
+  fieldEndNext,
+  endFieldsOver,
   deleteItem,
   field,
   fields,

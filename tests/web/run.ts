@@ -3514,6 +3514,10 @@ jobs:
               !r.html.includes("Some checks were not successful"),
             "the approval hold counted as a failing check",
           );
+          expect(
+            !r.html.includes("All requirements are met"),
+            "a pull request whose checks haven't run is called ready",
+          );
         }
         const v = await audit(path, r.html);
         expect(v.length === 0, v.join("\n    "));
@@ -4971,12 +4975,12 @@ jobs:
       await adaBot();
       const r = await b.get("/agents/ada/ada-bot");
       expect(r.status === 200, `/agents/ada/ada-bot: ${r.status}`);
-      // Its header's line of who started it says whose it is: ada, signed in, reads "started by
-      // you", linked to her.
+      // The row that says who started its session says whose it is: ada, signed in, reads "started
+      // by you", linked to her.
       const owned =
         pathsAsText(r.html)
-          .split('class="ah-line facts-line"')[1]
-          ?.split("</p>")[0] ?? "";
+          .split(/<dt[^>]*>(?:Session|Made by)<\/dt>/)[1]
+          ?.split("</dd>")[0] ?? "";
       expect(
         owned.includes('href="/ada"') && owned.includes(">you<"),
         `no owner on the bot's profile: ${owned.slice(0, 200)}`,
@@ -11972,13 +11976,18 @@ jobs:
       );
       const giving = await get(`${page}?give=1`);
       expect(
-        giving.html.includes('<option value="ada/ada-bot"'),
+        /<input id="key-agent" name="to"/.test(giving.html) &&
+          (
+            await me.get(
+              "/-/read/agents?repo=ada%2Fe2e-new&readers=1&text=ada-b",
+            )
+          ).html.includes('"ada/ada-bot"'),
         "the form doesn't offer ada-bot",
       );
       await audited(`${page}?give=1`, giving.html);
       expect(
-        (await get(`${page}?give=1&to=ada%2Fada-bot`)).html.includes(
-          '<option value="ada/ada-bot" selected',
+        /<input id="key-agent" [^>]*value="ada\/ada-bot"/.test(
+          (await get(`${page}?give=1&to=ada%2Fada-bot`)).html,
         ),
         "Give it opened for ada-bot doesn't choose her",
       );
@@ -15537,6 +15546,92 @@ jobs:
           ),
         "op=set didn't set Status",
       );
+      // Its Undo, beside the message, is a paste of what the cell held.
+      const setUndo = /<form[^>]*class="pj-undo"[^>]*>[\s\S]*?<\/form>/.exec(
+        set.html,
+      )?.[0];
+      const undoes = (name: string, value: string) =>
+        setUndo?.includes(`name="${name}" value="${value}"`) === true;
+      expect(
+        undoes("op", "paste") &&
+          undoes("undo", "1") &&
+          undoes("cell", String(sketch)) &&
+          undoes("raw", option("Todo")) &&
+          undoes("was", option("In Progress")),
+        `op=set's Undo doesn't put Status back: ${String(setUndo)}`,
+      );
+      const setBack = await write({
+        op: "paste",
+        undo: "1",
+        field: String(status.id),
+        cell: String(sketch),
+        raw: option("Todo"),
+        was: option("In Progress"),
+        reopen: "",
+        after: "-",
+      });
+      expect(
+        columnOf(setBack.html, "Sketch the onboarding") === "Todo" &&
+          shows(setBack.html, "Put Status back on 1 item."),
+        "op=set's Undo didn't put Status back",
+      );
+      await write({
+        op: "set",
+        item: String(sketch),
+        expect: expectOf(setBack.html, sketch),
+        [`value:${status.id}`]: option("In Progress"),
+      });
+      // With Auto-close issue on, its Undo opens the issue again too (githost/githost#897).
+      const flows = await b.get(`${base}/workflows`);
+      const closer = must(
+        /id="pjw-name-(\d+)"[^>]*>Auto-close issue</.exec(flows.html)?.[1],
+        "the Auto-close issue workflow",
+      );
+      const autoClose = async (on: boolean): Promise<void> => {
+        const r = await b.post(`${base}/workflows`, {
+          workflow: closer,
+          option: option("Done"),
+          filter: "",
+          ...(on ? { enabled: "on" } : {}),
+        });
+        expect(
+          r.status === 303 && (r.location ?? "").includes("done="),
+          `Auto-close issue: ${r.status} ${r.location}`,
+        );
+      };
+      const siteIssue = async (): Promise<string> =>
+        (await api<{ state: string }>("GET", `${S}/issues/${other.number}`))
+          .state;
+      await autoClose(true);
+      const shut = await write({
+        op: "set",
+        item: String(landing),
+        expect: expectOf((await b.get(boardPath)).html, landing),
+        [`value:${status.id}`]: option("Done"),
+      });
+      expect(
+        shows(shut.html, "That closed the issue.") &&
+          (await siteIssue()) === "closed",
+        "setting Status to Done didn't close the issue",
+      );
+      const undoForm = must(
+        /<form[^>]*class="pj-undo"[^>]*>[\s\S]*?<\/form>/.exec(shut.html)?.[0],
+        "Undo beside the words that it closed the issue",
+      );
+      const reopened = await write(
+        Object.fromEntries(
+          [...undoForm.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((m) => [
+            m[1] ?? "",
+            m[2] ?? "",
+          ]),
+        ),
+      );
+      expect(
+        shows(reopened.html, "That reopened 1 issue.") &&
+          (await siteIssue()) === "open",
+        "Undo didn't open the issue again",
+      );
+      await autoClose(false);
       // The roadmap: a Target date drawn on the view's roadmap, and moved by the dates popover's
       // post (op=set with the date field's value), each in budget and axe-clean.
       const target = await api<{ id: number }>("POST", `${rest}/fields`, {
@@ -17178,16 +17273,48 @@ jobs:
         "adding an option lost another",
       );
       const gone = await b.get(`${priority}?confirm=delete`);
+      expect(
+        gone.status === 200 && shows(gone.html, "You can restore it until"),
+        `before deleting a field: ${gone.status}, or it doesn't say how long it can be restored`,
+      );
       v = await audit(`${priority}?confirm=delete`, gone.html);
       expect(v.length === 0, v.join("\n    "));
       const after = await fieldForm(priority, { op: "delete" });
       expect(
-        shows(after.html, "Deleted the field Priority."),
-        "the field wasn't deleted",
+        shows(after.html, "Deleted the field Priority. It can be restored") &&
+          shows(after.html, "Deleted fields"),
+        "the field wasn't deleted, or its settings don't say it can be restored",
       );
       expect(
         (await b.get(priority)).status === 404,
         "a deleted field's page still answers",
+      );
+      const fieldId = priority.split("/").at(-1) ?? "";
+      const endAsked = `${here}?confirm=field-end&field=${fieldId}`;
+      const fieldEnd = await b.get(endAsked);
+      inBudget(here, fieldEnd);
+      expect(
+        shows(fieldEnd.html, "Delete Priority for good?"),
+        "a deleted field can't be deleted for good",
+      );
+      v = await audit(endAsked, fieldEnd.html);
+      expect(v.length === 0, v.join("\n    "));
+      to = await post({ action: "field-restore", field: fieldId });
+      expect(
+        to.includes("Priority+is+back") &&
+          (await b.get(priority)).status === 200,
+        `restoring the field: ${to}`,
+      );
+      await fieldForm(priority, { op: "delete" });
+      to = await post({
+        action: "field-end",
+        field: fieldId,
+        name: "Priority",
+      });
+      expect(
+        to.includes("deleted+for+good") &&
+          !shows((await b.get(here)).html, "Deleted fields"),
+        `the field deleted for good: ${to}`,
       );
 
       // Delete: refused without the name, done with it.
@@ -18691,6 +18818,14 @@ jobs:
       await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
         aheadOfMain,
       ]);
+      // The agents who can work in a repository of ada's; one nobody can see has none.
+      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200);
+      await asked(
+        "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
+        200,
+      );
+      await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
+      await asked("/-/read/agents?of=ada&text=ada", 200, [adaRuns]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
       // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read

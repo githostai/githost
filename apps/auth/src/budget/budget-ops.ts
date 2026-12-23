@@ -484,22 +484,35 @@ function settleAsk(context: Account.Context): void {
     const low = Budget.lowOf(Ledger.stateOf(books), Ledger.paceOf(books, now));
     if (ask.news === "low" && (low.soon || low.day)) return;
   }
-  LedgerSql.setAsk(sql, entity.accountId, undefined);
   const left = Ledger.leftOf(books);
+  settle(
+    context,
+    ask,
+    entity.retiredAt !== null
+      ? " was retired, so it needs no more budget"
+      : isHalted(context)
+        ? " was stopped, so it needs no budget for now"
+        : left === null
+          ? " no longer has a budget of its own to run out of"
+          : " has " + Budget.usdDown(left) + " to spend again",
+    now,
+  );
+}
+
+/** The line that asked a person for money for the agent is over, and says why. In the caller's transaction. */
+function settle(
+  context: Account.Context,
+  ask: LedgerSql.Ask,
+  why: string,
+  at: number,
+): void {
+  LedgerSql.setAsk(context.sql, context.entity.accountId, undefined);
   noteTell(context, {
     to: ask.to,
     news: "settled",
     by: null,
-    title:
-      entity.login +
-      (entity.retiredAt !== null
-        ? " was retired, so it needs no more budget"
-        : isHalted(context)
-          ? " was stopped, so it needs no budget for now"
-          : left === null
-            ? " no longer has a budget of its own to run out of"
-            : " has " + Budget.usdDown(left) + " to spend again"),
-    at: now,
+    title: context.entity.login + why,
+    at,
   });
 }
 
@@ -697,6 +710,7 @@ export {
   returnedOf,
   sealOf,
   shownState,
+  settle,
   settleAsk,
   spentTitle,
   tell,

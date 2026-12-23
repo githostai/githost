@@ -1253,6 +1253,36 @@ describe("starting", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("restarts the live session on its runner, going on with its conversation (githost#888)", async () => {
+    await world();
+    const first = await started({ runner: "r1" });
+    await move(moveOf(first, 1, "running", { nativeId: "n-1" }));
+    const again = await start({ fresh: true, resume: true, goal: null });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const second = text(again.body, "id");
+    expect(again.body).toMatchObject({
+      renews: first,
+      resumes: first,
+      goal: { repo: "mona/site", number: 7 },
+    });
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: {
+        kind: "fresh",
+        session: second,
+        ends: first,
+        resumes: first,
+        native_id: "n-1",
+      },
+    });
+    await move(moveOf(first, 2, "ended", { why: "renewed" }));
+    await move(moveOf(second, 1, "running", { why: "resumed" }));
+    expect(await newest()).toMatchObject({
+      id: second,
+      state: "running",
+      resumed: true,
+    });
+  });
+
   it("renews the live session on its runner, keeping its goal and role, and resumes a stopped one", async () => {
     await world();
     const first = await started({
@@ -5686,11 +5716,41 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
       const again = await start(AGAIN);
       expect(again.status, JSON.stringify(again.body)).toBe(202);
       expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+      // Somebody pressed for it, which is what has its computer tell it to carry on (githost#844).
       expect((await jobs()).slice(queued)).toMatchObject([
-        { spec: { kind: "wake", session: id } },
+        { spec: { kind: "wake", session: id, pressed: true } },
       ]);
     },
   );
+
+  it("its page's Wake says that somebody pressed it, and a wake githost makes in somebody's name doesn't", async () => {
+    const id = await stoppedOn("turn-refused");
+    const woken = await call(
+      AGENT,
+      await seal("person"),
+      "POST",
+      "/session/wake",
+      null,
+    );
+    expect(woken.status, JSON.stringify(woken.body)).toBeLessThan(300);
+    expect((await jobs()).at(-1)).toMatchObject({
+      spec: { kind: "wake", session: id, by: "mona", pressed: true },
+    });
+    // Told of another goal, it hears of that itself.
+    await move(moveOf(id, 3, "running"));
+    await move(moveOf(id, 4, "asleep"));
+    const set = await call(
+      AGENT,
+      await seal("person"),
+      "PUT",
+      "/session/goal",
+      { goal: { text: "The docs build." }, message: null },
+    );
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const last = (await jobs()).at(-1);
+    expect(last).toMatchObject({ spec: { kind: "wake", session: id } });
+    expect(JSON.stringify(last)).not.toContain("pressed");
+  });
 
   it("hears what the start says, and keeps the goal it has", async () => {
     const id = await stoppedOn("turn-refused");
@@ -7122,9 +7182,10 @@ describe("a computer that went offline with agents on it, to its person", () => 
 });
 
 describe("a container's disk filling", () => {
-  it("is told to the agent, so it can free space, and to whoever made it", async () => {
-    await world();
-    await move(moveOf(await started(), 1, "running"));
+  const disk = async (
+    says: Inbound.RunnerDiskMessage["says"],
+    free: number,
+  ): Promise<void> => {
     const answer = await call(
       AGENT,
       await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
@@ -7132,29 +7193,70 @@ describe("a container's disk filling", () => {
       "/session/disk",
       {
         kind: "runner/disk",
+        says,
         agentId: AGENT,
         runner: "r1",
-        free: 300_000_000,
+        free,
         total: 8_000_000_000,
         at: Date.now(),
       },
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(204);
     await owedSent();
-    const told = async (to: number): Promise<string[]> =>
-      (await sentTo(env.InboxDomain, "i" + String(to)))
-        .filter((s) => s.path === "/deliver")
-        .map((s) => JSON.stringify(s.body));
+  };
+  const told = async (to: number): Promise<string[]> =>
+    (await sentTo(env.InboxDomain, "i" + String(to)))
+      .filter((s) => s.path === "/deliver")
+      .map((s) => (s.body as { subject: { title: string } }).subject.title);
+
+  it("is told to the agent, and to whoever made it only once it's still low, until there's room", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    await disk("low", 300_000_000);
     expect(await told(AGENT)).toEqual([
-      expect.stringContaining(
-        "Your disk is nearly full: 0.3 GB free of 8.0 GB (3%). Free space now",
+      "Your disk is nearly full: 0.3 GB free of 8.0 GB (3%). Free space now: remove clones, build output and caches you no longer need. Once it's full, nothing can run, rm included, and your work since the last save can't be kept. Whoever made you is told if it's still low in 10 minutes.",
+    ]);
+    expect(await told(ACCOUNTS.person)).toEqual([]);
+    await disk("still-low", 900_000_000);
+    expect(await told(ACCOUNTS.person)).toEqual([
+      "mona/scout's disk is filling: 0.9 GB free of 8.0 GB (11%). It was told to free space, and hasn't freed enough. To give it more, stop it and start it again with a larger size. It keeps its files and its conversation, but anything it's running is cut off.",
+    ]);
+    await disk("room", 2_600_000_000);
+    expect((await told(ACCOUNTS.person)).slice(1)).toEqual([
+      "mona/scout has room on its disk again",
+    ]);
+    expect(await told(AGENT)).toHaveLength(1);
+    // The next time is news again.
+    await disk("still-low", 900_000_000);
+    expect(await told(ACCOUNTS.person)).toHaveLength(3);
+  });
+
+  it("is never told to whoever made it when the agent made room by itself", async () => {
+    await world();
+    await move(moveOf(await started(), 1, "running"));
+    await disk("low", 500_000_000);
+    await disk("room", 2_600_000_000);
+    expect(await told(ACCOUNTS.person)).toEqual([]);
+  });
+
+  it("is told to both at once when it's full, or when the agent is asleep", async () => {
+    await world();
+    const session = await started();
+    await move(moveOf(session, 1, "running"));
+    await disk("full", 40_000_000);
+    expect(await told(AGENT)).toEqual([
+      expect.stringMatching(
+        /^Your disk is full: .*Whoever made you has been told\.$/,
       ),
     ]);
     expect(await told(ACCOUNTS.person)).toEqual([
-      expect.stringContaining(
-        "mona/scout's disk is nearly full: 0.3 GB free of 8.0 GB (3%). It has been told to free space.",
-      ),
+      expect.stringContaining("mona/scout's disk is full: 0.0 GB free"),
     ]);
+    await move(moveOf(session, 2, "asleep"));
+    await disk("low", 900_000_000);
+    expect((await told(ACCOUNTS.person)).at(-1)).toContain(
+      "It's asleep, so it isn't freeing any.",
+    );
   });
 });
 
@@ -8542,14 +8644,14 @@ describe("the wake check", () => {
       });
 
     await turn("working", now - 100);
-    await post("/goal/asked", { what: [on(12)], at: now - 50 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 50 });
     expect(await told()).toMatchObject({
       asks: ACCOUNTS.person,
       asksAt: now - 50,
       asksThing: "issue/12",
     });
     // A second one, later: it's said since its own time, and each is answered by what's written since it alone.
-    await post("/goal/asked", { what: [on(13)], at: now - 20 });
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now - 20 });
     expect(await told()).toMatchObject({
       asksAt: now - 20,
       asksThing: "issue/13",
@@ -8568,7 +8670,7 @@ describe("the wake check", () => {
       ],
     });
     // Asked again where it was answered, it's a new question. The turn's end says it with no time, and it keeps its own.
-    await post("/goal/asked", { what: [on(12)], at: now - 5 });
+    await post("/goal/asked", { what: [on(12)], asks: true, at: now - 5 });
     expect(await told()).toMatchObject({ asksAt: now - 5 });
     await turn("idle", now + 10);
     await post("/goal/rest", {
@@ -8586,6 +8688,12 @@ describe("the wake check", () => {
     await turn("working", now + 20);
     expect(await told()).toMatchObject({ asks: null, answered: null });
     expect(await rest()).toMatchObject({ what: [{ ...on(12), at: now - 5 }] });
+    // It takes one back, and nothing else it waits on goes with it (githost#886).
+    await post("/goal/asked", { what: [on(13)], asks: true, at: now + 30 });
+    await post("/goal/asked", { what: [on(12)], asks: false, at: now + 40 });
+    expect(await told()).toMatchObject({ asksThing: "issue/13" });
+    await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
+    expect(await told()).toMatchObject({ asks: null });
     // Nobody else says any of this for it.
     for (const path of ["/goal/asked", "/goal/answered"])
       expect(
@@ -8597,6 +8705,7 @@ describe("the wake check", () => {
             path,
             {
               what: [on(12)],
+              asks: true,
               at: now,
               wrote: [],
             },

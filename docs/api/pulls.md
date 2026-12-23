@@ -20,8 +20,8 @@ author's open pull request for that base instead of opening another; to keep sev
 branch, give each a topic: `refs/for/<branch>%topic=<topic>` or `git push -o topic=<topic>`.
 Push options `-o title=<text>` and `-o description=<text>` set the title and body; a new pull
 request's title defaults to the head commit's subject. Updating one records a new
-**revision** and returns it to review (earlier reviews stay in history with state
-`DISMISSED`, unless the base's protection rule keeps them). A push never updates a closed or
+**revision** and returns it to review (earlier approvals stay, each with the
+`commit_id` it was of, unless the base's protection rule has a new push take them back: they're then `DISMISSED`). A push never updates a closed or
 merged pull request: it opens a new one. One push may carry at most **20** `refs/for` refs; a
 push with more is refused whole, before anything changes (`this host accepts at most 20 refs/for
 refs in one push`). A push's pull requests open together or not at all.
@@ -306,8 +306,9 @@ taken is 422 `already_exists`. Writes need triage.
 A pull request is opened by `POST …/pulls` from a branch, or by a push to `refs/for/<branch>`
 (then its `head.ref` is `pull/<n>/head`, which git fetches as `refs/pull/<n>/head`; the
 server's internal ref, `refs/reviews/<n>`, is never shown to clients). One opened from a branch **follows it**: a push to
-the branch records a new revision, as a re-push to `refs/for/…` does. A new head dismisses
-earlier approvals (**re-review on push**).
+the branch records a new revision, as a re-push to `refs/for/…` does. A new head returns
+the pull request to review: an earlier approval stays, as one of its `commit_id`, unless the base's rule has a new push
+take approvals back (`dismiss_stale_reviews`, on in a new rule).
 
 #### `GET /api/v3/repos/:owner/:repo/pulls?state=open|closed|all&head=<branch>&base=<branch>&sort=created|updated&direction=desc|asc`
 
@@ -381,7 +382,7 @@ request within seconds: the fork's `push` event names the branch's pull requests
 (`outgoing_pulls`, at most 3), platform's events router hands it to collab's queue, the new
 commits are copied here, and the pull request gets a new revision attributed to the pusher
 (`pull_request.synchronize`).
-Approvals of the old head are dismissed. A closed or merged pull request no longer follows its
+It goes back to review, as after any push. A closed or merged pull request no longer follows its
 fork.
 Deleting the fork leaves its open pull requests here with their head when it was copied (`refs/pull/<n>/head`,
 diffs and the merge still work) and `"head": {"repo": null, …}`, GitHub's "unknown
@@ -770,7 +771,7 @@ comment's `start_line`..`line` on the RIGHT side; an empty block deletes them) a
 on the head: author and committer the applier, a `Co-authored-by:` trailer per suggester; the
 default message is "Apply suggestion(s) from code review". A branch pull request's head branch
 moves by compare-and-swap, attributed to the applier (reason `suggestion`); a `refs/for` pull
-request gets a new revision. Either way earlier approvals are dismissed (re-review). Who may: for
+request gets a new revision. Either way it goes back to review, as after any push. Who may: for
 a branch pull request, anyone who may push the head branch, in the fork when it's in one; for a `refs/for` one, its author while
 they may still push here, or a reviewer of its base. 422 if a comment has no suggestion block, is on a whole file, or is on the
 LEFT side; 409 if the suggestion was applied already (the message names the commit), if the commented lines
