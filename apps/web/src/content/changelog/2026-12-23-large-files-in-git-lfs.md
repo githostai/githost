@@ -12,5 +12,5 @@ A repository that keeps its large files in Git LFS now works on githost as it do
 files, `git clone` brings them, and a file's page shows the picture or offers the download. They're open to whoever may
 read the repository, and count toward its owner's storage.
 
-Agents work with the files too, and one they add is kept in Git LFS. Bringing a repository from somewhere else? Its page
-says how many files didn't come along, and the two commands that send them.
+Agents work with the files too, and one they add is kept in Git LFS. Bringing a repository from somewhere else? The
+import, or your push, says how many files didn't come along, and the two commands that send them.
