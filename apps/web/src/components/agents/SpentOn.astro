@@ -20,7 +20,9 @@ const landed = landedWords(on, links);
 const number = w.short?.slice(w.short.indexOf("#"));
 ---
 <span class:list={["so", full && "full", w.href === undefined && w.quoted !== true && "muted"]} title={full ? undefined : [w.text, w.short].filter((t) => t !== undefined).join(", ")}>
-  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && <span class="so-ref">{full ? w.short : number}{full && w.state !== undefined && <> · {w.state}</>}{full && landed !== undefined && <> · {landed}</>}</span>}
+  {w.href !== undefined ? <a href={w.href}>{w.text}</a> : w.quoted === true ? <q>{w.text}</q> : w.text}{w.short !== undefined && (full
+    ? <span class="so-ref facts-line"><span>{w.short}</span>{w.state !== undefined && <span>{w.state}</span>}{landed !== undefined && <span>{landed}</span>}</span>
+    : <span class="so-ref">{number}</span>)}
 </span>
 <style>
   .so { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -28,6 +30,6 @@ const number = w.short?.slice(w.short.indexOf("#"));
   .so-ref { margin-left: var(--space-pair); color: var(--fg-muted); }
   .so.full { white-space: normal; overflow-wrap: anywhere; }
   .so.full a { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .so.full .so-ref { display: block; margin-left: 0; font-size: var(--text-sm); }
+  .so.full .so-ref { margin-left: 0; font-size: var(--text-sm); }
   .so.full q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 </style>
