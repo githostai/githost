@@ -103,6 +103,11 @@ function spreadIn(db: DatabaseSync): number {
       microUsd: number;
     }[])
       add(r.id, o.goal, { [now]: o.microUsd });
+  if (listed.length > 0)
+    machinesIn(
+      db,
+      listed.map((r) => r.id),
+    );
   if (own.size === 0) return 0;
   /** `under`: what counts for its last day too. */
   const kept = (q: Quarters, under: Quarters = {}) => {
@@ -161,10 +166,6 @@ function spreadIn(db: DatabaseSync): number {
     today,
     JSON.stringify(window(own.get(0) ?? {})),
     Date.now() - days * 86_400_000,
-  );
-  machinesIn(
-    db,
-    listed.map((r) => r.id),
   );
   return own.size - 1;
 }
