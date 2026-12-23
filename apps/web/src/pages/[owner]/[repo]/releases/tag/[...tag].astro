@@ -102,8 +102,8 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
             <li><a href={archivePath(name, `refs/tags/${r.tag}`, "tar.gz")} class="icon-text"><Icon name="file-diff" />Source code (tar.gz)</a></li>
           </>
         )}
-        {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : r.assets.length === 0 && r.outsideFiles === 0 && <li class="muted">No assets.</li>)}
-        {r.outsideFiles > 0 && copied !== undefined && <li><a href={there} class="icon-text"><Icon name="link-external" />{plural(r.outsideFiles, "file")} on GitHub</a> <span class="muted small">{r.outsideFiles === 1 ? "It wasn't copied here, and goes" : "They weren't copied here, and go"} if the repository on GitHub does. To keep {r.outsideFiles === 1 ? "it" : "them"}, download {r.outsideFiles === 1 ? "it" : "them"} there{writer && ` and add ${r.outsideFiles === 1 ? "it" : "them"} to this release`}.</span></li>}
+        {!commit && (r.draft ? <li class="muted">The source code archives come with the tag, made when you publish.</li> : copied !== undefined ? <li class="muted">The tag {r.tag} isn't here. Once it's pushed, the source code archives are too.</li> : r.assets.length === 0 && <li class="muted">No assets.</li>)}
+        {r.outsideFiles > 0 && copied !== undefined && <li class="there"><a href={there} class="icon-text"><Icon name="link-external" />{plural(r.outsideFiles, "file")} on GitHub</a> <span class="muted small">{r.outsideFiles === 1 ? "It wasn't copied here, and goes" : "They weren't copied here, and go"} if the repository on GitHub does. To keep {r.outsideFiles === 1 ? "it" : "them"}, download {r.outsideFiles === 1 ? "it" : "them"} there{writer && ` and add ${r.outsideFiles === 1 ? "it" : "them"} to this release`}.</span></li>}
       </ul>
       {commit && <p class="panel-pad small"><a href={treePath(name, `refs/tags/${r.tag}`)}>Browse the files at {r.tag}</a></p>}
     </section>
@@ -119,6 +119,9 @@ const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
   .assets-h { margin: 0; font-size: var(--text-md); border-bottom: 1px solid var(--border-muted); }
   .assets { list-style: none; margin: 0; padding: 0; }
   .assets li { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); overflow-wrap: anywhere; }
+  /* On a phone its words go under the link, never beside it. */
+  .assets .there { flex-wrap: wrap; }
+  .assets .there .icon-text { flex: none; }
   .assets li:last-child { border-bottom: 0; }
   .assets :global(svg) { flex: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
   /* Icon and name as one link: the underline starts at the name, not a space. */
