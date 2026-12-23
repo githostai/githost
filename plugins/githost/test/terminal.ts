@@ -1,6 +1,7 @@
 // A real Claude Code at a terminal, for the checks that type into one (two-windows.ts, question.ts).
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -74,4 +75,21 @@ export function withoutRules(plugin: string, base: string): string {
   assert.equal(source.split(asks).length, 2, "asked in one place");
   writeFileSync(file, source.replace(asks, "[] as string[]"));
   return copy;
+}
+
+/** Stops Claude Code and all it started, for a while: the terminal's driver runs on. */
+export async function freeze(
+  driver: number | undefined,
+  ms: number,
+): Promise<void> {
+  const childrenOf = (pid: number): number[] => {
+    const r = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" });
+    const own = r.stdout.split("\n").filter((l) => l !== "");
+    return own.map(Number).flatMap((c) => [c, ...childrenOf(c)]);
+  };
+  const all = childrenOf(driver ?? 0);
+  assert.ok(all.length > 0, "nothing to stop");
+  for (const pid of all) process.kill(pid, "SIGSTOP");
+  await new Promise((r) => setTimeout(r, ms));
+  for (const pid of all.toReversed()) process.kill(pid, "SIGCONT");
 }

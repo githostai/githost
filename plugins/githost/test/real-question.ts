@@ -2,9 +2,10 @@
 // whose settings ask, in a session a runner started on a person's computer, and a real githost served here. Nobody
 // touches the terminal once it asks.
 //
-//   node plugins/githost/test/real-question.ts          both ways a person answers
+//   node plugins/githost/test/real-question.ts          all of these
 //   node plugins/githost/test/real-question.ts phone    the agent's page at a phone's width, its own buttons pressed
 //   node plugins/githost/test/real-question.ts token    over REST, with a token of the person's
+//   node plugins/githost/test/real-question.ts asleep   the same, while its computer is away for four minutes
 //
 // Needs `claude` on the PATH (or CLAUDE=<path>), python3 with a pseudo-terminal, Chrome, and githost built. The model
 // is made up (made-up-model.ts), and so is the sign-in. question.ts beside it has every other way a question ends,
@@ -12,6 +13,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer, request } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -25,13 +27,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startSystem } from "../../../tests/api/system.ts";
 import { arr, obj, str } from "../../../tests/api/types.ts";
-import { servePort } from "../../../tests/port.ts";
+import { listenFree, servePort } from "../../../tests/port.ts";
 import { joinComputer } from "../../../tests/runner/join.ts";
 import { chrome } from "../../../tests/ui/chrome.ts";
 import { startModel } from "./made-up-model.ts";
-import { DRIVER, plain, withoutRules } from "./terminal.ts";
+import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
 
-const WAYS = ["token", "phone"] as const;
+const WAYS = ["token", "asleep", "phone"] as const;
 const ways = WAYS.filter(
   (w) => process.argv.length < 3 || process.argv.includes(w),
 );
@@ -60,6 +62,24 @@ const system = await startSystem({
 const model = await startModel();
 const browser = ways.includes("phone") ? await chrome() : undefined;
 let claude: ReturnType<typeof spawn> | undefined;
+
+/** Between Claude Code and githost, so its connection can be cut as a computer's is when it sleeps. */
+let away = false;
+const line = createServer((req, res) => {
+  if (away) return void req.socket.destroy();
+  const up = request(
+    system.base + (req.url ?? "/"),
+    { method: req.method, headers: { ...req.headers, host: undefined } },
+    (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    },
+  );
+  up.on("error", () => res.destroy());
+  res.on("close", () => up.destroy());
+  req.pipe(up);
+});
+const linePort = await listenFree(line);
 
 /** A POST of `body`, or a GET. */
 async function api(
@@ -130,7 +150,7 @@ try {
   const servers = {
     githost: {
       type: "http",
-      url: `${system.base}/mcp`,
+      url: `http://127.0.0.1:${String(linePort)}/mcp`,
       headers: { Authorization: "Bearer ${REAL_RUN_TOKEN}" },
     },
   };
@@ -142,7 +162,7 @@ try {
   claude = spawn(
     "python3",
     [
-      ...["-I", driver, join(out, "screen"), "[]", "240"],
+      ...["-I", driver, join(out, "screen"), "[]", "900"],
       process.env.CLAUDE ?? "claude",
       ...["--model", "claude-made-up", "--strict-mcp-config"],
       ...["--mcp-config", JSON.stringify({ mcpServers: servers })],
@@ -183,7 +203,7 @@ try {
       model.asked.some((a) => a.includes(`"${way}-did-it"`)),
     );
 
-  if (ways.includes("token")) {
+  if (ways.includes("token") || ways.includes("asleep")) {
     const at = `/api/v3/users/${encodeURIComponent(agent.login)}/questions`;
     const first = async (of: "open" | "ended") => {
       const q = arr((await api(pia.token, at))[of])[0];
@@ -208,18 +228,70 @@ try {
         `githost says it ended: ${how}`,
         async () => (await first("ended"))?.["ended"] === how,
       );
-    await answers(allowedBy("token"), { answer: "yes" });
-    await until("the command ran", () => made("token-allowed"));
-    await printed("token");
-    await ended("allowed");
-    await answers(refusedBy("token"), {
-      answer: "no",
-      words: "Not that file, please.",
-    });
-    await heard("Not that file, please.");
-    await ended("refused");
-    assert.equal(made("token-refused"), false);
-    console.log("held: a yes and a no with a token");
+    if (ways.includes("token")) {
+      await answers(allowedBy("token"), { answer: "yes" });
+      await until("the command ran", () => made("token-allowed"));
+      await printed("token");
+      await ended("allowed");
+      await answers(refusedBy("token"), {
+        answer: "no",
+        words: "Not that file, please.",
+      });
+      await heard("Not that file, please.");
+      await ended("refused");
+      assert.equal(made("token-refused"), false);
+      console.log("held: a yes and a no with a token");
+    }
+    if (ways.includes("asleep")) {
+      const stands = async (when: string) => {
+        const { open, there } = await api(pia.token, at);
+        const q = arr(open)[0];
+        console.log(
+          `  ${when}: there ${String(there)}, ${q === undefined ? "no question" : `it's ${String(obj(q)["state"])}, and may be answered ${JSON.stringify(obj(q)["can"])}`}`,
+        );
+      };
+      const press = async (when: string) => {
+        const said = await answers(allowedBy("asleep"), { answer: "yes" }).then(
+          () => "taken by githost",
+          (error: unknown) => String(error),
+        );
+        console.log(`  a yes ${when}: ${said}`);
+      };
+      await until("it's asked", async () =>
+        String((await first("open"))?.["input"]).includes("asleep-allowed"),
+      );
+      const awake = freeze(claude.pid, 240_000);
+      away = true;
+      line.closeAllConnections();
+      await stands("just after the cut");
+      await press("just after the cut");
+      await sleep(35_000);
+      await stands("35 seconds later");
+      await sleep(145_000);
+      await stands("three minutes later");
+      await press("three minutes later");
+      await sleep(5000);
+      await stands("five seconds after that");
+      assert.equal(made("asleep-allowed"), false, "nothing ran meanwhile");
+      away = false;
+      await awake;
+      await sleep(20_000);
+      await stands("awake again for 20 seconds");
+      assert.equal(
+        made("asleep-allowed"),
+        false,
+        "a yes that was missed is no yes later",
+      );
+      await answers(allowedBy("asleep"), { answer: "yes" });
+      await until("the command ran", () => made("asleep-allowed"));
+      await printed("asleep");
+      await answers(refusedBy("asleep"), {
+        answer: "no",
+        words: "No more files.",
+      });
+      await heard("No more files.");
+      console.log("held: a computer that was away for four minutes");
+    }
   }
 
   if (browser !== undefined) {
@@ -292,6 +364,8 @@ try {
   claude?.kill("SIGKILL");
   await browser?.close();
   model.close();
+  line.closeAllConnections();
+  line.close();
   await system.stop();
 }
 process.exit(failed === undefined ? 0 : 1);

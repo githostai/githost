@@ -42,6 +42,8 @@ export interface StubQuestion {
   answer?: { answer: "yes" | "no"; digest: string; words?: string };
   taken: number;
   over?: string;
+  /** githost has it no more, as once its session ended while the computer slept. */
+  lost?: boolean;
 }
 
 interface Slot {
@@ -536,11 +538,19 @@ export async function startStub(
           const q = questions.find(
             (x) => x.id === (a.take ?? a.over) && x.live === a.live,
           );
-          if (a.take !== undefined) {
-            if (q?.answer !== undefined) q.taken++;
-            return text({ answer: q?.answer ?? null });
+          if (q === undefined || q.lost === true) {
+            const no = { status: 404, error: "Not Found", type: "not_found" };
+            return {
+              isError: true,
+              structuredContent: no,
+              content: [{ type: "text", text: JSON.stringify(no) }],
+            };
           }
-          if (q !== undefined) q.over ??= String(a.how);
+          if (a.take !== undefined) {
+            if (q.answer !== undefined) q.taken++;
+            return text({ answer: q.answer ?? null });
+          }
+          q.over ??= String(a.how);
           return text({ over: true });
         }
         if (m.params?.name === "send") {

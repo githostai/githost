@@ -8,7 +8,7 @@
 // session showed where a case fails.
 
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startModel } from "./made-up-model.ts";
 import { startStub, type Stub } from "./stub.ts";
-import { DRIVER, plain, withoutRules } from "./terminal.ts";
+import { DRIVER, freeze, plain, withoutRules } from "./terminal.ts";
 
 const CLAUDE = process.env.CLAUDE ?? "claude";
 const PLUGIN = realpathSync(join(import.meta.dirname, ".."));
@@ -104,6 +104,28 @@ const CASES: Case[] = [
     },
   },
   {
+    name: "githost has it no more: the terminal still asks, and the next is carried as usual",
+    keys: [
+      [22, "\r"],
+      [28, 'CALL Bash {"command":"touch second","description":"Again"}'],
+      [30, "\r"],
+    ],
+    answer: async (stub, first) => {
+      const had = stub.questions[0];
+      if (had !== undefined) had.lost = true;
+      stub.answer(first, true);
+      while (stub.questions[1] === undefined) await sleep(100);
+      stub.answer(stub.questions[1].id, true);
+    },
+    seconds: 50,
+    holds: ({ stub, ran, made }) => {
+      assert.equal(ran, true, "its person allowed it there");
+      assert.equal(stub.questions[0]?.over, undefined);
+      assert.equal(stub.questions[1]?.over, "allowed");
+      assert.equal(made("second"), true);
+    },
+  },
+  {
     name: "a yes on githost to other words than were asked",
     answer: (stub, q) => stub.answer(q, true, undefined, "0".repeat(64)),
     seconds: 30,
@@ -183,20 +205,6 @@ const CASES: Case[] = [
     },
   },
 ];
-
-/** Stops Claude Code and all it started, for a while: the terminal's driver runs on. */
-async function freeze(driver: number | undefined, ms: number): Promise<void> {
-  const childrenOf = (pid: number): number[] => {
-    const r = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" });
-    const own = r.stdout.split("\n").filter((l) => l !== "");
-    return own.map(Number).flatMap((c) => [c, ...childrenOf(c)]);
-  };
-  const all = childrenOf(driver ?? 0);
-  assert.ok(all.length > 0, "nothing to stop");
-  for (const pid of all) process.kill(pid, "SIGSTOP");
-  await sleep(ms);
-  for (const pid of all.toReversed()) process.kill(pid, "SIGCONT");
-}
 
 async function run(c: Case): Promise<string | undefined> {
   const base = mkdtempSync(join(tmpdir(), "question-"));
