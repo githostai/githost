@@ -563,10 +563,10 @@ the edge isn't charged. Anonymous API calls are 60 a minute rather than GitHub's
 
 ### Web crawlers
 
-`/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
+`/robots.txt` asks crawlers for much what GitHub's does. They may read a public repository's front page, its
 files on the default branch, issues, pull requests, releases and wiki. They're asked to skip the pages
 that link on almost without end: the same file under another branch, tag or commit, history, blame,
-comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
+what a commit or pull request changed, comparisons, raw files, search and project boards. They're also asked to wait a second between requests.
 
 Following it is up to the crawler. The limits above hold for those that don't. Cloudflare can also turn
 crawlers away before they reach githost, or add to `robots.txt`, from the zone's

@@ -59,6 +59,8 @@ export interface RepoDetail {
   archived: boolean;
   /** When it was archived; null while it isn't, or where githost didn't keep it. */
   archivedAt: number | null;
+  /** The agent that made it, by id, for those with a role here; null where a person did. */
+  madeBy?: number | null | undefined;
   /** For whoever can write to it, while its template's files are on their way or didn't arrive. */
   starting?: Starting | undefined;
   /** A template: anyone who can read it can start a repository with its files. */
