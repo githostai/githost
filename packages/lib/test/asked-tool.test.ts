@@ -117,6 +117,12 @@ void test("a question any part of which can't be read isn't shown as one", () =>
     // A choice is answered by its place, so none may be left out.
     [{ ...COLOR, options: [...COLOR.options, { description: "no label" }] }],
     [{ ...COLOR, options: [{ label: "(Recommended)" }] }],
+    [
+      {
+        ...COLOR,
+        options: [{ label: "Blue" }, { label: "Blue (recommended)" }],
+      },
+    ],
     // Claude Code keeps answers by the question's words.
     [COLOR, COLOR],
   ])
