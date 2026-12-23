@@ -165,7 +165,7 @@ export default async function walk(w: Walk): Promise<void> {
   } while (Date.now() < until);
   check(
     "Notifications says why it hasn't started, with each way to give it that",
-    /ines\/tide-reader needs a way to use Claude before it can start\. That can be your own computer/.test(
+    /tide-reader needs a way to use Claude before it can start\. That can be your own computer/.test(
       told,
     ),
     told.slice(0, 900),
