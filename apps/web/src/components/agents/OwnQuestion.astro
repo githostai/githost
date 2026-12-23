@@ -1,0 +1,86 @@
+---
+/**
+ * What an agent asks its person in its own words, with its choices, and where they answer (githost/githost#948): inside
+ * AskToRun's card, which says who asks and what became of the answer. Nothing is picked for anybody: the choice the
+ * agent would take is marked, and it takes a press like any other. Own words go with a choice or stand alone. Where
+ * it can't be answered here, the same words are read with nothing to press.
+ *
+ * @example <OwnQuestion short="scout" asks={runs.asks} answerable id="ask-q1" titled />
+ */
+import ShownWhole from "./ShownWhole.astro";
+import { pickName, wordsName } from "../../lib/account/own-question";
+import { visibleName } from "../../lib/visible-name";
+import type { AskedQuestion } from "@githost/lib/asked-tool";
+
+interface Props {
+  short: string;
+  asks: readonly AskedQuestion[];
+  answerable: boolean;
+  /** Starts every id here: one card's boxes are told from another's. */
+  id: string;
+  /** The only question is the card's heading already, so it isn't said again. */
+  titled: boolean;
+}
+const { short, asks, answerable, id, titled } = Astro.props;
+---
+{asks.map((q, i) => (
+  <fieldset class="oq" data-ask aria-labelledby={titled ? `${id}-h` : undefined}>
+    {!titled && <legend dir="auto">{visibleName(q.question)}</legend>}
+    {answerable && q.several && <p class="hint">Choose any that fit.</p>}
+    <ul class="oq-choices">
+      {q.choices.map((c, n) => {
+        const said = <span class="oq-words"><span><b dir="auto" data-label>{visibleName(c.label)}</b>{c.suggested && <span class="oq-would"> · {short} would take this</span>}</span>{c.explains !== null && <span class="oq-explains" dir="auto">{visibleName(c.explains)}</span>}</span>;
+        return (
+          <li>
+            {answerable ? <label class="oq-choice"><input type={q.several ? "checkbox" : "radio"} name={pickName(i)} value={String(n)} />{said}</label> : <div class="oq-choice">{said}</div>}
+            {c.preview !== null && <details class="oq-preview"><summary>What it would look like</summary><ShownWhole text={c.preview} name={`What ${c.label} would look like`} /></details>}
+          </li>
+        );
+      })}
+      {answerable && !q.several && <li><label class="oq-choice"><input type="radio" name={pickName(i)} value="" /><span class="oq-words"><b>Something else</b></span></label></li>}
+    </ul>
+    {answerable && (
+      <div class="oq-own">
+        <label for={`${id}-own-${String(i)}`}>In your own words <span class="hint">(with a choice, or instead of one)</span></label>
+        <textarea id={`${id}-own-${String(i)}`} name={wordsName(i)} rows="2" maxlength="10000" dir="auto"></textarea>
+      </div>
+    )}
+  </fieldset>
+))}
+<script>
+  // Every question needs a choice or words, which no box can ask for by itself: the browser says so where it's missing.
+  const answered = (ask: Element): boolean =>
+    [...ask.querySelectorAll<HTMLInputElement>("input:checked")].some((x) => x.value !== "") || (ask.querySelector("textarea")?.value.trim() ?? "") !== "";
+  document.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest("button[value=reply]") : null;
+    if (!(button instanceof HTMLButtonElement) || button.form === null) return;
+    for (const ask of button.form.querySelectorAll("[data-ask]"))
+      ask.querySelector("textarea")?.setCustomValidity(answered(ask) ? "" : "Choose one, or write your own answer.");
+  });
+  document.addEventListener("input", (e) => {
+    const ask = e.target instanceof Element ? e.target.closest("[data-ask]") : null;
+    ask?.querySelector("textarea")?.setCustomValidity("");
+  });
+</script>
+<style>
+  .oq { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-parts); }
+  .oq + .oq { margin-top: var(--gap-rows); }
+  .oq legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); white-space: pre-line; overflow-wrap: anywhere; }
+  .oq p { margin: 0; }
+  .oq-choices { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border-default); border-radius: var(--radius-control); }
+  .oq-choices > li + li { border-top: 1px solid var(--border-muted); }
+  /* The whole row is the choice, tall enough for a thumb. */
+  .oq-choice { display: flex; gap: var(--space-inline); align-items: baseline; padding: var(--space-parts); font-weight: var(--fw-normal); }
+  label.oq-choice { cursor: pointer; }
+  label.oq-choice:has(:checked) { background: var(--bg-accent-subtle); }
+  .oq-choice > input { translate: 0 0.15em; }
+  .oq-words { min-width: 0; display: flex; flex-direction: column; gap: var(--space-line); overflow-wrap: anywhere; }
+  .oq-words b { font-weight: var(--fw-medium); }
+  .oq-would, .oq-explains { font-size: var(--text-sm); color: var(--fg-muted); }
+  .oq-explains { white-space: pre-line; }
+  .oq-preview { padding: 0 var(--space-parts) var(--space-parts); font-size: var(--text-sm); }
+  .oq-own { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .oq-own label { font-weight: var(--fw-medium); font-size: var(--text-sm); }
+  .oq-own .hint { font-weight: var(--fw-normal); }
+  textarea { width: 100%; min-height: 0; field-sizing: content; }
+</style>

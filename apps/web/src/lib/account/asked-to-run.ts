@@ -57,7 +57,12 @@ interface AskedToRun {
   readonly hidden: Question.Hidden | null;
   readonly since: number;
   /** What may be answered here now, as the write will judge it. */
-  readonly may: { readonly allow: boolean; readonly refuse: boolean };
+  readonly may: {
+    readonly allow: boolean;
+    readonly refuse: boolean;
+    /** A question of the agent's own, answered with choices and words. */
+    readonly reply: boolean;
+  };
   /** The reader's own answer, just now, wasn't taken: somebody's was first, or what it asks changed. */
   readonly tried: boolean;
   readonly stands: Stands;
@@ -192,6 +197,7 @@ function shownOf(
   const q = byName ?? oldest;
   if (q === undefined || stale) return null;
   const tried = viewer.tried && q === byName;
+  const can: readonly string[] = q.can;
   return {
     ask: {
       id: q.id,
@@ -202,7 +208,11 @@ function shownOf(
       helper: q.helper,
       hidden: q.hidden,
       since: q.askedAt,
-      may: { allow: q.can.includes("yes"), refuse: q.can.includes("no") },
+      may: {
+        allow: can.includes("yes"),
+        refuse: can.includes("no"),
+        reply: can.includes("reply"),
+      },
       tried,
       stands: standsOf(q, viewer.id, tried),
     },

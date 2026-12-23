@@ -61,7 +61,7 @@ void test("the oldest that waits is shown, and how many wait after it", () => {
   const shown = shownOf(list([open("a"), open("b")]), null, me, false, NOW);
   assert.equal(shown?.ask.id, "a");
   assert.equal(shown.more, 1);
-  assert.deepEqual(shown.ask.may, { allow: true, refuse: true });
+  assert.deepEqual(shown.ask.may, { allow: true, refuse: true, reply: false });
 });
 
 void test("the one the address names stays, answered or not, while another waits", () => {

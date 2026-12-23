@@ -39,10 +39,27 @@ const { asked, ...rest } = Astro.props;
     readonly words: string;
   }
   const KEPT = "githost:asked";
-  const keptFrom = (card: HTMLElement, words: string): Kept | undefined => {
+  /** One of its own questions as it's remembered: its words, what was chosen, and what was written. */
+  const replyTo = (ask: Element, card: HTMLElement, answers: boolean): Kept["said"] => {
+    const asked = ask.querySelector("legend") ?? card.querySelector("h2");
+    const text = asked?.textContent.trim() ?? "";
+    if (!answers) return [{ text, whole: false }];
+    const chosen = [...ask.querySelectorAll("input:checked")].flatMap((x) => x.closest("label")?.querySelector("[data-label]")?.textContent ?? []);
+    const wrote = ask.querySelector("textarea")?.value.trim() ?? "";
+    return [
+      text,
+      chosen.length === 0 ? "" : `You chose: ${chosen.join(", ")}`,
+      wrote === "" ? "" : `You wrote: \u201C${wrote}\u201D`,
+    ].flatMap((t) => (t === "" ? [] : [{ text: t, whole: false }]));
+  };
+  /** `answers`: its choices and words are on their way, and not a no. */
+  const keptFrom = (card: HTMLElement, words: string, answers = false): Kept | undefined => {
     const id = card.dataset["question"];
+    if (id === undefined) return undefined;
+    const own = [...card.querySelectorAll("form [data-ask]")];
+    if (own.length > 0) return { id, said: own.flatMap((ask) => replyTo(ask, card, answers)), words };
     const body = card.querySelector(".ask-body:not([data-kept])");
-    if (id === undefined || body === null) return undefined;
+    if (body === null) return undefined;
     // A quotation's marks are drawn by the page's style, which its text alone doesn't have.
     const shown = body.cloneNode(true);
     if (!(shown instanceof Element)) return undefined;
@@ -98,7 +115,7 @@ const { asked, ...rest } = Astro.props;
     if (card === null || !(form instanceof HTMLFormElement)) return;
     const words = form.querySelector<HTMLTextAreaElement>("textarea[name=words]")?.value.trim() ?? "";
     try {
-      sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words)));
+      sessionStorage.setItem(KEPT, JSON.stringify(keptFrom(card, words, form.classList.contains("ask-own"))));
     } catch {
       // No room, or none allowed: the page after says what became of it all the same.
     }

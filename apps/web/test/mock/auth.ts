@@ -52,6 +52,9 @@ let tidyTaken = false;
 /** ada/tern, which nobody has started (its directory row is there too). */
 const TERN = 2 ** 40 + 42;
 
+/** A question of its own is answered or closed (githost/githost#948). */
+const CAN_REPLY = ["reply", "no"] as const;
+
 /** What builder-1's Claude Code asks (githost/githost#841): two open, the first as `ASK` says. */
 const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
   edit: {
@@ -68,6 +71,56 @@ const ASKS: Readonly<Record<string, Partial<Question.View>>> = {
     can: ["no"],
   },
   off: { hidden: "off", input: "", can: [] },
+  question: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "Which database should the harbor table live in?",
+          header: "Database",
+          multiSelect: false,
+          options: [
+            {
+              label: "Postgres (Recommended)",
+              description:
+                "It's already running for the index, so there's nothing new to look after.",
+            },
+            {
+              label: "SQLite",
+              description: "One file beside the app. Simple, with one writer.",
+              preview: "data/\n  harbor.db\nsrc/\n  tables.ts",
+            },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
+  questions: {
+    tool: "AskUserQuestion",
+    input: JSON.stringify({
+      questions: [
+        {
+          question: "How long should tide readings be kept?",
+          multiSelect: false,
+          options: [
+            { label: "30 days", description: "Enough for the charts." },
+            { label: "A year (Recommended)", description: "Compares seasons." },
+          ],
+        },
+        {
+          question: "Who should hear when a reading is missing?",
+          multiSelect: true,
+          options: [
+            { label: "The harbor team" },
+            { label: "Whoever is on call" },
+            { label: "Nobody" },
+          ],
+        },
+      ],
+    }),
+    can: CAN_REPLY,
+  },
   search: { tool: "WebSearch", input: '{"query":"tiles"}', can: [] },
 };
 let answer: { yes: boolean; at: number; id: string } | null = null;
