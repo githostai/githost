@@ -12,6 +12,7 @@
 // The words that were asked and said go as soon as the question is over (settle). What a person replied to a question of
 // the agent's own is kept as their message to it (question-reply-ops.ts).
 import { accountsByIds } from "@githost/directory/read";
+import { MAX_ASKS } from "@githost/lib/asked-tool";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -46,9 +47,6 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /** An id Claude Code or the plugin gives: a step's, a tool's name. */
 const isName = (v: unknown): v is string =>
   typeof v === "string" && /^[\w.:/-]{1,200}$/.test(v);
-
-/** As many replies as a body may hold; Claude Code asks four at once at most. */
-const MAX_REPLIES = 20;
 
 const isDigest = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
@@ -121,7 +119,7 @@ function parseOverBody(body: unknown): Question.OverBody {
 
 /** A reply's own part: whether it answers what was asked is judged beside that (QuestionReplyOps.requireFits). */
 function parseReplies(given: unknown): readonly Question.Reply[] {
-  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_REPLIES)
+  if (!Array.isArray(given) || given.length === 0 || given.length > MAX_ASKS)
     throw invalid("replies: one for each question");
   return given.map((r: unknown) => {
     const { picked, words } = isRecord(r) ? r : {};

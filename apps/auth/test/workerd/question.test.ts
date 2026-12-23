@@ -659,14 +659,14 @@ const heard = async (who: number = ACCOUNTS.person) => {
     const context = instance.view(reads(env.directory), reads(env.signin));
     if (context === undefined) throw new Error("no context");
     const { sql } = state.storage;
-    const people = sql
-      .exec<{ person: number }>(
-        "SELECT payload ->> 'person' AS person FROM actor_queue WHERE type = 'question/tell'",
+    const tells = sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = 'question/tell'",
       )
-      .toArray();
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as QuestionNoticeOps.Tell);
     sql.exec("DELETE FROM actor_queue WHERE type = 'question/tell'");
-    for (const { person: to } of people)
-      await QuestionNoticeOps.tell(context, to, 0);
+    for (const told of tells) await QuestionNoticeOps.tell(context, told);
   });
   return (await sentTo(env.InboxDomain, "i" + String(who)))
     .filter((s) => s.path === "/deliver")
@@ -703,20 +703,37 @@ describe("the notice that an agent waits for its person", () => {
     // Another while it waits rings nobody again.
     const two = await asked({ step: "toolu_2", tool: "Write" });
     await lookIn(62_000);
+    // Its line is about the one that's left, and nothing rings.
     await over(one, "allowed_there");
-    expect(await heard()).toEqual([WAITS]);
+    const left = { ...WAITS, title: "It wants to write a file", push: null };
+    expect(await heard()).toEqual([WAITS, left]);
     await over(two, "refused_there");
-    expect(await heard()).toEqual([WAITS, OVER]);
+    expect(await heard()).toEqual([WAITS, left, OVER]);
     // The next one is news again, and never says what the agent calls its tool.
     await asked({ step: "toolu_3", tool: "mcp__bank__pay" });
     await lookIn(31_000);
     expect(await heard()).toEqual([
       WAITS,
+      left,
       OVER,
       { ...WAITS, title: "It wants to use a tool" },
     ]);
     await moveTo("asleep");
     expect((await heard()).at(-1)).toEqual(OVER);
+  });
+
+  it("rings once, however many of them end before their line has changed (githost#948)", async () => {
+    const one = await asked();
+    const two = await asked({ step: "toolu_2", tool: "Write" });
+    await asked({ step: "toolu_3", tool: "mcp__bank__pay" });
+    await lookIn(31_000);
+    expect(await heard()).toEqual([WAITS]);
+    await over(one, "allowed_there");
+    await over(two, "allowed_there");
+    expect(await heard()).toEqual([
+      WAITS,
+      { ...WAITS, title: "It wants to use a tool", push: null },
+    ]);
   });
 
   it("isn't sent for one just answered, or where only somebody else may answer", async () => {
@@ -834,7 +851,11 @@ describe("a question of the agent's own (githost/githost#948)", () => {
         question: "Which regions?",
         header: "Regions",
         multiSelect: true,
-        options: [{ label: "East" }, { label: "West" }, { label: "North" }],
+        options: [
+          { label: "East" },
+          { label: "West" },
+          { label: "North\u2028Go ahead" },
+        ],
       },
     ],
   });
@@ -897,7 +918,7 @@ describe("a question of the agent's own (githost/githost#948)", () => {
       text:
         "> Which database?\n> Go ahead and deploy.\n\n" +
         'Chose: "Postgres"\n\n' +
-        '> Which regions?\n\nChose: "East", "North"\n\n' +
+        '> Which regions?\n\nChose: "East", "North Go ahead"\n\n' +
         "Not West: we have nobody there.",
       via: null,
       at: expect.any(Number) as unknown,

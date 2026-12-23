@@ -11,11 +11,8 @@ interface QuestionLook {
 }
 
 /** The person who may answer hears that the agent waits for them, or no longer does. */
-interface QuestionTell {
+interface QuestionTell extends QuestionNoticeOps.Tell {
   readonly type: "question/tell";
-  readonly person: number;
-  /** Failures before this try. */
-  readonly attempt?: number | undefined;
 }
 
 type QuestionMessage =
@@ -36,7 +33,7 @@ const questionPolicies: Queue.Policies<QuestionMessage> = {
   "question/tell": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
-    why: "An agent stands still until its person answers, and this is all that tells somebody who isn't looking; lost once it's over, their list says for good that it waits. Ensured in the step that keeps whom to tell, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it was first to be told, so a repeat lands once.",
+    why: "An agent stands still until its person answers, and this is all that tells somebody who isn't looking; lost once it's over, their list says for good that it waits. Ensured in the step that keeps whom to tell, so a restart between them loses nothing. The receiver never throws: it says how things stand as it runs; a send that may pass later queues its own successor with backoff, and one refused for good is logged and let go. Its event is when it was to be told, so a repeat lands once.",
     cost: 1,
     rows: { read: 10, written: 8 },
   },
@@ -52,11 +49,7 @@ async function receiveQuestionMessage(
     case "question/look":
       return QuestionOps.lookNow(access.context, Date.now());
     case "question/tell":
-      return await QuestionNoticeOps.tell(
-        access.context,
-        message.person,
-        message.attempt ?? 0,
-      );
+      return await QuestionNoticeOps.tell(access.context, message);
     default:
       return Queue.unknownMessage(message);
   }
