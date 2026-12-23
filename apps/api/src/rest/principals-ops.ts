@@ -639,6 +639,7 @@ async function postRetire(
   name: string,
 ): Promise<Response> {
   const body = await bodyOf(call.request);
+  requireKnown(body, ["reason"], "");
   const reason = optionalText(body, "reason") ?? null;
   const caller = await signedIn(call);
   // Retired too: auth's retire answers a repeat as the first, changing nothing (docs/api/accounts.md).
@@ -680,6 +681,7 @@ async function postReassign(
   name: string,
 ): Promise<Response> {
   const body = await bodyOf(call.request);
+  requireKnown(body, ["to"], "");
   const to = body["to"];
   const slash = typeof to === "string" ? to.indexOf("/") : -1;
   if (typeof to !== "string" || slash <= 0 || slash === to.length - 1)

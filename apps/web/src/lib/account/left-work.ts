@@ -6,8 +6,8 @@ import {
   lostThere,
 } from "@githost/lib/codespace-deleted";
 import * as Inbound from "@githost/lib/inbound";
+import { inWords } from "@githost/lib/machine-unpushed";
 import { counted } from "../format.ts";
-import { inWords } from "../unpushed-words.ts";
 
 /** What its runner said, from the agent's newest session once that has ended. */
 export interface LeftWork {

@@ -2252,6 +2252,21 @@ void describe("server rendering", () => {
     const today = await page("?mine=1&days=1");
     assert.match(today, /today so far/);
     assert.doesNotMatch(today, /class="sd-day/);
+    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
+    const bar =
+      /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
+        week,
+      )?.[1];
+    assert.ok(bar !== undefined, "no day is a link");
+    const day = await page(
+      bar.replace("/agents/spend", "").replace(/&(?:amp;|#38;)/, "&"),
+    );
+    assert.match(day, /aria-current="true"/);
+    assert.equal(day.match(/class="sd-day/g)?.length, 7);
+    assert.match(day, />All 7 days<\/a>/);
+    assert.match(day, /\$4\.00/);
+    assert.doesNotMatch(day, /Tidy the|pull request merged/);
     assert.equal(
       (await fetch(`${base}/agents/spend?org=nobodys`, { headers })).status,
       404,
@@ -2304,11 +2319,19 @@ void describe("server rendering", () => {
       /href="\/agents\/tree\?under=ada%2F[^"]+"[^>]*>Show the \d+ agents? [^<]+ started</,
     );
     const below = await fetch(`${base}/agents/tree?under=ada%2Fledger-bot`, {
-      headers,
+      headers: { cookie: `${headers.cookie}; tz=UTC` },
     });
     assert.equal(below.status, 200);
     const belowPage = await below.text();
     assert.match(belowPage, /<h1[^>]*>Started by ledger-bot</);
+    // What they all spent, as Spend says it: more than those listed did, since one has retired.
+    assert.match(
+      belowPage,
+      /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // And each row is what that agent spent of it, not all it ever has.
+    assert.match(belowPage, /spent <\/span>\$96\.80</);
+    assert.match(belowPage, /spent <\/span>\$30\.40</);
     assert.match(belowPage, />csv-reader<\/a>[\s\S]*?>csv-writer<\/a>/);
     assert.equal(
       (await fetch(`${base}/agents/tree?under=ada%2Fnobody`, { headers }))
@@ -6359,6 +6382,29 @@ void describe("server rendering", () => {
       runnersPage,
       /<a href="\/settings\/runners\/computers\/laptop-0001"[^>]*>Ada(&#39;|')s laptop<\/a>[\s\S]*Not chosen yet: kept on the computer/,
     );
+    // What tells one from another: when it was first and last used, and by which agent; and who added one with githost-runner.
+    assert.match(
+      runnersPage,
+      /Ada(?:&#39;|')s laptop<\/a>[\s\S]*?First used<\/dt>[\s\S]*?Last used<\/dt><dd[^>]*><time[\s\S]*?<\/time> by <a[^>]*>ada\/builder-1<\/a>/,
+    );
+    assert.match(
+      runnersPage,
+      /Added<\/dt><dd[^>]*><time[\s\S]*?<\/time> by you</,
+    );
+    const laptop = await get("/settings/runners/computers/laptop-0001");
+    assert.match(laptop, /Is Ada(?:&#39;|')s laptop yours\?/);
+    assert.match(
+      laptop,
+      /<a href="\/settings\/tokens\?for=ada%2Fbuilder-1"[^>]*>(?:<span>)?See its tokens</,
+    );
+    // One no agent has used since githost kept when: only when it was first.
+    const desktop = await get("/settings/runners/computers/desktop-0001");
+    assert.match(desktop, /First used/);
+    assert.doesNotMatch(desktop, /Last used/);
+    assert.match(
+      desktop,
+      /githost doesn(?:&#39;|')t know which agents were used on it/,
+    );
     const one = await get("/settings/runners/r1");
     // The queue's view, its agents named through the directory, and who registered it: ada, reading it, as "you".
     assert.match(one, /acceptance\/scout/);
@@ -6490,8 +6536,9 @@ void describe("server rendering", () => {
     );
     assert.match(madeHtml, new RegExp(`data-join-wait="${joinPath}"`));
     assert.doesNotMatch(made.headers.get("location") ?? "", /7QK2/);
-    // As the page reads (6, the person's Claude Code computers among them), and auth's code (1).
-    assert.equal(made.headers.get("x-githost-web-subrequests"), "7");
+    // As the page reads (7: the person's Claude Code computers, and who added or used each, among them), and auth's
+    // code (1).
+    assert.equal(made.headers.get("x-githost-web-subrequests"), "8");
     // The computer that answered, as it says it is, its words, and both answers as easy as each other.
     const joining = (await get(joinPath))
       .replace(/<[^>]+>/g, " ")
@@ -9535,6 +9582,14 @@ void describe("server rendering", () => {
     // the core team; the org's other team offered.
     assert.match(page, /acceptance\/scout/);
     assert.match(page, /Limited to <span[^>]*>branches under feature\/</);
+    // Who can push to main isn't everyone who can write: scout can't, and those who can are a press away.
+    assert.match(
+      page.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
+      /\d+ can push to main\. 1 other can write, but only to other branches\. See who\./,
+    );
+    const pushers = await get("/acceptance/atlas/settings/access?main=1");
+    assert.match(pushers, /\d+ can push to <code[^>]*>main</);
+    assert.doesNotMatch(pushers, /class="set-name"[^>]*>acceptance\/scout</);
     // The folders and files it may change, too, and Change starts from them: saving the form sends
     // the grant whole, so a limit it didn't show would be lifted.
     assert.match(
@@ -10659,7 +10714,7 @@ void describe("server rendering", () => {
     assert.match(asked, /Remove Ada(?:&#39;|.)s laptop\?/);
     assert.match(asked, /githost asks you again/);
     assert.match(asked, /any yes you gave for one agent alone on it\./);
-    assert.match(asked, /Agents there keep their access\./);
+    assert.match(asked, /Agents there keep their access,/);
     assert.match(asked, /Stays on githost:<\/strong> what was sent already/);
     const remove = (of: string): Promise<Response> =>
       fetch(`${base}/settings/runners/computers/${of}`, {

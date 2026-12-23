@@ -5976,7 +5976,7 @@ describe("what gh's --json asks of a repository, a merged pull request and an is
       ...PULL_VAL,
       merged: {
         at: 2000,
-        by: PULL_VAL.issue.author,
+        by: MONA,
         oid: "c".repeat(40),
         method: "merge",
       },
