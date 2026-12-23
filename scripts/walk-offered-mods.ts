@@ -49,6 +49,12 @@ export default async function walk(w: Walk): Promise<void> {
         );
         check(`${name} fits ${String(width)}`, wide <= 0, wide);
         await shot(`${name}-${String(width)}-${colorScheme}`);
+        const down = await page.evaluate<number>(
+          `(document.querySelector(".offer-go")?.getBoundingClientRect().top ?? 0) + scrollY`,
+        );
+        console.log(
+          `${name} at ${String(width)}: the button is ${String(Math.round(down))} px down, of 900 on the screen`,
+        );
       }
   };
   await page.goto(mods);
@@ -77,6 +83,12 @@ export default async function walk(w: Walk): Promise<void> {
   // The whole of it, by keyboard: add one that asks nothing, then take it out.
   await page.goto(mods);
   await tabTo("the ready-made mod", /^a Keep large files out/);
+  // The button at the top is the short way there.
+  await page.goto(mods);
+  await tabTo("Add a mod", /^a Add a mod/);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await tabTo("the ready-made mod, from Add a mod", /^a Keep large files out/);
   await page.keyboard.press("Enter");
   await page.waitForURL(`${mods}/no-large-files`);
   await page.locator(".trials").waitFor();
