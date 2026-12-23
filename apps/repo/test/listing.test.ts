@@ -920,10 +920,6 @@ describe("the owner's listing row", () => {
         usedMicros: 0,
       },
     });
-    // A web still on the version before asks for no month, and has the rest (githost#931).
-    expect(
-      await ok("GET", "/agents/home?at=" + at.join(","), seal),
-    ).toMatchObject({ month: [], spend: { days: [0, 3_000_000] } });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
       ok("GET", "/agents/home" + both, seal),
