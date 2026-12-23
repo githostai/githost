@@ -66,6 +66,11 @@ const SAVE_EVERY_MS = 30 * 60_000;
 const UNSAVED_TELL = 2;
 /** How long a codespace is kept up past its sleep, unsaved, before its person is told wherever they are. */
 const KEPT_UP_MS = 60 * 60_000;
+/**
+ * How long after it was said that goes on being said, and its end once more: what githost takes can still be lost on its
+ * way to the person's Account, as while a deploy has old and new code meet.
+ */
+const UNSAVED_AGAIN_MS = 10 * 60_000;
 /** How it ended, when nothing here saw it. */
 const STOPPED = "its container stopped";
 /**
@@ -143,8 +148,10 @@ interface LifeRecord {
         readonly keptUpSince?: number | undefined;
       }
     | undefined;
-  /** What githost last heard of that, as JSON; absent: nothing, or that it's saved again. */
-  readonly unsavedTold?: string | undefined;
+  /** What githost last heard of that, as JSON, or null that it's over, and when; absent: nothing, or that twice. */
+  readonly unsavedTold?:
+    | { readonly said: string | null; readonly at: number }
+    | undefined;
 }
 
 /** When a container ran, ms: its start, and the stretch that's still to be charged. */
@@ -816,8 +823,8 @@ class ContainerLife {
   }
 
   /**
-   * Its person hears that a codespace's disk can't be saved, and that it's saved again (githost/githost#882): once as each
-   * changes, and again at the next check where githost didn't take it. One call, or none.
+   * Its person hears that a codespace's disk can't be saved, and that it's saved again (githost/githost#882): as each
+   * changes, at the next check where githost didn't take it, and again UNSAVED_AGAIN_MS later. One call, or none.
    */
   async #tellUnsaved(): Promise<void> {
     const ports = this.#ports;
@@ -843,9 +850,13 @@ class ContainerLife {
             keptUp:
               ports.now() - (unsaved.keptUpSince ?? Infinity) >= KEPT_UP_MS,
           };
-    const telling = said === null ? undefined : JSON.stringify(said);
+    const telling = said === null ? null : JSON.stringify(said);
+    const told = record.unsavedTold;
     if (unsaved !== record.unsaved) ports.write({ ...record, unsaved });
-    if (telling === record.unsavedTold) return;
+    if (telling === (told?.said ?? null)) {
+      if (told === undefined || ports.now() - told.at < UNSAVED_AGAIN_MS)
+        return;
+    }
     try {
       const response = await AgentGithost.callAs(
         ports.githost,
@@ -873,7 +884,13 @@ class ContainerLife {
     }
     const after = ports.read();
     if (after?.start === record.start)
-      ports.write({ ...after, unsavedTold: telling });
+      ports.write({
+        ...after,
+        unsavedTold:
+          telling === null && told?.said === null
+            ? undefined
+            : { said: telling, at: ports.now() },
+      });
   }
 
   /**
@@ -1226,6 +1243,7 @@ export {
   IDLE_CHECKS,
   INACTIVE_MS,
   KEPT_UP_MS,
+  UNSAVED_AGAIN_MS,
   REFUSED_CALLS,
   REVOKED_STOP_CHECKS,
   SILENT_BUSY_MS,

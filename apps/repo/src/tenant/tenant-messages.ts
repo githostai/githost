@@ -121,6 +121,8 @@ async function receiveTenantMessage(
     case "views/deletion":
       return ViewsActor.receive(access, message);
     case "waiting/asker-gone":
+    case "waiting/asked-gone":
+    case "waiting/unanswered":
       return WaitingActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);

@@ -67,11 +67,40 @@ function leftLead(rows: readonly LeftRow[]): string {
     (have === 0
       ? ""
       : have === rows.length
-        ? rows.every((l) => l.folder === NO_REPOSITORY)
+        ? rows.every((l) => l.folder === NO_REPOSITORY || isLeftOut(l))
           ? " You can download them here."
           : " You can download it here."
         : " You can download some of it here.")
   );
 }
 
-export { isLeftOut, leftLead, leftSays, leftSize, leftTitle, leftWhy };
+/** What deleting one asks, and its button: a clone's work, or only the files that aren't on githost. */
+function leftDeleting(l: LeftRow): {
+  readonly ask: string;
+  readonly act: string;
+} {
+  if (l.folder === NO_REPOSITORY)
+    return {
+      ask: "Delete its files in no repository?",
+      act: "Delete its files for good",
+    };
+  return isLeftOut(l)
+    ? {
+        ask: `Delete its files left out of ${leftTitle(l)}?`,
+        act: "Delete its files for good",
+      }
+    : {
+        ask: `Delete its work for ${leftTitle(l)}?`,
+        act: "Delete its work for good",
+      };
+}
+
+export {
+  isLeftOut,
+  leftDeleting,
+  leftLead,
+  leftSays,
+  leftSize,
+  leftTitle,
+  leftWhy,
+};

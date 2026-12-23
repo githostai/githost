@@ -468,9 +468,12 @@ async function toldUnsaved(
   if (before === undefined) return;
   const { unsaved } = said;
   // Before it's kept: a delivery that fails has the queue say it again, and one said twice is one line.
-  if (unsaved?.keptUp === true) await tellKeptUp(access, before, unsaved.since);
-  else if (unsaved === null && before.unsaved?.keptUp === true)
-    await tellKeptUp(access, before, before.unsaved.since, true);
+  const told = before.unsaved?.keptUp === true ? before.unsaved.since : null;
+  if (unsaved?.keptUp === true) {
+    // The engine says the same again every few minutes.
+    if (told !== unsaved.since) await tellKeptUp(access, before, unsaved.since);
+  } else if (unsaved === null && told !== null)
+    await tellKeptUp(access, before, told, true);
   CodespaceSql.setUnsaved(context.sql, said.runner, unsaved, said.at);
 }
 
