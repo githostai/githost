@@ -76,12 +76,14 @@ function parseEndBody(body: unknown): Machine.EndBody {
 
 function parseAskBody(body: unknown): Machine.AskBody {
   if (!isObj(body)) throw invalid("The body is {machine}");
-  const { look, chosenAt } = body;
+  const { look, atWork, chosenAt } = body;
   if (look !== undefined && look !== true)
     throw invalid("`look` is true, or left out");
+  if (atWork !== undefined && atWork !== true)
+    throw invalid("`atWork` is true, or left out");
   if (chosenAt !== undefined && typeof chosenAt !== "number")
     throw invalid("`chosenAt` is a time in ms, or left out");
-  return { machine: parseRef(body["machine"]), look, chosenAt };
+  return { machine: parseRef(body["machine"]), look, atWork, chosenAt };
 }
 
 /** What a yes covers besides, where a body may say it: absent is false. */
@@ -122,7 +124,8 @@ function requirePerson(access: Account.ContextAccess): number {
  * the question put to the person in their Inbox (machine/ask queued, 1 W; one taken back for a
  * machine dropped to make room). With `look`, one that isn't kept is unasked, and nothing is written.
  * With `chosenAt`, a yes for the agent alone given since the machine was kept stands, and nothing is written either;
- * one from before is over: they've removed the machine since (githost#830).
+ * one from before is over: they've removed the machine since (githost#830). With `atWork`, a machine that's kept has
+ * been used now, by the agent asking (1 W, once in USED_EVERY for each agent).
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -139,12 +142,19 @@ function askMachine(
     body.machine.id,
   );
   if (body.look === true && before === undefined) return UNASKED;
+  const used = (machine: Machine.Val): void => {
+    const agentId = agentAsking(access);
+    if (body.atWork === true && agentId !== undefined)
+      MachineSql.setUsed(context.sql, accountId, machine, agentId, now);
+  };
   if (
     chosenAt !== undefined &&
     before !== undefined &&
     before.askedAt <= chosenAt
-  )
+  ) {
+    used(before);
     return askedOfKept(context, before);
+  }
   const { kept } = context.storage.transactionSync(() => {
     const ensured = MachineSql.ensureMachine(
       context.sql,
@@ -152,6 +162,7 @@ function askMachine(
       body.machine,
       now,
     );
+    used(ensured.kept);
     // Asked as of when it was first kept, each time an agent connects from it while it's unasked: the
     // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
     // the Inbox had its question is asked the first time it's used since.
@@ -165,6 +176,16 @@ function askMachine(
     ...askedOfKept(context, kept),
     over: chosenAt === undefined ? undefined : true,
   };
+}
+
+/** The agent whose object asks, as auth's own seal names it. */
+function agentAsking(access: Account.ContextAccess): number | undefined {
+  const { caller } = access;
+  if (caller.kind !== "claims") return undefined;
+  const { claims } = caller.opened;
+  return claims.kind === "service" && claims.acting.kind === "for"
+    ? claims.acting.id
+    : undefined;
 }
 
 /** Their answer for a machine they keep, as an agent's object hears it. */
@@ -266,7 +287,8 @@ async function askPerson(
 
 /**
  * Their choice for this agent alone, else their answer for the machine, and which yes it is. Their own object is
- * asked (askAt, 1 call) unless the choice is a no: a machine they've removed since ends a yes (githost#830). A no
+ * asked (askAt, 1 call): a machine they've removed since ends a yes (githost#830). With a no it only hears that the agent
+ * is at work there, so the machine is on their list while it's in use (githost#916), and the answer doesn't wait on it. The no
  * stands, as ending it would have the agent follow a later yes for the machine, and send what they'd refused.
  */
 async function answerOf(
@@ -283,9 +305,20 @@ async function answerOf(
       askedId,
     );
   const before = choice();
-  if (before?.answer === "machine") return { ...UNASKED, answer: "machine" };
+  if (before?.answer === "machine") {
+    try {
+      await askAt(access, agent, askedId, { machine, atWork: true });
+    } catch (error) {
+      console.error("machine: its person hasn't heard it's in use", error);
+    }
+    return { ...UNASKED, answer: "machine" };
+  }
   const chosenAt = before?.answer === "githost" ? before.at : undefined;
-  const asked = await askAt(access, agent, askedId, { machine, chosenAt });
+  const asked = await askAt(access, agent, askedId, {
+    machine,
+    atWork: true,
+    chosenAt,
+  });
   // Unless they chose again meanwhile, one that's over goes as if they'd taken it back.
   if (asked.over === true && choice()?.mark === before?.mark)
     MachineSql.setChoice(
