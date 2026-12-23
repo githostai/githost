@@ -86,6 +86,7 @@ function positiveParam(params: URLSearchParams, name: string): number | null {
 function parsePage(params: URLSearchParams): {
   readonly before: number | null;
   readonly limit: number;
+  readonly spentSince: number | null;
 } {
   const limit =
     params.get("limit") === "0"
@@ -93,7 +94,11 @@ function parsePage(params: URLSearchParams): {
       : (positiveParam(params, "limit") ?? Budget.LEDGER_PAGE);
   if (limit > Budget.MAX_LEDGER_PAGE)
     throw invalid("limit: 0 to " + String(Budget.MAX_LEDGER_PAGE));
-  return { before: positiveParam(params, "before"), limit };
+  return {
+    before: positiveParam(params, "before"),
+    limit,
+    spentSince: positiveParam(params, "spent_since"),
+  };
 }
 
 /** The agent's tree row: its creator and chain. */
@@ -273,18 +278,20 @@ function ownBooks(context: Account.Context): Ledger.Books | undefined {
 }
 
 /**
- * What was used besides model calls, over what its spend covers, as its owner's Tenant counts it (1 call).
- * undefined where that can't be asked now: the budget is read without it.
+ * What was used besides model calls, over what its spend covers, as its owner's Tenant counts it, and with
+ * `spentSince` what the agents below it spent since then (1 call for both).
+ * Empty where that can't be asked now: the budget is read without them.
  */
 async function timeOf(
   context: Account.Context,
   rid: string,
-): Promise<Budget.Time | undefined> {
+  spentSince: number | null,
+): Promise<Pick<Budget.View, "time" | "below">> {
   const { env, entity } = context;
-  if (entity.ownerId === null) return undefined;
+  if (entity.ownerId === null) return {};
   const over = ownBooks(context) === undefined ? "self" : "budget";
   try {
-    const { countedSince, ...used } = await TenantClient.agentTime(
+    const { countedSince, below, ...used } = await TenantClient.agentTime(
       {
         TenantDomain: env.TenantDomain,
         token: await signService({
@@ -298,19 +305,23 @@ async function timeOf(
       { tenantId: entity.ownerId },
       entity.accountId,
       over,
+      spentSince,
     );
     return {
-      machineMs: used.machineMs,
-      ciSeconds: used.ciSeconds,
-      own: used.own,
-      since:
-        countedSince !== null && LedgerSql.fromSince(context) < countedSince
-          ? countedSince
-          : null,
+      time: {
+        machineMs: used.machineMs,
+        ciSeconds: used.ciSeconds,
+        own: used.own,
+        since:
+          countedSince !== null && LedgerSql.fromSince(context) < countedSince
+            ? countedSince
+            : null,
+      },
+      below,
     };
   } catch (error) {
     console.error("budget's time:", entity.accountId, error);
-    return undefined;
+    return {};
   }
 }
 
@@ -323,9 +334,9 @@ async function getBudget(
   const page = parsePage(params);
   const { context } = access;
   const now = Date.now();
-  const [state, time] = await Promise.all([
+  const [state, { time, below }] = await Promise.all([
     askShownState(context, access.rid),
-    timeOf(context, access.rid),
+    timeOf(context, access.rid, page.spentSince),
   ]);
   const books = LedgerSql.booksOf(context);
   const slots = Ledger.daySlotsOf(books, now);
@@ -357,6 +368,7 @@ async function getBudget(
                 by: "total",
               }).reduce((sum, u) => sum + u.microUsd, 0),
           ),
+    below,
     pace,
     slots,
     lowAt: Budget.lowOf(state, pace).soon ? now : null,

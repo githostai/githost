@@ -24,6 +24,8 @@ export interface AgentState {
   readonly by: string | null;
   /** Why it isn't working, in a person's words (a sentence); null when it's working or was stopped. */
   readonly why: string | null;
+  /** What it started and waits for, counted: "for 2 helpers it started". Its header says it beside its state. */
+  readonly waitsFor?: string | undefined;
   /** The time that ends `why`'s sentence: when the one thing it waits for began, or when it looks again. */
   readonly whyAt?: number | undefined;
   /** When githost starts it again by itself (its Claude usage is back); absent when it won't. */
@@ -85,6 +87,12 @@ export interface AgentState {
    * message starts nothing: it waits until somebody types there or starts the agent (githost#818).
    */
   readonly windowEnded?: true;
+  /**
+   * Claude refused its last turn and its session is still up (githost#915), and what has it go on: `wake`, a press of
+   * Wake or a message, which begins another turn there; `restart`, where nothing takes its messages; `model`, a start
+   * on another model, since the one it has isn't there.
+   */
+  readonly refused?: "wake" | "restart" | "model";
 }
 
 /**
@@ -160,7 +168,7 @@ const KEPT_FAILING: ReadonlySet<string> = new Set([
 function waitsWords(
   started: Started.Started | null,
   wakeAt: number | null,
-): Pick<AgentState, "why" | "whyAt" | "until"> {
+): Pick<AgentState, "why" | "whyAt" | "until" | "waitsFor"> {
   if (started === null)
     return wakeAt === null
       ? { why: "It's waiting for something it started" }
@@ -177,8 +185,10 @@ function waitsWords(
       : kind === "helper"
         ? ["a helper", "helpers"]
         : ["something", "things"];
+  const waitsFor = `for ${count === 1 ? one : `${String(count)} ${many}`} it started`;
   return {
-    why: `It's waiting for ${count === 1 ? one : `${String(count)} ${many}`} it started`,
+    why: `It's waiting ${waitsFor}`,
+    waitsFor,
     ...(since === undefined ? {} : { whyAt: since }),
     until: wakeAt,
   };
@@ -302,6 +312,35 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** What's said of an agent with nothing to run on, wherever its page says it (githost#870). */
 export const needsAWay = (short: string): string =>
   `${short} needs a way to use Claude before it can start.`;
+
+/**
+ * What Restart does to the work in hand, said beside it before it's pressed (githost#388): the same on any machine.
+ * `afresh`: somebody took it over since its conversation began, so its next one is new.
+ */
+export const restartWords = (short: string, afresh: boolean): string =>
+  `Restart stops the step ${short} is on and anything it left running. Its files stay, and it ${afresh ? "begins a fresh conversation, on the same goal" : "goes on with the same conversation"}.`;
+
+const FRESH_SAID_MS = 86_400_000;
+
+/**
+ * Its session was to go on with its last conversation and couldn't, which only its machine finds out: said for a day,
+ * with the machine's reason, since whoever pressed was told it would (githost#388).
+ */
+export const beganFresh = (
+  short: string,
+  s: {
+    readonly resumes: string | null;
+    readonly resumed: boolean | null;
+    readonly freshWhy: string | null;
+    readonly startedAt: number;
+  },
+  now: number,
+): string | null =>
+  s.resumes === null ||
+  s.resumed !== false ||
+  now - s.startedAt >= FRESH_SAID_MS
+    ? null
+    : `${short} couldn't go on with its last conversation${s.freshWhy === null ? "" : ` (${s.freshWhy})`}, so it began a fresh one, on the same goal.`;
 
 /** Of an agent that came up for what waits for it, and went back to sleep first. */
 export const WOKE_UNREAD =
@@ -483,6 +522,30 @@ export function agentState(f: AgentStateFacts): AgentState {
         session: compact.session,
         next: "none",
         question,
+      };
+    // Claude refused its last turn, and its session is still up: it isn't resting or at work, and whether anything
+    // takes its messages comes second (githost#915).
+    const refused =
+      !out &&
+      newest?.id === compact.session &&
+      (compact.state === "running" || compact.state === "unheard")
+        ? newest.refused
+        : null;
+    if (refused !== null)
+      return {
+        ...AGAINST[refused.next],
+        at: refused.at,
+        live: true,
+        by: null,
+        why: sentence(refused.why),
+        session: compact.session,
+        next: refused.next,
+        refused:
+          refused.cause === "no-model"
+            ? "model"
+            : compact.state === "unheard"
+              ? "restart"
+              : "wake",
       };
     // Between turns with something it started still going (a background task, a wake it set): not resting,
     // since it goes on by itself when that finishes (githost#470).

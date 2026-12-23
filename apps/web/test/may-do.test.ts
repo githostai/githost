@@ -64,35 +64,37 @@ void test("the question says what the agent keeps, and where those below lose a 
     known: true,
     by,
   } as const;
-  assert.deepEqual(takingWords(taking, "wren", "ada"), {
-    keeps: "wren has no role in any of ada's repositories",
-    at: [],
-  });
-  assert.deepEqual(
-    takingWords(
-      {
-        ...taking,
-        agents: [loser(1), loser(2, "write")],
-        by: {
-          ...by,
-          loses: [
-            { name: "kit", agents: 2 },
-            { name: "log", agents: 1 },
-          ],
-          keeps: ["map", "tide"],
-        },
-      },
-      "wren",
-      "ada",
-    ),
+  const all = takingWords(taking, "wren", "ada");
+  assert.equal(all.keeps, "wren has no role in any of ada's repositories");
+  assert.equal(all.there, "there");
+  assert.deepEqual(all.at, []);
+  const some = takingWords(
     {
-      keeps: "wren keeps its role only in ada/map and ada/tide",
-      at: [
-        { where: "Every repository", words: "1 agent loses its role" },
-        { where: "ada/kit", words: "2 agents lose their role" },
-        { where: "ada/log", words: "1 agent loses its role" },
-      ],
+      ...taking,
+      agents: [loser(1), loser(2, "write")],
+      by: {
+        ...by,
+        loses: [
+          { name: "kit", agents: 2 },
+          { name: "log", agents: 1 },
+        ],
+        keeps: ["map", "tide"],
+      },
     },
+    "wren",
+    "ada",
+  );
+  assert.equal(some.keeps, "wren keeps its role only in ada/map and ada/tide");
+  assert.deepEqual(some.at, [
+    { where: "Every repository", words: "1 agent loses its role" },
+    { where: "ada/kit", words: "2 agents lose their role" },
+    { where: "ada/log", words: "1 agent loses its role" },
+  ]);
+  // Which of its keys go is by where its role goes: not where it keeps one, nor anywhere but the owner's.
+  assert.equal(some.there, "in the others");
+  assert.deepEqual(
+    ["ada/kit", "Ada/Map", "ada/tide", "bea/kit"].map((r) => some.goes?.(r)),
+    [true, false, false, false],
   );
   // The only one is named; and past what's named, a count.
   const many = takingWords(
@@ -113,6 +115,9 @@ void test("the question says what the agent keeps, and where those below lose a 
     { where: "ada/kit", words: "ada/a1 loses its role" },
   ]);
   assert.match(many.keeps, /in more than 2 repositories$/);
+  // Not every one it keeps is named, so nothing is said of its keys.
+  assert.equal(many.goes, null);
+  assert.equal(takingWords({ ...taking, by: null }, "wren", "ada").goes, null);
 });
 
 const none: RolesRead = { every: null, rows: [], more: false };

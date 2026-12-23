@@ -140,11 +140,9 @@ export async function deletedWrite(
       return projectBase(route, project.number);
     }
     if (formText(form, "action") !== "end") return here;
-    if (formText(form, "verify").trim() !== project.title.trim())
-      return failed(
-        "Type the Project's name exactly to confirm. Nothing was deleted.",
-        { confirm: "end" },
-      );
+    const typed = formText(form, "verify").trim();
+    if (typed !== project.title.trim())
+      return `${here}?${new URLSearchParams({ confirm: "end", typed: typed.slice(0, 200) })}#end`;
     await onProject(s, "project delete for good", (a) =>
       ProjectsClient.endDeleted(a, project.id),
     );

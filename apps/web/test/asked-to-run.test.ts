@@ -5,6 +5,7 @@ import type * as Question from "@githost/auth/question";
 import {
   NEXT,
   looksAgainAt,
+  readBefore,
   shownOf,
 } from "../src/lib/account/asked-to-run.ts";
 
@@ -172,4 +173,24 @@ void test("with an answer on its way the page looks again soon, then less often"
   assert.equal(next(open("a"), true, true), null);
   // Only just asked, it's about to listen.
   assert.equal(next(open("a", { askedAt: NOW - 200 }), false), NOW + 1_000);
+});
+
+void test("what the reader wrote stands by a question only if the agent had read it when it asked", () => {
+  const note = (text: string, heardAt: number | null, from = "mona") => ({
+    from,
+    text,
+    heard: heardAt === null ? null : { at: heardAt },
+  });
+  const about = (...notes: readonly ReturnType<typeof note>[]) =>
+    readBefore(notes, "mona", NOW);
+  assert.equal(
+    about(note("earlier", NOW - 9), note("later", NOW - 5)),
+    "later",
+  );
+  // Not read yet, or read since it asked.
+  assert.equal(about(note("waits", null), note("read", NOW - 9)), "read");
+  assert.equal(about(note("since", NOW + 5), note("read", NOW - 9)), "read");
+  assert.equal(about(note("waits", null)), null);
+  assert.equal(about(note("another's", NOW - 5, "ines")), null);
+  assert.equal(about(), null);
 });

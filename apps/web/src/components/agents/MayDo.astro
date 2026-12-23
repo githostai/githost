@@ -7,7 +7,7 @@
  * that gives it the role chosen there (ADD_ROLES, githost#894). Each repository it has a role in is taken away after a confirmation in place
  * (`?confirm=take-away&repo=<name>`): its role there goes, as removing a collaborator does, and the agents below it
  * lose it too, as the confirmation says. Its role on every repository goes the same way (`?confirm=take-all`,
- * githost#906), and the question says what it keeps, and where the agents below lose one with it.
+ * githost#906), and the question says what it keeps, which keys go, and where the agents below lose a role with it.
  * A role is changed on the repository's Collaborators page, whose form keeps the
  * branches and folders it's limited to: a link there for whoever may, where the role was given there (githost#902).
  * Whether it starts agents is changed the same way, by whoever holds its switch.
@@ -18,7 +18,7 @@
  * @example <MayDo short="builder-7" login="ines/builder-7" labelledby="may-h" may={a.mayDo} rows={a.repos.rows} repositories="/agents/ines/builder-7?tab=repositories" hasBelow page="/agents/ines/builder-7" manages taking={null} switches open={false} adding={null} org={null} keys={a.uses} giveKey={null} agentId={7} />
  */
 import type * as Tenant from "@githost/repo/tenant";
-import type { AgentKeys } from "../../lib/account/agent-keys";
+import { keysAfter, type AgentKeys } from "../../lib/account/agent-keys";
 import { ADD_ROLES, MAY_REPOS, losesWords, nowHas, takingWords, writes, type AddRole, type MayDo } from "../../lib/account/may-do";
 import type { AgentRepoRow } from "../../lib/account/profile";
 import { ROLE_NAME } from "../../lib/people";
@@ -95,6 +95,8 @@ const { every, works, starts } = may;
 const losers = taking?.agents ?? [];
 const says = taking === null ? null : takingWords(taking, short, page.split("/")[2] ?? "");
 const at = says?.at ?? [];
+/** What becomes of its own keys; "" where it isn't known which repositories it keeps. */
+const keysThen = says?.goes == null ? "" : keysAfter(uses, says.goes, org !== null, says.there);
 /** The first few in view, so a phone shows the button with them, and the rest behind a press. */
 const first = at.length > 6 ? 5 : at.length;
 const unnamed = taking?.by?.more ?? 0;
@@ -115,7 +117,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
   {manages && taking !== null && taking.role !== null && (
     <li>
       <Confirm id="take-all" title={`Take away ${short}'s role on every repository?`} action={page} value="take-all" confirm="Take away its role on every repository" cancel={`${page}#may-h`}>
-        From its next request, {says?.keeps}.{losers.length > 0 && ` ${losers.length === 1 && taking.next === null ? "This agent below it loses" : `${taking.next === null ? "These" : "More than"} ${String(losers.length)} agents below it lose`} a role too:`}
+        From its next request, {says?.keeps}.{keysThen !== "" && ` ${keysThen}`}{losers.length > 0 && ` ${losers.length === 1 && taking.next === null ? "This agent below it loses" : `${taking.next === null ? "These" : "More than"} ${String(losers.length)} agents below it lose`} a role too:`}
         <Fragment slot="facts">
           {at.slice(0, first).map((l) => <li><strong>{l.where}</strong>: {l.words}.</li>)}
           {at.length > first && (
@@ -148,7 +150,7 @@ const addBoxes: readonly NamedRepo[] = adding === null || adding.sent.length ===
     <li>
       <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={page} value="take-away" confirm={`Take ${r} away`} cancel={`${page}#may-h`}>
         <input slot="fields" type="hidden" name="repo" value={r} />
-        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding it again gives it back to ${short} alone.` : " You can add it again here, and choose its role."}
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} {" "}{keysAfter(uses, (at) => at.toLowerCase() === r.toLowerCase(), org !== null)}{" "}{isPublic && `${r} is public, so anyone can still read it.`}{hasBelow ? ` Adding ${r} again gives it back to ${short} alone.` : ` You can add ${r} again here, and choose its role.`}
       </Confirm>
     </li>
   ) : (

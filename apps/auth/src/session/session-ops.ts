@@ -31,6 +31,7 @@ import {
   type HeldOnPerson,
 } from "@githost/lib/causes";
 import { type DeletedWith, lostThere } from "@githost/lib/codespace-deleted";
+import { largerSize } from "@githost/lib/codespace-machines";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -43,6 +44,7 @@ import {
   type ModelChoice,
 } from "@githost/lib/agent-model";
 import {
+  type AgentSize,
   DEFAULT_AGENT_SIZE,
   agentSizesSaid,
   isAgentSize,
@@ -685,7 +687,13 @@ function recompact(
     context.entity.retiredAt === null &&
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
-  const said = stopped === null ? null : JSON.stringify(stopped);
+  const offline = offlineTold(stopped, open, marked);
+  const said =
+    offline !== null
+      ? JSON.stringify({ offline })
+      : stopped === null
+        ? null
+        : JSON.stringify(stopped);
   const ask = SessionSql.machineAskIn(row);
   tellWaitsIfChanged(
     context,
@@ -732,8 +740,26 @@ function recompact(
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting, open, ask);
+  recordRun(context, next, stopped, offline, resting, open, ask);
   return true;
+}
+
+/**
+ * The computer the agent sleeps on for being offline and nothing else, as its home is told it: it goes on when that's
+ * back, or starts somewhere else, so it's told as waiting and not as stopped (githost#944). Null otherwise.
+ */
+function offlineTold(
+  stopped: Ingest.AgentStopped | null,
+  open: Session.Val | undefined,
+  marked: boolean,
+): Ingest.AgentOffline | null {
+  if (marked || (stopped !== null && stopped.cause !== "machine-lost"))
+    return null;
+  const lost = lostAsleep(open);
+  const computer = LOST_WHY.exec(lost?.wakeRefused ?? "")?.[1];
+  return lost === undefined || computer === undefined
+    ? null
+    : { computer, since: lost.offlineAt ?? lost.since };
 }
 
 /**
@@ -754,8 +780,11 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
+  // Its last turn failed and it's still up: what's sent to it begins another (githost#915).
+  const up = live !== undefined && live.failedTurn !== null;
   if (
     cause !== undefined &&
+    !(up && cause === live.failedTurn.cause) &&
     !(isCause(cause) && causeRow(cause).messageWakes === true)
   )
     return { why: cause };
@@ -889,6 +918,7 @@ function tellEnds(context: Account.Context, next: Session.Run): boolean {
         waits: true,
         goal: null,
         stopped: null,
+        offline: null,
       },
       now,
     );
@@ -943,6 +973,7 @@ function stoppedOf(
           exhausted: spentAt !== null,
           by: null,
           cause: session.stopCause,
+          failedTurn: session.failedTurn,
         });
   if (ending === null && budgetId === accountId && spentAt !== null)
     return {
@@ -961,7 +992,7 @@ function stoppedOf(
     since:
       ending.cause === "budget" && spentAt !== null
         ? spentAt
-        : (session.endedAt ?? session.since),
+        : (session.endedAt ?? session.failedTurn?.at ?? session.since),
     until: ending.until,
   };
 }
@@ -1078,6 +1109,7 @@ function recordRun(
   context: Account.Context,
   compact: Session.Run,
   stopped: Ingest.AgentStopped | null,
+  offline: Ingest.AgentOffline | null,
   resting: number | null,
   open: Session.Val | undefined,
   ask: Session.MachineAsk | null,
@@ -1139,6 +1171,7 @@ function recordRun(
           ? null
           : Session.goalKey(live.goal),
       stopped,
+      offline,
     },
     now,
   );
@@ -1408,7 +1441,9 @@ function activityMoved(
   if (row === undefined) return;
   // A question is told as it's asked, before the rest it leads to is: its home hears that this turn is past it.
   const asked = asksOf(GoalSql.selectRest(context.sql, ref)) !== null;
-  if (row.restingSince === null && !asked) return;
+  // So is the turn before it that Claude refused.
+  const failed = SessionSql.setFailedTurn(context.sql, ref, null);
+  if (row.restingSince === null && !asked && !failed) return;
   if (row.restingSince !== null)
     SessionSql.setResting(context.sql, ref.accountId, null);
   recordNow(context);
@@ -1646,6 +1681,61 @@ function refusalOf(error: unknown): unknown {
         message: "The runner refused: " + (error.type ?? error.message),
       });
   }
+}
+
+/**
+ * The goal a start begins with: the one it was given (`given`), else the one its last session had: a renew's, a resumed
+ * conversation's, or a stopped or failed one's started again (a restart from the Agents page or a person's connector
+ * names none). Saying it once is enough. The agent's own goal says it, so one called done or cleared isn't taken up
+ * again; an agent whose goal was set before goals were the agent's has it only on those sessions. A session on a
+ * person's own machine starts with none, so it's passed over unless it was given one.
+ */
+function goalOfStart(
+  sql: SqlStorage,
+  accountId: number,
+  given: Session.Goal | null,
+  renewed: Session.Val | undefined,
+  last: Session.Val | undefined,
+): Session.Goal | null {
+  if (given !== null) return given;
+  const own = GoalSql.select(sql, accountId);
+  if (own !== undefined)
+    return Goal.isHeld(own.state) ? Goal.toSession(own) : null;
+  return (
+    renewed?.goal ??
+    last?.goal ??
+    SessionSql.selectLastGoal(sql, accountId) ??
+    null
+  );
+}
+
+/**
+ * The repository its goal has it work in: the goal's, and with none held, the last one's. A goal called done or cleared
+ * ends no turn, and a question about that work is still work there. Its own row says it, which only somebody above the
+ * agent sets.
+ */
+function worksFor(
+  sql: SqlStorage,
+  accountId: number,
+  goal: Session.Goal | null,
+): string | null {
+  if (goal !== null) return Session.goalRepo(goal) ?? null;
+  return GoalSql.select(sql, accountId)?.issue?.repository ?? null;
+}
+
+/**
+ * The repositories a session goes on with from its last one, its goal's first: it may have been given that goal since.
+ * One whose folder another has already is left out, as the runner would clone only the first (parseRepos). None stays none.
+ */
+function withGoals(
+  kept: readonly string[],
+  goal: Session.Goal | null,
+): readonly string[] {
+  const repo = goal === null ? undefined : Session.goalRepo(goal);
+  if (repo === undefined || kept.length === 0) return kept;
+  const folder = (r: string): string =>
+    r.slice(r.indexOf("/") + 1).toLowerCase();
+  return [repo, ...kept.filter((r) => folder(r) !== folder(repo))];
 }
 
 /**
@@ -2140,11 +2230,12 @@ async function startSession(
     !Machine.onMachine(live.runner) &&
     goneAsleep(live) === undefined &&
     beganUnderAnother(context, live);
-  // Its model isn't there, and this start names another: woken, it would ask for the same one again.
+  // Its model isn't there, and this start names another: woken, or up as it is (githost#915), it would ask for the
+  // same one again.
   const anotherModel =
     live !== undefined &&
-    Session.stoppedAsleep(live) &&
-    live.stopCause === "no-model" &&
+    ((Session.stoppedAsleep(live) && live.stopCause === "no-model") ||
+      live.failedTurn?.cause === "no-model") &&
     !Machine.onMachine(live.runner) &&
     typeof body.model === "string";
   // An agent's start is refused, as whoever asked is at work and can say so. So is a site administrator's, who starts
@@ -2171,7 +2262,7 @@ async function startSession(
         limit,
         asked: true,
         first: first?.id,
-        asleep: taken || anotherModel,
+        asleep: (taken || anotherModel) && live.state === "asleep",
         waits: asked,
       },
       null,
@@ -2473,6 +2564,7 @@ async function startAs(
             waited: was.waited,
           },
     waits: was.waits,
+    goal: goalOfStart(sql, accountId, body.goal, renewed, resumes),
   });
   if (renewed !== undefined && runner !== renewed.runner) {
     // It can wait there for hours, as for a laptop that's shut, so what's said is how to have it elsewhere.
@@ -2571,23 +2663,8 @@ async function startAs(
     body.role === undefined
       ? (recast ?? (renewedNow ?? current)?.guide ?? null)
       : body.role;
-  // Given none, a start goes on with the goal its last session had: a renew's, a resumed
-  // conversation's, or a stopped or failed one's started again (a restart from the Agents page or a
-  // person's connector names none). Saying it once is enough. A role likewise, for a renew.
-  // The agent's own goal says it, so one called done or cleared isn't taken up again; an agent whose
-  // goal was set before goals were the agent's has it only on those sessions. A session on a
-  // person's own machine starts with none, so it's passed over unless it was given one.
   const agentGoal = GoalSql.select(sql, accountId);
-  const goal =
-    body.goal ??
-    (agentGoal !== undefined
-      ? Goal.isHeld(agentGoal.state)
-        ? Goal.toSession(agentGoal)
-        : null
-      : (renewed?.goal ??
-        last?.goal ??
-        SessionSql.selectLastGoal(sql, accountId) ??
-        null));
+  const goal = goalOfStart(sql, accountId, body.goal, renewed, last);
   // A goal's repository says how long the transcript is kept; without one, a renewed or resumed
   // session's setting carries over. A resumed conversation's log holds what was said before, so
   // one that kept none still keeps none.
@@ -2680,9 +2757,27 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          saved: savedOf(leftWork),
+          unsaved:
+            leftWork.kept?.some((k) => k.result === "failed") === true ||
+            Inbound.leftOutOf(leftWork.kept) > 0
+              ? (true as const)
+              : undefined,
           deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
+  // Given nothing new to do, it goes on with the repositories its last session was started with: in a new folder,
+  // on another machine, it has none of them until they're cloned there (githost#237). Taken over since, it's told
+  // nothing that session was started with (githost#835). A renew keeps the list for a move after it.
+  const kept =
+    body.goal === null && before !== undefined && !theirs
+      ? SessionSql.selectRepos(sql, before)
+      : undefined;
+  const repos =
+    body.repos ??
+    (last === undefined || resumes !== undefined || kept === undefined
+      ? undefined
+      : withGoals(kept, goal));
   const job: PrepareJob = {
     spec: {
       kind:
@@ -2705,7 +2800,8 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
-      repos: reposOf(body.repos, goal, origin),
+      // Resumed, it's in the folder it has, with the clones it kept there.
+      repos: reposOf(repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
     },
@@ -2789,6 +2885,8 @@ async function startAs(
       },
       now,
     );
+    const named = body.repos ?? kept;
+    if (named !== undefined) SessionSql.setRepos(sql, ref, named);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (tellsNotYet && agentGoal !== undefined)
       SessionSql.setGoal(sql, ref, {
@@ -3334,6 +3432,20 @@ function noteMachineRepo(
   });
 }
 
+/** The machine's size, raised to what its repository's setup needs at least, as its runner's queue raises the machine's (#945). */
+function noteMachineSizeAtLeast(
+  context: Account.Context,
+  least: AgentSize,
+): void {
+  const { sql, entity } = context;
+  context.storage.transactionSync(() => {
+    const now = SessionSql.selectMachine(sql, entity.accountId).size;
+    const size = largerSize(now ?? DEFAULT_AGENT_SIZE, least);
+    if (SessionSql.setMachineSize(sql, entity.accountId, size))
+      tellMachine(context, Date.now());
+  });
+}
+
 /** The one repository of this instance a job clones, as `owner/name` (reposOf): none for none, or for several. */
 function onlyRepo(
   repos: RunnerQueue.JobSpec["repos"],
@@ -3468,6 +3580,7 @@ async function withDevcontainer(
     throw error;
   }
   if (read === null) return job;
+  if (read.size !== undefined) noteMachineSizeAtLeast(context, read.size);
   return {
     ...job,
     spec: { ...spec, devcontainer: read.devcontainer },
@@ -4616,6 +4729,7 @@ async function goOnThere(
     resumes: live.runner,
     asked: was.asked,
     stays: pressed && body.runner === null,
+    goal: body.goal ?? live.goal,
   });
   requireAsleepStill(access.context, live);
   return await goOn(access, live, by, body, was, now);
@@ -4782,7 +4896,7 @@ function lostOf(
   });
   return {
     computer,
-    since: offline?.since ?? lost.since,
+    since: offline?.since ?? lost.offlineAt ?? lost.since,
     movesAt: waits ? movesAt(lost) : null,
   };
 }
@@ -4923,6 +5037,21 @@ const savesOf = (
   return from.place === "githost" ? "now" : "next-start";
 };
 
+/** The most branches a start's job names, as its queue takes them (runner-queue-parse.ts). */
+const MAX_SAVED_TOLD = 10;
+
+/** The branches its session's end there saved work on; undefined for none. */
+function savedOf(
+  from: Session.Val,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  const saved = (from.kept ?? []).flatMap((k) =>
+    k.result === null && k.ref !== null
+      ? [{ repo: k.repository ?? k.repo, ref: k.ref }]
+      : [],
+  );
+  return saved.length === 0 ? undefined : saved.slice(0, MAX_SAVED_TOLD);
+}
+
 /** 409: started with something new to do, on a computer that has only just gone offline. */
 function waitsFirst(lost: Session.Val): HttpError {
   const computer = LOST_WHY.exec(lost.wakeRefused ?? "")?.[1] ?? "its computer";
@@ -4968,6 +5097,8 @@ async function pickRunner(
     readonly start?: WaitingStart.Start | undefined;
     /** What a start by hand asked, kept here while it waits. */
     readonly waits?: WaitingStart.Asked | undefined;
+    /** The goal it starts on, whose repository may decide which Claude credential it has. */
+    readonly goal: Session.Goal | null;
   },
 ): Promise<{
   readonly id: string;
@@ -4980,7 +5111,7 @@ async function pickRunner(
   /** The codespace its conversation is in, where its person had stopped it (Runner.Pick). */
   readonly stoppedIn: string | undefined;
 }> {
-  const { waits: asked, ...pick } = ask;
+  const { waits: asked, goal, ...pick } = ask;
   const { runner } = ask;
   const { context } = access;
   const token = await signService({
@@ -4991,6 +5122,10 @@ async function pickRunner(
     rid: access.rid,
   });
   const owner = { AccountDomain: context.env.AccountDomain, token };
+  const works: Runner.Works = {
+    goal: worksFor(context.sql, agent.accountId, goal),
+    chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
+  };
   const picked = await RunnerClient.pickRunner(
     owner,
     { accountId: agent.ownerId },
@@ -4999,6 +5134,7 @@ async function pickRunner(
       by: by.id,
       ...pick,
       ran: lastRan(access).ran,
+      works,
     },
   );
   if (!picked.picked) {
@@ -5063,7 +5199,12 @@ async function pickRunner(
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
-      { agentId: agent.accountId, by: by.id, runner: Runner.CONTAINER_RUNNER },
+      {
+        agentId: agent.accountId,
+        by: by.id,
+        runner: Runner.CONTAINER_RUNNER,
+        works,
+      },
     );
     // No credential kept for it: it waits for the computer.
     if (!there.picked) return { ...at, waits: short, on };
@@ -5472,6 +5613,10 @@ async function queueStop(
           agent: jobAgentOf(context, agent),
           session: open.id,
           by,
+          // Nobody stopped it: it went on somewhere else while this computer was offline (leaveLost).
+          ...(TellingOps.movedOffComputer(open) === undefined
+            ? {}
+            : { moved: true as const }),
         },
         agentId: agent.accountId,
         ownerId: agent.ownerId,
@@ -6303,6 +6448,16 @@ async function setRole(
   };
 }
 
+/** What an agent is told whose last turn Claude refused, as somebody presses Wake while its session is up. */
+const tryAgain = (login: string, cause: Cause): string =>
+  "Your last turn ended on an error before you were done: " +
+  (cause === "no-model"
+    ? "there was no model by the name you run on"
+    : "Claude refused it") +
+  ". " +
+  login +
+  " pressed Wake, so try again, in the same conversation. If something you sent caused it, such as a file or a picture that's too large, go on without it. Say what went wrong to whoever you answer to if it matters to them, and carry on from where you stopped. If you had finished, end your turn.";
+
 /**
  * POST /session/wake: wake its asleep (or running) session now (1), unless nothing is left of its
  * budget. One asleep on a computer that has been offline for LOST_WAIT_MS starts elsewhere instead, where it
@@ -6331,6 +6486,27 @@ async function wakeSession(
       now,
     );
     if (moved !== undefined) return;
+  }
+  // Claude refused its last turn and it's still up: the press begins its next turn where it is, as a message
+  // does, so whoever is at its computer keeps their window (githost#915). Its own word to itself, as a timer's is.
+  // One that takes no messages can't hear it there: its page offers to start it again (restart).
+  const failed = live.failedTurn;
+  if (failed !== null) {
+    context.storage.transactionSync(() => {
+      const told: GoalMessage = {
+        type: "goal/message",
+        // One for each failure, however often it's pressed.
+        id: live.id + failed.at.toString(16).padStart(12, "0"),
+        to: agent.accountId,
+        from: agent.accountId,
+        at: now,
+        text: tryAgain(by.login, failed.cause),
+      };
+      QueueSql.enqueue(context.sql, told, {
+        priority: Queue.PRIORITY_FOREGROUND,
+      });
+    });
+    return;
   }
   try {
     await enqueueWake(access, live, by, { asked: true, pressed: true });
@@ -7653,6 +7829,9 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
+  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
+  // asks nobody to turn that computer on, or to start the agent again (githost#237).
+  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
@@ -7904,6 +8083,7 @@ function startOf(
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.
     chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
     repo: open.goal === null ? null : (Session.goalRepo(open.goal) ?? null),
+    worksFor: worksFor(context.sql, agent.accountId, open.goal),
     ...remoteControlOf(context.sql, agent.accountId),
   };
 }
@@ -8016,6 +8196,7 @@ async function claudeSaved(
       renews: true,
       resumes: null,
       asked: false,
+      goal: asleep.goal,
     });
     if (container === null) return;
   } catch (error) {
@@ -8209,6 +8390,30 @@ const tellKey = (
   );
 
 /**
+ * The computer the agent sleeps on is back: nothing stands against its session now, so its home, its page and
+ * whoever writes to it hear that it rests, and no more that it waits for the computer (githost#944). Not where the
+ * computer went again since, or the session sleeps for something else.
+ */
+function waitsNoMore(
+  context: Account.Context,
+  body: Inbound.RunnerBackMessage,
+): void {
+  const lost = lostAsleep(
+    SessionSql.selectLive(context.sql, context.entity.accountId),
+  );
+  if (
+    lost === undefined ||
+    lost.runner !== body.runner ||
+    (lost.offlineAt !== null && lost.offlineAt > body.leftAt)
+  )
+    return;
+  context.storage.transactionSync(() => {
+    SessionSql.setWakeRefused(context.sql, lost, null, null);
+    recompact(context);
+  });
+}
+
+/**
  * POST /session/back: a computer whose going offline stopped the agent is back (repo's link-actor.ts
  * link/back). The line its maker got for that incident (lostFold) says so now, and leaves their list: one
  * delivery, which changes only a line that's there. Each agent the computer stopped is told, so every
@@ -8225,12 +8430,11 @@ async function runnerBack(
   if (body.agentId !== context.entity.accountId)
     throw invalid("agentId: this agent's");
   if (context.entity.type !== "Bot") return;
-  const to = AgentsSql.selectTree(
+  waitsNoMore(context, body);
+  const maker = AgentsSql.selectTree(
     context.sql,
     context.entity.accountId,
   )?.creatorId;
-  // Its person's own computer: the line they got as its person settles from there.
-  if (to === undefined || isAgentId(to) || to === body.ownerId) return;
   // The computer's page: its owner's, or its organization's, which its members can read too.
   const owner = (await accountsByIds(context.directory, [body.ownerId])).get(
     body.ownerId,
@@ -8243,38 +8447,46 @@ async function runnerBack(
           : "") +
         "/settings/runners/" +
         encodeURIComponent(body.runner);
-  const token = await signService({
-    keys: context.env.SERVICE_KEYS,
-    purpose: "deliver",
-    aud: ["repo"],
-    acting: { for: to },
-    rid: access.rid,
-  });
-  await InboxClient.deliver(
-    { InboxDomain: context.env.InboxDomain, token },
-    { accountId: to },
-    {
-      event: "runner-back:" + body.runner + ":" + String(body.at),
-      repo: null,
-      subject: {
-        type: "AccountNotice",
-        id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
-        title: body.name + " is back online",
-        url: page,
+  // Whoever oweLost told: its maker, and a person whose own computer it is.
+  const told = new Set([
+    maker,
+    owner?.type === "User" ? body.ownerId : undefined,
+  ]);
+  for (const to of told) {
+    if (to === undefined || isAgentId(to)) continue;
+    const token = await signService({
+      keys: context.env.SERVICE_KEYS,
+      purpose: "deliver",
+      aud: ["repo"],
+      acting: { for: to },
+      rid: access.rid,
+    });
+    await InboxClient.deliver(
+      { InboxDomain: context.env.InboxDomain, token },
+      { accountId: to },
+      {
+        event: "runner-back:" + body.runner + ":" + String(body.at),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:" + body.runner + ":" + String(body.leftAt),
+          title: body.name + " is back online",
+          url: page,
+        },
+        reason: "account",
+        involved: null,
+        actor: null,
+        retiredMentionId: null,
+        watch: null,
+        state: null,
+        look: false,
+        settled: true,
+        admin: false,
+        reach: null,
+        at: body.at,
       },
-      reason: "account",
-      involved: null,
-      actor: null,
-      retiredMentionId: null,
-      watch: null,
-      state: null,
-      look: false,
-      settled: true,
-      admin: false,
-      reach: null,
-      at: body.at,
-    },
-  );
+    );
+  }
 }
 
 /**
@@ -8963,6 +9175,15 @@ async function sessionMoved(
       }
       caught.refused = true;
     }
+    // When its computer left, where that's why it sleeps: it may have slept long before.
+    const leftAt = TellingOps.lostAt(body.incident);
+    if (
+      body.state === "asleep" &&
+      leftAt !== undefined &&
+      SessionSql.setOfflineAt(context.sql, ref, leftAt) &&
+      after === undefined
+    )
+      caught.resaid = true;
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== null) SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
@@ -8976,6 +9197,7 @@ async function sessionMoved(
     )
       recordNow(context);
     noteSetup(context, session, body.setup ?? null, now);
+    noteFailedTurn(context, session, body, now, after === undefined);
     // Its link, which only the login's person reads (withLink), likewise.
     if (body.remoteControlUrl !== null)
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
@@ -9106,6 +9328,29 @@ async function sessionMoved(
       (session.retiredWork === "later" && session.kept === null))
       ? TellingOps.leftLine(context.entity, body.kept)
       : undefined;
+  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
+  // it does that work again; and so does its person (githost#237).
+  const back =
+    moved?.state === "ended" && moved.stopCause === "moved"
+      ? TellingOps.movedOffComputer(session)
+      : undefined;
+  if (back !== undefined) {
+    await TellingOps.tellSaved(
+      context,
+      context.entity,
+      session,
+      left === undefined ? "saved" : "left",
+      body.kept,
+    );
+    if (left === undefined)
+      await TellingOps.tellMovedSaved(
+        context,
+        context.entity,
+        session,
+        back,
+        body.kept,
+      );
+  }
   if (left !== undefined)
     await TellingOps.tellAbout(
       access,
@@ -9114,30 +9359,19 @@ async function sessionMoved(
       left,
       "unsaved",
       now,
+      back === undefined ? undefined : TellingOps.movedFold(session),
     );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
   if (body.why !== null && !backAsleep) {
     const lost = TellingOps.lostFold(body.why, body.incident);
-    // A maker whose own computer it was hears its person's line instead (runner-ops.ts tellComputersPerson).
+    // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
     if (
       lost !== undefined &&
-      // Asleep already as it went, it wasn't stopped by that: whoever wrote to it reads why it's quiet on its page.
       session.state !== "asleep" &&
-      !TellingOps.makerOwns(context, session.runnerOwnerId)
+      !restsWithNothing(session)
     )
-      TellingOps.oweMaker(
-        context,
-        context.entity,
-        ref.id,
-        lost.computer +
-          " went offline: " +
-          context.entity.login +
-          " stopped with it",
-        "lost",
-        now,
-        lost.fold,
-      );
+      TellingOps.oweLost(context, context.entity, session, lost, now);
     // While githost is going to try again by itself, nobody has anything to do (stillRefused, or the last
     // refusal, tells them). Refused again for the same reason, it's told already (OwedOps.owe).
     else if (lost === undefined && cause !== null && again === null)
@@ -9153,6 +9387,15 @@ async function sessionMoved(
   else if (until !== null && session.waitsUntil === null && !backAsleep)
     await TellingOps.tellWaiting(access, context.entity, until, now);
 }
+
+/**
+ * Whether a session is between turns with nothing of its own going, as its plugin last said: its computer leaving
+ * then cuts nothing off, so nobody is told it stopped (githost#944). One that has said nothing may be at work.
+ */
+const restsWithNothing = (session: Session.Val): boolean =>
+  session.doing !== null &&
+  session.doing.activity === "idle" &&
+  session.doing.waits === null;
 
 /** What was kept of each repository: the files in none are the left aspect's alone (left-ops.ts). */
 const inRepositories = (
@@ -10070,6 +10313,7 @@ async function startElsewhere(
         TellingOps.movedWords(context.entity.login, gone, started.on?.kind),
         "lost-moved",
         now,
+        TellingOps.movedFold(live),
       );
     return { wake: false, why: "started" };
   } catch (error) {
@@ -10380,6 +10624,36 @@ function lookAtLink(
     { type: "session/link", since },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled },
   );
+}
+
+/**
+ * In sessionMoved's transaction: whether Claude refused the last turn of a session that's still up, as its runner
+ * says it (githost#915). Its home hears as it changes, so its page and its person's Home say so while whoever is at
+ * its computer keeps the session. A turn begun since is past it, whichever of the two githost hears of first: both
+ * times are of the clock of the computer it's on.
+ */
+function noteFailedTurn(
+  context: Account.Context,
+  session: Session.Val,
+  body: Session.MovedBody,
+  now: number,
+  /** The move changed nothing else, so nothing else tells its home. */
+  alone: boolean,
+): void {
+  const { doing } = session;
+  // A move between states has cleared it, in its own update.
+  const kept = body.state === session.state ? session.failedTurn : null;
+  const said = body.state === "running" ? (body.failedTurn ?? null) : null;
+  const past =
+    said !== null &&
+    doing?.activity === "working" &&
+    doing.activityAt > said.at;
+  const failed =
+    said === null || past ? null : { ...said, at: Math.min(said.at, now) };
+  // Most moves say nothing new of it: no row for those.
+  if (JSON.stringify(failed) === JSON.stringify(kept)) return;
+  if (SessionSql.setFailedTurn(context.sql, session, failed) && alone)
+    recordNow(context);
 }
 
 /**

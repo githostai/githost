@@ -153,6 +153,9 @@
   "[owner]/[repo]/activity/removals/[id].astro": [
     "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean"
   ],
+  "[owner]/[repo]/activity/removals/file.astro": [
+    "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean"
+  ],
   "[owner]/[repo]/activity/removals/index.astro": [
     "kept tips: a branch's history offers Restore…, a taken new-branch name is refused beside its field, a deleted branch comes back from Branches; axe-clean"
   ],
@@ -680,6 +683,9 @@
   ],
   "agents/made-by.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "agents/needs.astro": [
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
   ],
   "agents/spend.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"

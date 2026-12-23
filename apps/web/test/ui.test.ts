@@ -1278,7 +1278,7 @@ void describe("server rendering", () => {
     // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
     assert.match(
       await (await get("/agents/ada/builder-1")).text(),
-      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>start it on a fresh conversation<\/a>/,
     );
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();
@@ -2203,6 +2203,13 @@ void describe("server rendering", () => {
         /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
       );
     }
+    // It has never said a status, and what she wrote is in its card, above the box, all the same.
+    const page = await (
+      await fetch(`${base}/agents/ada/tern`, { headers })
+    ).text();
+    const card = page.slice(page.indexOf('id="on-h"'));
+    const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
+    assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -2307,11 +2314,18 @@ void describe("server rendering", () => {
     assert.match(week, /Everything else<\/span><span[^>]*>\$1\.00/);
     assert.match(week, /No goal set/);
     assert.match(week, /Goal not recorded: /);
-    // Today has no bars; an organization that isn't hers to answer for has no page.
+    // How many agents it was, those not named included.
+    assert.match(week, /Which agents <span[^>]*>4 agents<\/span>/);
+    // Today is beside its week, with what a usual day costs, and what merged today.
     const today = await page("?mine=1&days=1");
-    assert.match(today, /today so far/);
-    assert.doesNotMatch(today, /class="sd-day/);
-    // This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
+    assert.match(today, /\$4\.00 <span[^>]*>today so far/);
+    assert.match(today, /last spent <[^>]*>6\shours ago</);
+    assert.match(today, />A usual day is about \$4\.00</);
+    assert.match(today, /Which agents <span[^>]*>1 agent<\/span>/);
+    assert.equal(today.match(/class="sd-day/g)?.length, 7);
+    assert.match(today, /href="\/agents\/spend\?mine=1"[^>]*>All 7 days</);
+    assert.doesNotMatch(week, /usual/);
+    // An organization that isn't hers to answer for has no page. This month is offered, and a day's bar leads to that day alone, which leads on to the days beside it.
     assert.match(week, /href="\/agents\/spend\?mine=1&(?:amp;)?days=month"/);
     const bar =
       /href="(\/agents\/spend\?mine=1&(?:amp;|#38;)?day=[\d-]+)"/.exec(
@@ -2387,6 +2401,16 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Its own page says the same number of the same days, and leads here.
+    const lead = await (
+      await fetch(`${base}/agents/ada/ledger-bot`, {
+        headers: { cookie: `${headers.cookie}; tz=UTC` },
+      })
+    ).text();
+    assert.match(
+      lead,
+      /href="\/agents\/tree\?under=ada%2Fledger-bot"[^>]*>The agents below it<\/a> spent \$185\.20 in the last 30 days/,
     );
     // And each row is what that agent spent of it, not all it ever has.
     assert.match(belowPage, /spent <\/span>\$96\.80</);
@@ -3805,6 +3829,11 @@ void describe("server rendering", () => {
       assert.match(page, /This file.{1,6}s contents aren.{1,6}t on githost/);
       assert.match(page, /4\.2 MB · Git LFS/);
       assert.match(page, />Raw pointer</);
+      // How to send it: a clone made to bring a repository here has only pointers until it fetches the files.
+      assert.match(
+        page,
+        /git lfs fetch --all\ngit lfs push --all http\S+\/acceptance\/atlas\.git</,
+      );
       assert.ok(!page.includes("4d7a2146"), "the pointer's text isn't shown");
       assert.doesNotMatch(page, /Edit this file/);
     }
@@ -3819,7 +3848,7 @@ void describe("server rendering", () => {
     assert.match(photo, /<img src="[^"]*\/raw\?path=assets%2Fphoto\.png"/);
     assert.match(photo, />Download</);
     assert.doesNotMatch(photo, /aren.{1,6}t on githost/);
-    assert.ok(!photo.includes("5e0c91b3"), "the pointer's text isn't shown");
+    assert.ok(!photo.includes("oid sha256:"), "the pointer's text isn't shown");
     const data = await (await get("blob?path=assets%2Fset.csv")).text();
     assert.match(data, />Download it</);
     const picture = await get("raw?path=assets%2Fphoto.png");
@@ -3828,6 +3857,40 @@ void describe("server rendering", () => {
     const missing = await get("raw?path=assets%2Ffilm.md");
     assert.equal(missing.status, 404);
     assert.match(await missing.text(), /aren't on githost/);
+    // An administrator may remove its contents, on a page that says what that does.
+    const ask = /href="([^"]*activity\/removals\/file[^"]*)"/.exec(photo)?.[1];
+    assert.ok(ask !== undefined, "a way to remove it");
+    const removing = await fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+      headers: { cookie: `githost_session=${SESSION}` },
+    });
+    const says = await removing.text();
+    assert.match(says, />\s*Remove its contents/);
+    // What still uses it is said first, and is no refusal.
+    assert.match(says, /main uses this file/);
+    assert.match(
+      says,
+      /assets\/photo\.png<\/code> and 1 more\. A new clone won.{1,6}t have it/,
+    );
+    const press = (body: string) =>
+      fetch(base + ask.replace(/&#38;|&amp;/g, "&"), {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: `githost_session=${SESSION}`,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+      });
+    const unsaid = await press("");
+    assert.equal(unsaid.status, 422);
+    assert.match(await unsaid.text(), /has changed\. Read it again first/);
+    assert.equal((await press("in_use=true")).status, 303);
+    const removed = await (await get("blob?path=assets%2Fkeys.zip")).text();
+    // Whoever may write is told who.
+    assert.match(removed, /removed them/);
+    assert.doesNotMatch(removed, /An administrator removed/);
+    assert.doesNotMatch(removed, /removals\/file/);
     const pointer = await get("raw?path=assets%2Ffilm.md&pointer=1");
     assert.match(await pointer.text(), /^version https:/);
   });
@@ -9240,14 +9303,15 @@ void describe("server rendering", () => {
       where(await post("/ada/notes/settings", { action: "visibility" })),
       /done=ada\/notes is now public\./,
     );
+    // Another name comes back to the same question, holding what was typed, with why beside it.
+    const slip = await post("/ada/notes/settings", {
+      action: "delete",
+      verify: "ada/note",
+    });
+    assert.match(where(slip), /confirm=delete&typed=ada\/note#/);
     assert.match(
-      where(
-        await post("/ada/notes/settings", {
-          action: "delete",
-          verify: "ada/note",
-        }),
-      ),
-      /confirm=delete&failed=Type ada\/notes exactly/,
+      await landed(slip),
+      /value="ada\/note" aria-invalid="true"[\s\S]*That isn.t its name\.[\s\S]*Nothing was deleted\./,
     );
     const gone = await post("/ada/notes/settings", {
       action: "delete",
@@ -9476,7 +9540,7 @@ void describe("server rendering", () => {
       await get(
         "/settings/repositories?confirm=purge&id=11&typed=ada%2Fold-note",
       ),
-      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-wrong"[\s\S]*id="purge-wrong"[^>]*>That isn.t its name\./,
+      /value="ada\/old-note" aria-invalid="true" aria-describedby="purge-verify-wrong"[\s\S]*id="purge-verify-wrong"[^>]*>That isn.t its name\./,
     );
     const gone = await purge("ada/old-notes");
     assert.equal(where(gone), "/settings/repositories?purged=ada/old-notes");
@@ -11495,7 +11559,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       ledger,
-      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\./,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*?, you(?:'|&#39;)ll find it as you left it\.<\/p>\s*<p[^>]*>What you hadn(?:'|&#39;)t pushed is saved there, for its owners, on the branch<\/p>\s*<p[^>]*><code[^>]*>ended\/ada\/ledger-5{16}\/2026-12-19T09-00Z<\/code><\/p>\s*<p[^>]*>What(?:'|&#39;)s in grace\/scratch-notes isn(?:'|&#39;)t saved, because githost can(?:'|&#39;)t push there for you\.<\/p>\s*<p[^>]*>2 files were too large to save: model\.bin and tides\/all\.csv\./,
     );
     assert.doesNotMatch(
       ledger,
@@ -11506,11 +11570,11 @@ void describe("server rendering", () => {
     const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
     assert.match(
       await text(send(ledgerSettings)),
-      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+      /<strong[^>]*>Saved nowhere else: what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\.<\/strong> Deleting it loses that for good/,
     );
     assert.match(
       await text(send(`${ledgerSettings}?confirm=delete`)),
-      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes, and files too large to save \(model\.bin and tides\/all\.csv\)\. Deleting loses it for good\./,
     );
     // Deleting names each repository's work, says what githost couldn't look at, and "nothing" only on a whole look.
     const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
@@ -12441,10 +12505,12 @@ void describe("in a browser", () => {
             e.textContent = "Waiting for you";
           });
       await page.goto(`${base}/`);
-      await old(".hl-back");
-      await page
-        .locator(".hl-back", { hasText: "You wrote back" })
-        .waitFor({ timeout: 20_000 });
+      // builder-1's question: whoever asked her is in the one list of what waits, not among those at work.
+      const asked = page.locator(".wt-quote", { hasText: "I kept one format" });
+      await asked.evaluate((e) => {
+        e.textContent = "As it was";
+      });
+      await asked.waitFor({ timeout: 20_000 });
       await page.goto(`${base}/agents`);
       await page.locator("[data-write-open]").first().click();
       const box = page.locator("[data-row-box]");

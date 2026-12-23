@@ -1271,7 +1271,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. Gone with agents on it, or back after that, its person hears: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. An organization's, gone with agents on it, or back after that, has whoever added it hear: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
   },
   {
     aspect: "runner",
@@ -1780,9 +1780,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/runners/pick",
     accepts: [service(["auth"], "session")],
-    subrequests: 1,
+    subrequests: 12,
     summary:
-      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`). With `start`, the message or assignment that asked, a refusal for want of anywhere to run keeps it here (`startWaits`) until there is, and it's tried again (waiting-start).",
+      "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it (an organization's that's for some of its repositories only takes where the agent works, at most 10, and that object again, 1), or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`). With `start`, the message or assignment that asked, a refusal for want of anywhere to run keeps it here (`startWaits`) until there is, and it's tried again (waiting-start).",
     // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
     // asks it to come up and stand by: its state, its ask and the queue's message.
     rows: { read: 42, written: 8 },
@@ -2420,10 +2420,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/back",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 2,
-    rows: { read: 10, written: 0 },
+    subrequests: 3,
+    rows: { read: 70, written: 22 },
     summary:
-      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): the line its maker got, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and one delivery (1), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
+      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): an agent asleep on it for that alone waits for it no more, and its home hears (githost#944). The line that whoever made the agent got, and the person whose own computer it is, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and a delivery to each (2), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
   },
   {
     aspect: "session",

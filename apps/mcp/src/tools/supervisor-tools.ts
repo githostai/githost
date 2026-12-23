@@ -470,6 +470,7 @@ function endingOut(
     state: s.state,
     endedWhy: s.endedWhy,
     wakeRefused: s.wakeRefused,
+    failedTurn: s.failedTurn,
     waitsUntil: s.waitsUntil,
     wakeAgainAt: s.wakeAgainAt ?? null,
     queued: s.queued,

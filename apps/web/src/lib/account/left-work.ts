@@ -25,6 +25,8 @@ export interface LeftWork {
   readonly lost: boolean;
   /** Something was saved, on a branch. */
   readonly saved: boolean;
+  /** How many files weren't saved with the rest, and are only in its folder. */
+  readonly leftOut: number;
   /** Some of that is its repository's wiki's, whose readers never see a branch: nobody finds it unless it's said. */
   readonly wiki: boolean;
   /** Its codespace was deleted since, and what's known of what went with it; null while it stands. */
@@ -74,6 +76,7 @@ export function leftWorkOf(d: {
     failed: failed.length > 0,
     lost: failed.some((k) => k.repo === Inbound.WHOLE_FOLDER),
     saved: saved.length > 0,
+    leftOut: Inbound.leftOutOf(kept),
     wiki: saved.some(
       (k) => k.repository?.toLowerCase().endsWith(".wiki") === true,
     ),
@@ -123,6 +126,9 @@ export function wentWords(short: string, went: DeletedWith): string {
  * waits for that codespace to start, or stays there. On githost's own machine it's saved right away. What was saved, or is gone, is its session's page's to say: there
  * is nothing to do about it. One it has worked in again since has its folder back, so nothing is left there: a
  * start there that never ran changes nothing.
+ *
+ * And its last session's, where that saved something and the agent goes on in another place: on no page but that
+ * session's own would anybody learn there's a branch, and the next end takes its place (githost/githost#237).
  */
 export function leftElsewhere(
   sessions: readonly (Parameters<typeof leftWorkOf>[0] & {
@@ -130,13 +136,16 @@ export function leftElsewhere(
     readonly nativeId: string | null;
   })[],
 ): readonly LeftWork[] {
+  const last = sessions.find((d) => d.state === "ended" && d.nativeId !== null);
   return sessions
     .filter(
       (d, i) =>
         d.state === "ended" &&
         // Gone with its codespace: its session's page says so.
         d.deletedWith === null &&
-        (d.retiredWork === "later" || d.retiredWork === "left") &&
+        (d.retiredWork === "later" ||
+          d.retiredWork === "left" ||
+          (d === last && (leftWorkOf(d).saved || leftWorkOf(d).leftOut > 0))) &&
         !sessions
           .slice(0, i)
           .some(
@@ -333,5 +342,8 @@ export function leftWorkWords(
       more: why,
       warn: true,
     };
-  return left.saved ? SAVED(whose, left.wiki) : null;
+  if (left.leftOut === 0) return left.saved ? SAVED(whose, left.wiki) : null;
+  const rest = `${counted(left.leftOut, "file")} couldn't be saved, and ${left.leftOut === 1 ? "is" : "are"} only in its folder ${where === "where it ran" ? where : `on ${where}`}.`;
+  const saved = left.saved ? `${SAVED(whose, left.wiki).line} ` : "";
+  return { line: saved + rest, more: "See which", warn: true };
 }

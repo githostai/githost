@@ -9,12 +9,15 @@
 // (./failing.ts) comes first. Those it didn't read may fail too, so it never says all is well; a read
 // that failed is said, and never read as nothing wrong.
 
+import { timesWords, usualOf } from "../account/usual-day.ts";
 import { isCause } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import { failingTitle, type Failing } from "./failing.ts";
 
 /** The agents one cause has, as Home says it. */
 export interface Incident {
+  /** What they need, as GET /user/home/needs names it, so a page can list just those; null for one about a lead and whoever waits for it. */
+  readonly need: string | null;
   /** One of lib's causes; null where it isn't known, or it's a lead somebody stopped. */
   readonly cause: string | null;
   /** Who could put it right; a null login where that isn't the reader's to know. */
@@ -57,7 +60,7 @@ export interface Trouble {
   /** What a person can do about it: the words, and whom or what it's done to. */
   readonly act:
     | {
-        readonly kind: "fund" | "restart" | "renew" | "write";
+        readonly kind: "fund" | "restart" | "renew" | "wake" | "write";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -287,6 +290,14 @@ function troubleOf(
           detail: `${they} ${n === 1 ? "starts" : "start"} when another agent there finishes.`,
           act: null,
         };
+      // Asleep or still up, it goes on in the same conversation: Wake is on its page (githost#915).
+      if (i.cause === "turn-refused")
+        return {
+          ...base,
+          title: `${who} ${OWN[i.cause]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
+          detail: `Wake, or a message, has ${n > 1 ? "each of them" : one !== null ? shortOf(one) : "the agent"} try again in the same conversation.`,
+          act: one !== null ? { kind: "wake", agent: one } : many,
+        };
       return {
         ...base,
         title: `${who} ${OWN[i.cause ?? ""]?.[n === 1 ? 0 : 1] ?? "stopped"}`,
@@ -304,6 +315,7 @@ function incidentOf(
   viewer: string | null,
 ): Incident {
   return {
+    need: g.need,
     cause: g.why,
     about: g.yours
       ? { type: "User", login: viewer }
@@ -437,11 +449,7 @@ export function troublesOf(
     return alike.find((g) => g.lead?.login === a.lead?.login) ?? alike[0];
   };
   const troubles = needs.groups.flatMap((g): Trouble[] => {
-    if (
-      g.need === "asks" ||
-      ((g.need === "stuck" || g.need === "idle") && g.lead?.login != null)
-    )
-      return [];
+    if (g.need === "asks" || !isOwnNeed(g)) return [];
     // Those that wait for a lead are on its line, and so is a lead that others wait for.
     const named = needs.agents.filter(
       (a) =>
@@ -518,6 +526,7 @@ export function troublesOf(
       }`;
     return {
       incident: {
+        need: null,
         cause: own?.incident.cause ?? null,
         about: { type: "Bot", login: u.lead },
         machine: null,
@@ -546,6 +555,85 @@ export function troublesOf(
       ? b.incident.agents_count - a.incident.agents_count
       : KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind),
   );
+}
+
+/** The agents that need one thing for one cause, as Home's entry about them says it, with how many there are. */
+export interface NeedSaid {
+  readonly title: string;
+  readonly detail: string | null;
+  readonly count: number;
+  /** The one place to put it right for all of them, where there is one: a computer, or where a key or sign-in is saved. */
+  readonly at: Extract<
+    Trouble["act"],
+    { readonly kind: "computer" | "key" | "sign-in" }
+  > | null;
+}
+
+/** Whether it's on the entry about its own need, not on one about a lead it waits for. */
+export const isOwnNeed = (x: {
+  readonly need: string;
+  readonly lead: { readonly login: string | null } | null;
+}): boolean =>
+  !((x.need === "stuck" || x.need === "idle") && x.lead?.login != null);
+
+/**
+ * One need and cause, whoever could put it right: what a list of just those agents is called (pages/agents/needs.astro).
+ * Undefined where nobody has it now, and for `asks`, whose questions are first on Agents.
+ */
+export function needSaid(
+  needs: Needs,
+  of: { readonly need: string; readonly why: string | null },
+  viewer: string | null,
+  when: (ms: number) => string,
+): NeedSaid | undefined {
+  const groups = needs.groups.filter(
+    (g) => g.need === of.need && g.why === of.why && isOwnNeed(g),
+  );
+  const [first] = groups;
+  if (first === undefined) return undefined;
+  const count = groups.reduce((n, g) => n + g.agents_count, 0);
+  const alone = groups.length === 1;
+  const { machine } = first;
+  const ends = groups.flatMap((g) => (g.until === null ? [] : [g.until]));
+  const group: Needs["groups"][number] = {
+    ...first,
+    agents_count: count,
+    since: groups.map((g) => g.since).toSorted()[0] ?? first.since,
+    until:
+      ends.length === groups.length ? (ends.toSorted().at(-1) ?? null) : null,
+    // What isn't the same for all of them isn't said of them.
+    yours: groups.every((g) => g.yours),
+    about: alone ? first.about : null,
+    lead: null,
+    machine: groups.every((g) => g.machine?.id === machine?.id)
+      ? machine
+      : null,
+    owner: groups.every((g) => g.owner === first.owner) ? first.owner : null,
+  };
+  const [said] = troublesOf(
+    {
+      ...needs,
+      groups: [group],
+      agents: needs.agents
+        .filter((a) => a.need === of.need && isOwnNeed(a))
+        .map((a) => ({ ...a, lead: null })),
+    },
+    viewer,
+    when,
+  );
+  if (said === undefined) return undefined;
+  const { title, detail, act } = said;
+  return {
+    title,
+    detail,
+    count,
+    at:
+      group.machine !== null
+        ? { kind: "computer", id: group.machine.id, org: group.machine.owner }
+        : act?.kind === "key" || act?.kind === "sign-in"
+          ? act
+          : null,
+  };
 }
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
@@ -590,80 +678,6 @@ function branchesWords(failing: readonly Failing[]): string {
   if (failing.length === 1) return failingTitle(first);
   const same = failing.every((f) => f.branch === first.branch);
   return `${String(failing.length)} ${same ? `${first.branch} branches` : "default branches"} are failing`;
-}
-
-/** A day's spend this many times the usual is worth saying first. */
-const HIGH = 2;
-/** Under this many dollars a day, no multiple of it is worth a word. */
-const SMALL_USD = 1;
-
-/** As many days as say what a usual one costs. */
-const USUAL_DAYS = 7;
-
-export interface Usual {
-  /** A usual whole day, in dollars: the middle of the last seven that weren't high. */
-  readonly usd: number;
-  /** Today so far, in usual days. */
-  readonly times: number;
-  /** Today is high already. */
-  readonly high: boolean;
-  /** The first of the high days in a row that yesterday ends, as YYYY-MM-DD: null where yesterday wasn't one. */
-  readonly since: string | null;
-}
-
-const middle = (usd: readonly number[]): number =>
-  usd.toSorted((a, b) => a - b)[Math.floor((usd.length - 1) / 2)] ?? 0;
-
-/**
- * What a usual day costs, and since when they've been high; null until seven whole days are counted, or where there's
- * nothing to compare. A high day is never part of the usual, so spend that stays high is still said to be high, for as
- * long as a day from before it is kept (githost#388).
- */
-export function usualOf(spend: Spend): Usual | null {
-  const { month, since: counted } = spend;
-  if (counted === null) return null;
-  // The first day anything was spent may be half counted, and so may the one counting began in.
-  const first = month.findIndex((d) => d.usd > 0);
-  const whole = month
-    .slice(first + 1, -1)
-    .filter((d) => d.date > dayIn(counted, spend.time_zone));
-  if (first < 0 || whole.length < USUAL_DAYS) return null;
-  const highAt = (day: number, usual: number): boolean =>
-    usual > 0 && day >= HIGH * usual && day >= SMALL_USD;
-  const begins = middle(whole.slice(0, USUAL_DAYS).map((d) => d.usd));
-  let kept: readonly number[] = whole
-    .slice(0, USUAL_DAYS)
-    .map((d) => d.usd)
-    .filter((usd) => !highAt(usd, begins));
-  let since: string | null = null;
-  whole.forEach((d, i) => {
-    if (highAt(d.usd, middle(kept))) since ??= d.date;
-    else {
-      since = null;
-      if (i >= USUAL_DAYS) kept = [...kept, d.usd].slice(-USUAL_DAYS);
-    }
-  });
-  const usd = middle(kept);
-  if (usd <= 0) return null;
-  return {
-    usd,
-    times: spend.today_usd / usd,
-    high: highAt(spend.today_usd, usd),
-    since,
-  };
-}
-
-/** The reader's day a moment is in, as YYYY-MM-DD. */
-const dayIn = (at: string, zone: string): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date(at));
-
-const NUMBERS = ["", "", "twice", "three", "four", "five", "six", "seven"];
-/** "twice the usual", "three times the usual", "over ten times the usual". */
-export function timesWords(times: number): string {
-  const n = Math.floor(times);
-  if (n === 2) return "twice the usual";
-  if (n > 10) return "over ten times the usual";
-  return `${NUMBERS[n] ?? String(n)} times the usual`;
 }
 
 export interface Answer {

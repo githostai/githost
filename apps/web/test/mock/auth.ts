@@ -370,7 +370,11 @@ function ownCodespaces(
             : {
                 savedAs:
                   "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
-                save: { failed: null, unkept: ["grace/scratch-notes"] },
+                save: {
+                  failed: null,
+                  unkept: ["grace/scratch-notes"],
+                  left: { files: 2, named: ["model.bin", "tides/all.csv"] },
+                },
               }),
         }),
         one(9, "probe", {
@@ -531,6 +535,7 @@ async function codespacePress(
         const displayName = count === 1 ? base : `${base}-${String(i + 1)}`;
         return {
           ...body,
+          save: null,
           displayName,
           name: `${displayName}-${"9".repeat(16)}`,
         };
@@ -546,7 +551,7 @@ async function codespacePress(
           "deletes-now",
           "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
         )
-      : json(JSON.stringify(body));
+      : json(JSON.stringify({ ...body, save: null }));
   const names = body["names"] as string[];
   return json(
     JSON.stringify(
@@ -988,7 +993,22 @@ export class AccountDomain {
           part("/starts"),
           part("/goal"),
           part(`/session/list?limit=${q.get("sessions") ?? "10"}`),
-          part(`/budget?limit=${q.get("ledger") ?? "1"}`),
+          part(`/budget?limit=${q.get("ledger") ?? "1"}`).then((b) =>
+            // ledger-bot's, from a midnight: the number the mock's team page opens with, one that retired included.
+            this.name === `a${2 ** 40 + 5}` &&
+            Number(q.get("spent_since") ?? "1") % 86_400_000 === 0 &&
+            typeof b === "object" &&
+            b !== null &&
+            "value" in b &&
+            typeof b.value === "object"
+              ? {
+                  value: {
+                    ...b.value,
+                    below: { microUsd: 185_200_000, since: null },
+                  },
+                }
+              : b,
+          ),
           part("/machine-choices"),
           q.get("tokens") === "1" ? part("/tokens") : Promise.resolve(null),
         ]);

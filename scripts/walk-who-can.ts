@@ -75,6 +75,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says("and who it was taken from", /You took it from 19 agents/);
   await page.getByText("Who had it", { exact: true }).click();
+  check(
+    "it offers to replace the key before giving it out again",
+    (await page.locator("#who .key-foot a").first().innerText()).trim() ===
+      "Replace it",
+  );
   await four("key-taken");
   await open("/agents/harbor/lead");
   await says("lead's page no longer has it", /^(?!.*CLOUDFLARE_API_TOKEN)/);
@@ -108,6 +113,10 @@ export default async function walk(w: Walk): Promise<void> {
   await four("agent-key");
   await open("/agents/harbor/box-trial-9");
   await press(/^Take away… harbor\/host/);
+  await says(
+    "the question says which key goes with the repository",
+    /request\. It loses TIDE_TABLES_KEY, which it had only there\. You/,
+  );
   await four("agent-asked");
   await remembering(w.context, async (own) => {
     await own.setViewportSize({ width: 390, height: 844 });

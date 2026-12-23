@@ -15,6 +15,7 @@ const budget = (over: Partial<Budget>): Budget => ({
   unpriced: [],
   low: { perHour: 18 },
   spentBelow: 0,
+  below: null,
   ...over,
 });
 

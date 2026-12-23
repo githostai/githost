@@ -151,6 +151,14 @@ function sumIn(
   return { microUsd, days };
 }
 
+/** The start of the last quarter hour something was spent in. */
+const lastIn = (quarters: SpentSql.Quarters): number | null =>
+  Object.entries(quarters).reduce<number | null>(
+    (last, [q, usd]) =>
+      usd > 0 ? Math.max(last ?? 0, Number(q) * SpentSql.QUARTER_MS) : last,
+    null,
+  );
+
 /** The `limit` that spent most between `bounds`, the most first. */
 const mostIn = <K>(
   rows: ReadonlyMap<K, SpentSql.Quarters>,
@@ -193,6 +201,22 @@ function sinceOf(text: string, now: number): number {
     });
   return at;
 }
+
+/**
+ * What the agents below `accountId` spent since `at`, as spentSince counts it for the page that lists them. 2 rows
+ * read. Who may read it is the caller's to say.
+ */
+const belowSince = (
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+): Spent.Below => ({
+  microUsd: sumIn(SpentSql.belowOf(sql, accountId), [
+    at,
+    Number.POSITIVE_INFINITY,
+  ]).microUsd,
+  since: SpentSql.since(sql),
+});
 
 /**
  * What everyone below `accountId` (TEAM: everyone) spent since `at`, whoever has retired included, and
@@ -255,12 +279,17 @@ function readOf(
       ...s,
       below: sumIn(agents.get(accountId)?.below ?? {}, bounds).microUsd,
       on: goalsIn(sql, accountId, bounds, now, LOOK_ON, ON_SHOWN),
+      lastAt: lastIn(own.get(accountId) ?? {}),
     })),
+    // Fewer than the look over the month may find is every agent there is.
+    agentsCount:
+      agents.size < LOOK.kept ? mostIn(own, bounds, agents.size).length : null,
     goals: goalsIn(sql, SpentSql.TEAM, bounds, now, LOOK, SHOWN),
   };
 }
 
 export {
+  belowSince,
   MAX_DAYS,
   READ_ROWS,
   SHOWN,

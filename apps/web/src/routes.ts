@@ -15,6 +15,14 @@ import { BUDGET } from "./lib/budget.ts";
 
 /** What the entry decides before Astro runs (src/entry/receive.ts). */
 const ENTRY_ROUTES: readonly Route[] = [
+  ...(["GET", "POST", "PUT"] as const).map((method): Route => ({
+    aspect: "entry",
+    method,
+    path: "/:owner/:repo/info/lfs/*",
+    accepts: [anonymous, raw],
+    subrequests: 1,
+    summary: "git-lfs's, handed to the git Worker unchanged (GitService, 1).",
+  })),
   {
     aspect: "entry",
     method: "GET",

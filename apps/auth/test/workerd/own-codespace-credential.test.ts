@@ -562,6 +562,7 @@ describe("a codespace's secrets", () => {
       personId: ACCOUNTS.person,
       chain: [ACCOUNTS.person],
       repo: "mona/site",
+      worksFor: "mona/site",
       remoteControl: false,
       remoteControlBy: null,
       repoOwnerId: ACCOUNTS.org,

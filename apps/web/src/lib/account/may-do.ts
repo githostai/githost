@@ -195,7 +195,14 @@ export function takingWords(
   taking: Tenant.Reach.LosingAnswer,
   short: string,
   owner: string,
-): { readonly keeps: string; readonly at: readonly LosesAt[] } {
+): {
+  readonly keeps: string;
+  /** Whether its role in a repository (`owner/name`) goes; null where not every one it keeps is known. */
+  readonly goes: ((repo: string) => boolean) | null;
+  /** Those it goes in, as a sentence after `keeps` calls them. */
+  readonly there: string;
+  readonly at: readonly LosesAt[];
+} {
   const { agents, by } = taking;
   const [only] = agents;
   const one =
@@ -206,7 +213,18 @@ export function takingWords(
       : `${one ?? "1 agent"} loses its role`;
   const every = agents.filter((a) => a.role !== null).length;
   const kept = (by?.keeps ?? []).map((name) => `${owner}/${name}`);
+  const stays = new Set(kept.map((name) => name.toLowerCase()));
   return {
+    goes:
+      by === null || by.keepsMore
+        ? null
+        : (repo) => {
+            const name = repo.toLowerCase();
+            return (
+              name.startsWith(`${owner.toLowerCase()}/`) && !stays.has(name)
+            );
+          },
+    there: kept.length === 0 ? "there" : "in the others",
     keeps:
       by === null
         ? `${short} has a role only where it was added by name`

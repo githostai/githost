@@ -5,9 +5,10 @@ import { test } from "node:test";
 import {
   answerOf,
   moreWords,
+  needSaid,
   troublesOf,
-  usualOf,
 } from "../src/lib/home/answer.ts";
+import { usualOf, usualWords } from "../src/lib/account/usual-day.ts";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
@@ -238,6 +239,23 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
   assert.equal(say(needs([group(null, 2)])), "2 agents stopped.|");
 });
 
+void test("a turn Claude refused leads to Wake on the agent's page, never to starting another (githost#915)", () => {
+  const acts = (of: Needs): unknown[] =>
+    troublesOf(of, "jun", when).map((t) => [t.act, t.detail]);
+  assert.deepEqual(acts(one("jun/fixer", "turn-refused")), [
+    [
+      { kind: "wake", agent: "jun/fixer" },
+      "Wake, or a message, has fixer try again in the same conversation.",
+    ],
+  ]);
+  assert.deepEqual(acts(needs([group("turn-refused", 3)])), [
+    [
+      { kind: "agents" },
+      "Wake, or a message, has each of them try again in the same conversation.",
+    ],
+  ]);
+});
+
 void test("several stopped by one computer lead to that computer, whose page names it", () => {
   const act = (n: number, machine: Group["machine"]) =>
     troublesOf(needs([group("credential", n, { machine })]), "mara", when)[0]
@@ -432,6 +450,18 @@ void test("none is said to be stuck only when all of them were counted and heard
   );
 });
 
+void test("an entry says which need its agents have, so a page can list just those (githost#388)", () => {
+  const [entry] = troublesOf(
+    needs([group(null, 3, { need: "unheard" })]),
+    null,
+    when,
+  );
+  assert.deepEqual(
+    [entry?.incident.need, entry?.incident.cause],
+    ["unheard", null],
+  );
+});
+
 void test("there's no usual day until seven whole ones are counted", () => {
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-11T09:00:00Z")), null);
   assert.equal(usualOf(spend(WEEK, 14, "2026-12-10T09:00:00Z"))?.usd, 4.6);
@@ -467,6 +497,27 @@ void test("there's no usual day until seven whole ones are counted", () => {
   // A few cents is never three times anything worth saying.
   const cents = [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
   assert.equal(usualOf(spend(cents, 0.4))?.high, false);
+});
+
+void test("the usual day is said in the same words on Home and on Spend", () => {
+  const says = (today: number) => {
+    const even = [4.6, 4.6, 4.6, 4.6, 4.6, 4.6, 4.6];
+    const usual = usualOf(spend(even, today, "2026-11-01T00:00:00Z"));
+    return usual === null ? null : usualWords(usual);
+  };
+  assert.equal(says(14), "Three times the usual, about $4.60 a day");
+  // 5.9 times isn't "five times" to somebody who sees both amounts.
+  assert.equal(says(27), "Nearly six times the usual, about $4.60 a day");
+  assert.equal(says(5), "A usual day is about $4.60");
+  const of = { usd: 80.4, times: 3.5, high: true, since: "2026-12-21" };
+  assert.equal(
+    usualWords(of),
+    "Three times the usual, about $80 a day. High since Dec 21",
+  );
+  assert.equal(
+    usualWords({ ...of, times: 0.2, high: false }),
+    "High since Dec 21. A usual day was about $80",
+  );
 });
 
 const failing = (
@@ -710,4 +761,50 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
+});
+
+void test("a list of one need says what Home's entry says, whoever could put it right, and leaves out those that wait for a lead", () => {
+  const unheard = { need: "unheard" as const };
+  const some = needs(
+    [
+      group(null, 6, { ...unheard, owner: "harbor" }),
+      group(null, 2, { ...unheard, owner: "tides" }),
+      group("budget", 3, { yours: true }),
+      group("budget", 4, { lead: bot("harbor/lead") }),
+      group("budget", 1, { about: bot("harbor/scout") }),
+      group(null, 2, { need: "asks" }),
+    ],
+    [agent("harbor/pack-upkeep", null, unheard)],
+  );
+  const say = (need: string, why: string | null = null) =>
+    needSaid(some, { need, why }, "mara", when);
+  assert.deepEqual(
+    [say("unheard")?.title, say("unheard")?.count],
+    ["8 agents aren't getting messages", 8],
+  );
+  assert.equal(say("stuck", "budget")?.title, "4 agents are out of budget");
+  // Two could put it right, so neither is named.
+  assert.doesNotMatch(say("stuck", "budget")?.detail ?? "", /comes from/);
+  assert.equal(say("asks"), undefined);
+  assert.equal(say("stuck", "budget")?.at, null);
+  assert.equal(say("stuck", "credential"), undefined);
+  assert.equal(say("nonsense"), undefined);
+});
+
+void test("a list of agents stopped by one computer leads to it, whoever's they are; by two, to neither", () => {
+  const on = (id: string, n: number) =>
+    group("credential", n, {
+      machine: { id, owner: null },
+      about: bot(`harbor/${String(n)}`),
+    });
+  const at = (...groups: Group[]) =>
+    needSaid(needs(groups), { need: "stuck", why: "credential" }, "mara", when)
+      ?.at;
+  assert.deepEqual(at(on("r1", 1)), { kind: "computer", id: "r1", org: null });
+  assert.deepEqual(at(on("r1", 2), on("r1", 3)), {
+    kind: "computer",
+    id: "r1",
+    org: null,
+  });
+  assert.equal(at(on("r1", 2), on("r2", 3)), null);
 });

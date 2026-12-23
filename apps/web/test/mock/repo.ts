@@ -898,6 +898,8 @@ oid sha256:${"4d7a2146".repeat(8)}
 size 4200000
 `;
 
+/** One an administrator removed. */
+const LFS_REMOVED = "0badf11e".repeat(8);
 /** Another, a picture whose contents are here. */
 const LFS_HERE = "5e0c91b3".repeat(8);
 
@@ -909,6 +911,7 @@ function blob(p: Record<string, unknown>): Response {
     p.path !== "assets/film.md" &&
     p.path !== "assets/photo.png" &&
     p.path !== "assets/set.csv" &&
+    p.path !== "assets/keys.zip" &&
     p.path !== "assets/logo.png"
   )
     return failed(404, "file not found");
@@ -925,7 +928,9 @@ function blob(p: Record<string, unknown>): Response {
               ? LFS_POINTER
               : p.path === "assets/photo.png" || p.path === "assets/set.csv"
                 ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_HERE)
-                : README,
+                : p.path === "assets/keys.zip"
+                  ? LFS_POINTER.replace(/[0-9a-f]{64}/, LFS_REMOVED)
+                  : README,
         );
   return new Response(bytes, {
     headers: {
@@ -1285,7 +1290,11 @@ export default {
         files: files.map((f) =>
           f.oid === LFS_HERE
             ? { ...f, is: "here", from: "through" }
-            : { ...f, is: "missing" },
+            : {
+                ...f,
+                is: "missing",
+                ...(f.oid === LFS_REMOVED ? { removed: now - 2 * H } : {}),
+              },
         ),
       });
     }
@@ -1631,6 +1640,7 @@ const started = (
   held: null,
   stop: null,
   incident: null,
+  offline: null,
   spend: null,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   status: null,
@@ -4303,6 +4313,21 @@ export class RepoDomain {
         ? json({ removed: 1 }, 202)
         : json({ type: "not-found", message: "not kept" }, 404);
     }
+    // Files kept in Git LFS: main uses the one that's here, and account 1 removed the other.
+    if (url.pathname === `/lfs/files/${LFS_HERE}`)
+      return request.method === "GET"
+        ? json({
+            here: true,
+            use: { branch: "main", files: 2, paths: ["assets/photo.png"] },
+          })
+        : url.searchParams.get("in_use") === "true"
+          ? new Response(null, { status: 204 })
+          : json({ type: "lfs-in-use", message: "main uses this file" }, 409);
+    if (url.pathname === `/lfs/files/${LFS_REMOVED}`)
+      return json({
+        here: false,
+        removed: { at: now - 2 * H, by: { accountId: 1, ownerId: null } },
+      });
     // Its removals of a commit: asking for oid(0xa1) starts removal 3, which is
     // ready (old-idea's kept tip and pull #1 let go, a copy of one file elsewhere); 4 has main in
     // the way; 5 is gone. Any other commit is refused as another under way.
@@ -4604,6 +4629,7 @@ const teamRow = (
   held: null,
   stop: null,
   incident: null,
+  offline: null,
   spend: null,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   status: null,
@@ -6685,15 +6711,15 @@ function agentsHome(url: URL, org: boolean): Response {
  */
 function agentsSpent(url: URL): Response {
   const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
-  // One day alone: $4 of the $20, all of it ledger-bot's.
+  // One day alone: $4, as on each of the others, all of it ledger-bot's.
   if (url.searchParams.get("of") !== null) {
     const one = { microUsd: 4_000_000, days: [4_000_000] };
     return json({
       team: {
-        microUsd: 20_000_000,
-        days: Array.from({ length: n }, () => 20_000_000 / n),
+        microUsd: 4_000_000 * n,
+        days: Array.from({ length: n }, () => 4_000_000),
       },
-      since: null,
+      since: Date.now() - 60 * 86_400_000,
       agents: [
         {
           accountId: 201,
@@ -6701,9 +6727,11 @@ function agentsSpent(url: URL): Response {
           retired: false,
           ...one,
           below: 0,
+          lastAt: Date.now() - 6 * 3_600_000 - 60_000,
           on: [{ goal: "", ...one }],
         },
       ],
+      agentsCount: 1,
       goals: [{ goal: "", ...one }],
     });
   }
@@ -6728,6 +6756,7 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(12),
         below: 5_000_000,
+        lastAt: Date.now(),
         on: [
           { goal: issue, ...spent(9) },
           { goal: "", ...spent(3) },
@@ -6739,9 +6768,11 @@ function agentsSpent(url: URL): Response {
         retired: false,
         ...spent(5, 1),
         below: 0,
+        lastAt: null,
         on: [{ goal: '"Tidy the <docs>"', ...spent(5, 1) }],
       },
     ],
+    agentsCount: 4,
     goals: [
       { goal: issue, ...spent(9) },
       { goal: '"Tidy the <docs>"', ...spent(5, 1) },

@@ -71,6 +71,26 @@ export default async function walk(w: Walk): Promise<void> {
     );
   await give("sweeper", "tide-log");
   await give("helper", "tide-log");
+  // A key of its own in each: one goes with its role on every repository, and one stays (githost#902).
+  for (const [repo, name] of [
+    ["tide-log", "LOG_KEY"],
+    ["tide-map", "MAPS_KEY"],
+  ] as const) {
+    const keys = `/api/repos/mara/${repo}/keys/${name}`;
+    await send("PUT", keys, {
+      value: "not-a-real-key-1",
+      where: {
+        hosts: ["api.example.com"],
+        headers: [{ header: "authorization", how: "bearer" }],
+        calls: null,
+      },
+    });
+    await send(
+      "PUT",
+      `${keys}/agents/${encodeURIComponent("mara/sweeper")}`,
+      {},
+    );
+  }
 
   // A lead of thirty: the question names a few, and the button stays in reach on a phone.
   const lead = await send("POST", "/api/v3/user/agents", {
@@ -119,7 +139,7 @@ export default async function walk(w: Walk): Promise<void> {
   const asked = await main();
   check(
     "the question names who loses what",
-    /Take away sweeper's role on every repository\?.*sweeper keeps its role only in mara\/tide-log\..*mara\/tide-map: mara\/helper loses its role\./.test(
+    /Take away sweeper's role on every repository\?.*sweeper keeps its role only in mara\/tide-log\. It loses MAPS_KEY, which it had only in the others\. It keeps LOG_KEY in mara\/tide-log\..*mara\/tide-map: mara\/helper loses its role\./.test(
       asked,
     ),
     asked.slice(0, 1500),

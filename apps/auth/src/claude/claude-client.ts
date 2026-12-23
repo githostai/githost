@@ -1,5 +1,6 @@
 // The claude aspect's typed client (backend-client): one function per route in routes.ts, each one
 // subrequest.
+import type { Older } from "@githost/lib/older";
 import * as Client from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Claude from "./claude.ts";
@@ -36,7 +37,13 @@ async function spend(
     starts ? "/claude/spend?start=1" : "/claude/spend",
     ask === null || starts ? null : { json: ask },
   );
-  return response.json<Claude.Spend>();
+  const may = await response.json<
+    | Older<Extract<Claude.Spend, { may: true }>, "ownerType">
+    | Extract<Claude.Spend, { may: false }>
+  >();
+  // An organization's isn't known from a person's on the version before, so its credential isn't looked at by
+  // repository, as that version didn't.
+  return may.may ? { ...may, ownerType: may.ownerType ?? "User" } : may;
 }
 
 /** `GET /claude-login`: whether this person keeps a Remote Control login and which agent holds it now. */

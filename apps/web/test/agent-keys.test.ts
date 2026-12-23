@@ -2,7 +2,7 @@
 // its own page to change it on, and whether it holds the owner's claude.ai sign-in; a refused part left out.
 import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { shownOf } from "../src/lib/account/agent-keys.ts";
+import { keysAfter, shownOf } from "../src/lib/account/agent-keys.ts";
 
 const AGENT = 2 ** 40 + 7;
 const given = (name: string, number: number, lastUsedAt: number | null) => ({
@@ -168,5 +168,69 @@ void test("the sign-in is shown where it's kept: held by this agent until when, 
   strictEqual(
     shownOf(null, { kept: false, holder: null }, AGENT).claudeLogin,
     null,
+  );
+});
+
+void test("before a repository is taken away, it says which keys go with it and which stay", () => {
+  const key = (name: string, repository: string | null) => ({
+    at: { repoId: 1 },
+    href: null,
+    name,
+    number: 1,
+    repository,
+    ...(repository === null ? { account: "harbor" } : {}),
+    mayTakeAway: true,
+    givenBy: null,
+    givenAt: 1,
+    until: null,
+    lastUsedAt: null,
+  });
+  const at = (...names: string[]) =>
+    names.map((fullName) => ({ fullName, until: null }));
+  const uses = {
+    keys: [key("CLOUDFLARE_API_TOKEN", null), key("DB_URL", "harbor/host")],
+    through: {
+      keys: [
+        { name: "TIDE_TABLES_KEY", href: null, at: at("harbor/host") },
+        { name: "NPM_TOKEN", href: null, at: at("harbor/host", "harbor/web") },
+        { name: "MAPS_KEY", href: null, at: at("harbor/web") },
+      ],
+      more: false,
+    },
+    next: null,
+    moreAccounts: false,
+  };
+  strictEqual(
+    keysAfter(uses, (r) => r === "harbor/host", true),
+    "It loses DB_URL and TIDE_TABLES_KEY, which it had only there. It keeps CLOUDFLARE_API_TOKEN, NPM_TOKEN, and MAPS_KEY in harbor/web.",
+  );
+  // Every repository at once: only a key it has wherever it works stays.
+  strictEqual(
+    keysAfter(uses, () => true, true),
+    "It loses DB_URL, TIDE_TABLES_KEY, NPM_TOKEN, and 1 other key, which it had only there. It keeps CLOUDFLARE_API_TOKEN.",
+  );
+  // After a sentence on the repositories it keeps, "there" would be those.
+  strictEqual(
+    keysAfter(
+      { ...uses, next: 7 },
+      (r) => r === "harbor/host",
+      true,
+      "in the others",
+    ),
+    "It loses DB_URL and TIDE_TABLES_KEY, which it had only in the others. Any other key it has only in the others goes too. It keeps CLOUDFLARE_API_TOKEN, NPM_TOKEN, and MAPS_KEY in harbor/web.",
+  );
+  // Where not all could be named it says so, and a person's agent has none through repositories.
+  const none = { ...uses, keys: [], through: null };
+  strictEqual(
+    keysAfter(none, () => true, true),
+    "Any key it has only there goes too.",
+  );
+  strictEqual(
+    keysAfter(none, () => true, false),
+    "",
+  );
+  strictEqual(
+    keysAfter({ ...none, keys: null }, () => true, true),
+    "",
   );
 });

@@ -240,6 +240,12 @@ function foldOf(
     : undefined;
 }
 
+/** When the computer left whose going an incident is (link-actor.ts asleepBy); undefined for any other, or none. */
+function lostAt(incident: string | null | undefined): number | undefined {
+  const at = /^runner-lost:.+:(\d{1,15})$/.exec(incident ?? "")?.[1];
+  return at === undefined ? undefined : Number(at);
+}
+
 /**
  * A computer gone past its grace, with agents running on it: the one line its agents' makers hear is the
  * computer's, naming it, since the computer is the cause (githost#229). Keyed by the incident
@@ -259,18 +265,64 @@ function lostFold(
     computer,
     fold: {
       incident,
-      many: computer + " went offline: {n} of your agents stopped with it",
+      many: computer + " went offline. {n} of your agents go on when it's back",
       uncounted:
-        computer + " went offline: some of your agents stopped with it",
+        computer + " went offline. Some of your agents go on when it's back",
     },
   };
 }
 
-/** Whether the agent's maker owns the computer `runnerOwnerId`: then its person's line is theirs. */
-function makerOwns(context: Account.Context, runnerOwnerId: number): boolean {
-  return (
-    AgentsSql.selectTree(context.sql, context.entity.accountId)?.creatorId ===
-    runnerOwnerId
+/**
+ * Whose computer the agent runs on, where that's a person: undefined for an organization's. A computer runs only its
+ * own owner's agents, so it's the agent's owner, a person where that's who the agent answers to.
+ */
+function computersPerson(
+  context: Account.Context,
+  agent: Account.BotDef,
+): number | undefined {
+  return SessionOps.personOf(context, agent) === agent.ownerId
+    ? agent.ownerId
+    : undefined;
+}
+
+/**
+ * The computer a session was on went offline and cut something off: whoever made the agent is told, and the person
+ * whose computer it is, who can turn it on again (githost#229), each in one line with every other agent of the
+ * incident. An organization's computer has its person told by its Account instead (runner-ops.ts tellComputersPerson).
+ */
+function oweLost(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: Pick<Session.Val, "id" | "runner">,
+  lost: { readonly computer: string; readonly fold: Fold },
+  now: number,
+): void {
+  const title =
+    lost.computer + " went offline. " + agent.login + " goes on when it's back";
+  oweMaker(context, agent, session.id, title, "lost", now, lost.fold);
+  const person = computersPerson(context, agent);
+  if (
+    person === undefined ||
+    person === AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId
+  )
+    return;
+  OwedOps.owe(
+    context,
+    {
+      to: person,
+      as: "above",
+      kind: "lost",
+      session: session.id,
+      title,
+      url: "/settings/runners/" + encodeURIComponent(session.runner),
+      fold: {
+        ...lost.fold,
+        many: lost.computer + " went offline. {n} agents go on when it's back",
+        uncounted:
+          lost.computer + " went offline. Some agents go on when it's back",
+      },
+    },
+    now,
   );
 }
 
@@ -675,21 +727,108 @@ async function tellSaved(
     { context, rid: crypto.randomUUID() },
     agent,
     agent.accountId,
-    savedLine(session.place === "codespace", work, kept),
+    savedLine(
+      session.place === "codespace",
+      movedOffComputer(session),
+      work,
+      kept,
+    ),
     "left-work",
     Date.now(),
   );
 }
 
-/** What tellSaved says: where its work is now, and that nobody merged it. */
+/** The computer `session` was left on when its agent went on somewhere else (leaveLost), by name; undefined for any other. */
+function movedOffComputer(session: Session.Val): string | undefined {
+  return session.stopsBy === null || session.place === "codespace"
+    ? undefined
+    : (SessionOps.goneComputer(session) ?? "your old computer");
+}
+
+/** The one line a person has about `session`'s agent going on somewhere else: where it went, then where its work is. */
+const movedFold = (session: Session.Val): Fold => ({
+  incident: "moved-off:" + session.id,
+});
+
+/**
+ * The computer an agent was moved off is back, and `session` ended there: its person's line about the move says
+ * where what it hadn't pushed is, and opens the session that keeps the branch's name (1). With nothing to save, the
+ * line has nothing left to say, and is done.
+ */
+async function tellMovedSaved(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: Session.Val,
+  computer: string,
+  kept: readonly Inbound.KeptWork[] | null,
+): Promise<void> {
+  const branches = branchesOf(kept);
+  const leftOut = Inbound.leftOutOf(kept);
+  try {
+    await deliverAbout(
+      { context, rid: crypto.randomUUID() },
+      agent,
+      EndingOps.personOf(context, agent),
+      {
+        title:
+          computer +
+          " is back, and " +
+          (branches !== undefined
+            ? "what " +
+              agent.login +
+              " hadn't pushed there is saved, and not merged anywhere: " +
+              branches +
+              (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "its"))
+            : leftOut > 0
+              ? onlyThere(leftOut, agent.login + "'s")
+              : agent.login + " had left nothing to save there"),
+        url: agentPage(agent.login) + "/sessions/" + session.id,
+      },
+      "moved-saved",
+      Date.now(),
+      movedFold(session),
+      session.id,
+      { settled: branches === undefined && leftOut === 0 },
+    );
+  } catch (error) {
+    console.error("session: telling where a moved agent's work is", error);
+  }
+}
+
+/** The files a save left out, too large or too many, and where they are: in `whose` folder on that machine. */
+const onlyThere = (files: number, whose: string): string =>
+  (files === 1
+    ? "1 file couldn't be saved, and is"
+    : String(files) + " files couldn't be saved, and are") +
+  " only in " +
+  whose +
+  " folder there";
+
+/** The branches an end saved work on, each with its repository; undefined for none. */
+function branchesOf(
+  kept: readonly Inbound.KeptWork[] | null,
+): string | undefined {
+  const saved = (kept ?? []).filter((k) => k.result === null && k.ref !== null);
+  if (saved.length === 0) return undefined;
+  const more = saved.length - LEFT_NAMED;
+  return (
+    saved
+      .slice(0, LEFT_NAMED)
+      .map((k) => (k.ref ?? "") + " in " + (k.repository ?? k.repo))
+      .join(", ") + (more > 0 ? " and " + String(more) + " more" : "")
+  );
+}
+
+/** What tellSaved says: where its work is now, and that nobody merged it. `computer`: it was left on that one. */
 function savedLine(
   codespace: boolean,
+  computer: string | undefined,
   work: Inbound.RetiredWork,
   kept: readonly Inbound.KeptWork[] | null,
 ): string {
   const there = codespace
     ? "the codespace you worked in before"
-    : "githost's machine, where you worked before,";
+    : (computer ?? "githost's machine") + ", where you worked before,";
   if (work === "gone")
     return (
       there.slice(0, 1).toUpperCase() +
@@ -698,26 +837,29 @@ function savedLine(
     );
   if (work === "none")
     return "Your folder in " + there + " is gone, so nothing was saved from it";
-  const saved = (kept ?? []).filter((k) => k.result === null && k.ref !== null);
-  const named = saved
-    .slice(0, LEFT_NAMED)
-    .map((k) => (k.ref ?? "") + " in " + (k.repository ?? k.repo));
-  const more = saved.length - named.length;
-  const branches =
-    named.join(", ") + (more > 0 ? " and " + String(more) + " more" : "");
+  const branches = branchesOf(kept);
   const on = codespace ? "in " + there : "on " + there;
-  if (work === "saved")
-    return saved.length === 0
+  const leftOut = Inbound.leftOutOf(kept);
+  if (work === "saved" && branches === undefined)
+    return leftOut === 0
       ? "There was nothing left to save " + on.replace(/,$/, "")
-      : "What you hadn't pushed " +
+      : "Not everything you had " +
           on +
-          " is saved, and not merged anywhere: " +
-          branches;
+          " is saved. " +
+          onlyThere(leftOut, "your");
+  if (work === "saved")
+    return (
+      "What you hadn't pushed " +
+      on +
+      " is saved, and not merged anywhere: " +
+      (branches ?? "") +
+      (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "your"))
+    );
   return (
     "Some of what you hadn't pushed " +
     on +
     " couldn't be saved, and is still in your folder there" +
-    (saved.length === 0 ? "" : ". The rest is saved: " + branches)
+    (branches === undefined ? "" : ". The rest is saved: " + branches)
   );
 }
 
@@ -992,8 +1134,9 @@ export {
   oweWakeRefused,
   tellWaiting,
   foldOf,
+  lostAt,
   lostFold,
-  makerOwns,
+  oweLost,
   AGENTS_PAGE,
   makerHasLine,
   oweMaker,
@@ -1007,6 +1150,9 @@ export {
   tellAboutAgain,
   deliverAbout,
   tellSaved,
+  tellMovedSaved,
+  movedFold,
+  movedOffComputer,
   movedWords,
   LINK_DOWN,
   linkDownLine,

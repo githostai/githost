@@ -593,9 +593,127 @@ pub fn json(
     serde_json::json!({ "ports": ports, "stopped": stopped, "commands": commands })
 }
 
+/// Said once less than this is left, so a page can go on saying it until there's room again. Typing in a terminal
+/// slows once under about 100 MB is left, measured on the smallest codespace (githost/githost#947).
+pub const LITTLE_LEFT_MB: u64 = 600;
+
+/// The machine's memory while less than `under` MB is left: `{total, left, most: {agent, program, used}}`, in MB. `most` is what uses
+/// the most: everything at work for one agent, or what a person has running in one terminal, by its largest program.
+/// None while there's room, and where there's no `/proc`.
+pub fn memory(
+    under: u64,
+    sessions: &[(String, String, std::path::PathBuf)],
+) -> Option<serde_json::Value> {
+    let (total, left) = memory_of(&std::fs::read_to_string("/proc/meminfo").ok()?)?;
+    if left >= under {
+        return None;
+    }
+    let me = std::process::id();
+    let there: Vec<(u32, Stat, u64)> = std::fs::read_dir("/proc")
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| *pid != me)
+        .filter_map(|pid| Some((pid, stat(pid).filter(|s| !s.dead)?, own_memory(pid)?)))
+        .collect();
+    let pids: Vec<u32> = there.iter().map(|(pid, ..)| *pid).collect();
+    let whose = crate::sweep::whose(&pids, sessions);
+    let used = there
+        .iter()
+        .map(|(pid, s, bytes)| (*pid, whose.get(pid).cloned().ok_or(s.session), *bytes));
+    let most = most_of(used).map(|(who, pid, bytes)| {
+        let line = command_line(pid);
+        let args: Vec<&[u8]> = line.split(|b| *b == 0).filter(|a| !a.is_empty()).collect();
+        let name = there.iter().find(|(p, ..)| *p == pid).map(|(_, s, _)| s.name.as_str());
+        serde_json::json!({
+            "agent": who.ok(), "program": name_of(&args, name.unwrap_or_default()), "used": bytes >> 20
+        })
+    });
+    Some(serde_json::json!({ "total": total, "left": left, "most": most }))
+}
+
+/// All there is and what's left, in MB, from `/proc/meminfo`. What's left counts what only keeps files at hand, since
+/// Linux gives that up as soon as a program needs it.
+fn memory_of(meminfo: &str) -> Option<(u64, u64)> {
+    let mb = |name: &str| -> Option<u64> {
+        let line = meminfo.lines().find_map(|l| l.strip_prefix(name))?;
+        Some(line.split_whitespace().next()?.parse::<u64>().ok()? / 1024)
+    };
+    Some((mb("MemTotal:")?, mb("MemAvailable:")?))
+}
+
+/// What a process holds that it shares with no other, in bytes: what ending it gives back.
+fn own_memory(pid: u32) -> Option<u64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let mut pages = statm
+        .split_whitespace()
+        .skip(1)
+        .map(|n| n.parse::<u64>().ok());
+    let (resident, shared) = (pages.next()??, pages.next()??);
+    // SAFETY: sysconf only reads a constant.
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+    Some(resident.saturating_sub(shared) * page)
+}
+
+/// An agent's login, or the kernel's session of what runs for none.
+type Who = Result<String, u32>;
+
+/// Who uses the most of these, by process, with the largest of its processes and how much it uses in all.
+fn most_of(used: impl Iterator<Item = (u32, Who, u64)>) -> Option<(Who, u32, u64)> {
+    let mut by: BTreeMap<Who, (u64, u64, u32)> = BTreeMap::new();
+    for (pid, who, bytes) in used {
+        let (all, largest, at) = by.entry(who).or_insert((0, 0, pid));
+        *all += bytes;
+        if bytes > *largest {
+            (*largest, *at) = (bytes, pid);
+        }
+    }
+    by.into_iter()
+        .max_by_key(|(_, (all, ..))| *all)
+        .map(|(who, (all, _, pid))| (who, pid, all))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_left_counts_what_only_keeps_files_at_hand() {
+        let said = "MemTotal:        4423680 kB\nMemFree:           51200 kB\nMemAvailable:     409600 kB\n";
+        assert_eq!(memory_of(said), Some((4320, 400)));
+        assert_eq!(memory_of("MemTotal: 4423680 kB\n"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_machine_says_what_uses_the_most_of_its_memory() {
+        // Something to find, whatever else runs here.
+        let mut held = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let said = memory(u64::MAX, &[]);
+        held.kill().unwrap();
+        held.wait().unwrap();
+        let said = said.unwrap();
+        assert!(said["left"].as_u64().unwrap() <= said["total"].as_u64().unwrap());
+        assert!(!said["most"]["program"].as_str().unwrap().is_empty());
+        assert!(said["most"]["agent"].is_null());
+        assert_eq!(memory(0, &[]), None);
+    }
+
+    #[test]
+    fn the_most_is_an_agents_work_together_by_its_largest_program() {
+        let of = |login: &str| Ok(login.to_string());
+        let used = [
+            (10, of("o/harbor"), 300),
+            (11, of("o/harbor"), 500),
+            (12, Err(7), 600),
+            (13, of("o/words"), 100),
+        ];
+        assert_eq!(most_of(used.into_iter()), Some((of("o/harbor"), 11, 800)));
+        assert_eq!(most_of(std::iter::empty()), None);
+    }
 
     fn line(local: &str, state: &str) -> String {
         format!(

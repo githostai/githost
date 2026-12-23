@@ -19,6 +19,8 @@ const LOGIN = "REMOTE_CONTROL_CREDENTIALS_JSON";
 const BOOT_1 = "11111111-1111-4111-8111-111111111111";
 const BOOT_2 = "22222222-2222-4222-8222-222222222222";
 const AGENT = 77;
+/** The ask for a person's agent, whose credential goes wherever it works. */
+const ASK = { agentId: AGENT, at: "anywhere" } as const;
 
 async function call<T>(
   name: string,
@@ -148,7 +150,7 @@ describe("the runtime credential", () => {
         sub: { kind: "service", purpose: "codespaces-claude", for: id },
       });
     const kept = async (token: string) =>
-      await call(p.name, token, "POST", "/claude/kept", { agentId: AGENT });
+      await call(p.name, token, "POST", "/claude/kept", ASK);
     expect((await kept(await claim(p.id))).body).toEqual({ kept: false });
     await p.set("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-made-up");
     expect((await kept(await claim(p.id))).body).toEqual({
@@ -170,23 +172,21 @@ describe("the runtime credential", () => {
 
   it("is CLAUDE_CODE_OAUTH_TOKEN, else ANTHROPIC_API_KEY, else none, and only api's claim reads it", async () => {
     const p = await person();
-    expect((await claude(p.name, "/runtime", { agentId: AGENT })).body).toEqual(
-      {
-        runtime: null,
-      },
-    );
-    await p.set("ANTHROPIC_API_KEY", "sk-ant-api03-made-up");
-    const key = await claude<CodespacesClaude.Runtime>(p.name, "/runtime", {
-      agentId: AGENT,
+    expect((await claude(p.name, "/runtime", ASK)).body).toEqual({
+      runtime: null,
     });
+    await p.set("ANTHROPIC_API_KEY", "sk-ant-api03-made-up");
+    const key = await claude<CodespacesClaude.Runtime>(p.name, "/runtime", ASK);
     expect(key.body.runtime?.name).toBe("ANTHROPIC_API_KEY");
     expect(
       await opened(p.id, "ANTHROPIC_API_KEY", key.body.runtime?.box ?? ""),
     ).toBe("sk-ant-api03-made-up");
     await p.set("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-made-up");
-    const token = await claude<CodespacesClaude.Runtime>(p.name, "/runtime", {
-      agentId: AGENT,
-    });
+    const token = await claude<CodespacesClaude.Runtime>(
+      p.name,
+      "/runtime",
+      ASK,
+    );
     expect(token.body.runtime?.name).toBe("CLAUDE_CODE_OAUTH_TOKEN");
     // auth's claim for the account, or api's for a start, never reads it.
     const byAuth = await call(
@@ -230,8 +230,12 @@ describe("the runtime credential", () => {
       );
     };
     const of = async (agentId: number) =>
-      (await claude<CodespacesClaude.Runtime>(p.name, "/runtime", { agentId }))
-        .body;
+      (
+        await claude<CodespacesClaude.Runtime>(p.name, "/runtime", {
+          agentId,
+          at: "anywhere",
+        })
+      ).body;
     await put("CLAUDE_CODE_OAUTH_TOKEN", {
       value: { value: "sk-ant-oat01-made-up" },
     });
@@ -246,13 +250,77 @@ describe("the runtime credential", () => {
       notChosen: "CLAUDE_CODE_OAUTH_TOKEN",
     });
     expect((await of(AGENT + 1)).runtime?.name).toBe("CLAUDE_CODE_OAUTH_TOKEN");
-    // It's always asked for one agent.
-    expect((await claude(p.name, "/runtime", {})).status).toBe(400);
+    // It's always asked for one agent, and where it works is one of what's known.
+    for (const body of [{}, { agentId: AGENT, at: "here" }])
+      expect((await claude(p.name, "/runtime", body)).status).toBe(400);
     // The other name, where that one is for the agent.
     await put("ANTHROPIC_API_KEY", {
       value: { value: "sk-ant-api03-made-up" },
     });
     expect((await of(AGENT)).runtime?.name).toBe("ANTHROPIC_API_KEY");
+  });
+});
+
+describe("an organization's credential", () => {
+  const TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
+  const KEY = "ANTHROPIC_API_KEY";
+  /** An organization's keys object, how its owner saves a secret there, and what it answers for an agent working `at`. */
+  async function organization() {
+    const id = fresh();
+    const name = "a" + String(id);
+    const token = await auth(id);
+    return {
+      save: async (secret: string, choice: object) => {
+        const put = await call(name, token, "PUT", "/secrets/" + secret, {
+          ...writer(id),
+          value: await sealedAt(name, token, "sk-ant-made-up"),
+          ...choice,
+        });
+        expect([200, 201, 204]).toContain(put.status);
+      },
+      at: async (at: CodespacesClaude.RuntimeAt) => {
+        const { body } = await claude<CodespacesClaude.Runtime>(
+          name,
+          "/runtime",
+          { agentId: AGENT, at },
+        );
+        const { runtime, ...why } = body;
+        return runtime === null ? why : runtime.name;
+      },
+    };
+  }
+  const works = (id: number, isPrivate = false) => ({
+    repo: { id, private: isPrivate },
+  });
+
+  it("is for an agent that works in a repository it's chosen for, and no other", async () => {
+    const o = await organization();
+    await o.save(KEY, { selected: [501] });
+    expect(await o.at(works(501))).toBe(KEY);
+    for (const at of [works(502), works(502, true), { repo: null }])
+      expect(await o.at(at)).toEqual({ notHere: KEY });
+    // Where it works wasn't worked out, so that's asked for.
+    expect(await o.at("unsaid")).toEqual({ byRepo: KEY });
+  });
+
+  it("is for private repositories where that's the choice, and for every agent where it's all of them", async () => {
+    const o = await organization();
+    await o.save(KEY, { visibility: "private" });
+    expect(await o.at(works(501, true))).toBe(KEY);
+    expect(await o.at(works(501))).toEqual({ notHere: KEY });
+    await o.save(KEY, { visibility: "all" });
+    for (const at of [works(502), { repo: null }, "unsaid"] as const)
+      expect(await o.at(at)).toBe(KEY);
+  });
+
+  it("gives way to the other name where that one is for the repository", async () => {
+    const o = await organization();
+    await o.save(TOKEN, { selected: [501] });
+    await o.save(KEY, { visibility: "all" });
+    expect(await o.at(works(501))).toBe(TOKEN);
+    expect(await o.at(works(502))).toBe(KEY);
+    // The first may be the one, so where it works still has to be worked out.
+    expect(await o.at("unsaid")).toEqual({ byRepo: TOKEN });
   });
 });
 
@@ -283,7 +351,7 @@ describe("a credential limited to other hosts or calls", () => {
       key: TEST_KEYS.authPrivate,
       sub: { kind: "service", purpose: "codespaces-claude", for: p.id },
     });
-    const of = { agentId: AGENT };
+    const of = ASK;
     return [
       (await claude<CodespacesClaude.Runtime>(p.name, "/runtime", of)).body,
       (await call(p.name, asAuth, "POST", "/claude/kept", of)).body,
