@@ -16,7 +16,10 @@ interface Picture {
   readonly alt: string;
 }
 
-/** What an agent's comment offers to try, as the repository reads it (@githost/lib/offer). */
+/**
+ * What an agent's comment offers to try, as the repository reads it (@githost/lib/offer). A closed issue
+ * sends its last comments', and the Tenant keeps the first by an agent that may write there.
+ */
 interface Offered {
   readonly authorId: number;
   /** The sentence that offers it, as plain text. */
@@ -25,19 +28,6 @@ interface Offered {
   readonly href: string;
   /** The comment's first picture, one stored on this githost; null for none. */
   readonly image: Picture | null;
-}
-
-/**
- * An issue closed as done, and what its last comments offer to try, newest first and one an author:
- * the Tenant keeps the first by an agent that may write there (githost/githost#716).
- */
-interface Offering {
-  readonly repoId: number;
-  readonly issue: number;
-  readonly title: string;
-  readonly openedBy: number;
-  readonly closedAt: number;
-  readonly offers: readonly Offered[];
 }
 
 /** What there is to try from one closed issue. */
@@ -61,4 +51,4 @@ interface Done {
   readonly more: boolean;
 }
 
-export type { Done, Offer, Offered, Offering, Outcome, Picture, ToTry };
+export type { Done, Offer, Offered, Outcome, Picture, ToTry };

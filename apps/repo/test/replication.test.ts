@@ -230,7 +230,9 @@ describe("replication: recording", () => {
   it("sends what a closed issue's agents offer to try, and again as those comments change (githost#716)", async () => {
     const YOU_CAN = "You can [open the tide table](/tides)";
     const offersIn = (sent: Sent[]) =>
-      sentToTenant(sent).flatMap((e) => (e.type === "issue/offers" ? [e] : []));
+      sentToTenant(sent).flatMap((e) =>
+        e.type === "review/upsert" && e.offers !== undefined ? [e] : [],
+      );
     const WRITER = 2 ** 40 + 1;
     const out = await withRepo(async (access, sent) => {
       RecordEvent.event(access.context, created, T0, byOf(access.context.sql));
@@ -266,10 +268,8 @@ describe("replication: recording", () => {
         step();
         await flush(access);
         const news = offersIn(sent).slice(before);
-        // Each is one the Tenant can read.
-        expect(news.map((e) => parseEvent(e)?.type)).toEqual(
-          news.map(() => "issue/offers"),
-        );
+        // Each is one the Tenant reads, offers and all.
+        expect(news.map((e) => parseEvent(e))).toEqual(news);
         return news.map((e) => e.offers);
       };
       const n = open("Tides");
