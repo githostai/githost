@@ -11,6 +11,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
 import * as ReclaimOps from "../packs/reclaim-ops.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as RefsSql from "./refs-sql.ts";
 
 interface RefsExpireKeptMessage {
@@ -28,7 +29,16 @@ type RefsMessage = RefsExpireKeptMessage | RefsClearTitlesMessage;
 /** Rows of the log one refs/clear-titles looks at. */
 const CLEAR_PAGE = 500;
 
-/** Every title in the log so far goes, in the caller's transaction or soon after it. */
+/**
+ * Something here was removed for good, in the caller's transaction: every title in the log so far goes, and the
+ * payer's Tenant is told to forget those its feeds were sent. Every recorded removal says it.
+ */
+function forgetTitles(sql: SqlStorage, now: number): void {
+  clearTitles(sql);
+  ReplicationOps.recordTitlesCleared({ sql }, now);
+}
+
+/** The titles in the log below seq `before` go, a page a step. */
 function clearTitles(
   sql: SqlStorage,
   before = RefsSql.lastLogSeq(sql) + 1,
@@ -111,4 +121,9 @@ export type {
   RefsMessage as Message,
   RefsExpireKeptMessage as ExpireKeptMessage,
 };
-export { clearTitles, receiveRefsMessage as receive, refsPolicies as policies };
+export {
+  forgetTitles,
+  clearTitles,
+  receiveRefsMessage as receive,
+  refsPolicies as policies,
+};
