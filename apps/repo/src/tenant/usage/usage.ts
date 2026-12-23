@@ -81,7 +81,14 @@ interface MakingAgent {
   readonly grantVersion: number | null;
   /** Its chain: each person in it must be one who may create here. */
   readonly chain: readonly number[];
+  /** What it makes. An agent that doesn't work in all of its person's repositories makes private ones only. */
+  readonly makes: Makes;
+  /** The name is one that a renamed or moved repository had, and still leads to it. */
+  readonly moved: boolean;
 }
+
+/** A repository that only those given a role read, one that more do, or a fork, read as its parent is. */
+type Makes = "private" | "open" | "fork";
 
 /** 403 `over-limit` refuses, with the readable text (it names the largest repositories). */
 interface ReserveAnswer {
@@ -192,6 +199,7 @@ interface UsageAnswer {
 }
 
 export type {
+  Makes,
   Stored,
   Limits,
   Use,
