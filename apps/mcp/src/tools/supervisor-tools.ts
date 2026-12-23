@@ -1049,7 +1049,7 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
-    const ask = askOf(ctx, on.rest);
+    const ask = askOf(ctx, live, on.rest);
     const asked = await namesNow(
       ctx,
       ask === null || ask.repoId === null ? [] : [ask.repoId],
@@ -1337,13 +1337,25 @@ function standsWords(
 
 /**
  * Whose answer it rests on, by its own word (`send`'s or `comment`'s `asks`, githost#653): the caller's where
- * it asks several. Null when it hasn't said so. One at work may have asked in the turn it's in, and goes on.
+ * it asks several. Null when it hasn't said so. While it's in a turn, only what it asked since that began: what it asked before may
+ * have been answered in its own window, which githost doesn't hear of.
  */
-function askOf(ctx: ToolContext, rest: Session.Rest | null): Ask | null {
+function askOf(
+  ctx: ToolContext,
+  live: Session.List["sessions"][number] | undefined,
+  rest: Session.Rest | null,
+): Ask | null {
   if (rest === null) return null;
+  const since =
+    live?.usage?.activity === "working"
+      ? (live.usage.activitySince ?? Infinity)
+      : 0;
   const asks = rest.what.flatMap(
     ({ asks, account, answeredAt, on, repoId, thing }) =>
-      asks === true && account !== null && answeredAt === undefined
+      asks === true &&
+      account !== null &&
+      answeredAt === undefined &&
+      rest.at >= since
         ? [{ account, at: rest.at, on, repoId, thing }]
         : [],
   );

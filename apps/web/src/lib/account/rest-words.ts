@@ -22,6 +22,8 @@ export interface RestWhat {
   readonly thing: string | null;
   /** The agent said it can't go on without this answer (`send`'s asks); absent: it didn't say. */
   readonly asks?: true | undefined;
+  /** When it asked, where it asks: the time of the comment or message. Absent for one kept without: the rest's own. */
+  readonly at?: number | undefined;
   /** When whoever it asked wrote back since: it waits for them no more. */
   readonly answeredAt?: number | undefined;
 }
@@ -66,7 +68,7 @@ export type RestShown =
       /** Whose answer it said it can't go on without, by login; null where it hasn't said so. */
       readonly asking: string | null;
       /** What it asked them, and where: its clause alone, for a page that says it while the agent works on. */
-      readonly asked: RestClause | null;
+      readonly asked: (RestClause & { readonly since: number }) | null;
       /**
        * Who it asked, once they've all written back and it hasn't gone on: the last of them, by login, and
        * when. Whether that's the answer is the agent's to say. Null while it still waits for one.
@@ -162,7 +164,10 @@ export function restWords(
           asked === undefined || asked.account === null
             ? null
             : (who(asked.account)?.login ?? null),
-        asked: askedKind === undefined ? null : clauseFor(askedKind, asked),
+        asked:
+          askedKind === undefined
+            ? null
+            : { ...clauseFor(askedKind, asked), since: asked?.at ?? rest.at },
         wroteBack,
       };
 }

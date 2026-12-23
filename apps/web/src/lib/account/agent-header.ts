@@ -22,6 +22,7 @@ import {
   needsAWay,
   offOf,
   restingSince,
+  workingSince,
   type AgentState,
   MONTHLY,
   UNAVAILABLE,
@@ -79,8 +80,8 @@ export interface AgentHead {
   /** Why it's resting, said beside "Resting" only: a turn under way has moved past it. */
   readonly resting: RestShown | null;
   /**
-   * What it asked somebody in the turn it's still working on, or before it and unanswered: whom, when and where. Its state
-   * goes on saying that it works. Null where it asks nobody, and between turns, when the state says it waits for them.
+   * What it asked somebody in the turn it's still working on: whom, when and where. Its state goes on saying that it
+   * works. Null where it asks nobody, and between turns, when the state says it waits for them.
    */
   readonly asksNow: {
     readonly login: string;
@@ -384,19 +385,7 @@ export function headerOf(
     return {
       ...head,
       resting: null,
-      asksNow:
-        head.state.live &&
-        head.state.state === "running" &&
-        head.state.question === undefined &&
-        a.resting?.kind === "waiting" &&
-        a.resting.asking !== null &&
-        a.resting.asked !== null
-          ? {
-              login: a.resting.asking,
-              since: a.resting.since,
-              asked: a.resting.asked,
-            }
-          : null,
+      asksNow: asksNowOf(a.resting, head.state, live),
       wroteBack,
       until,
     };
@@ -422,6 +411,31 @@ export function headerOf(
             at: a.resting?.since ?? head.state.at,
           },
   };
+}
+
+/**
+ * What it has asked in the turn it's in. Only what it asked since that turn began: whoever it asked before may have
+ * answered in the agent's own window, which githost doesn't hear of, and that answer is what began this turn.
+ */
+function asksNowOf(
+  resting: RestShown | null,
+  state: AgentState,
+  live: AgentSession | undefined,
+): AgentHead["asksNow"] {
+  const turn = live === undefined ? null : workingSince(live);
+  if (
+    turn === null ||
+    !state.live ||
+    state.state !== "running" ||
+    state.question !== undefined ||
+    resting?.kind !== "waiting" ||
+    resting.asking === null ||
+    resting.asked === null ||
+    resting.asked.since < turn
+  )
+    return null;
+  const { since, ...asked } = resting.asked;
+  return { login: resting.asking, since, asked };
 }
 
 /** An agent's own next timer, as its header says it (githost#861). */

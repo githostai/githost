@@ -625,6 +625,15 @@ void test("asked in a turn it's still working on, it's said to work, with what i
     endedAt: null,
     endedWhy: null,
     stopCause: null,
+    usage: {
+      activity: "working",
+      activitySince: 3_000,
+      reportedAt: 8_000,
+      waits: null,
+      started: null,
+      wakeAt: null,
+      models: [],
+    },
   };
   const question = {
     kind: "mention",
@@ -639,6 +648,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
   const head = (
     asking: string | null,
     state: "running" | "asleep" = "running",
+    asked = 5_000,
   ) =>
     headerOf(
       facts({
@@ -647,7 +657,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
           clauses: [question],
           since: 5_000,
           asking,
-          asked: asking === null ? null : question,
+          asked: asking === null ? null : { ...question, since: asked },
           wroteBack: null,
         },
         sessions: {
@@ -672,6 +682,8 @@ void test("asked in a turn it's still working on, it's said to work, with what i
   });
   // One that only reported asks nothing, and between turns its state says whom it waits for.
   assert.equal(head(null).asksNow, null);
+  // Before this turn began: it may have been answered where githost doesn't hear, and that began the turn.
+  assert.equal(head("ada", "running", 2_999).asksNow, null);
   const rests = head("ada", "asleep");
   assert.deepEqual(
     [rests.asksNow, rests.state.label],
