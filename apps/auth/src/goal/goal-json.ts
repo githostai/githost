@@ -97,6 +97,7 @@ function restOn(w: unknown): Session.RestOn {
     repoId: w.repoId === null ? null : int(w.repoId, "rest"),
     thing: w.thing === null ? null : str(w.thing, "rest"),
     ...(w.asks === true ? { asks: true } : {}),
+    ...(w.at === undefined ? {} : { at: int(w.at, "rest") }),
     ...(w.answeredAt === undefined
       ? {}
       : { answeredAt: int(w.answeredAt, "rest") }),

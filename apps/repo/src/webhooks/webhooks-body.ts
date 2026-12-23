@@ -27,6 +27,7 @@ import {
 } from "@githost/github-shapes/issues";
 import { person } from "@githost/github-shapes/people";
 import {
+  HOOK_REVIEW_STATE,
   pullShape,
   reviewCommentShape,
   reviewShape,
@@ -679,7 +680,7 @@ function review(
       ...pullRequestReviewPayload(
         action,
         // GitHub's webhooks write a review's state in lower case; its REST API doesn't.
-        { ...shape, state: shape.state.toLowerCase() },
+        { ...shape, state: HOOK_REVIEW_STATE[shape.state] },
         pull(s),
       ),
       ...(changes === undefined ? {} : { changes }),

@@ -79,7 +79,7 @@ import {
 } from "./transport.ts";
 import { leftOutNotice } from "@githost/rest/bodies";
 import { gitIdentity } from "@githost/lib/git-identity";
-import { noteCaller } from "../request-log.ts";
+import { noteCaller, noteTool } from "../request-log.ts";
 import { limitOn } from "@githost/lib/limits";
 
 /** The header a 2025 client sends its session id back in. */
@@ -137,6 +137,7 @@ function meterOf(rpc: RpcRequest): Meter | null {
 /** What one request carries through its method: who, and what it said. */
 interface McpCall {
   readonly env: Bindings;
+  readonly request: Request;
   readonly url: URL;
   readonly credential: string;
   readonly caller: Caller;
@@ -518,7 +519,8 @@ async function callTool(call: McpCall): Promise<Response> {
   const nameRaw = call.rpc.params.name;
   const name = typeof nameRaw === "string" ? nameRaw : "";
   const tool = callableBy(clientOf(call)).find((t) => t.name === name);
-  if (tool === undefined)
+  if (tool === undefined) {
+    noteTool(call.request, null, { type: "unknown-tool" });
     return rpcError(
       200,
       call.rpc.id,
@@ -527,32 +529,44 @@ async function callTool(call: McpCall): Promise<Response> {
         (name !== "" ? name : "(none)") +
         ". If your list of githost's tools names it, the list is older than this githost: reconnect githost's MCP server to read it again",
     );
+  }
+  // Noted for the request's log line, whichever way it's answered.
+  const answer = (result: ToolResult): Response => {
+    const { type, status } = result.structuredContent;
+    noteTool(
+      call.request,
+      tool.name,
+      result.isError === true ? { type, status } : undefined,
+    );
+    return ok(call, { ...result });
+  };
   const args = named(
     tool.inputSchema,
     isRecord(call.rpc.params.arguments) ? call.rpc.params.arguments : {},
   );
-  if (typeof args === "string") return ok(call, { ...badArguments(args) });
+  if (typeof args === "string") return answer(badArguments(args));
   const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
-  if (onDisk !== undefined) return ok(call, { ...badArguments(onDisk) });
+  if (onDisk !== undefined) return answer(badArguments(onDisk));
   const ctx = toolContext(call, tool, runOf(tool, args));
   try {
     const result = await tool.handler(args, ctx);
     if (result.isError === true) {
       const instead = await unreadable(call, ctx, tool, false);
-      if (instead !== undefined) return ok(call, { ...instead });
+      if (instead !== undefined) return answer(instead);
     }
     const said = sayingInData(
       tool.tells === true ? sayingLeftOut(result, args) : result,
     );
     const forPerson = isConnector(call.caller.principal);
-    return ok(call, { ...(forPerson ? sayingNow(said, call.req.now) : said) });
+    return answer(forPerson ? sayingNow(said, call.req.now) : said);
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
         ? unauthorized(call.env, call.url, call.rpc.id, error.outcome.message)
         : limited(call.rpc.id, ANON_PERIOD_S);
     const pending = grantPendingOf(error);
-    if (pending !== undefined)
+    if (pending !== undefined) {
+      noteTool(call.request, tool.name, { type: "grant-pending" });
       return rpcError(
         200,
         call.rpc.id,
@@ -560,7 +574,9 @@ async function callTool(call: McpCall): Promise<Response> {
         "a change to your access is still reaching its home: call the tool again in a few seconds",
         { type: "grant-pending", retryAfter: pending.retryAfter ?? null },
       );
-    if (isGrantStale(error))
+    }
+    if (isGrantStale(error)) {
+      noteTool(call.request, tool.name, { type: "grant-stale" });
       return rpcError(
         200,
         call.rpc.id,
@@ -568,6 +584,7 @@ async function callTool(call: McpCall): Promise<Response> {
         "your access changed while this call ran: call the tool again",
         { type: "grant-stale" },
       );
+    }
     // A Domain's refusal (an unavailable one included) is the tool's answer, for the model to act on.
     const refusal = refusalOf(error);
     // One that may have been posted says how to find out: asking a silent repository would lose that.
@@ -580,11 +597,12 @@ async function callTool(call: McpCall): Promise<Response> {
             tool,
             isUnanswered(error) && byRepo(error),
           );
-    if (instead !== undefined) return ok(call, { ...instead });
+    if (instead !== undefined) return answer(instead);
     if (refusal !== undefined)
-      return ok(call, {
-        ...failed(refusal.status, refusal.type, refusal.message, tool.name),
-      });
+      return answer(
+        failed(refusal.status, refusal.type, refusal.message, tool.name),
+      );
+    noteTool(call.request, tool.name, {});
     throw error;
   }
 }
@@ -727,6 +745,7 @@ async function postMcp(
   noteCaller(request, who.caller.principal, rpc.method);
   const base = {
     env,
+    request,
     url,
     credential,
     caller: who.caller,

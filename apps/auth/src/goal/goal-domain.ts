@@ -62,9 +62,31 @@ async function postRest(
   return new Response(null, { status: 204 });
 }
 
+/** POST /goal/asked. */
+async function postAsked(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = GoalOps.parseAskedBody(await AccountOps.readJson(request));
+  GoalOps.asked(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
+/** POST /goal/answered. */
+async function postAnswered(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = GoalOps.parseAnsweredBody(await AccountOps.readJson(request));
+  GoalOps.answered(access, body);
+  return new Response(null, { status: 204 });
+}
+
 export {
   getGoal,
   getHistory,
+  postAnswered,
+  postAsked,
   postCall,
   postClaim,
   postRest,

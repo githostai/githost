@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
 import * as Tags from "@githost/rest/tags";
 import * as GitObjects from "@githost/rest/git-objects";
@@ -662,7 +663,7 @@ const USER_AGENTS_CALLS: readonly (readonly [
   ],
 ];
 
-/** Deleted repositories (deleted-repos-ops.ts). */
+/** Deleted repositories and Projects (deleted-repos-ops.ts, deleted-projects-ops.ts). */
 const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
   [
     "GET",
@@ -684,10 +685,34 @@ const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
   ],
   ["DELETE", "/api/v3/deleted-repos/:id", "/api/v3/deleted-repos/7", undefined],
   ["POST", R_ + "/restore", PIN_ + "/restore", undefined],
+  [
+    "GET",
+    "/api/v3/user/deleted-projects",
+    "/api/v3/user/deleted-projects",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/orgs/:org/deleted-projects",
+    "/api/v3/orgs/acceptance/deleted-projects",
+    undefined,
+  ],
+  [
+    "POST",
+    "/api/v3/deleted-projects/:id/restore",
+    "/api/v3/deleted-projects/7/restore",
+    undefined,
+  ],
+  [
+    "DELETE",
+    "/api/v3/deleted-projects/:id",
+    "/api/v3/deleted-projects/7",
+    undefined,
+  ],
 ];
 
 const deletedRoute = (path: string): boolean =>
-  path.includes("deleted-repos") || path === R_ + "/restore";
+  /deleted-(repos|projects)/.test(path) || path === R_ + "/restore";
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
@@ -1411,6 +1436,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     R_ + "/actions/secrets/:secret_name",
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
+  ],
+  [
+    "POST",
+    R_ + "/mods/try",
+    PIN_ + "/mods/try",
+    { on: { event: "issues.opened" } },
   ],
   ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
   [
@@ -2669,6 +2700,7 @@ const PROJECTS: readonly (readonly [string, string, string, unknown])[] = [
         path + "/1/items/1",
         undefined,
       ],
+      ["POST", route + "/:project_number/restore", path + "/1/restore", {}],
     ] as const;
   }),
   [
@@ -5907,6 +5939,10 @@ describe("each route's subrequest bound", () => {
       "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
       "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
       "POST /api/v3/repos/:owner/:repo/restore": CALLER + B.restoreRepoNamed,
+      "GET /api/v3/user/deleted-projects": CALLER + B.viewerDeletedProjects,
+      "GET /api/v3/orgs/:org/deleted-projects": CALLER + B.deletedProjects,
+      "POST /api/v3/deleted-projects/:id/restore": CALLER + DeletedProjects.ONE,
+      "DELETE /api/v3/deleted-projects/:id": CALLER + DeletedProjects.ONE,
     });
   });
 
@@ -6083,6 +6119,8 @@ describe("each route's subrequest bound", () => {
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/try":
+        CALLER + PushHooksRest.BOUNDS.tryMod,
       "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
       "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":

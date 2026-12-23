@@ -19,7 +19,7 @@
 import { isAgentId } from "@githost/directory/read";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
-import type { Effect } from "@githost/hooks/types";
+import type { Effect, Registration } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import { mentionsOf } from "@githost/lib/mentions";
 import * as Queue from "@githost/lib/queue";
@@ -83,16 +83,26 @@ interface EffectsMessage {
   readonly attempt: number;
 }
 
-/** The notices' recipients who may read this repository, by login: the directory, then the Tenant's roles (≤ 5). */
-async function readersOf(
-  context: Repo.Context,
-  m: EffectsMessage,
-): Promise<ReadonlyMap<string, number>> {
+/** What a hook asked for, whichever try of its message this is. */
+type Asking = Omit<EffectsMessage, "type" | "attempt">;
+
+/** The logins the notices are to, lowercased, but the one who isn't told of their own act. */
+function wantedBy(m: Pick<EffectsMessage, "effects" | "quiet">): string[] {
   const named = m.effects.flatMap((e) => (e.kind === "notify" ? e.to : []));
   const quiet = m.quiet?.toLowerCase();
-  const wanted = [...new Set(named.map((l) => l.toLowerCase()))].filter(
+  return [...new Set(named.map((l) => l.toLowerCase()))].filter(
     (l) => l !== quiet,
   );
+}
+
+/**
+ * Those of `wanted` (logins) who may read this repository, by login: the directory 1, then the Tenant's roles,
+ * a call for each ROLES_PAGE of them.
+ */
+async function readersOf(
+  context: Repo.Context,
+  wanted: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
   if (wanted.length === 0) return new Map();
   const ids = await context.ports.directory.ids(wanted);
   const accounts = [...new Set(ids.values())];
@@ -112,13 +122,13 @@ async function readersOf(
 /** Accounts a hook named, by id, each with the first name it used. */
 type Named = ReadonlyMap<number, string>;
 
-/** Whom each of the comments mentions, by its place in `m.effects` (≤ 2 directory calls; none with no name). */
+/** Whom each of the comments mentions, by its place in `effects` (≤ 2 directory calls; none with no name). */
 async function mentionsIn(
   context: Repo.Context,
-  m: EffectsMessage,
+  effects: readonly OwnEffect[],
 ): Promise<ReadonlyMap<number, Named>> {
   const names = new Map(
-    m.effects.flatMap((e, i) =>
+    effects.flatMap((e, i) =>
       e.kind === "comment" ? [[i, mentionsOf(e.body)] as const] : [],
     ),
   );
@@ -153,11 +163,11 @@ function byId(named: readonly (readonly [number, string])[]): Named {
  */
 function wakesOf(
   sql: Repo.Context["sql"],
-  m: EffectsMessage,
+  m: Asking,
   readers: ReadonlyMap<string, number>,
   mentions: ReadonlyMap<number, Named>,
   now: number,
-): ReadonlySet<number> {
+): { readonly wakes: ReadonlySet<number>; readonly held: readonly string[] } {
   const by = m.by === null ? null : ActsSql.select(sql, m.by).accountId;
   const asked = m.effects.flatMap((e, i) =>
     e.kind === "notify"
@@ -183,7 +193,7 @@ function wakesOf(
       m.run,
       `didn't wake ${held.join(", ")}: a hook wakes agents at most ${String(WAKES_PER_HOUR)} times an hour`,
     );
-  return new Set(wakes);
+  return { wakes: new Set(wakes), held };
 }
 
 /**
@@ -193,7 +203,7 @@ function wakesOf(
  */
 function askEffects(
   sql: Repo.Context["sql"],
-  ask: Omit<EffectsMessage, "type" | "attempt">,
+  ask: Asking,
   build: string | null,
   now: number,
 ): void {
@@ -223,15 +233,12 @@ async function receiveEffects(
 ): Promise<void> {
   const { context } = access;
   const { sql } = context;
-  let readers: ReadonlyMap<string, number>;
-  let mentions: ReadonlyMap<number, Named>;
-  let writers: Writers;
+  let found: Found;
   try {
-    readers = await readersOf(context, m);
-    mentions = await mentionsIn(context, m);
-    writers = {
-      issue: await PushHooksLanding.botMay(access, m, "issues:write"),
-      pull: await PushHooksLanding.botMay(access, m, "pulls:write"),
+    found = {
+      readers: await readersOf(context, wantedBy(m)),
+      mentions: await mentionsIn(context, m.effects),
+      writers: await writersOf(access, m),
     };
   } catch (error) {
     context.storage.transactionSync(() => {
@@ -257,26 +264,62 @@ async function receiveEffects(
   }
   const now = Date.now();
   context.storage.transactionSync(() => {
-    const wakes = wakesOf(sql, m, readers, mentions, now);
-    if (m.told !== undefined) noteTold(sql, m.run, m.told, readers);
-    const repo = RepoSql.select(sql);
-    const outbox =
-      repo === undefined
-        ? null
-        : ReplicationOps.inboxOutbox(context, repo, now);
-    for (const [i, e] of m.effects.entries()) {
-      if (e.kind === "notify") {
-        if (outbox !== null)
-          notify(context, m, i, e, readers, wakes, outbox, now);
-        continue;
-      }
-      const named = [...(mentions.get(i)?.keys() ?? [])];
-      const got = comment(access, m, e, named, wakes, writers, now);
-      if (got !== null)
-        PushHooksSql.failRun(sql, m.run, `couldn't comment on ${got}`);
-    }
+    apply(access, m, found, now);
     QueueSql.finish(sql);
   });
+}
+
+/** What an EffectsMessage's work is judged by, asked before its transaction. */
+interface Found {
+  readonly readers: ReadonlyMap<string, number>;
+  readonly mentions: ReadonlyMap<number, Named>;
+  readonly writers: Writers;
+}
+
+/** The mods bot as hook `h`'s, on issues and on pull requests. No call. `reg`: as PushHooksLanding.botMay's. */
+const writersOf = async (
+  access: Repo.ContextAccess,
+  h: Parameters<typeof PushHooksLanding.botMay>[1],
+  reg?: Pick<Registration, "permissions">,
+): Promise<Writers> => ({
+  issue: await PushHooksLanding.botMay(access, h, "issues:write", {}, reg),
+  pull: await PushHooksLanding.botMay(access, h, "pulls:write", {}, reg),
+});
+
+/** What came of it: which comments couldn't be made, by their place in `effects`, and why; and whom it didn't wake. */
+interface Applied {
+  readonly refused: ReadonlyMap<number, string>;
+  readonly unwoken: readonly string[];
+}
+
+/** Do what `m` asks for, in the caller's transaction; what couldn't be done is on its run too. */
+function apply(
+  access: Repo.ContextAccess,
+  m: Asking,
+  { readers, mentions, writers }: Found,
+  now: number,
+): Applied {
+  const { context } = access;
+  const { sql } = context;
+  const { wakes, held } = wakesOf(sql, m, readers, mentions, now);
+  const refused = new Map<number, string>();
+  if (m.told !== undefined) noteTold(sql, m.run, m.told, readers);
+  const repo = RepoSql.select(sql);
+  const outbox =
+    repo === undefined ? null : ReplicationOps.inboxOutbox(context, repo, now);
+  for (const [i, e] of m.effects.entries()) {
+    if (e.kind === "notify") {
+      if (outbox !== null)
+        notify(context, m, i, e, readers, wakes, outbox, now);
+      continue;
+    }
+    const named = [...(mentions.get(i)?.keys() ?? [])];
+    const got = comment(access, m, e, named, wakes, writers, now);
+    if (got === null) continue;
+    refused.set(i, got);
+    PushHooksSql.failRun(sql, m.run, `couldn't comment on ${got}`);
+  }
+  return { refused, unwoken: held };
 }
 
 /**
@@ -352,7 +395,7 @@ function noticeOf(
 /** One notice, to each of its readers' Inboxes. */
 function notify(
   context: Repo.Context,
-  m: EffectsMessage,
+  m: Asking,
   i: number,
   e: Extract<Effect, { kind: "notify" }>,
   readers: ReadonlyMap<string, number>,
@@ -385,10 +428,17 @@ function notify(
   }
 }
 
+/**
+ * A hook's comment as it's kept: under the line saying which mod wrote it, first, since nothing written
+ * after the line can hide it (an HTML comment left open would hide a last one).
+ */
+const signedBody = (m: Pick<Asking, "mod" | "hook">, body: string): string =>
+  `<sub>${modLine(m.mod, m.hook)}</sub>\n\n${body}`;
+
 /** One comment: null when it's made, else why it can't be. */
 function comment(
   access: Repo.ContextAccess,
-  m: EffectsMessage,
+  m: Asking,
   e: Extract<Effect, { kind: "comment" }>,
   mentions: readonly number[],
   asked: ReadonlySet<number>,
@@ -397,8 +447,7 @@ function comment(
 ): string | null {
   const { sql } = access.context;
   const n = "pull" in e.on ? e.on.pull : e.on.issue;
-  // First, since nothing written after it can hide it (an HTML comment left open would hide a last one).
-  const body = `<sub>${modLine(m.mod, m.hook)}</sub>\n\n${e.body}`;
+  const body = signedBody(m, e.body);
   const no = (why: string): string => `#${String(n)}: ${why}`;
   const wakes = mentions.filter((id) => asked.has(id)).slice(0, MAX_REACH);
   const row = IssuesSql.selectRow(sql, n);
@@ -444,5 +493,17 @@ const effectsPolicies: Queue.Policies<EffectsMessage> = {
   },
 };
 
-export type { EffectsMessage, OwnEffect };
-export { askEffects, effectsPolicies as policies, noticeOf, receiveEffects };
+export type { Applied, Asking, EffectsMessage, Found, Named, OwnEffect };
+export {
+  apply,
+  mentionsIn,
+  readersOf,
+  ROLES_PAGE,
+  signedBody,
+  wantedBy,
+  writersOf,
+  askEffects,
+  effectsPolicies as policies,
+  noticeOf,
+  receiveEffects,
+};

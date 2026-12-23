@@ -4,8 +4,8 @@
 // An admin's, as the Project decides (projects-ops.ts); anyone else who sees the Project is told so.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), the Project's access (1),
-// and for an organization's Project, from the organization, its teams' names (1, ≤ 100 ids) and which of
-// the people listed are its members (1, ≤ 100 ids).
+// and for an organization's Project, from the organization, its teams' names (1, ≤ 100 ids), which of
+// the people listed are its members (1, ≤ 100 ids), and the teams there are to add (1, its first 100).
 // A write: the directory's number (1), the account by login or the team by slug (1), one PUT (1),
 // then a redirect.
 
@@ -32,6 +32,16 @@ export interface AccessTeam {
   readonly role: ProjectRole;
 }
 
+/** The organization's teams with no role here, for the page to offer. */
+export interface TeamsToAdd {
+  readonly teams: readonly { readonly slug: string; readonly name: string }[];
+  /** It has more than were read: another is added by its name in URLs. */
+  readonly more: boolean;
+}
+
+/** The most of an organization's teams the page reads to offer: the Tenant's own limit. */
+export const TEAMS_OFFERED = 100;
+
 export interface AccessPage {
   /** Null for a viewer who isn't one of its admins. */
   readonly read: FramedAccess | null;
@@ -42,6 +52,8 @@ export interface AccessPage {
   readonly teams: readonly AccessTeam[] | undefined;
   /** Which of the people listed are in its organization; undefined when it wouldn't say, or it's a person's Project. */
   readonly inside: Inside | undefined;
+  /** Undefined where the organization won't list them, or it's a person's Project. */
+  readonly toAdd: TeamsToAdd | undefined;
   readonly base: string;
   readonly here: string;
 }
@@ -87,18 +99,26 @@ export async function accessPage(
     const people = read.collaborators
       .filter((c) => c.person.type === "User")
       .map((c) => c.person.id);
-    const [inside, teams] = await Promise.all([
+    const [inside, teams, toAdd] = await Promise.all([
       org && people.length > 0
         ? membersAmong(s, read.project.ownerId, people)
         : undefined,
       org && read.teams.length > 0 ? teamsHere(s, read) : [],
+      org ? teamsToAdd(s, read) : undefined,
     ]);
-    return { read, teams, inside, base, here };
+    return { read, teams, inside, toAdd, base, here };
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     if (e.status === 404) return undefined;
     if (e.status === 403)
-      return { read: null, teams: [], inside: undefined, base, here };
+      return {
+        read: null,
+        teams: [],
+        inside: undefined,
+        toAdd: undefined,
+        base,
+        here,
+      };
     throw e;
   }
 }
@@ -119,6 +139,34 @@ async function teamsHere(
   } catch (e) {
     if (e instanceof HttpError && e.status < 500) return undefined;
     throw e;
+  }
+}
+
+/** The organization's teams with no role here; undefined where it won't list them. One subrequest. */
+async function teamsToAdd(
+  s: Services,
+  read: FramedAccess,
+): Promise<TeamsToAdd | undefined> {
+  const e = await s.env();
+  const given = new Set(read.teams.map((t) => t.teamId));
+  try {
+    const all = await s.withSeal((on) => {
+      s.budget.spend("tenant teams");
+      return Tenant.teams(
+        { TenantDomain: e.TenantDomain, token: on ?? undefined },
+        { tenantId: read.project.ownerId },
+        { after: 0, limit: TEAMS_OFFERED },
+      );
+    });
+    return {
+      teams: all.teams
+        .filter((t) => !given.has(t.teamId))
+        .map((t) => ({ slug: t.slug, name: t.name })),
+      more: all.next !== null,
+    };
+  } catch (x) {
+    if (x instanceof HttpError && x.status < 500) return undefined;
+    throw x;
   }
 }
 

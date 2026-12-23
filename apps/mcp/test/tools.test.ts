@@ -700,7 +700,8 @@ function accountAnswer(s: Sent): Answer {
         remoteControlLive: false,
       },
     };
-  if (s.path === "/goal/rest") return { status: 204, body: null };
+  if (["/goal/rest", "/goal/asked", "/goal/answered"].includes(s.path))
+    return { status: 204, body: null };
   if (s.path === "/timers")
     return {
       status: 200,
@@ -1252,6 +1253,7 @@ function repoAnswer(s: Sent): Answer {
         suggestUpdate: false,
         codeOwners: null,
         doneWith: null,
+        missing: null,
         notCounted: [],
       } satisfies Merge.MergeBox,
     };
@@ -1945,6 +1947,13 @@ const repoWork = (w: ReturnType<typeof fakeWorld>): readonly Sent[] =>
   w
     .repoCalls()
     .filter((c) => c.to === "repo" && !(c.method === "GET" && c.path === "/"));
+
+/** What an agent's account was told of a question and its answer (asks-kit.ts). */
+const goalCalls = (w: ReturnType<typeof fakeWorld>) =>
+  w
+    .repoCalls()
+    .filter((c) => c.to === "account" && c.path.startsWith("/goal/"))
+    .map(({ path, body }) => ({ path, body }));
 
 /** A session of a client that draws views, which the views' tools are called in. */
 async function viewSession(
@@ -2964,6 +2973,31 @@ describe("each tool", () => {
         },
       },
     ]);
+    // Its own message to itself answers nothing. Anybody else's ends what it had asked them: its account hears
+    // who wrote (githost#157).
+    expect(goalCalls(w)).toEqual([]);
+    const hers = fakeWorld({
+      inbox: () => ({
+        status: 200,
+        body: {
+          delivery: {
+            ...taken.delivery,
+            threads: taken.delivery?.threads.map((t) => ({
+              ...t,
+              actor: { accountId: PERSON.id, kind: "User", ownerId: null },
+              updatedAt: 9,
+            })),
+          },
+        },
+      }),
+    });
+    await callTool(hers, hers.accounts.agent.token, "take_delivery", {});
+    expect(goalCalls(hers)).toEqual([
+      {
+        path: "/goal/answered",
+        body: { wrote: [{ by: PERSON.id, at: 9, on: null }] },
+      },
+    ]);
     const none = fakeWorld({ inbox: answerFor });
     const empty = await callTool(
       none,
@@ -3977,6 +4011,23 @@ describe("the issue tools", () => {
     const r = await comment({ markdown: "@mona, may I have write here?" });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(repoWork(w).map((s) => s.body)).toMatchObject([{ asks: true }]);
+    // Its account hears at once whom it asked and where: its turn may go on for an hour (githost#157).
+    expect(goalCalls(w)).toEqual([
+      {
+        path: "/goal/asked",
+        body: {
+          what: [
+            {
+              on: "mention",
+              account: PERSON.id,
+              repoId: expect.any(Number) as unknown,
+              thing: "issue/7",
+            },
+          ],
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
     // Asking nobody, or in a line's thread, is refused before anything is written.
     for (const more of [
       { markdown: "May I have write here?" },
@@ -6979,6 +7030,25 @@ describe("send", () => {
         { to: "nobody", status: 404, error: "no such account" },
       ],
     });
+    // Its account hears at once whom it asked (githost#157): not whoever refused, nor itself.
+    expect(goalCalls(w)).toEqual([]);
+    const asks = fakeWorld({ inbox: answerFor });
+    await callTool(asks, asks.accounts.agent.token, "send", {
+      to: ["mona", "mona/scout"],
+      text: "Feet or meters?",
+      asks: true,
+    });
+    expect(goalCalls(asks)).toEqual([
+      {
+        path: "/goal/asked",
+        body: {
+          what: [
+            { on: "message", account: PERSON.id, repoId: null, thing: null },
+          ],
+          at: expect.any(Number) as unknown,
+        },
+      },
+    ]);
     // A retired agent's went to who stands in for it, and the answer says who.
     const passed = fakeWorld({
       inbox: () => ({

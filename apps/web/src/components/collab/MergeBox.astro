@@ -16,7 +16,7 @@ import GroupCheckNames from "./GroupCheckNames.astro";
 import type { PutOut } from "../../lib/left-queue";
 import { blockerChecks, checksFailing, headBranch, kindOf, ms, names, queueAbilities, rebaseNote, sentence, sentenceName, type PageNaming } from "../../lib/collab";
 import { ordinal } from "../../lib/collab-forms";
-import { checkHref, commitPath, groupCheckHref, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
+import { branchesPath, checkHref, commitPath, groupCheckHref, pageWhere, pullCommitPath, queuePath, repoSettingsPath, short, treePath } from "../../lib/format";
 import type { IconName } from "../icons";
 import MergeNote from "./MergeNote.astro";
 import Bypassed from "./Bypassed.astro";
@@ -301,7 +301,9 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   <section class:list={["merge-box closed", { frameless: !framed }]} aria-labelledby="merge-h" id="merge">
     <MergeNote note={note} />
     <h2 id="merge-h" class="mb-title"><Icon name="git-pull-request-closed" /> Closed without merging</h2>
-    <p class="muted">Reopen it to review and merge it.</p>
+    {pull.missing_branch
+      ? <p class="muted">The branch <span class="ref"><span class="ref-t">{pull.missing_branch}</span></span> was deleted. To reopen this, <a href={branchesPath(repo)}>restore the branch</a> or push it again first.</p>
+      : <p class="muted">Reopen it to review and merge it.</p>}
   </section>
 ) : (
   <section class:list={["merge-box", "mb-open", `mb-${hd.tone}`, { frameless: !framed }]} aria-labelledby="merge-h" id="merge" data-awaits>

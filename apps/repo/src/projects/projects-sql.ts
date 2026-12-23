@@ -20,6 +20,7 @@ import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
 import migration0032 from "../../migrations/projects/0032-no-export.sql";
 import migration0033 from "../../migrations/projects/0033-deleted-items.sql";
 import migration0034 from "../../migrations/projects/0034-listing.sql";
+import migration0035 from "../../migrations/projects/0035-deletion.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -85,6 +86,7 @@ const projectsMigrations: readonly Migration[] = [
     sql: migration0033,
   },
   { aspect: "projects", version: 34, name: "listing", sql: migration0034 },
+  { aspect: "projects", version: 35, name: "deletion", sql: migration0035 },
 ];
 
 // ---- the Project ----
@@ -191,6 +193,51 @@ function setBaseRole(
 
 function touchProject(sql: SqlStorage, at: number): void {
   sql.exec("UPDATE project SET updated_at = ?", at);
+}
+
+/** Each Project's deletion as its object last read it, null for one that's there: every request asks. */
+const deletions = new WeakMap<SqlStorage, Projects.ProjectDeletion | null>();
+
+/** The Project's deletion, read once while the object is awake; undefined for one that's there. */
+function selectDeletion(sql: SqlStorage): Projects.ProjectDeletion | undefined {
+  const known = deletions.get(sql);
+  if (known !== undefined) return known ?? undefined;
+  const [row] = sql
+    .exec<{ at: number; by: string; ending: number }>(
+      "SELECT deleted_at AS at, deleted_by AS by, ending FROM project WHERE deleted_at IS NOT NULL",
+    )
+    .toArray();
+  const found =
+    row === undefined
+      ? undefined
+      : { at: row.at, by: person(row.by), ending: row.ending === 1 };
+  deletions.set(sql, found ?? null);
+  return found;
+}
+
+/** Deleted, by whom; in an act of the audit log's, as each of these three is. */
+function setDeleted(
+  sql: SqlStorage,
+  at: number,
+  by: Projects.ProjectPerson,
+): void {
+  deletions.delete(sql);
+  sql.exec(
+    "UPDATE project SET deleted_at = ?, deleted_by = ?",
+    at,
+    JSON.stringify(by),
+  );
+}
+
+function setRestored(sql: SqlStorage): void {
+  deletions.delete(sql);
+  sql.exec("UPDATE project SET deleted_at = NULL, deleted_by = NULL");
+}
+
+/** Going for good: nothing sets it back. */
+function setEnding(sql: SqlStorage): void {
+  deletions.delete(sql);
+  sql.exec("UPDATE project SET ending = 1");
 }
 
 // ---- what the directory has of it (projects-ops.ts tell, relist) ----
@@ -755,6 +802,7 @@ function liveChanged(
 /** The Project's storage is gone (deleteAll): nothing of it is kept. */
 const forget = (sql: SqlStorage): void => {
   kept.delete(sql);
+  deletions.delete(sql);
 };
 
 /**
@@ -3922,4 +3970,8 @@ export {
   touchItem,
   touchProject,
   updateProject,
+  selectDeletion,
+  setDeleted,
+  setRestored,
+  setEnding,
 };

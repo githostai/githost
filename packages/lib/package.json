@@ -55,7 +55,7 @@
     "./queue-sql": "./src/queue-sql.ts",
     "./r2-complete": "./src/r2-complete.ts",
     "./queue-ops": "./src/queue-ops.ts",
-    "./stuck-unseen": "./src/stuck-unseen.ts",
+    "./stuck-step": "./src/stuck-step.ts",
     "./row-meter": "./src/row-meter.ts",
     "./row-meter-part": "./src/row-meter-part.ts",
     "./query-plan": "./src/query-plan.ts",

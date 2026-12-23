@@ -743,8 +743,18 @@ const eventPolicies: Queue.Policies<EventMessage> = {
   },
 };
 
-export type { EventMessage, LeafInput };
+export type { Changed, EventMessage, Facts, Happening, LeafInput, Moved };
 export {
+  afterEvent,
+  changesOf,
+  coveredBy,
+  CUT,
+  eventAt,
+  factsOf,
+  hears,
+  hiddenFrom,
+  inputOf,
+  movedBy,
   againAt,
   eventPolicies as policies,
   messageOf,

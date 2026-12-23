@@ -786,7 +786,7 @@ function refuse(
     PacksSql.insertGarbage(context.sql, job.outputKey, "job refused", now);
   if (job.kind === "index") SearchOps.refused(context.sql, reason, now);
   else if (job.kind === "scan" || job.kind === "rewrite")
-    ReclaimOps.refused(context.sql, now);
+    ReclaimOps.refused(context.sql, job.kind, now);
   else if (job.kind === "mirror")
     MirrorOps.refused(context.sql, job, reason, now);
 }

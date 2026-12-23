@@ -324,14 +324,19 @@ async function register(
     hooks,
     permissions,
   };
+  const over = tooMany(registration);
+  if (over !== null) return over;
+  return { write: { ref: g.ref, registration, code }, warnings, loaded };
+}
+
+/** Why a registration's matchers are more than a push can carry; null: they fit. */
+function tooMany(registration: Registration): string | null {
   const m = matchers(registration);
-  if (
-    m.length > MAX_MATCHERS ||
+  return m.length > MAX_MATCHERS ||
     m.some((x) => x.p.length > MAX_GLOBS) ||
     specSize(registration) > MAX_SPEC
-  )
-    return `register.ts registers too many matchers: at most ${String(MAX_MATCHERS)} hooks of ${String(MAX_GLOBS)} globs, ${String(MAX_SPEC)} bytes in all. Combine hooks, or use broader globs.`;
-  return { write: { ref: g.ref, registration, code }, warnings, loaded };
+    ? `register.ts registers too many matchers: at most ${String(MAX_MATCHERS)} hooks of ${String(MAX_GLOBS)} globs, ${String(MAX_SPEC)} bytes in all. Combine hooks, or use broader globs.`
+    : null;
 }
 
 // ---- judging ----
@@ -629,4 +634,5 @@ export {
   refMatches,
   register,
   specOf,
+  tooMany,
 };

@@ -23,7 +23,6 @@ import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
 import {
-  asksThem,
   standsOf,
   toldSince,
   waitsOn,
@@ -31,7 +30,6 @@ import {
   type LeadIs,
   type Stands,
 } from "../program-stands";
-import { mentions } from "./write-to";
 import {
   answerWords,
   leadNameWrong,
@@ -59,6 +57,8 @@ export interface Remark {
   readonly id: number;
   readonly by: "lead" | "you";
   readonly at: number;
+  /** When its words last changed, null if they never did: a lead keeps its progress in its newest comment by editing it. */
+  readonly editedAt: number | null;
   readonly text: string;
   readonly html: string | undefined;
   /** Whether it mentions the lead, and when the lead's session took it in; null until it has. */
@@ -403,6 +403,7 @@ export async function startedPage(
     id: c.commentId,
     by: c.author.accountId === agentId ? "lead" : "you",
     at: c.createdAt,
+    editedAt: c.updatedAt,
     text: c.body,
     html: html[i],
     ...heardBy(c, agentId),
@@ -430,7 +431,7 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
-        asked: asksThem(remarks.at(-1), (text) => mentions(text, me.login)),
+        turnSince: session === null ? null : workingSince(session),
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
@@ -439,7 +440,7 @@ export async function startedPage(
       }),
       question:
         question?.mine === true ? questionWords(question, null, null) : null,
-      waitsOn: waitsOn(goal?.rest ?? null),
+      waitsOn: waitsOn(goal?.rest ?? null, me.id),
       goal: goalFrom(goal, me.id),
       spent:
         money === null

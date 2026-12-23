@@ -142,7 +142,10 @@ const PAGES: readonly (readonly [
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],
-  ["/orgs/acceptance/settings/repositories", "Deleted repositories"],
+  [
+    "/orgs/acceptance/settings/repositories",
+    "Deleted repositories and Projects",
+  ],
   ["/orgs", "Your organizations"],
   ["/orgs/acceptance/people", "Acceptance"],
   ["/acceptance/atlas/people", "Members"],
@@ -5283,6 +5286,20 @@ void describe("server rendering", () => {
     assert.equal(await at("5"), "301 /acceptance/atlas/issues/5");
     for (const none of ["3/nothing", "3/commits/main", `x/commits/${a}`, "99"])
       assert.match(await at(none), /^404 /, none);
+  });
+
+  // Its page is called Collaborators, so that's the address people and agents try (githost#883).
+  void test("a repository's settings/collaborators leads to its Collaborators page", async () => {
+    const r = await fetch(`${base}/acceptance/atlas/settings/collaborators`, {
+      headers: { cookie: `githost_session=${SESSION}` },
+      redirect: "manual",
+    });
+    await r.body?.cancel();
+    assert.equal(r.status, 301);
+    assert.equal(
+      r.headers.get("location"),
+      "/acceptance/atlas/settings/access",
+    );
   });
 
   // A permission is a setting, not part of the repository's name (program#393): the
@@ -11509,10 +11526,6 @@ void describe("server rendering", () => {
       /In ada's work, .*, account 999001's work, .* and 1 other place Failing since .*The step is reach\/cut\./,
     );
     assert.match(words, /In ada's computers/);
-    assert.match(
-      words,
-      /What this page can't see yet .*Something that was deleted may still be stored\. The step is packs\/reclaim\./,
-    );
     const said = `${access} githost keeps trying. See what's stuck`;
     assert.ok((await as("/", SESSION)).words.includes(said));
     assert.ok(!(await as("/", AGENT_SESSION)).words.includes(access));

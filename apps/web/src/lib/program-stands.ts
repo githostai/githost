@@ -41,12 +41,12 @@ export function standsOf(of: {
   readonly question: boolean;
   /** Its person spoke last, and it has had no turn since it heard (toldSince). */
   readonly told: boolean;
-  /** The newest word on the issue is a question of its to them (asksThem). */
-  readonly asked: boolean;
+  /** When the turn under way began (agent-state.ts workingSince); null where there's none, or it isn't known. */
+  readonly turnSince: number | null;
   /** Its turn under way is the one it was called done in (wrapsUp). */
   readonly wraps: boolean;
 }): Stands {
-  const { is, goal, viewerId, started, question, told, asked, wraps } = of;
+  const { is, goal, viewerId, started, question, told, turnSince, wraps } = of;
   if (question && (is === "working" || is === "reading" || is === "asleep"))
     return "asks";
   // Saying it's done waits for Done or Not yet, whatever else is said to it.
@@ -59,11 +59,13 @@ export function standsOf(of: {
   // A turn under way: what it said as an earlier one ended isn't so now. Being finished is its person's to say, so
   // that doesn't wait for the turn they said it in to end.
   if (is === "working" && !(wraps && goal.goal === null && goal.met !== null))
-    return asked ? "works-and-asks" : is;
+    return turnSince !== null && asksOf(goal.rest, viewerId, turnSince)
+      ? "works-and-asks"
+      : is;
   if (goal.goal === null && goal.met !== null) return "finished";
   if (is !== "asleep") return is;
-  if (asked || asksOf(goal.rest, viewerId)) return "asks";
-  return started || waitsOn(goal.rest).length > 0 ? "waits" : is;
+  if (asksOf(goal.rest, viewerId, null)) return "asks";
+  return started || waitsOn(goal.rest, viewerId).length > 0 ? "waits" : is;
 }
 
 const WAITS: Readonly<Record<string, string>> = {
@@ -77,8 +79,14 @@ const WAITS: Readonly<Record<string, string>> = {
   wake: "a time it set",
 };
 
-/** What it waits for besides its person, each once, in words that follow "waiting for". */
-export function waitsOn(rest: Goal.Read["rest"]): readonly string[] {
+/**
+ * What it waits for besides its person, each once, in words that follow "waiting for". An answer none of which is the
+ * viewer's to give is said to be somebody else's, so nobody looks for a question to them.
+ */
+export function waitsOn(
+  rest: Goal.Read["rest"],
+  viewerId: number,
+): readonly string[] {
   if (rest === null || rest.as !== "waiting") return [];
   // What only somebody who has answered was asked is waited for no more.
   const over = (on: string): boolean => {
@@ -89,32 +97,42 @@ export function waitsOn(rest: Goal.Read["rest"]): readonly string[] {
     ...new Set(
       rest.on.flatMap((on) => {
         const words = WAITS[on];
-        return words === undefined || over(on) ? [] : [words];
+        if (words === undefined || over(on)) return [];
+        const owed = rest.what.filter(
+          (w) => w.on === on && w.answeredAt === undefined,
+        );
+        return owed.length > 0 &&
+          words === "an answer" &&
+          owed.every((w) => w.account !== null && w.account !== viewerId)
+          ? ["somebody else's answer"]
+          : [words];
       }),
     ),
   ];
 }
 
-/** Whether it said it can't go on without an answer of the viewer's (rest-words.ts `asking`), who hasn't given one. */
-function asksOf(rest: Goal.Read["rest"], viewerId: number): boolean {
+/**
+ * Whether it has asked the viewer something (`asks: true`) they haven't answered. A question counts from the moment
+ * it's asked, so while a turn runs only one asked in it does (`since`): an answer typed in the agent's own window
+ * isn't heard of, and the turn it began is then past the question.
+ */
+function asksOf(
+  rest: Goal.Read["rest"],
+  viewerId: number,
+  since: number | null,
+): boolean {
   return (
     rest !== null &&
     rest.as === "waiting" &&
     rest.what.some(
       (w) =>
-        w.asks === true && w.account === viewerId && w.answeredAt === undefined,
+        w.asks === true &&
+        w.account === viewerId &&
+        w.answeredAt === undefined &&
+        (since === null || (w.at ?? rest.at) >= since),
     )
   );
 }
-
-/**
- * Whether the newest word on the issue is the lead's, and mentions its person. The words it started with say to mention
- * them where it has a question (apps/auth's proposal-words.ts), so that's one, whether or not it goes on meanwhile.
- */
-export const asksThem = (
-  last: { readonly by: "lead" | "you"; readonly text: string } | undefined,
-  mentions: (text: string) => boolean,
-): boolean => last?.by === "lead" && mentions(last.text);
 
 /**
  * Whether its person has said something the lead has had no turn on since its last one ended (`restedAt`): the last
