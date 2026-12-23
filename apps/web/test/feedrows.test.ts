@@ -25,6 +25,7 @@ const push = (
   ref: "refs/heads/main",
   old: "a".repeat(40),
   new: "b".repeat(40),
+  title: null,
   reason: over.reason ?? "push",
   ...(over.forced === undefined ? {} : { forced: over.forced }),
   ...(over.by === undefined ? {} : { on_behalf_of: { login: over.by } }),
