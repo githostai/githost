@@ -1,7 +1,8 @@
 // Has every repository on an instance say how many keys are saved in it, once, after the deploy that brought
 // `keys-count.ts` (githost#902). A repository says so after any request about its keys, so one that nobody has touched
-// since is missing from its owner's Keys page, which then looks complete and isn't. This asks each for its keys' asks,
-// and changes nothing.
+// since is missing from its owner's Keys page, which then looks complete and isn't. This asks each for its keys' asks.
+// It changes no key and no ask. A repository whose keys nobody has ever asked about gets the storage they'd be kept in,
+// empty, as it does when somebody opens its Settings › Keys.
 //
 //   GITHOST_URL=https://githost.ai GITHOST_TOKEN=<the instance admin's token> node scripts/ask-repos-for-keys.ts
 //
