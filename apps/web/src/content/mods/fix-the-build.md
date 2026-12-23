@@ -2,7 +2,7 @@
 title: "Start an agent when the build breaks"
 does: "When a build fails on the default branch, starts an agent of yours to find out why and open a pull request with the fix."
 writes: "One session of the agent for a failed build, out of the agent's own budget. One already at work is told instead."
-skip: "When builds here often fail for reasons a change can't fix, such as a service that's down."
+skip: "When builds here fail now and then with nothing wrong in the code, such as a test that sometimes fails or a service that's down: each failure would start the agent."
 example_what: "Starts your agent"
 example: "Tests failed on main. Find out why, and open a pull request with the fix. If it isn't something a change here can fix, say so in an issue."
 order: 4
