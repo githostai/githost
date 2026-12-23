@@ -558,6 +558,11 @@ interface SessionWaitingStart {
   readonly type: string;
 }
 
+/** POST /session/program's answer: the session; null while its start waits for somewhere to run. */
+interface SessionProgramStarted {
+  readonly session: string | null;
+}
+
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
  * once it's all done), and whether this was the same start asked again (`again`), answered with the
@@ -2146,6 +2151,7 @@ export type {
   SessionShort as Short,
   SessionStartWaits as StartWaits,
   SessionWaitingStart as WaitingStart,
+  SessionProgramStarted as ProgramStarted,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,

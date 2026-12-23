@@ -16,10 +16,12 @@ interface Props {
   /** The organization whose agent it is, whose owners are named when no way is open to this reader. */
   org?: string | null | undefined;
   short: string;
+  /** How it's named inside a sentence, where that isn't as it's named at the start of one: "your lead". */
+  within?: string | undefined;
   /** It starts by itself after that, on what it was sent. */
   waits: boolean;
 }
-const { ways, org = null, short, waits } = Astro.props;
+const { ways, org = null, short, within = short, waits } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
   <p class="ways-h">{waits ? `${short} starts as soon as it can use Claude.` : needsAWay(short)}</p>
@@ -33,7 +35,7 @@ const { ways, org = null, short, waits } = Astro.props;
       </li>
     ))}
   </ul>}
-  {!waits && <p class="hint">{ways.length === 0 ? `Press Start now, and ${short} starts by itself once they have.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${short} starts by itself once one is set up.`}</p>}
+  {!waits && <p class="hint">{ways.length === 0 ? `Press Start now, and ${within} starts by itself once they have.` : `${ways.length === 1 ? "It opens" : "Each opens"} beside this page, which keeps what you've written. Or press Start now, and ${within} starts by itself once one is set up.`}</p>}
 </div>
 <style>
   .ways { display: grid; gap: var(--space-parts); }

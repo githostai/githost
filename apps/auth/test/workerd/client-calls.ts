@@ -1177,6 +1177,13 @@ const CALLS = {
     f: Fixture<{ readonly org: string; readonly at: number }, unknown>,
     sent: Sent[],
   ) => DeletionClient.agentDeleted(account(f, sent), refOf(f), f.body),
+  "PUT /org-removed": (
+    f: Fixture<
+      { readonly at: number; readonly machine: string | null },
+      unknown
+    >,
+    sent: Sent[],
+  ) => DeletionClient.agentRemoved(account(f, sent), refOf(f), f.body),
   "DELETE /org-deleted": (f: AnyFixture, sent: Sent[]) =>
     DeletionClient.agentRestored(account(f, sent), refOf(f), { sure: true }),
   "PUT /stop/tree": (

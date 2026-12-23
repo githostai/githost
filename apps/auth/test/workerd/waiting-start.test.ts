@@ -799,6 +799,42 @@ describe("a start by hand with nowhere to run", () => {
     expect(await waiting()).toEqual(NONE);
   });
 
+  it("answers a program's start with no session, then with the one it began", async () => {
+    const seal = await serviceSeal("auth", "program", { for: OWNER });
+    const press = async (): Promise<unknown> => {
+      const response = await env.AccountDomain.getByName(
+        Account.objectName({ accountId: AGENT }),
+      ).fetch("https://auth/session/program", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: "0123456789abcdef0123456789abcdef",
+          login: "mona",
+          goal: { text: "Lead it" },
+          message: "Read the issue.",
+          role: { program: "mona/program", role: "program-lead" },
+          cause: {
+            act: "a1",
+            by: { id: OWNER, kind: "user", owner: null, chain: [] },
+            admin: false,
+            through: null,
+          },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
+    expect(await press()).toEqual({ session: null });
+    await savesKey();
+    expect(await triedAgain()).toBe(1);
+    const [session] = (await sessions()).sessions;
+    expect(session).toMatchObject({ message: "Read the issue." });
+    expect(await press()).toEqual({ session: session?.id });
+  });
+
   it("stays called off when the stop comes while its owner is asked where it could run", async () => {
     const mona = await principalSeal("person", "session");
     const judged = async (

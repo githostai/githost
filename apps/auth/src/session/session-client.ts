@@ -515,7 +515,7 @@ async function startByProgram(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Session.ProgramStart,
-): Promise<{ readonly session: string }> {
+): Promise<Session.ProgramStarted> {
   const response = await Client.callAccount(
     access,
     ref,
@@ -523,7 +523,7 @@ async function startByProgram(
     "/session/program",
     { json: body },
   );
-  return response.json<{ readonly session: string }>();
+  return response.json<Session.ProgramStarted>();
 }
 
 /** `POST /session/wake-check`: whether what waits for the agent wakes it (auth `inbox/wake`). */

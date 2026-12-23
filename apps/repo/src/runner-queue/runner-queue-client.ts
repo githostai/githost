@@ -84,6 +84,17 @@ async function revokeRunnerQueue(
   await callRunnerQueue(access, ref, "POST", "/revoke", body);
 }
 
+/** `POST /org-removed` (S(auth, org-removed)): its organization goes for good, so it does, once its Tenant says so. */
+async function goWithOrg(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  told: { readonly org: number; readonly at: number },
+): Promise<RunnerQueue.OrgRemovedAnswer> {
+  return (
+    await callRunnerQueue(access, ref, "POST", "/org-removed", told)
+  ).json<RunnerQueue.OrgRemovedAnswer>();
+}
+
 /**
  * `PUT /codespace` (auth `codespace`, acting for its person): their codespace as they have it now, and
  * with `start`, up. Answers whether it stands by, as it then is. 403 `over-limit`; 409 `revoked` once deleted.
@@ -430,6 +441,7 @@ async function machineCall(
 
 export {
   enqueueWorkflow,
+  goWithOrg,
   offerWorkflows,
   withdrawWorkflows,
   workflowsOf,

@@ -27,6 +27,7 @@ import {
   type ClaudeHere,
   type WhereChoice,
 } from "../where";
+import { waysFor, type Way } from "../ways";
 import { agentNamed } from "./sessions";
 import { amountWords, dollars } from "./start";
 import {
@@ -61,6 +62,9 @@ export interface Settled {
   readonly lead: boolean;
 }
 
+/** What the form sends where nothing can run a lead yet: the first way they set up, whichever it is (githost#870). */
+export const FIRST_WAY = "first-way";
+
 export interface ProgramPage {
   /** This start's id: the proposal's, or one made for a form that has none. */
   readonly id: string;
@@ -73,6 +77,8 @@ export interface ProgramPage {
   readonly owner: ProgramOwner;
   readonly target: Target | null;
   readonly choices: readonly WhereChoice[];
+  /** The ways to give a lead something to run on; null where it has somewhere already, or that can't be read. */
+  readonly ways: readonly Way[] | null;
   readonly claude: ClaudeHere | null;
   /** The files the press writes, and those it leaves. */
   readonly files: readonly string[];
@@ -301,6 +307,14 @@ export async function programPage(
     whose: owner.org ? `${owner.login}'s` : "your",
     starting: true,
   });
+  const ways = waysFor({
+    runners,
+    codespaces: [],
+    inCodespaces,
+    claude,
+    maySet: true,
+    owner: { login: owner.login, org: owner.org, mine: !owner.org },
+  });
   const online = runners.filter((r) => r.online).map((r) => r.id);
   // A place this owner hasn't got, as after another owner was chosen, is no choice.
   const where = choices.some((c) => c.value === draft.where)
@@ -334,6 +348,7 @@ export async function programPage(
     owner,
     target,
     choices,
+    ways,
     claude,
     files,
     there: target?.there ?? [],
@@ -420,13 +435,17 @@ export async function programPage(
       "amount",
       "A budget is a number of dollars above zero, as 20 or 12.50.",
     );
+  // As the page was drawn: a way set up in another tab since is one the lead begins on.
+  const open = text(form, "where") === FIRST_WAY;
   const place = choiceOf(draft.where);
-  if (place === null || choices.length === 0)
+  if (!open && (place === null || choices.length === 0))
     return refuse("where", "There's nowhere for it to run yet.");
   const kept =
     claude?.credential?.state === "kept" ||
     claude?.credential?.state === "unsure";
   if (
+    !open &&
+    place !== null &&
     !kept &&
     (place.place === "githost" ||
       (place.place === EITHER_PLACE && online.length === 0))
@@ -470,7 +489,7 @@ export async function programPage(
     files,
     lead: draft.lead,
     budget: Math.round(amount * 1_000_000),
-    place,
+    place: open ? null : place,
   };
   try {
     const seen = Number(text(form, "version"));
