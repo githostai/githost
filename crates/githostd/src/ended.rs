@@ -25,6 +25,7 @@
 //! ref, a credential for that push alone and the person as author, and no bundle, since githost
 //! keeps the codespace's disk when a push is refused.
 
+use crate::memory::{name_of, path_of};
 use crate::util::Real;
 use githost_commit::{Obj, encode_tree, pack};
 use gix::ObjectId;
@@ -150,6 +151,12 @@ pub fn work_of(kept: &[Kept], all: bool) -> &'static str {
 pub const TOO_MANY: &str = "there are too many folders to look in all of them for clones";
 
 impl Kept {
+    /// Whether it's to be named once its folder is asked about again: it's on a branch, or some of it isn't saved.
+    pub fn stays_named(&self) -> bool {
+        self.result == "kept"
+            || (self.result == "nothing" && self.notes.iter().any(|n| says_left_out(n)))
+    }
+
     /// The folder itself, and not one clone in it: what may be there wasn't kept, and `why`.
     pub fn folder_failed(why: String) -> Kept {
         Kept {
@@ -176,7 +183,7 @@ pub const KEPT_DIR: &str = ".githost-kept";
 /// themselves too (kept_zip.rs), perhaps from a container that came up long after the session ended.
 #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Beside {
-    /// The files, by where they are in the clone, whose contents githost doesn't have.
+    /// The files, by where they are in the clone (as [`name_of`] writes it), whose contents githost doesn't have.
     pub changed: Vec<String>,
     /// What git ignores there and no build or install makes again, such as `.env`: in no bundle. A folder ends
     /// in `/`. The first [`IGNORED_NAMED`].
@@ -978,16 +985,13 @@ fn keep_inner(
     // The runner's own folder in the agent's (session_env's XDG folders) is never the agent's work,
     // though it often sits in the clone: git ignores it through the session's global config,
     // which this isolated read doesn't see.
-    let runners = workdir
-        .join(RUNNERS_OWN)
-        .strip_prefix(repo_dir)
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned());
+    let runners = runners_in(workdir, repo_dir);
     let mut snap = snapshot(
         &repo,
         repo_dir,
         runners.as_deref(),
         ctx.limits,
+        true,
         &mut k.notes,
     )?;
     let mut snap_objs = Vec::new();
@@ -998,6 +1002,7 @@ fn keep_inner(
             .iter()
             .filter(|(_, (mode, id))| mode & 0o170000 == 0o100000 && !known.contains(id))
             .map(|(path, _)| path.clone())
+            .chain(std::mem::take(&mut snap.left_out))
             .collect(),
         ignored: std::mem::take(&mut snap.ignored),
     };
@@ -1201,6 +1206,29 @@ fn fetched(repo: &gix::Repository) -> Vec<(String, ObjectId)> {
 
 fn hash(kind: Kind, data: &[u8]) -> Res<ObjectId> {
     gix::objs::compute_hash(gix::hash::Kind::Sha1, kind, data).map_err(e)
+}
+
+/// The runner's own folder in the agent's, by where it is in the clone at `repo_dir`; none where it's outside.
+fn runners_in(workdir: &Path, repo_dir: &Path) -> Option<String> {
+    let own = workdir.join(RUNNERS_OWN);
+    own.strip_prefix(repo_dir).ok().and_then(name_of)
+}
+
+/// The files in the clone at `repo_dir` that are too large, or too many, for [`keep`] to save with the rest, by where
+/// each is in it: so they're only on this disk.
+pub fn left_out(workdir: &Path, repo_dir: &Path, limits: Limits) -> Res<Vec<PathBuf>> {
+    contained(workdir, repo_dir)?;
+    let repo = gix::open_opts(repo_dir, gix::open::Options::isolated()).map_err(e)?;
+    let runners = runners_in(workdir, repo_dir);
+    let snap = snapshot(
+        &repo,
+        repo_dir,
+        runners.as_deref(),
+        limits,
+        false,
+        &mut Vec::new(),
+    )?;
+    Ok(snap.left_out.iter().map(|p| path_of(p)).collect())
 }
 
 /// What the agent's pushes sign in with. Without a token, refused as githost refuses one that has ended.
@@ -1551,10 +1579,13 @@ fn add_tree(
 
 /// A worktree file as git would record it: (mode, object id), with its data kept for the pack.
 struct Snap {
+    /// By where each is in the clone, as [`name_of`] writes it: a name may be any bytes.
     files: BTreeMap<String, (u32, ObjectId)>,
     data: BTreeMap<ObjectId, Vec<u8>>,
     /// As in [`Beside`].
     ignored: Vec<String>,
+    /// Files past the [`Limits`], by where each is in the clone as [`name_of`] writes it.
+    left_out: Vec<String>,
 }
 
 /// Read the worktree: tracked paths from the index, plus untracked paths that aren't ignored.
@@ -1562,11 +1593,14 @@ struct Snap {
 /// The runner's folder inside each agent's folder: see session_env.
 pub const RUNNERS_OWN: &str = ".xdg";
 
+///
+/// Without `reads`, only which files there are and which the limits leave out: their contents and ids aren't known.
 fn snapshot(
     repo: &gix::Repository,
     root: &Path,
     runners: Option<&str>,
     lim: Limits,
+    reads: bool,
     notes: &mut Vec<String>,
 ) -> Res<Snap> {
     let index = repo.index_or_empty().map_err(e)?;
@@ -1574,12 +1608,15 @@ fn snapshot(
         files: BTreeMap::new(),
         data: BTreeMap::new(),
         ignored: Vec::new(),
+        left_out: Vec::new(),
     };
     let mut total: u64 = 0;
     let mut tracked: HashSet<String> = HashSet::new();
     let mut gitlinks: BTreeMap<String, ObjectId> = BTreeMap::new();
     for en in index.entries() {
-        let p = en.path(&index).to_string();
+        let Some(p) = name_of(&gix::path::from_bstr(en.path(&index)).map_err(e)?) else {
+            continue;
+        };
         if en.mode == gix::index::entry::Mode::COMMIT {
             gitlinks.insert(p.clone(), en.id);
         }
@@ -1594,13 +1631,25 @@ fn snapshot(
         .map_err(e)?;
     let mut skipped_big = 0usize;
     let mut skipped_cap = 0usize;
+    // Files and folders that are there and can't be read: said, as what they hold is only on this disk.
+    let unread = std::cell::Cell::new(0usize);
+    let missed = |e: &std::io::Error| {
+        use std::io::ErrorKind::{NotADirectory, NotFound};
+        if !matches!(e.kind(), NotFound | NotADirectory) {
+            unread.set(unread.get() + 1);
+        }
+    };
     let mut nested = Vec::new();
     let mut ignored: Vec<String> = Vec::new();
 
     let mut read_file = |rel: &str, snap: &mut Snap, total: &mut u64| -> Res<()> {
-        let path = root.join(rel);
-        let Ok(md) = std::fs::symlink_metadata(&path) else {
-            return Ok(());
+        let path = root.join(path_of(rel));
+        let md = match std::fs::symlink_metadata(&path) {
+            Ok(md) => md,
+            Err(e) => {
+                missed(&e);
+                return Ok(());
+            }
         };
         let (mode, data) = if md.file_type().is_symlink() {
             let t = std::fs::read_link(&path).map_err(e)?;
@@ -1608,10 +1657,12 @@ fn snapshot(
         } else if md.is_file() {
             if md.len() > lim.file_bytes {
                 skipped_big += 1;
+                snap.left_out.push(rel.to_string());
                 return Ok(());
             }
             if *total + md.len() > lim.total_bytes || snap.files.len() >= lim.files {
                 skipped_cap += 1;
+                snap.left_out.push(rel.to_string());
                 return Ok(());
             }
             // Windows keeps no executable bit: every file there is a plain one.
@@ -1626,6 +1677,12 @@ fn snapshot(
             };
             #[cfg(windows)]
             let mode = 0o100644;
+            if !reads {
+                *total += md.len();
+                let unknown = ObjectId::null(gix::hash::Kind::Sha1);
+                snap.files.insert(rel.to_string(), (mode, unknown));
+                return Ok(());
+            }
             let mut f = open_itself(&path).map_err(e)?;
             let mut data = Vec::new();
             f.read_to_end(&mut data).map_err(e)?;
@@ -1645,7 +1702,7 @@ fn snapshot(
     tracked_sorted.sort();
     for rel in tracked_sorted {
         if let Some(id) = gitlinks.get(rel) {
-            if root.join(rel).is_dir() {
+            if root.join(path_of(rel)).is_dir() {
                 snap.files.insert(rel.clone(), (0o160000, *id));
             }
             continue;
@@ -1659,15 +1716,25 @@ fn snapshot(
         let abs = if dir.is_empty() {
             root.to_path_buf()
         } else {
-            root.join(&dir)
+            root.join(path_of(&dir))
         };
-        let Ok(rd) = std::fs::read_dir(&abs) else {
-            continue;
-        };
-        let mut names: Vec<_> = rd.filter_map(|x| x.ok()).collect();
+        let mut names = Vec::new();
+        match std::fs::read_dir(&abs) {
+            Ok(rd) => {
+                for x in rd {
+                    match x {
+                        Ok(x) => names.push(x),
+                        Err(e) => missed(&e),
+                    }
+                }
+            }
+            Err(e) => missed(&e),
+        }
         names.sort_by_key(|x| x.file_name());
         for ent in names {
-            let name = ent.file_name().to_string_lossy().into_owned();
+            let Some(name) = name_of(Path::new(&ent.file_name())) else {
+                continue;
+            };
             if name == ".git" {
                 continue;
             }
@@ -1676,13 +1743,20 @@ fn snapshot(
             } else {
                 format!("{dir}/{name}")
             };
-            let Ok(ft) = ent.file_type() else { continue };
+            let ft = match ent.file_type() {
+                Ok(ft) => ft,
+                Err(e) => {
+                    missed(&e);
+                    continue;
+                }
+            };
+            let named = gix::path::into_bstr(path_of(&rel)).map_err(e)?.into_owned();
             if ft.is_dir() {
                 if gitlinks.contains_key(&rel) || runners == Some(rel.as_str()) {
                     continue;
                 }
                 let excluded = excludes
-                    .at_entry(rel.as_str(), Some(gix::index::entry::Mode::DIR))
+                    .at_entry(&named, Some(gix::index::entry::Mode::DIR))
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if excluded {
@@ -1698,7 +1772,7 @@ fn snapshot(
                 stack.push(rel);
             } else if !tracked.contains(&rel) {
                 let excluded = excludes
-                    .at_entry(rel.as_str(), None)
+                    .at_entry(&named, None)
                     .map(|p| p.is_excluded())
                     .unwrap_or(false);
                 if !excluded {
@@ -1710,7 +1784,10 @@ fn snapshot(
         }
     }
     ignored.sort();
-    snap.ignored = ignored;
+    snap.ignored = ignored
+        .iter()
+        .map(|n| path_of(n).to_string_lossy().into_owned())
+        .collect();
     if skipped_big > 0 {
         notes.push(format!(
             "{skipped_big} {LEFT_OUT}, over {} MiB each",
@@ -1724,10 +1801,20 @@ fn snapshot(
             lim.files
         ));
     }
+    if unread.get() > 0 {
+        notes.push(format!(
+            "{} {LEFT_OUT}, or folder(s), as they couldn't be read",
+            unread.get()
+        ));
+    }
     if !nested.is_empty() {
+        let shown: Vec<String> = nested
+            .iter()
+            .map(|n| path_of(n).display().to_string())
+            .collect();
         notes.push(format!(
             "nested repositories left out (kept on their own): {}",
-            nested.join(", ")
+            shown.join(", ")
         ));
     }
     Ok(snap)
@@ -1793,7 +1880,12 @@ fn build_tree(snap: &Snap, prefix: &str, out: &mut Vec<Obj>) -> Res<ObjectId> {
         let id = build_tree(snap, &sub, out)?;
         entries.push((d, 0o040000, id));
     }
-    let data = encode_tree(entries.iter().map(|(n, m, i)| (n.as_str(), *m, *i)))?;
+    let mut named = Vec::with_capacity(entries.len());
+    for (n, mode, id) in &entries {
+        let name = gix::path::into_bstr(path_of(n)).map_err(e)?.into_owned();
+        named.push((name, *mode, *id));
+    }
+    let data = encode_tree(named.into_iter())?;
     let id = hash(Kind::Tree, &data)?;
     out.push(Obj {
         kind: Kind::Tree,

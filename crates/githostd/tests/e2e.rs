@@ -5091,6 +5091,55 @@ fn what_a_revoked_agent_left_is_its_persons_to_download_once_its_retired() {
     }
 }
 
+/// A file too large to save with the rest of a clone's work would go with a retired agent's machine (githost#876): its
+/// person downloads it, whether anything else was saved there, and whether its session was stopped there first.
+#[test]
+fn a_file_too_large_to_save_is_its_persons_to_download_once_its_agent_is_retired() {
+    for (stopped, clean) in [(false, false), (true, false), (false, true), (true, true)] {
+        let fake = Fake::start();
+        let mut script = if clean {
+            json!({ "waitFor": ["work"], "idleMs": 500 })
+        } else {
+            unpushed()
+        };
+        script["sh"] = json!(["dd if=/dev/zero of=work/video.raw bs=1000000 count=60"]);
+        let person = asleep_with_its_home_saved(&fake, "ivy", once(script));
+        let agent = json!({ "login": "ivy", "name": "ivy" });
+        if stopped {
+            fake.push_job(json!({ "id": "j2", "kind": "stop", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        }
+        let c = Contained::start(&fake, &person);
+        if stopped {
+            ack_of(&fake, "j2", 60);
+        }
+        fake.push_job(json!({ "id": "j3", "kind": "retire", "agent": agent, "session": "s-ivy", "by": "owner" }));
+        let a = ack_of(&fake, "j3", 60);
+        assert_eq!(a["ok"], false, "stopped {stopped}, clean {clean}: {a}");
+        let k = &a["kept"][0];
+        assert_eq!(
+            (&k["repo"], &k["result"]),
+            (&json!("work"), &json!("failed")),
+            "{a}"
+        );
+        assert!(k["notes"][0].as_str().unwrap().contains("video.raw"), "{a}");
+        assert_eq!(k["download"]["files"], 1, "{a}");
+        let name = k["download"]["name"].as_str().unwrap();
+        assert!(
+            fake.state.0.lock().unwrap().disk.contains_key(name),
+            "{name} is in its saved folder"
+        );
+        // The rest of it is on githost all the same, and the answer still names its branch.
+        let branch = a["kept"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["result"] == "kept");
+        assert_eq!(branch.is_some_and(|k| k["ref"].is_string()), !clean, "{a}");
+        assert_eq!(ended_in(&fake, "work").is_empty(), clean, "{a}");
+        drop(c);
+    }
+}
+
 /// githost is away as a retired agent's machine asks for its token. That says nothing of the agent's access, so nothing
 /// is bundled, and the next try pushes.
 #[test]

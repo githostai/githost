@@ -67,6 +67,22 @@ void test("says who can have it, and names nothing its reader can't see", () => 
   );
 });
 
+void test("says which files were left out, where the rest was saved", () => {
+  const large = row({
+    why: "1 file in it was too large to save with the rest: video.raw",
+    files: 1,
+  });
+  assert.equal(
+    leftWhy(large),
+    "1 file in it was too large to save with the rest: video.raw.",
+  );
+  assert.equal(
+    leftLead([large]),
+    "Some of its files couldn't be saved to githost. You can download it here.",
+  );
+  assert.match(leftLead([large, row()]), /^What it hadn't pushed/);
+});
+
 void test("says one with no download is kept until it's deleted", () => {
   const none = row({ bytes: null, files: null, goesAt: null });
   assert.equal(leftSize(none), null);
