@@ -340,7 +340,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
         <div class="field rq-add">
           <label for="skip-login">Let a person or an agent skip the approvals</label>
           <div class="rq-addline">
-            <LoginBox id="skip-login" required value={typedLogin} invalid={refusedIn === "login"} describedby={refusedIn === "login" ? "skip-login-why skip-login-hint" : "skip-login-hint"} />
+            <div class="rq-box"><LoginBox id="skip-login" required value={typedLogin} invalid={refusedIn === "login"} describedby={refusedIn === "login" ? "skip-login-why skip-login-hint" : "skip-login-hint"} /></div>
             <Button type="submit" name="action" value="skip-account">Add</Button>
           </div>
           {refusedIn === "login" && <p class="rq-why" id="skip-login-why">{formError}</p>}
@@ -487,7 +487,7 @@ const unused = jobs.filter((j) => !rows.some((r) => r.context === j));
     gap: var(--space-inline);
   }
   .rq-why { margin: 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .rq-addline > :global(.login-box) { flex: 1 1 auto; min-width: 0; }
+  .rq-box { flex: 1 1 auto; min-width: 0; }
   .rq-addline input { flex: 1 1 auto; min-width: 0; }
   @media (max-width: 40rem) {
     .rq-row { grid-template-columns: minmax(0, 1fr) auto; }
