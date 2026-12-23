@@ -101,7 +101,14 @@ async function steps(w: Walk): Promise<void> {
     await page.waitForURL(/done=/);
     await follow();
     await back();
-    check(`${name}: the browser kept the page it was sent from`, await kept());
+    check(
+      `${name}: the browser kept the page it was sent from`,
+      await kept(),
+      // Chrome's own word on why it didn't.
+      await page.evaluate(
+        "performance.getEntriesByType('navigation')[0].notRestoredReasons?.reasons",
+      ),
+    );
     check(
       `${name}: kept, the box is empty and what's next is another`,
       (await box.inputValue()) === "" && (await id.inputValue()) !== second,
