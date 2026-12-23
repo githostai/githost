@@ -11,9 +11,10 @@
 //   later failing commit keeps them while that check still fails, and takes its own otherwise, so the
 //   check named is always one that fails.
 // - Who's on it: while it fails, each issue, pull request and comment written here is read for a commit
-//   that failed since the branch turned, or a run on one. GitHub's `referenced` event is the other
-//   direction (a commit naming an issue), so nothing else records this. What was written before the
-//   branch turned isn't found.
+//   that failed since the branch turned, or a run on one. An issue or pull request's own words count too where
+//   they say the branch and the failed check are failing, which is how people and agents mostly put it
+//   (githost#388): "`gate` fails on main". GitHub's `referenced` event is the other direction (a commit naming
+//   an issue), so nothing else records this. What was written before the branch turned isn't found.
 //
 // Every function runs inside its caller's transaction and reads only this repository's rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -251,6 +252,23 @@ function names(
   return false;
 }
 
+/** That something fails, in the words people have for it. */
+const FAILS = /\b(?:fail(?:s|ed|ing|ure|ures)?|red|broke|broken|breaks)\b/i;
+
+/** Whether `text` has `name` as a word of its own: "main" isn't in "maintain" or "feat/main-page". */
+const hasName = (text: string, name: string): boolean =>
+  new RegExp(
+    `(?<![\\w/-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/-])`,
+    "i",
+  ).test(text);
+
+/** Whether an issue's or pull request's own words say that this branch and this check are failing. */
+const saysSo = (words: string, row: DefaultChecksSql.Row): boolean =>
+  row.check !== null &&
+  FAILS.test(words) &&
+  hasName(words, row.branch) &&
+  hasName(words, row.check.name);
+
 /**
  * Issue or pull request `number` was opened, edited or commented on with `text` (a comment's, with
  * `comment`), under `title`.
@@ -268,7 +286,8 @@ function written(
     row?.state !== "failing" ||
     !(
       names(context, title, row.failed, false) ||
-      names(context, text, row.failed, comment)
+      names(context, text, row.failed, comment) ||
+      (!comment && saysSo(title + "\n" + text, row))
     )
   )
     return;
