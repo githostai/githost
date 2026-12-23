@@ -1,0 +1,13 @@
+---
+title: "Copy a repository's issues from GitHub"
+date: "2026-12-23"
+order: 1
+added: "2026-12-23T16:40:00Z"
+docs:
+  label: "Its issues"
+  href: "/docs/start/github#its-issues"
+---
+
+Bring a GitHub repository's issues here, with their comments, labels and milestones, from **Settings**, then **Copy from
+GitHub**. Numbers, dates and who wrote what stay as they were, and nobody is notified. The repository here must have no
+issues of its own yet. Pull requests, their reviews and releases don't come yet.

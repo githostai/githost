@@ -1,7 +1,7 @@
 ---
 title: "Take a key from everyone at once"
 date: "2026-12-23"
-order: 9
+order: 13
 added: "2026-12-23T12:39:09Z"
 docs:
   label: "Take it away"
