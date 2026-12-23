@@ -1437,6 +1437,12 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
   ],
+  [
+    "POST",
+    R_ + "/mods/try",
+    PIN_ + "/mods/try",
+    { on: { event: "issues.opened" } },
+  ],
   ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
   [
     "PUT",
@@ -6113,6 +6119,8 @@ describe("each route's subrequest bound", () => {
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/try":
+        CALLER + PushHooksRest.BOUNDS.tryMod,
       "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
       "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":

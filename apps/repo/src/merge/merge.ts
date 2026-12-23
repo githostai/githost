@@ -216,6 +216,8 @@ interface MergeBox {
    * merged, and no other open pull request's. A short name; null otherwise.
    */
   readonly doneWith: string | null;
+  /** Closed: the branch here that was deleted and has to be back before it's reopened, its own first, then its base. A short name; null otherwise. */
+  readonly missing: string | null;
 }
 
 /** PUT /pulls/:n/merge: how, and the head the caller saw (GitHub's `sha`), refused when it moved. */

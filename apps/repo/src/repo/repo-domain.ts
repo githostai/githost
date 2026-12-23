@@ -33,6 +33,8 @@ import { routeMirror } from "../mirror/mirror-http.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
 import { routeProtection } from "../protection/protection-http.ts";
 import { routePushHooks } from "../pushhooks/pushhooks-http.ts";
+import * as PushHooksCalls from "../pushhooks/pushhooks-calls-ops.ts";
+import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import { routeSpend } from "../spend/spend-http.ts";
 import * as SpendSql from "../spend/spend-sql.ts";
 import { routeReleases } from "../releases/releases-http.ts";
@@ -652,7 +654,12 @@ class RepoDomain extends DurableObject<Env> {
     )
       return notFound();
     const access: Repo.ContextAccess = {
-      context,
+      context:
+        method !== "GET" &&
+        method !== "HEAD" &&
+        PushHooksCalls.isTrial({ context, claims: opened?.claims })
+          ? PushHooksStop.stopping(context)
+          : context,
       claims: opened?.claims,
       iss: opened?.iss,
       run: runNamed(routing.request.headers),
