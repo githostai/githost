@@ -3,9 +3,9 @@
 //
 //   node scripts/look.ts --walk scripts/walk-back-after-comment.ts
 //
-// Chrome keeps a page in memory when it was left by a link, though it's marked not to be stored, and reads it again when
-// it was left by an address (page.goto). Each box is walked both ways, and which one it was is checked, since a page that
-// was kept runs nothing again but `pageshow`.
+// Chrome can keep a page in memory when it was left by a link, though it's marked not to be stored, and reads it again
+// when it was left by an address (page.goto). Each box is walked both ways, since a page that was kept runs nothing again
+// but `pageshow`.
 //
 // A browser that Playwright starts never keeps a page, unlike the Chrome people have, so this starts one without that switch.
 import { chromium } from "playwright-core";
@@ -101,16 +101,19 @@ async function steps(w: Walk): Promise<void> {
     await page.waitForURL(/done=/);
     await follow();
     await back();
+    // Chrome doesn't keep a page marked not to be stored once its script has asked the network for something, as an
+    // issue's does: Back reads that one again. An agent's page is kept.
+    if (name === "message")
+      check(
+        `${name}: the browser kept the page it was sent from`,
+        await kept(),
+        // Chrome's own word on why it didn't.
+        await page.evaluate(
+          "performance.getEntriesByType('navigation')[0].notRestoredReasons?.reasons",
+        ),
+      );
     check(
-      `${name}: the browser kept the page it was sent from`,
-      await kept(),
-      // Chrome's own word on why it didn't.
-      await page.evaluate(
-        "performance.getEntriesByType('navigation')[0].notRestoredReasons?.reasons",
-      ),
-    );
-    check(
-      `${name}: kept, the box is empty and what's next is another`,
+      `${name}: by links, the box is empty and what's next is another`,
       (await box.inputValue()) === "" && (await id.inputValue()) !== second,
       await box.inputValue(),
     );
@@ -124,7 +127,7 @@ async function steps(w: Walk): Promise<void> {
     await follow();
     await back();
     check(
-      `${name}: kept, words that weren't sent are still there`,
+      `${name}: by links, words that weren't sent are still there`,
       (await box.inputValue()) === UNSENT,
       await box.inputValue(),
     );
