@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   Doing,
+  Pace,
   keyFor,
   type Pressed,
   sizeFor,
@@ -134,6 +135,34 @@ void describe("an app's picture", () => {
           `seed ${String(seed)}, stretch ${String(s)}`,
         );
     }
+  });
+
+  void it("is smooth for what somebody does, and slow for what goes on by itself", () => {
+    // Pictures as fast as they're asked for, 40 ms apart, two on their way at once.
+    const run = (pace: Pace, from: number, ms: number): [number, number] => {
+      let n = 0;
+      const free = [from, from];
+      for (;;) {
+        const k = (free[0] ?? 0) <= (free[1] ?? 0) ? 0 : 1;
+        const here = (free[k] ?? 0) + 40;
+        if (here > from + ms) return [n, here];
+        n += 1;
+        free[k] = here + pace.drawn(here);
+      }
+    };
+    const pace = new Pace();
+    const [first, at] = run(pace, 0, 3000);
+    assert.equal(first, 150);
+    const [later, on] = run(pace, at, 60_000);
+    assert.ok(later >= 110 && later <= 130, String(later));
+    pace.acted(on);
+    assert.equal(run(pace, on, 2000)[0], 100);
+  });
+
+  void it("never waits for a page that changes now and then", () => {
+    const pace = new Pace();
+    for (let here = 0; here < 3_600_000; here += 1000)
+      assert.equal(pace.drawn(here), 0);
   });
 
   void it("asks for a page as wide as it's to be, as sharp as the screen and no sharper", () => {

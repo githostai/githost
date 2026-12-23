@@ -18,6 +18,7 @@ import { ZERO_OID } from "../src/refs/refs.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
+  ALL_WRITE,
   OWNER,
   PERSON,
   T0,
@@ -264,6 +265,13 @@ describe("a deleted branch's pull requests", () => {
       const was = tipOf(access, "fix") ?? "";
       write(access, "fix", null, T0 + 1);
       await closeAll(access, T0 + 2);
+      const waitsFor = () =>
+        MergeOps.mergeBox(
+          access,
+          { acting: null, bypass: false, reviewers: ALL_WRITE },
+          n,
+        ).missing;
+      expect(waitsFor()).toBe("fix");
       expect(thrown(() => reopen(access, n, T0 + 3))).toMatchObject({
         status: 422,
         message:
@@ -271,6 +279,7 @@ describe("a deleted branch's pull requests", () => {
       });
       write(access, "fix", was, T0 + 4);
       expect(stateOf(access, n)).toBe("closed");
+      expect(waitsFor()).toBeNull();
       reopen(access, n, T0 + 5);
       expect(PullsSql.selectRow(sql, n)?.headOid).toBe(was);
 

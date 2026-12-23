@@ -382,6 +382,44 @@ describe("grant-pending", () => {
 });
 
 describe("the request's log line", () => {
+  it("names the tool it called, and its refusal's type, never what was asked or said", async () => {
+    const answers = [
+      THREADS,
+      {
+        status: 422,
+        body: { type: "invalid-request", message: "no heron here" },
+      },
+    ];
+    const w = fakeWorld({ inbox: () => answers.shift() ?? GRANT_PENDING });
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const { token } = w.accounts.agent;
+    try {
+      await callTool(w, token, "notifications", {});
+      await callTool(w, token, "watches", {});
+      await callTool(w, token, "watches", {});
+      await callTool(w, token, "watches", { heron: "a secret of mine" });
+      await callTool(w, token, "no-such-heron", {});
+    } finally {
+      log.mockRestore();
+    }
+    const said = lines
+      .filter((l) => l.startsWith("{"))
+      .map((l): unknown => JSON.parse(l))
+      .map((l) => [at(l, "status"), at(l, "tool"), at(l, "refused")]);
+    expect(said).toEqual([
+      [200, "notifications", null],
+      [200, "watches", "invalid-request"],
+      [200, "watches", "grant-pending"],
+      [200, "watches", "error"],
+      [200, null, "unknown-tool"],
+    ]);
+    expect(lines.join("\n")).not.toContain("heron");
+    expect(lines.join("\n")).not.toContain("a secret of mine");
+  });
+
   it("names who made it, and its owner, never its credential", async () => {
     const w = fakeWorld();
     const lines: string[] = [];

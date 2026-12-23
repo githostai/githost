@@ -478,6 +478,8 @@ export interface Pull {
   merge_blockers?: Blocker[];
   /** Merged: its head branch, while the viewer may delete it and nothing is lost with it. */
   done_with?: string | null;
+  /** Closed: the deleted branch that has to be back before it can be reopened. */
+  missing_branch?: string | null;
   /** Its head lacks commits its base has, and the repository always suggests an update then (`allow_update_branch`). */
   suggest_update?: boolean;
   /** Those of `merge_blockers` the viewer may skip, when nothing else is in their way: merging now bypasses the rule. */
