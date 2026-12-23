@@ -304,7 +304,7 @@ may steer, while it's working or asleep, choose **Open its machine**. One that w
 - **Terminal** runs commands as the agent, with its keys and secrets. None opens until you press **Open a terminal**,
   and the agent's page then says that you opened its shell. Open as many as you like, beside the files or
   filling the page. They go on when you close the page, and are there when you come back, until the machine
-  sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
+  sleeps. Reload the page, and it's back in the terminal you had in front. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
 - **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
   to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
@@ -345,6 +345,10 @@ One working in your own Claude Code window, through githost's plugin, has its fi
 open here.
 
 ### Choose where it runs
+
+**An agent on githost keeps your clock.** Asked for something "at 5", it does it at your 5 o'clock, by the time zone your
+browser is in when you open a page here ([more](codespaces.md#your-clock)). An organization's agent works for people in
+several places, so its clock is UTC, and it's told so. On your own computer, an agent has the computer's clock.
 
 You choose where each of your agents runs when you start it, or at any time under **Sessions** on its
 page. Either way the choice is kept:

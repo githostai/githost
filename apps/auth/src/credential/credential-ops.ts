@@ -504,6 +504,11 @@ async function verify(
           {
             siteAdmin: entity.siteAdmin,
             openedBy: token.openedBy,
+            zone:
+              entity.type === "User" &&
+              (token.openedBy === null || entity.standIn)
+                ? (entity.zone ?? "")
+                : null,
           }
         : null,
   };
@@ -866,7 +871,10 @@ async function sealKeep(
 
 /** A browser sign-in code lives this long, and is used once. */
 const BROWSER_CODE_MS = 60_000;
-/** A browser session lasts at most this long; it ends sooner with its session (Session.mayBrowse). */
+/**
+ * A browser an agent or a person's link opened lasts at most this long: a script asked for it, and may forget to
+ * sign it out. An agent's ends sooner with its session (Session.mayBrowse), a person's with its token.
+ */
 const BROWSER_SESSION_MS = 12 * 3_600_000;
 /** `next` is at most this long. */
 const MAX_NEXT = 2_048;
@@ -2618,7 +2626,8 @@ function expiryAt(
 
 /**
  * A web session for the account, opened by `opener`'s sign-in (null: sign-in's own), and ending no
- * later than it; `link`, when a link the opener made was followed. Its audit entry is written with it.
+ * later than it; `link`, when a link the opener made was followed: then within 12 hours too. Its audit
+ * entry is written with it.
  */
 async function openSession(
   context: Account.Context,
@@ -2631,7 +2640,7 @@ async function openSession(
   standing?: () => void,
 ): Promise<Credential.SessionOpened> {
   const expiresAt = Math.min(
-    now + Credential.SESSION_MS,
+    now + (link ? BROWSER_SESSION_MS : Credential.SESSION_MS),
     opener?.expiresAt ?? Number.MAX_SAFE_INTEGER,
   );
   const minted = await mint(

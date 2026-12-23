@@ -67,6 +67,8 @@ function lastAct(e: GitEvent): string {
     }
     case "pull_request":
       return e.action === "opened" ? `opened #${e.number}` : e.action === "synchronize" ? `revised #${e.number}` : e.action === "closed" && e.merged ? `merged #${e.number}` : `${e.action} #${e.number}`;
+    case "issues":
+      return `${e.action} #${e.number}`;
     case "pull_request_review":
       return e.state === "APPROVED" ? `approved #${e.number}` : e.state === "CHANGES_REQUESTED" ? `requested changes on #${e.number}` : `reviewed #${e.number}`;
     case "pull_request_review_comment":

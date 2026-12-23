@@ -285,7 +285,7 @@ const count = (n: number, capped: boolean) => `${n}${capped ? "+" : ""}`;
   ) : canWrite && (
     <section class="deleted" aria-labelledby="deleted-h">
       <div class="sec-head"><h2 id="deleted-h">Deleted branches</h2></div>
-      <p class="empty">No branches deleted in the last {RESTORE_WINDOW_DAYS} days.</p>
+      <p class="empty">No deleted branches to restore. If a name is in use again, what it held before is under <a href={repoActivityPath(name, null)}>Activity</a>.</p>
     </section>
   )}
 </Layout>

@@ -17,6 +17,8 @@ interface Sent {
   readonly body: unknown;
   /** Who a machine call says it's by (x-githost-by), when it says. */
   readonly by?: string;
+  /** Why a stop nobody pressed is made (x-githost-shut), when it says. */
+  readonly shut?: string;
   /** A file's digest (RFC 9530), when a machine call carries one. */
   readonly digest?: string;
 }
@@ -54,6 +56,9 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         : {}),
       ...(request.headers.has("x-githost-by")
         ? { by: request.headers.get("x-githost-by") ?? "" }
+        : {}),
+      ...(request.headers.has("x-githost-shut")
+        ? { shut: request.headers.get("x-githost-shut") ?? "" }
         : {}),
     };
     const before = (await this.ctx.storage.get<Sent[]>("sent")) ?? [];

@@ -336,6 +336,9 @@ export default async function walk(w: Walk): Promise<void> {
     /(\d+) of your agents are waiting for you/.exec(await heading())?.[1],
   );
   const marked = await page.locator(".hl-asks").count();
+  const rowsAtHome = await page
+    .locator(".hl-who:has(.hl-asks) .hl-name")
+    .allTextContents();
   const also = await page.locator(".hl-others a").allTextContents();
   check(
     "everyone the heading counts as waiting is on the list",
@@ -343,4 +346,26 @@ export default async function walk(w: Walk): Promise<void> {
     { inAll, marked, also },
   );
   await views("needs-question");
+  await page.goto(`${base}/`);
+  await page.getByRole("link", { name: /are waiting for you/ }).click();
+  await page.waitForTimeout(800);
+  // By name, both ways: numbers alone can agree while one is missing and another is there instead.
+  const part = page.locator('section[aria-labelledby="day-asking"]');
+  const there = (await part.innerText()).replace(/\s+/g, " ");
+  const listed = await part
+    .locator(".said-row .sr-name, .ags-also a[href*='/agents/']")
+    .allTextContents();
+  const counted = [...rowsAtHome, ...also];
+  const missing = counted.filter((name) => !there.includes(name));
+  check(
+    "the heading's link leads to everyone it counts, its question too",
+    missing.length === 0 && /Feet or meters in the tide tables/.test(there),
+    {
+      missing,
+      question: there.includes("Feet or meters"),
+      counted,
+      listed,
+    },
+  );
+  await shot("everyone-waiting");
 }

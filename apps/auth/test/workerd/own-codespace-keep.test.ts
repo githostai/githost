@@ -616,6 +616,20 @@ describe("keeping its work once its person's access ended", () => {
     await mayUse(false);
     expect(await stops()).toBe(before + 1);
     expect((await read())?.state).toMatch(/^Shut/);
+    const last = async () =>
+      (await sentTo(env.RunnerQueueDomain, "r" + ID)).findLast(
+        (one) => one.path === "/machine/down",
+      );
+    // Nobody pressed it, which its queue is told; one its person presses says nothing of the kind.
+    expect((await last())?.shut).toBe("access-ended");
+    await up();
+    await sql((s) => {
+      const c = CodespaceSql.selectById(s, ID);
+      if (c !== undefined)
+        CodespaceActor.ask(s, c.id, { up: false }, Date.now());
+    });
+    expect(await stops()).toBe(before + 2);
+    expect(await last()).not.toHaveProperty("shut");
   });
 
   it("asks again once its credential has run out with no answer, with a new one", async () => {
