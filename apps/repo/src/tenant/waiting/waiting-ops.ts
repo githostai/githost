@@ -79,7 +79,8 @@ function wrote(context: Tenant.Context, e: Ingest.FeedEvent): void {
   const { actorId, repoId } = e;
   const asked = e.involved.filter((id) => id !== actorId);
   // Said by the agent as it wrote: a comment's `asks` (IssuesOps.commentOn).
-  const asks = e.payload["asks"] === true;
+  const said = e.payload["asks"];
+  const asks = typeof said === "boolean" ? said : undefined;
   aside(context, undefined, () => {
     // A mention is a word to the agent, as a message is.
     ListingSql.wroteTo(context.sql, actorId, asked.filter(isAgentId), e.at);
@@ -113,9 +114,16 @@ const prune = (context: Tenant.Context, now: number, limit: number): number =>
     WaitingSql.prune(context.sql, now - PERSON_ANSWERS_MS - LAPSED_MS, limit),
   );
 
-/** When a word to `to` stops counting as waiting. */
-const untilOf = (to: number, at: number): number =>
-  at + (isAgentId(to) ? AGENT_ANSWERS_MS : PERSON_ANSWERS_MS) + 1;
+/**
+ * When a word stops counting as waiting: never for a question to a person, who may come back to it after a weekend
+ * (githost#886). Whoever asked said it can't go on, so nothing is gained by having it look again.
+ */
+const untilOf = (w: Word): number | null =>
+  isAgentId(w.account)
+    ? w.at + AGENT_ANSWERS_MS + 1
+    : w.asks === true
+      ? null
+      : w.at + PERSON_ANSWERS_MS + 1;
 
 /** An unanswered word of the agent's. */
 interface Word {
@@ -155,7 +163,10 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   };
   const since = now - PERSON_ANSWERS_MS - LAPSED_MS;
   const all = [
-    ...spoken(WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES)),
+    ...spoken(
+      WaitingSql.selectSpoken(sql, id, since, MAX_MESSAGES),
+      WaitingSql.selectQuestions(sql, id, MAX_MESSAGES),
+    ),
     ...WaitingSql.selectAsked(sql, id, since, MAX_ASKED)
       .filter((a) => reads(a.repoId))
       .map((a): Word => ({
@@ -193,9 +204,9 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     );
   let lapsed: Word | undefined;
   for (const w of words) {
-    const until = untilOf(w.account, w.at);
+    const until = untilOf(w);
     const { on, account, repoId, thing, asks } = w;
-    if (until > now)
+    if (until === null || until > now)
       facts.push({
         on,
         person: !isAgentId(account),
@@ -266,24 +277,35 @@ function reviewersOf(stored: string): number[] {
     : [];
 }
 
-/** The conversations where the agent had the last word: newest first, so each one's first row says. */
-function spoken(rows: ReturnType<typeof WaitingSql.selectSpoken>): Word[] {
+/**
+ * The conversations where the agent had the last word, of its newest messages, `rows`; and before them the questions
+ * nobody has answered, however much it has written there since (githost#886). Each list is newest first.
+ */
+function spoken(
+  rows: ReturnType<typeof WaitingSql.selectSpoken>,
+  questions: ReturnType<typeof WaitingSql.selectQuestions>,
+): Word[] {
   const last = new Map<number, (typeof rows)[number]>();
   for (const r of rows) if (!last.has(r.otherId)) last.set(r.otherId, r);
-  return [...last].flatMap(([account, { direction, at, asks }]) =>
-    direction === "sent"
-      ? [
-          {
-            on: "message" as const,
-            account,
-            repoId: null,
-            thing: null,
-            at,
-            ...(asks === 1 ? { asks: true as const } : {}),
-          },
-        ]
-      : [],
+  const asked = new Map<number, (typeof questions)[number]>();
+  for (const q of questions) if (!asked.has(q.otherId)) asked.set(q.otherId, q);
+  const open = [...asked.values()].filter(
+    (q) => q.asks === 1 && q.at > (q.heardAt ?? 0),
   );
+  const word = (account: number, at: number): Word => ({
+    on: "message",
+    account,
+    repoId: null,
+    thing: null,
+    at,
+  });
+  const stands = new Set(open.map((q) => q.otherId));
+  return [
+    ...open.map((q): Word => ({ ...word(q.otherId, q.at), asks: true })),
+    ...[...last].flatMap(([account, { direction, at }]) =>
+      direction === "sent" && !stands.has(account) ? [word(account, at)] : [],
+    ),
+  ];
 }
 
 export { closed, prune, waiting, wrote };

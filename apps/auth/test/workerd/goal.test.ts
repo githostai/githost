@@ -1,6 +1,7 @@
 // An agent's goal at its own object: set with no session and by whom, followed by its live session and
 // the next start, claimed by the agent and called by whoever set it or someone above them; a call
 // overruled only from above; a goal called done not taken up again; and each act's rows.
+import { goalMessageId } from "@githost/lib/inbound";
 import * as ChainSince from "@githost/lib/chain-since";
 import { reads } from "@githost/directory/d1";
 import type { Principal } from "@githost/lib/claims";
@@ -801,10 +802,22 @@ describe("an agent's goal", () => {
       { ...on, done: false },
       { ...on, done: true },
     ]);
-    // One with no issue asked nothing on one.
+    // One with no issue asked nothing on one, but they were told of it (githost#895).
     await set();
+    await claim();
     await judge("done");
-    expect(await told()).toHaveLength(2);
+    const last = (await told()).slice(2).map((s) => s.body);
+    expect(last).toMatchObject([
+      { repoId: null, number: null, from: AGENT, done: true },
+    ]);
+    // What they were told has an id the Inbox finds by when they called it.
+    const { at } = last[0] as { readonly at: number };
+    const ids = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+      .map((s) => /goal-\d+-\d+/.exec(JSON.stringify(s.body))?.[0])
+      .filter((id) => id !== undefined);
+    expect(ids).toHaveLength(1);
+    expect(String(ids[0]) >= goalMessageId(AGENT, 0)).toBe(true);
+    expect(String(ids[0]) <= goalMessageId(AGENT, at)).toBe(true);
   });
 
   it("ranks who may call by the chain: a setter gone from it holds nobody back", () => {
@@ -1291,7 +1304,8 @@ describe("an agent's goal", () => {
     expect(past).toEqual({
       set: [26, 13],
       claim: [14, 5],
-      call: [26, 13],
+      // And the word to the Inbox of the person who called it, queued (githost#895).
+      call: [27, 15],
       plain: [0, 0],
       rest: [1, 1],
       again: [1, 0],

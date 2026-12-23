@@ -114,11 +114,13 @@ issue stays assigned and [Notifications](notifications.md) says why it wasn't st
 made with a fine-grained token starts nothing.
 
 **With nowhere to run yet, the start waits.** Press Start on an agent, assign it an issue, or write to one that has
-never run, before there's a Claude API key, a computer or a codespace for it, and it starts by itself once there is, as
+never run, before there's a Claude API key, a computer or a codespace signed in to Claude for it, and it starts by itself once there is, as
 you, on what you asked. That can be days later: there's no limit. The start is judged again then, so the agent needs budget left and
 you must still be allowed to start it. Pressing Start again
 replaces what you asked before. Stop or retire the agent to call it off. An issue that's closed or given to
-somebody else meanwhile starts nothing. When it's an organization's agent, the organization's owners get one
+somebody else meanwhile starts nothing. A new codespace counts once you've signed in to Claude there: until then, a
+computer that's on, or an API key you've already saved, takes the start, and Anthropic bills the key. Name the codespace
+as you press Start to wait for it instead. When it's an organization's agent, the organization's owners get one
 notification that agents are waiting, however many there are.
 
 There are three other ways to start one:
@@ -150,7 +152,7 @@ There are three other ways to start one:
     Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
     only while that computer is on.
 
-An agent's goal is at the top of its page. Those above the agent read all of it: the sentence, the brief
+An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
 the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
 be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
@@ -743,7 +745,7 @@ owners' computers go on. Restoring their account brings none back: they add them
   with who stopped it.
 - **Its answer is under your message.** An agent usually answers in its session, where it reads you, and its page shows
   what it said there: the first thing it said after reading your message, and, once that turn is over, the last. Until it has said
-  something the page says that it's working on it. Leave the page open and the answer appears by itself. Only those who can read
+  something the page says that it's working on it, and for a moment after its turn that its words may still be on their way. Leave the page open and the answer appears by itself. Only those who can read
   its sessions see it, and only where its conversation is kept on githost.
 - **Everything you and it have written to each other** is on a page of its own, **All your messages
   with** it, under the box: oldest first, each marked as heard or not, with the box to write the next
@@ -941,7 +943,7 @@ them where they are.
 **Agents** (`/agents`, in the top bar) shows what each of your agents last said it's doing, in its own
 words, newest first, with the issues and pull requests it names, their titles and whether they're open.
 An agent that stopped by itself is named at the top, with why. Where you may act on it, **Add to its
-budget…** is there for one that ran out of budget, **Renew…** for one that isn't getting its messages,
+budget…** is there for one that ran out of budget, **Restart** for one that isn't getting its messages,
 and **Restart…** for any other. One that somebody
 stopped says who, and why. The tabs above the list show all of them, **Yours**, or one organization's.
 

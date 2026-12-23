@@ -616,6 +616,15 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   await at("DELETE /fields/:fieldId(\\d+)", () =>
     call(P, me, "DELETE", "/fields/" + String(points.fieldId)),
   );
+  await at("GET /fields/deleted", () => call(P, me, "GET", "/fields/deleted"));
+  await at("POST /fields/:fieldId(\\d+)/restore", () =>
+    call(P, me, "POST", "/fields/" + String(points.fieldId) + "/restore"),
+  );
+  // Deleted again, its values among those a copy and a delete read, then gone for good.
+  await call(P, me, "DELETE", "/fields/" + String(points.fieldId));
+  await at("DELETE /fields/:fieldId(\\d+)/deleted", () =>
+    call(P, me, "DELETE", "/fields/" + String(points.fieldId) + "/deleted"),
+  );
   // Its audit log copied to its owner first, as a Project's queue does before it can go.
   for (let i = 0; i < 20; i++) await runAlarm(P);
   await at("DELETE /", () => call(P, me, "DELETE", "/"));
@@ -658,5 +667,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(49);
+  expect(measured.size).toBe(52);
 }, 900_000);

@@ -21,6 +21,8 @@ import migration0032 from "../../migrations/projects/0032-no-export.sql";
 import migration0033 from "../../migrations/projects/0033-deleted-items.sql";
 import migration0034 from "../../migrations/projects/0034-listing.sql";
 import migration0035 from "../../migrations/projects/0035-deletion.sql";
+import migration0036 from "../../migrations/projects/0036-deleted-fields.sql";
+import migration0037 from "../../migrations/projects/0037-maker.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -87,6 +89,13 @@ const projectsMigrations: readonly Migration[] = [
   },
   { aspect: "projects", version: 34, name: "listing", sql: migration0034 },
   { aspect: "projects", version: 35, name: "deletion", sql: migration0035 },
+  {
+    aspect: "projects",
+    version: 36,
+    name: "deleted-fields",
+    sql: migration0036,
+  },
+  { aspect: "projects", version: 37, name: "maker", sql: migration0037 },
 ];
 
 // ---- the Project ----
@@ -704,6 +713,8 @@ interface Kept {
    * cleared, every position renumbered) drops it, to be read again when next asked.
    */
   live: Map<number, Projects.ItemVal> | undefined;
+  /** The deleted fields kept to be restored, the latest first (selectDeletedFields). */
+  deletedFields: readonly Projects.DeletedField[] | undefined;
   /** `live` in the Project's order (position, then id): sorted in memory when next asked after a change. */
   order: readonly Projects.ItemVal[] | undefined;
 }
@@ -719,12 +730,13 @@ function keptOf(sql: SqlStorage): Kept {
     views: undefined,
     live: undefined,
     order: undefined,
+    deletedFields: undefined,
   };
   kept.set(sql, made);
   return made;
 }
 
-/** A field's removal: the fields, and the views that name them, are read again. */
+/** A field's removal, or its return: the fields, and the views that name them, are read again. */
 const fieldsChanged = (sql: SqlStorage): void => {
   kept.delete(sql);
 };
@@ -941,28 +953,33 @@ function valuesStale(
 const PENDING = "state != 'filled' OR stale_after IS NOT NULL";
 
 /**
- * What a stored value reads as: undefined for one on its way out, its field deleted, or the option or
- * iteration it names; a multi-select's less the options that are. Nearly always nothing is going: one
- * look at open_fields' pending index and at stale_options, empty.
+ * What a stored value reads as: undefined for one whose field is deleted, kept for a restore or not, or
+ * whose option or iteration is; a multi-select's less the options that are. Nearly always there's none:
+ * one look at open_fields' pending index and at stale_options, empty, and the kept deleted fields.
  */
 function valueReader(
   sql: SqlStorage,
 ): (v: ValueRow) => Projects.ItemValue | undefined {
   const stale = sql
-    .exec<{ field_id: number; state: string; stale_after: number | null }>(
-      "SELECT field_id, state, stale_after FROM open_fields WHERE " +
+    .exec<{ field_id: number; gone: number }>(
+      // A restored field's row may still say 'clearing' (migration 0036), so it's `fields` that says.
+      "SELECT field_id, state = 'clearing' AND NOT EXISTS " +
+        "(SELECT 1 FROM fields f WHERE f.field_id = o.field_id) AS gone " +
+        "FROM open_fields o WHERE (" +
         PENDING +
-        " UNION ALL SELECT field_id, 'options', after FROM stale_options",
+        ") AND stale_after IS NOT NULL " +
+        "UNION ALL SELECT field_id, 0 FROM stale_options",
     )
-    .toArray()
-    .filter((f) => f.stale_after !== null);
-  if (stale.length === 0) return valueOf;
-  const has = new Map(
+    .toArray();
+  const deleted = selectDeletedFields(sql);
+  if (stale.length === 0 && deleted.length === 0) return valueOf;
+  const has = new Map<number, ReadonlySet<string> | undefined>(
     stale.map((f) => [
       f.field_id,
-      f.state === "clearing" ? undefined : choicesOf(sql, f.field_id),
+      f.gone === 1 ? undefined : choicesOf(sql, f.field_id),
     ]),
   );
+  for (const f of deleted) has.set(f.fieldId, undefined);
   return (v) => {
     const value = valueOf(v);
     if (!has.has(v.field_id)) return value;
@@ -1102,11 +1119,33 @@ function fieldUse(sql: SqlStorage, fieldId: number): Projects.FieldUse {
   return { used, usedBy };
 }
 
+type DeletedFieldRow = FieldRow & {
+  options: string;
+  deleted_at: number;
+  deleted_by: string;
+};
+
 /**
- * A field goes, and the fields after it move up. Its values go a page an alarm (fillOpenValues), and
- * no read gives them meanwhile (valueReader).
+ * A field goes, and the fields after it move up. It's kept with its values, which no read gives meanwhile
+ * (valueReader), until it's restored (restoreField) or goes for good (endField). Its open_values go a page
+ * an alarm (fillOpenValues).
  */
-function deleteField(sql: SqlStorage, fieldId: number): void {
+function deleteField(
+  sql: SqlStorage,
+  fieldId: number,
+  at: number,
+  by: Projects.ProjectPerson,
+): void {
+  const field = selectField(sql, fieldId);
+  if (field === undefined) return;
+  sql.exec(
+    "INSERT INTO deleted_fields (field_id, name, data_type, position, config, options, created_at, updated_at, deleted_at, deleted_by) " +
+      "SELECT field_id, name, data_type, position, config, ?, created_at, updated_at, ?, ? FROM fields WHERE field_id = ?",
+    JSON.stringify(field.options),
+    at,
+    JSON.stringify(by),
+    fieldId,
+  );
   fieldsChanged(sql);
   const [row] = sql
     .exec<{ position: number }>(
@@ -1121,7 +1160,111 @@ function deleteField(sql: SqlStorage, fieldId: number): void {
   );
   sql.exec("DELETE FROM field_options WHERE field_id = ?", fieldId);
   sql.exec("DELETE FROM stale_options WHERE field_id = ?", fieldId);
-  sql.exec("DELETE FROM field_iterations WHERE field_id = ?", fieldId);
+}
+
+/** The deleted fields still kept, the latest first (at most MAX_DELETED_FIELDS): read once while the object is awake. */
+function selectDeletedFields(
+  sql: SqlStorage,
+): readonly Projects.DeletedField[] {
+  const k = keptOf(sql);
+  k.deletedFields ??= sql
+    .exec<{
+      field_id: number;
+      name: string;
+      data_type: Projects.FieldType;
+      deleted_at: number;
+      deleted_by: string;
+    }>(
+      "SELECT field_id, name, data_type, deleted_at, deleted_by FROM deleted_fields",
+    )
+    .toArray()
+    .map((r) => ({
+      fieldId: r.field_id,
+      name: r.name,
+      dataType: r.data_type,
+      deletedAt: r.deleted_at,
+      // Written only by deleteField.
+      deletedBy: JSON.parse(r.deleted_by) as Projects.ProjectPerson,
+    }))
+    .sort((a, b) =>
+      a.deletedAt === b.deletedAt
+        ? b.fieldId - a.fieldId
+        : b.deletedAt - a.deletedAt,
+    );
+  return k.deletedFields;
+}
+
+/**
+ * A deleted field back under its id, called `name`, in its place among those there now, with its options,
+ * iterations and values. The values are checked against its options and iterations again, a page an alarm,
+ * as one may have been removed just before the field was: reads leave those out meanwhile.
+ */
+function restoreField(
+  sql: SqlStorage,
+  fieldId: number,
+  name: string,
+  at: number,
+): void {
+  const [row] = sql
+    .exec<DeletedFieldRow>(
+      "DELETE FROM deleted_fields WHERE field_id = ? RETURNING *",
+      fieldId,
+    )
+    .toArray();
+  if (row === undefined) return;
+  const position = Math.min(row.position, countFields(sql) + 1);
+  sql.exec(
+    "UPDATE fields SET position = position + 1 WHERE position >= ?",
+    position,
+  );
+  sql.exec(
+    "INSERT INTO fields (field_id, name, name_lc, data_type, position, config, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    fieldId,
+    name,
+    name.toLowerCase(),
+    row.data_type,
+    position,
+    row.config,
+    row.created_at,
+    at,
+  );
+  // Written only by deleteField. It had none before, so no value is stale by this alone.
+  writeOptions(
+    sql,
+    fieldId,
+    JSON.parse(row.options) as readonly Projects.FieldOption[],
+  );
+  sql.exec(
+    "UPDATE open_fields SET stale_after = 0 WHERE field_id = ?",
+    fieldId,
+  );
+  if (row.data_type === "MULTI_SELECT")
+    sql.exec(
+      "INSERT INTO stale_options (field_id, after) VALUES (?, 0)",
+      fieldId,
+    );
+  fieldsChanged(sql);
+}
+
+/**
+ * A deleted field goes for good: from here its values go a page an alarm (fillOpenValues), here and in
+ * the items kept for issues deleted meanwhile, and then its iterations.
+ */
+function endField(sql: SqlStorage, fieldId: number): void {
+  const [row] = sql
+    .exec<{ field_id: number }>(
+      "DELETE FROM deleted_fields WHERE field_id = ? RETURNING field_id",
+      fieldId,
+    )
+    .toArray();
+  if (row === undefined) return;
+  keptOf(sql).deletedFields = undefined;
+  sql.exec(
+    "INSERT INTO open_fields (field_id, state, stale_after) VALUES (?, 'clearing', 0) " +
+      "ON CONFLICT (field_id) DO UPDATE SET state = 'clearing', stale_after = 0",
+    fieldId,
+  );
 }
 
 // ---- items ----
@@ -2542,8 +2685,61 @@ function clearOptions(sql: SqlStorage): void {
 }
 
 /**
+ * What a field being cleared is by now: `columns` for one restored whose open_values are filled in again,
+ * `kept` for one whose values stay, deleted and restorable or restored, and `gone` for one gone for good.
+ */
+function standing(
+  sql: SqlStorage,
+  fieldId: number,
+): "columns" | "kept" | "gone" {
+  const [row] = sql
+    .exec<{ data_type: string; live: number }>(
+      "SELECT data_type, 1 AS live FROM fields WHERE field_id = ? " +
+        "UNION ALL SELECT data_type, 0 FROM deleted_fields WHERE field_id = ?",
+      fieldId,
+      fieldId,
+    )
+    .toArray();
+  if (row === undefined) return "gone";
+  return row.live === 1 &&
+    (row.data_type === "SINGLE_SELECT" || row.data_type === "ITERATION")
+    ? "columns"
+    : "kept";
+}
+
+/** The items kept for deleted issues that a pass takes a field's value out of. */
+const KEPT_PAGE = 100;
+
+/** A page of the items kept for deleted issues, without the value each had of a field; whether it was full. */
+function clearKept(sql: SqlStorage, fieldId: number): boolean {
+  const rows = sql
+    .exec<{ repo_id: number; number: number; kept: string }>(
+      "SELECT repo_id, number, kept FROM deleted_items WHERE kept IS NOT NULL AND EXISTS " +
+        "(SELECT 1 FROM json_each(kept, '$.values') WHERE json_extract(value, '$.field_id') = ?) LIMIT ?",
+      fieldId,
+      KEPT_PAGE,
+    )
+    .toArray();
+  for (const r of rows) {
+    // Written only by setAside.
+    const kept = JSON.parse(r.kept) as KeptItem;
+    sql.exec(
+      "UPDATE deleted_items SET kept = ? WHERE repo_id = ? AND number = ?",
+      JSON.stringify({
+        ...kept,
+        values: kept.values.filter((v) => v.field_id !== fieldId),
+      }),
+      r.repo_id,
+      r.number,
+    );
+  }
+  return rows.length === KEPT_PAGE;
+}
+
+/**
  * One page of what one field has left: its open_values filled in from the items, the values naming a
- * removed option or iteration deleted, or, for a deleted field, all it had. A write between pages
+ * removed option or iteration deleted, or, for a deleted field, its open_values, and its values too
+ * once nothing can restore it. A write between pages
  * keeps the rows already there (migration 0017's triggers), and the fill adds only those missing,
  * from the values as they now stand.
  */
@@ -2567,9 +2763,20 @@ function fillOpenValues(sql: SqlStorage): void {
   if (f.state === "clearing") {
     // Its rows here first: a value deleted after them has none to move.
     if (clearRows(sql, f.field_id)) return;
-    if (clearValues(sql, f.field_id, f.stale_after ?? 0, new Set())) return;
+    const is = standing(sql, f.field_id);
+    if (is === "gone") {
+      if (clearValues(sql, f.field_id, f.stale_after ?? 0, new Set())) return;
+      if (clearKept(sql, f.field_id)) return;
+      sql.exec("DELETE FROM field_iterations WHERE field_id = ?", f.field_id);
+    }
     sql.exec("DELETE FROM open_value_counts WHERE field_id = ?", f.field_id);
-    sql.exec("DELETE FROM open_fields WHERE field_id = ?", f.field_id);
+    if (is === "columns")
+      // Restored meanwhile: its values are checked, then filled in, from the start.
+      sql.exec(
+        "UPDATE open_fields SET state = 'filling', after = 0, stale_after = 0 WHERE field_id = ?",
+        f.field_id,
+      );
+    else sql.exec("DELETE FROM open_fields WHERE field_id = ?", f.field_id);
     return;
   }
   if (f.stale_after !== null) {
@@ -2886,9 +3093,13 @@ function takeBack(sql: SqlStorage, { item, values, states }: KeptItem): void {
   liveChanged(sql, id, () => readBack(sql, id));
 }
 
-/** A kept value's text as its field holds it now; undefined when its field or its choice is gone. */
+/**
+ * A kept value's text as its field holds it now; undefined when its field or its choice is gone. A deleted
+ * field that can be restored takes it as it was: its restore checks its values' choices (restoreField).
+ */
 function stillChosen(sql: SqlStorage, v: ValueRow): string | null | undefined {
-  if (selectField(sql, v.field_id) === undefined) return undefined;
+  if (selectField(sql, v.field_id) === undefined)
+    return standing(sql, v.field_id) === "gone" ? undefined : v.text;
   if (v.kind === "option" || v.kind === "iteration")
     return choicesOf(sql, v.field_id).has(v.text ?? "") ? v.text : undefined;
   if (v.kind !== "options") return v.text;
@@ -3886,6 +4097,9 @@ export {
   selectOpenPages,
   selectRepos,
   deleteField,
+  selectDeletedFields,
+  restoreField,
+  endField,
   deleteItem,
   selectDeleted,
   itemMade,

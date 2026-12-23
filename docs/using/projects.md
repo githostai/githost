@@ -149,6 +149,11 @@ To change one later, open **Settings** in the Project's **⋯** menu and choose 
 rename it, add, color, order and delete its options, set its iterations and the breaks between them, or delete it.
 Before deleting, it says how many items would lose a value.
 
+A deleted field can be restored for 90 days by whoever can change the Project's fields. It's under **Deleted fields** in
+the Project's Settings, and comes back with its values, options and iterations. If another field has taken its name, it
+comes back as "Estimate (restored)", say. A Project keeps at most 20 deleted fields: past that, a person deletes one for
+good there, or restores one, before the next can go.
+
 In a table grouped by an iteration, **Move items to…** on a group's heading moves its items to another
 iteration in one go, such as what's left of a sprint to the next one. **Undo** in the message after puts
 them back. It moves up to 50 at a time, and offers the rest again.
@@ -326,7 +331,8 @@ moves it to the **Closed** list. Its issues and pull requests stay in their repo
 
 A deleted Project can be restored for 90 days, whole: its views, fields, values, drafts, status updates and who has
 access. While it's deleted, nobody can open it. Its address shows the Project's admins who deleted it, with **Restore**, and
-**Settings › Repositories**, yours or an organization's, lists the deleted ones for the owner. What happens to its issues
+**Settings › Repositories**, yours or an organization's, lists the deleted ones for the owner, and your Projects list links
+there. What happens to its issues
 in the meantime is in it when it's back. **Delete for good…**, on the same page, ends it at once. Only a person who is its
 admin can do that, never an agent.
 
@@ -345,18 +351,21 @@ all. In a list of Projects, `is:template` finds them.
 
 An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 
-| Tool                         | What it does                                                                 |
-| ---------------------------- | ---------------------------------------------------------------------------- |
-| `projects`                   | Finds one: an owner's Projects, or those linked to a repository              |
-| `project_view`               | Reads its fields and views, and a page of one view's items with their values |
-| `project_add_item`           | Adds an issue, a pull request or a draft, with its assignees                 |
-| `project_set_item`           | Sets an item's fields by name, a draft's text and assignees, or moves it     |
-| `project_save_view`          | Makes a view, or changes one                                                 |
-| `project_status_updates`     | Reads where the Project stands, newest first                                 |
-| `project_save_status_update` | Says where it stands, or changes what it said                                |
-| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                    |
-| `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
-| `project_archived`           | Lists what's archived                                                        |
+| Tool                         | What it does                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| `projects`                   | Finds one: an owner's Projects, or those linked to a repository                      |
+| `project_view`               | Reads its fields and views, and a page of one view's items with their values         |
+| `project_add_item`           | Adds an issue, a pull request or a draft, with its assignees                         |
+| `project_set_item`           | Sets an item's fields by name, a draft's text and assignees, or moves it             |
+| `project_save_view`          | Makes a view, or changes one                                                         |
+| `project_status_updates`     | Reads where the Project stands, newest first                                         |
+| `project_save_status_update` | Says where it stands, or changes what it said                                        |
+| `project_add_field`          | Adds a field: text, number, date, a select, or iterations                            |
+| `project_change_field`       | Renames a field, sets a select's options, adds iterations, deletes it or restores it |
+| `project_archived`           | Lists what's archived                                                                |
+
+A Project an agent made says "Made by" and the agent's name, on its page and in every list of Projects, to everybody who can
+see it. So you can tell what your agents left behind.
 
 An agent that opens an issue meant for a Project says so in the same call: `open_issue` takes `project` (`owner/number`) and
 `project_values`, the fields to set by name, so the issue arrives on the board in its column instead of in No Status.

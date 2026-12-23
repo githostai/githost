@@ -154,6 +154,11 @@ function fillAll(sql: SqlStorage): number {
   return pages;
 }
 
+/** How many values it has stored for a field, whatever a read gives. */
+const valuesOf = (sql: SqlStorage, fieldId: number): number =>
+  sql.exec("SELECT 1 FROM item_values WHERE field_id = ?", fieldId).toArray()
+    .length;
+
 /** A small seeded generator (mulberry32): the same run every time. */
 function random(seed: number): (n: number) => number {
   let a = seed;
@@ -269,16 +274,160 @@ describe("open_values: each open item's column in each field", () => {
       agrees(sql, "a new field, not filled");
       fillAll(sql);
       agrees(sql, "a new field, filled");
-      ProjectsSql.deleteField(sql, status);
+      ProjectsSql.deleteField(sql, status, 2, CREATOR);
       draft(sql, "While clearing");
       agrees(sql, "a field deleted, not cleared");
       fillAll(sql);
       agrees(sql, "a field deleted, cleared");
-      expect(
-        sql
-          .exec("SELECT 1 FROM item_values WHERE field_id = ?", status)
-          .toArray(),
-      ).toEqual([]);
+      expect(valuesOf(sql, status)).toBeGreaterThan(0);
+      ProjectsSql.endField(sql, status);
+      fillAll(sql);
+      expect(valuesOf(sql, status)).toBe(0);
+    });
+  });
+
+  // 1,100 items, so its open_values take three pages to clear: restored after none, one and all of them.
+  it.each([0, 1, 99])(
+    "has a deleted field's again once it's restored, %i pages into its clearing",
+    async (pages) => {
+      await inProject("open-values-restored-" + String(pages), (sql) => {
+        const phase = select(sql, "Phase", ["a", "b", "c"]);
+        const tags = ProjectsSql.insertField(
+          sql,
+          {
+            name: "Tags",
+            dataType: "MULTI_SELECT",
+            options: ["x", "y"].map(option),
+            iteration: null,
+          },
+          1,
+        );
+        const note = ProjectsSql.insertField(
+          sql,
+          { name: "Note", dataType: "TEXT", options: [], iteration: null },
+          1,
+        );
+        const items = Array.from({ length: 1100 }, (_, i) =>
+          draft(sql, "Item " + String(i)),
+        );
+        items.forEach((id, i) => {
+          const text = ["a", "b", "c"][i % 3] ?? "a";
+          ProjectsSql.setValue(sql, id, phase, { kind: "option", text }, 1);
+          ProjectsSql.setValue(
+            sql,
+            id,
+            tags,
+            { kind: "options", text: '["x","y"]' },
+            1,
+          );
+          ProjectsSql.setValue(sql, id, note, { kind: "text", text: "n" }, 1);
+        });
+        fillAll(sql);
+        const fields = [phase, tags, note];
+        const seen = () =>
+          ProjectsSql.selectLiveItems(sql).map((i) => [
+            i.itemId,
+            i.values.map((v) =>
+              v.kind === "option"
+                ? v.optionId
+                : v.kind === "options"
+                  ? v.optionIds.join()
+                  : v.kind,
+            ),
+          ]);
+        // An option of each removed just before, with the values naming it still to be cleared.
+        ProjectsSql.setOptions(sql, phase, [option("a"), option("c")]);
+        ProjectsSql.setOptions(sql, tags, [option("y")]);
+        const was = seen();
+        for (const f of fields) ProjectsSql.deleteField(sql, f, 2, CREATOR);
+        expect(ProjectsSql.countFields(sql)).toBe(0);
+        const none = items.map((id) => [id, []]);
+        expect(seen()).toEqual(none);
+        for (let i = 0; i < pages; i++) ProjectsSql.fillOpenValues(sql);
+        expect(seen()).toEqual(none);
+        // Meanwhile one moves, one is archived, one goes, and one comes.
+        const [first = 0, second = 0, third = 0] = items;
+        ProjectsSql.moveItem(sql, first, items[700]);
+        archiveOne(sql, second, 3, 3);
+        ProjectsSql.deleteItem(sql, third);
+        const late = draft(sql, "Late");
+        for (const f of fields)
+          ProjectsSql.restoreField(sql, f, "R" + String(f), 4);
+        const back = new Map(was.map(([id, v]) => [id, v]));
+        const want = ProjectsSql.selectLiveItems(sql).map((i) => [
+          i.itemId,
+          i.itemId === late ? [] : back.get(i.itemId),
+        ]);
+        expect(want).toHaveLength(1099);
+        expect(seen()).toEqual(want);
+        agrees(sql, "restored, not filled");
+        ProjectsSql.setValue(
+          sql,
+          late,
+          phase,
+          { kind: "option", text: "a" },
+          5,
+        );
+        ProjectsSql.fillOpenValues(sql);
+        agrees(sql, "restored, one page on");
+        fillAll(sql);
+        agrees(sql, "restored, filled");
+        expect(
+          sql
+            .exec(
+              "SELECT 1 FROM item_values WHERE text IN ('b', '[\"x\",\"y\"]')",
+            )
+            .toArray(),
+        ).toEqual([]);
+        expect(ProjectsSql.selectFields(sql).map((f) => f.position)).toEqual([
+          1, 2, 3,
+        ]);
+        archiveOne(sql, second, null, 6);
+        agrees(sql, "unarchived");
+      });
+    },
+  );
+
+  it("keeps a deleted field's value of an issue deleted meanwhile, until the field goes for good", async () => {
+    await inProject("open-values-aside", (sql) => {
+      const phase = select(sql, "Phase", ["a"]);
+      const issue = (number: number): number => {
+        const id = draft(sql, "Issue " + String(number));
+        sql.exec(
+          "UPDATE items SET content_type = 'Issue', repo_id = 9, number = ? WHERE item_id = ?",
+          number,
+          id,
+        );
+        ProjectsSql.setValue(sql, id, phase, { kind: "option", text: "a" }, 1);
+        return id;
+      };
+      const [one, two] = [issue(1), issue(2)];
+      const back = (number: number) => {
+        const item = ProjectsSql.selectDeleted(sql, 9, number)?.item;
+        if (item === undefined) throw new Error("not kept");
+        ProjectsSql.takeBack(sql, item);
+        ProjectsSql.dropDeleted(sql, 9, number, 2);
+      };
+      const values = (id: number) =>
+        ProjectsSql.selectLiveItems(sql).find((i) => i.itemId === id)?.values;
+      ProjectsSql.setAside(sql, 9, 1, 2);
+      ProjectsSql.setAside(sql, 9, 2, 2);
+      ProjectsSql.deleteField(sql, phase, 3, CREATOR);
+      fillAll(sql);
+      back(1);
+      expect(values(one)).toEqual([]);
+      ProjectsSql.restoreField(sql, phase, "Phase", 4);
+      expect(values(one)).toEqual([
+        { fieldId: phase, kind: "option", optionId: "a" },
+      ]);
+      ProjectsSql.deleteField(sql, phase, 5, CREATOR);
+      ProjectsSql.endField(sql, phase);
+      fillAll(sql);
+      expect(valuesOf(sql, phase)).toBe(0);
+      expect(ProjectsSql.selectDeleted(sql, 9, 2)?.item?.values).toEqual([]);
+      back(2);
+      expect(values(two)).toEqual([]);
+      expect(ProjectsSql.selectDeletedFields(sql)).toEqual([]);
     });
   });
 

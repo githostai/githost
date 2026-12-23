@@ -12,6 +12,7 @@ import * as Queue from "@githost/lib/queue";
 import { isAgentId } from "@githost/directory/read";
 import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as StopSql from "../stop/stop-sql.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 import * as TellingOps from "./telling-ops.ts";
@@ -141,11 +142,18 @@ function over(
     case "disk":
       if (live === undefined)
         return login + "'s session ended, and its disk with it";
+      if (owed.room === true) return login + " has room on its disk again";
       return another ? login + " was started again" : undefined;
     case "removed-moved":
       return another ? login + " was started again" : undefined;
-    case "not-started":
-      return live === undefined ? undefined : login + " was started";
+    case "not-started": {
+      if (live !== undefined) return login + " was started";
+      // Stopped since, it starts on nothing by itself. One refused because it's stopped is still to be put right.
+      const stop = StopSql.selectMark(context.sql, entity.accountId);
+      return stop !== undefined && stop.at >= owed.at
+        ? login + " was stopped"
+        : undefined;
+    }
   }
 }
 
@@ -164,6 +172,18 @@ function lookNow(context: Account.Context): void {
   const kept =
     SessionSql.selectState(context.sql, context.entity.accountId)?.owed ?? null;
   if (kept !== null) look(context, kept, open(context));
+}
+
+/** Its disk has room again, by itself or with help: whoever was told it's filling is to be told so. */
+function madeRoom(context: Account.Context): void {
+  const kept = owedOf(context);
+  if (!kept.some((o) => o.kind === "disk")) return;
+  SessionSql.setOwed(
+    context.sql,
+    context.entity.accountId,
+    kept.map((o) => (o.kind === "disk" ? { ...o, room: true } : o)),
+  );
+  lookNow(context);
 }
 
 /**
@@ -235,7 +255,9 @@ async function tell(
   // As it's kept now: a newer one owed meanwhile stands, and has a message of its own.
   const keep = (next: Session.Owed | undefined): void => {
     const now = owedOf(context).find((o) => o.to === to);
-    if (now?.at === owed.at && now.kind === owed.kind) put(context, to, next);
+    if (now?.at !== owed.at || now.kind !== owed.kind) return;
+    // Room may have come back while it was being said.
+    put(context, to, next === undefined ? next : { ...next, room: now.room });
   };
   try {
     if (became !== undefined) {
@@ -251,7 +273,7 @@ async function tell(
       await settle(owed.title, { incident: owed.shared });
     // Before the send: one that fails may have arrived.
     if (owed.line !== own || owed.shared !== shared)
-      put(context, to, { ...owed, line: owed.line || own, shared });
+      keep({ ...owed, line: owed.line || own, shared });
     await TellingOps.deliverAbout(
       access,
       agent,
@@ -284,4 +306,4 @@ async function tell(
 }
 
 export type { News };
-export { hasLine, look, lookNow, makerMoved, owe, stands, tell };
+export { hasLine, look, lookNow, madeRoom, makerMoved, owe, stands, tell };

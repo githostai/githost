@@ -35,7 +35,12 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
-import { ASKS_PURPOSE, tellAnswered, tellAsked } from "./asks-kit.ts";
+import {
+  ASKS_PURPOSE,
+  standsWords,
+  tellAnswered,
+  tellAsked,
+} from "./asks-kit.ts";
 import * as IssuesClient from "@githost/repo/issues-client";
 import {
   COLLAB_PURPOSE,
@@ -487,7 +492,7 @@ const send: Tool = {
       asks: {
         type: "boolean",
         description:
-          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them. Leave it out for a report, even one that invites a reply: what you asked before still stands. False takes back what you asked here; say why. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
       sent_id: SENT_ID,
     },
@@ -545,6 +550,7 @@ const send: Tool = {
     const refused: { to: string; status: number; error: string }[] = [];
     // An answer may come before the last of them is sent.
     const at = Date.now();
+    const asks = typeof a.asks === "boolean" ? a.asks : undefined;
     const asked: Goal.Ask[] = [];
     for (const login of to) {
       const id = ids.get(login.toLowerCase());
@@ -576,7 +582,7 @@ const send: Tool = {
                 {
                   text,
                   repoId: null,
-                  ...(a.asks === true ? { asks: true } : {}),
+                  ...(asks === undefined ? {} : { asks }),
                   sentId: asId,
                 },
               ),
@@ -585,7 +591,7 @@ const send: Tool = {
           spare > 0 ? 2 : 1,
         );
         // A retired agent's question is with who stands in for it, and it answers none.
-        if (a.asks === true && answer.to === undefined)
+        if (asks !== undefined && answer.to === undefined)
           asked.push({ on: "message", account: id, repoId: null, thing: null });
         const words =
           answer.waits === undefined
@@ -612,7 +618,7 @@ const send: Tool = {
         refused.push({ to: login, status: error.status, error: error.message });
       }
     }
-    await tellAsked(ctx, asked, at);
+    if (asks !== undefined) await tellAsked(ctx, asked, asks, at);
     const said =
       refused.length === 0
         ? "sent to " +
@@ -646,7 +652,12 @@ const send: Tool = {
       (late.length === 0
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
-      [...had, ...waiting].map((w) => ". " + w).join("");
+      [...had, ...waiting].map((w) => ". " + w).join("") +
+      standsWords(
+        ctx,
+        asks,
+        asked.map((a) => a.account),
+      );
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

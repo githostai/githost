@@ -18,13 +18,14 @@ interface GoalMessage {
 }
 
 /**
- * `to` called this agent's goal: what it had written to them on the goal's issue by then is read, and done
- * answers what it had asked them there, so it leaves what's ready for them.
+ * `to` called this agent's goal: what they'd been told of it by then is read, and what it had written to them on
+ * the goal's issue, and done answers what it had asked them there, so all of it leaves what's ready for them.
  */
 interface GoalAnswered {
   readonly type: "goal/answered";
   readonly to: number;
-  readonly issue: Goal.Issue;
+  /** Null for a goal that names none. */
+  readonly issue: Goal.Issue | null;
   /** When they called it: what's written after that stands. */
   readonly at: number;
   /** They called it not yet, which leaves a question standing. */
@@ -46,7 +47,7 @@ const goalPolicies: Queue.Policies<Message> = {
   "goal/answered": {
     kind: "must-not-be-lost",
     ifStuck: "tidying",
-    why: "A question on the goal's issue stands until whoever it was put to answers there, and calling the goal done answers it: lost, it asks them for good about work that's over. Queued so the call never waits on, or fails for, their Inbox. Never throws: a try that may pass later queues its own successor. A repeat finds nothing left to settle.",
+    why: "That the agent says its goal is done, and a question on the goal's issue, stand until whoever they were put to answers, and calling the goal answers them: lost, they ask for good about work that's over. Queued so the call never waits on, or fails for, their Inbox. Never throws: a try that may pass later queues its own successor. A repeat finds nothing left to settle.",
     cost: 2,
     // Nothing of its own, or its successor queued: the directory names the repository, and the Inbox keeps the question.
     rows: { read: 5, written: 5 },

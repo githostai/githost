@@ -276,6 +276,7 @@ async function create(
   const claimed = await DirectoryProjects.claimProject(writer, {
     ownerId: entity.tenantId,
     title,
+    makerId: p.kind === "agent" ? p.id : undefined,
   });
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "projects", for: p.id },
