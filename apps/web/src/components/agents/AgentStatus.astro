@@ -26,6 +26,7 @@ import { agentPath, accountPath, agentShown, codespaceSecretsPath, sessionsPath,
 import { refKey, statusLinks, statusRefs, type AgentHref, type RefsNow } from "../../lib/status-refs";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalBeside from "./GoalBeside.astro";
+import QuestionActs from "./QuestionActs.astro";
 import Steer from "./Steer.astro";
 import WriteBox from "./WriteBox.astro";
 import type { Question } from "../../lib/home/ready";
@@ -106,6 +107,8 @@ const held = heldAsk(a.asks, selfId);
 // A question open in its session, answered there: its page has the way (githost#760).
 const question = asksMe && a.asks !== null && isQuestion(a.asks);
 const asked = asksMe && !question ? (a.withMe?.asked ?? null) : null;
+/** Where the reader answers what it wrote to them, while the box to write in isn't open. */
+const answerHere = writable && box === null && held === null && asked !== null ? steer.href : null;
 // Asked in a comment: where, when the viewer reads its repository.
 const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.names.get(a.asks.repoId) ?? null) : null;
 const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?? null);
@@ -207,15 +210,16 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {inboxAsk !== undefined && (
       <div class="sr-asked">
         <p class="ink-links">Asked you on <a href={inboxAsk.href}>{inboxAsk.title}</a>.</p>
-        <a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a>
+        <QuestionActs login={a.login} shown={shown} on={inboxAsk.href}><a class="sr-act" href={inboxAsk.href}>Answer there<span class="sr-only"> {shown}, on {inboxAsk.title}</span></a></QuestionActs>
       </div>
     )}
     {((asksMe && !question) || heldOther) && (
       <div class="sr-asked">
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
-        {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        {asksMe && held === null && a.asks?.on === "message" ? <QuestionActs login={a.login} shown={shown} on={null}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
+          : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
-        {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
+        {askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt}><a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
       </div>
     )}
     {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}

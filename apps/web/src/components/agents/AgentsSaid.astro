@@ -6,7 +6,9 @@
 // passes them in, with where its own pages are (`here`).
 import { NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import AgentStatus from "./AgentStatus.astro";
+import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
+import { flash } from "../../lib/page";
 import Follow from "../Follow.astro";
 import Pagination from "../Pagination.astro";
 import { causeOfMany, causeWords } from "@githost/auth/cause-words";
@@ -63,6 +65,8 @@ const steerOf = (a: Spoke) => ({
   anyone: steer.anyone,
   sent: steer.sent !== null && same(steer.sent, a.login),
 });
+/** What came of closing a question from here (QuestionActs). */
+const note = flash(Astro.url);
 const rows = page?.rows ?? [];
 const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 // Whose an agent is, said only where this page holds more than one owner's.
@@ -153,6 +157,7 @@ const stopsUnread = stopped === null || stopped === "unread" ? [] : stopped.unre
 const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(names);
 const upperFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 ---
+{note !== null && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 {stops.length > 0 && (
   <div class="ags-stops">
     <Icon name="alert" />

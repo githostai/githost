@@ -22,6 +22,7 @@ import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-h
 import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import LostComputer from "./LostComputer.astro";
+import QuestionActs from "./QuestionActs.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import { agentPath, codespacesPath, dayOf, profilePath, repoSettingsPath, sessionPath, sessionsPath } from "../../lib/format";
@@ -185,6 +186,15 @@ const answers = asksNow?.login === viewer ? answerAt !== null : state.state === 
 const timerToday = timer !== null && dayOf(timer.at) === dayOf(Date.now());
 const asksViewer = asksNow?.login === viewer ? [asksNow.asked] : resting !== null && resting.kind === "waiting" ? resting.clauses.filter((c) => c.from?.text === viewer) : [];
 const keyAsk = asksViewer.length > 0 && asksViewer.every((c) => c.answerAt !== null) ? (asksViewer[0]?.answerAt ?? null) : null;
+/** What it asked the viewer and waits for, between turns: as `asksNow` has it in one. */
+const restAsks = resting !== null && resting.kind === "waiting" && resting.asking === viewer && resting.asked !== null && !gone ? { login: viewer, since: resting.asked.since, asked: resting.asked } : null;
+/** The question said under its state: one it asked on an issue is said between turns too, since nothing else here says where. */
+const asksLine = asksNow ?? (restAsks !== null && restAsks.asked.kind === "mention" && restAsks.asked.on !== null ? restAsks : null);
+/** The question the viewer may close without answering (githost#886), and the page it's on; undefined where there's none. */
+const closes = (() => {
+  const mine = asksNow?.login === viewer ? asksNow : restAsks;
+  return mine === null ? undefined : mine.asked.kind === "message" ? { on: null } : mine.asked.kind === "mention" && mine.asked.on !== null ? { on: mine.asked.on.href } : undefined;
+})();
 const ending = live !== undefined && live.state === "stopping";
 // Starting again with no session yet, there's nothing to steer and nothing to press.
 const running = state.live && live !== undefined && !ending;
@@ -207,7 +217,7 @@ const low = budget !== null && !halted ? lowWords(budget, state.state === "runni
 const actsSlot = await filled(Astro.slots, "acts");
 // More only with something in it: a reader who may do nothing here sees no menu at all.
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (mayRetire && !retired) || (!gone && (keys !== null || holds || willHold));
-const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
+const hasActs = closes !== undefined || steer || (answerAt !== null && !gone) || mayRestore || hasMore || actsSlot !== "";
 ---
 <header class="ah" data-live-part="header" data-state={heldHere?.words.head ?? state.label ?? state.state}>
   <div class="ah-top">
@@ -259,11 +269,11 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
       {wrote !== null && (state.state === "asking" || atRest(state) || asksNow?.login === viewer) && (
         <p class="ah-wrote ink-links" data-wrote-at={state.state === "asking" || asksNow?.login === viewer ? undefined : wrote.at}><a href={`#said-${wrote.id}`}>Wrote to you</a> <Time at={wrote.at} />: <q>{gist(wrote.text)}</q></p>
       )}
-      {asksNow !== null && (
+      {asksLine !== null && (
         <p class="ah-need ink-links">{(() => {
-          const mine = asksNow.login === viewer;
-          const { kind, answerAt: page, pre, on } = asksNow.asked;
-          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksNow.login)}>{asksNow.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksNow.since} format="words" />.</>;
+          const mine = asksLine.login === viewer;
+          const { kind, answerAt: page, pre, on } = asksLine.asked;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />.</>;
         })()}</p>
       )}
       {wroteBack !== null && <p class="ah-need">{wroteBack.login === viewer ? "You" : <a href={whoHref(wroteBack.login)}>{wroteBack.login}</a>} wrote back <Time at={wroteBack.at} />{state.state === "waiting" && ", and it hasn't read that yet"}.</p>}
@@ -304,7 +314,8 @@ const hasActs = steer || (answerAt !== null && !gone) || mayRestore || hasMore |
           {steer && !halted && (running
             ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
             : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : state.label === NOT_STARTED ? "Start it…" : "Start a session…"}</Button>)}
-          {answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
+          {closes !== undefined ? <QuestionActs login={login} shown={short} on={closes.on} size="md">{answers && answerAt !== null && <Button data-live-key="answer" href={answerAt} variant="primary" icon="comment">Answer</Button>}</QuestionActs>
+            : answers && answerAt !== null && <Button data-live-key="answer" href={keyAsk ?? answerAt} variant="primary" icon={keyAsk === null ? "comment" : "key"}>Answer</Button>}
           {/* On a phone the box can start below the first screen: one press is there. */}
           {answerAt !== null && !answers && !gone && <span class="ah-write" data-live-key="write"><Button href={answerAt} icon="comment">Write</Button></span>}
           {steer && !halted && asleep && !answers && (

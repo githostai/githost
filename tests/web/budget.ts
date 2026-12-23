@@ -213,6 +213,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/messages.astro": 10,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
   "agents/[...name]/left.ts": 4,
+  // Close without answering (lib/account/close-question.ts, 3), plus the shell's 2.
+  "agents/[...name]/close.ts": 5,
   // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.
   "agents/[...name]/stopped.astro": 5,
   // All of a person's agents: how they stand (2), and before it's pressed how many there are and how many are working (2), plus the shell's 2.

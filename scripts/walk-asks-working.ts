@@ -273,10 +273,76 @@ export default async function walk(w: Walk): Promise<void> {
   await says("taken back: Home says it no more", "/", WAITS, true);
   await says("nor Notifications", "/notifications", NEEDS, true);
   await four("taken-back-notifications");
+
+  // She closes one without answering, from each page that shows it, and it hears that this isn't a yes.
+  const closes = async (
+    path: string,
+    where: string,
+    shows: RegExp,
+  ): Promise<void> => {
+    await says(`${path} offers the close`, path, /Close without answering/);
+    await four(
+      `close-${path.replaceAll("/", "-")}`,
+      "text=Close without answering",
+    );
+    await page
+      .getByRole("button", { name: /Close without answering/ })
+      .first()
+      .click();
+    await page.getByText("You closed tidewater's question").waitFor();
+    const main = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(
+      `${path} says it's closed, and offers it no more`,
+      !main.includes("Close without answering"),
+      main.slice(0, 700),
+    );
+    await four(`closed-${path.replaceAll("/", "-")}`);
+    let heard: unknown = null;
+    for (let i = 0; i < 6 && heard === null; i++) {
+      const r = await live.host.mcp.call("githost", "take_delivery", {
+        wait: 10,
+      });
+      if (JSON.stringify(r).includes(`closed your question ${where}`))
+        heard = r.structuredContent;
+    }
+    check(`it hears that she closed it ${where}`, heard !== null, heard);
+    await says(`closed on ${path}: it asks there no more`, path, shows, true);
+    await says(`closed on ${path}: nor on Home`, "/", WAITS, true);
+    await says(
+      `closed on ${path}: nor Notifications`,
+      "/notifications",
+      NEEDS,
+      true,
+    );
+  };
+  const onIssue = `on mara/tides#${String(issue.body.number)}`;
+  const OFFERS = /Close without answering/;
+  await ask("@mara Should the tables have the moon's phases?");
+  await closes("/", onIssue, OFFERS);
+  await ask("@mara Or the sunrise?");
+  await closes("/agents", onIssue, OFFERS);
+  await ask("@mara Shall I add the wind?");
+  await turn(4, "idle");
+  await live.host.mcp.call("githost", "turn_end", { session: id });
+  await closes("/agents/mara/tidewater", onIssue, OFFERS);
+  // Asked by message, its turn over with that open.
+  await turn(5, "working");
+  const sent = await live.host.mcp.call("githost", "send", {
+    to: "mara",
+    text: "May I rename the harbors file?",
+    asks: true,
+    session: id,
+  });
+  check("it asks by message", sent.isError !== true, sent);
+  await turn(5, "idle");
+  await live.host.mcp.call("githost", "turn_end", { session: id });
+  await closes("/agents/mara/tidewater", "in a message", OFFERS);
+  await turn(6, "working");
+
   // Retired with a question open, it waits for nobody.
   await ask("@mara May I publish them?");
   await says("asked once more: Notifications", "/notifications", NEEDS);
-  await turn(4, "idle");
+  await turn(6, "idle");
   await live.host.mcp.call("githost", "turn_end", { session: id });
   const retired = await call(
     "POST",

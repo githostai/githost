@@ -1,0 +1,65 @@
+// What a page knows of a question its reader has just closed (githost/githost#886), from its address. Pure.
+
+/** Where an agent asked: the issue or pull request a link on this site opens. Undefined for any other link. */
+export function placeOf(href: string):
+  | {
+      readonly owner: string;
+      readonly name: string;
+      readonly number: number;
+    }
+  | undefined {
+  const m = /^\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)(?:[/?#]|$)/.exec(
+    href,
+  );
+  const [, owner, name, number] = m ?? [];
+  return owner === undefined || name === undefined || number === undefined
+    ? undefined
+    : { owner, name, number: Number(number) };
+}
+
+/** How long a page takes the reader's word that a question is closed: the agent's account says so well before that. */
+const FRESH = 60_000;
+
+/** The one question, in the address: whose, where it was asked, and when it was closed. */
+const keyOf = (login: string, on: string | null): string => {
+  const at = on === null ? undefined : placeOf(on);
+  return (
+    login.toLowerCase() +
+    (at === undefined
+      ? ""
+      : ` ${at.owner}/${at.name}#${String(at.number)}`.toLowerCase())
+  );
+};
+
+/** `back` with what came of the close, and without what an earlier one said. */
+export function afterClose(
+  back: string,
+  said: { readonly done: string } | { readonly failed: string },
+  closed: { readonly login: string; readonly on: string | null } | null,
+  now: number,
+): string {
+  const url = new URL(back, "http://page");
+  for (const k of ["done", "failed", "closed", "closed_at"])
+    url.searchParams.delete(k);
+  for (const [k, v] of Object.entries(said)) url.searchParams.set(k, v);
+  if (closed !== null) {
+    url.searchParams.set("closed", keyOf(closed.login, closed.on));
+    url.searchParams.set("closed_at", String(now));
+  }
+  return url.pathname + url.search;
+}
+
+/** Whether the reader has just closed this question, by the page's address. */
+export function justClosed(
+  url: URL,
+  login: string,
+  on: string | null,
+  now: number,
+): boolean {
+  const at = Number(url.searchParams.get("closed_at"));
+  return (
+    url.searchParams.get("closed") === keyOf(login, on) &&
+    at <= now &&
+    now - at < FRESH
+  );
+}

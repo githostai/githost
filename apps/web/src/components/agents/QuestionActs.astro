@@ -1,0 +1,38 @@
+---
+/**
+ * What the reader does about a question an agent asked them, where a page shows it: the way to answer (the slot), and
+ * Close without answering beside it (githost/githost#886). Just closed, it says that in place of both, until the
+ * agent's account has heard and the question goes.
+ *
+ * @example <QuestionActs login="mara/tide-lead" shown="tide-lead" on="/mara/tides/issues/1"><a class="btn btn-sm" href="…">Answer there</a></QuestionActs>
+ */
+import { justClosed } from "../../lib/account/closed-question.ts";
+import { agentPath } from "../../lib/format";
+import Button from "../Button.astro";
+
+interface Props {
+  login: string;
+  /** Its name as the page says it. */
+  shown: string;
+  /** The issue or pull request it asked on, as this site links it; null for a message. */
+  on: string | null;
+  size?: "sm" | "md";
+}
+const { login, shown, on, size = "sm" } = Astro.props;
+const closed = justClosed(Astro.url, login, on, Date.now());
+---
+{closed ? <p class="qa-closed">Closed without an answer.</p> : (
+  <div class="qa">
+    <slot />
+    <form method="post" action={`${agentPath(login)}/close`}>
+      <input type="hidden" name="on" value={on ?? ""} />
+      <input type="hidden" name="back" value={Astro.url.pathname + Astro.url.search} />
+      <Button type="submit" size={size} variant="invisible">Close without answering<span class="sr-only"> {shown}</span></Button>
+    </form>
+  </div>
+)}
+<style>
+  .qa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-pair) var(--space-inline); }
+  .qa form { margin: 0; }
+  .qa-closed { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+</style>
