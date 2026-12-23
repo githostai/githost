@@ -3,6 +3,7 @@
 // the caller's standing, an item's Repo for its facts, the directory for logins and the index.
 import type { StatusFacts } from "@githost/directory/projects";
 import { HttpError } from "@githost/lib/http-error";
+import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import type * as Issues from "../issues/issues.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsBurnup from "./projects-burnup.ts";
@@ -190,7 +191,12 @@ interface ProjectPorts {
   ) => Promise<void>;
   /** The directory's whole row and its teams, as the Project is now. */
   readonly indexAll: (p: Listing) => Promise<void>;
-  /** The directory forgets the Project. */
+  /** The directory's row out of its lists, kept for a restore. */
+  readonly indexDeleted: (
+    p: Projects.ProjectVal,
+    d: Projects.ProjectDeletion,
+  ) => Promise<void>;
+  /** The directory forgets the Project, for good. */
   readonly indexRelease: (id: number) => Promise<void>;
   /** The directory links or unlinks a repository. */
   readonly indexLink: (
@@ -220,6 +226,8 @@ interface ProjectContext {
   readonly actor: Audit.Actor;
   readonly ports: ProjectPorts;
   readonly caller: ProjectCaller;
+  /** Whether the caller is a person at their full strength (lib's actsAsPerson), as what can't be undone takes. */
+  readonly asPerson: boolean;
   readonly now: number;
   /** The reader's zone, as githost's web says it (Projects.ZONE_HEADER), for a filter's `@today`; none from the API. */
   readonly zone: string | undefined;
@@ -507,6 +515,8 @@ async function allowed(
     how,
     people,
   );
+  // Deleted while its owner's Tenant answered.
+  if (ProjectsSql.selectDeletion(ctx.sql) !== undefined) return notFound();
   if (role === "none")
     return membersOnly === null ? notFound() : forbidden(membersOnly);
   readers.add(ctx);
@@ -652,6 +662,38 @@ async function alarmFirst(ctx: ProjectContext): Promise<void> {
   if (set === null || set > at) await ctx.storage.setAlarm(at);
 }
 
+/** What the directory is told of the whole Project, by what the Project is now. */
+type WholePorts = Pick<
+  ProjectPorts,
+  "indexAll" | "indexDeleted" | "indexRelease"
+>;
+
+/**
+ * The directory told the whole of this Project as it is now: there, deleted, or going for good. Never the
+ * change that was made, so whichever of a delete and a restore reaches it last, the next telling is right.
+ */
+const tellAll = (sql: SqlStorage, ports: WholePorts): Promise<boolean> =>
+  tell(
+    sql,
+    async () => {
+      const project = ProjectsSql.selectProject(sql);
+      if (project === undefined) return;
+      const deletion = ProjectsSql.selectDeletion(sql);
+      if (deletion?.ending === true) await ports.indexRelease(project.id);
+      else if (deletion !== undefined)
+        await ports.indexDeleted(project, deletion);
+      else
+        await ports.indexAll({
+          project,
+          items: ProjectsSql.countOpenItems(sql),
+          fields: ProjectsSql.countFields(sql),
+          newest: ProjectsSql.newestStatus(sql),
+          teams: ProjectsSql.selectTeamCollaborators(sql),
+        });
+    },
+    true,
+  );
+
 /** When the alarm tells the directory again; null while the directory has what's here. */
 const relistNext = (sql: SqlStorage): number | null =>
   ProjectsSql.selectUnlisted(sql)?.at ?? null;
@@ -662,26 +704,20 @@ const relistNext = (sql: SqlStorage): number | null =>
  */
 async function relist(
   sql: SqlStorage,
-  ports: Pick<ProjectPorts, "indexAll">,
+  ports: WholePorts,
   now: number,
 ): Promise<void> {
   const behind = ProjectsSql.selectUnlisted(sql);
   const project = ProjectsSql.selectProject(sql);
   if (behind === undefined || behind.at > now || project === undefined) return;
-  const told = await tell(
-    sql,
-    () =>
-      ports.indexAll({
-        project,
-        items: ProjectsSql.countOpenItems(sql),
-        fields: ProjectsSql.countFields(sql),
-        newest: ProjectsSql.newestStatus(sql),
-        teams: ProjectsSql.selectTeamCollaborators(sql),
-      }),
-    true,
-  );
-  if (told) return;
-  ProjectsSql.setListFailed(sql, now + relistIn(behind.tries + 1));
+  if (!(await tellAll(sql, ports))) relistLater(sql, now);
+}
+
+/** One more try of the alarm's failed: when the next is. */
+function relistLater(sql: SqlStorage, now: number): number {
+  const at = now + relistIn((ProjectsSql.selectUnlisted(sql)?.tries ?? 0) + 1);
+  ProjectsSql.setListFailed(sql, at);
+  return at;
 }
 
 /** Whether the alarm's last try to tell the directory failed. */
@@ -1189,11 +1225,56 @@ async function patch(
   return { ...next, listed };
 }
 
+/** Until when a Project deleted at `at` can be restored. */
+const restorableUntil = (at: number): number => at + RESTORE_WINDOW_MS;
+
 /**
- * deleteProjectV2: an admin's. The index forgets it, and the caller empties the object. The answer is the Project as it was, counted (GitHub's payload).
+ * The Project's deletion, or 404 while it's there, and once nothing can bring it back: going for good, or
+ * past its time, which the alarm may be late to see.
  */
-async function remove(ctx: ProjectContext): Promise<Projects.ProjectView> {
+function deletionOf(ctx: ProjectContext): Projects.ProjectDeletion {
+  const d = ProjectsSql.selectDeletion(ctx.sql);
+  return d === undefined || d.ending || restorableUntil(d.at) <= Date.now()
+    ? notFound()
+    : d;
+}
+
+/**
+ * A deleted Project, for its admins alone: 404 for everybody else, whom a 403 would tell that it was here. Its
+ * state is read again once its owner's Tenant has answered, since it may have been restored or gone meanwhile.
+ */
+async function deletedFor(ctx: ProjectContext): Promise<{
+  readonly project: Projects.ProjectVal;
+  readonly deletion: Projects.ProjectDeletion;
+}> {
+  deletionOf(ctx);
+  const project = projectOf(ctx);
+  const { role } = await roleOf(ctx, project, [], "read", undefined);
+  if (role !== "admin" || ctx.caller === undefined) return notFound();
+  readers.add(ctx);
+  return { project, deletion: deletionOf(ctx) };
+}
+
+/** A change to the Project's own being there, in the audit log as its actor's. */
+const actOn = (
+  ctx: ProjectContext,
+  project: Projects.ProjectVal,
+  change: () => void,
+): void =>
+  ProjectsAudit.act(
+    ctx.storage,
+    { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
+    change,
+  );
+
+/**
+ * deleteProjectV2: an admin's. It keeps all it holds, and an admin can restore it until its time is over
+ * (githost#885); until then it answers nobody else, and the directory's lists no longer have it. The answer
+ * is the Project as it was, counted (GitHub's payload).
+ */
+async function remove(ctx: ProjectContext): Promise<Projects.ProjectRemoved> {
   const { project, role } = await allowed(ctx, "admin");
+  const by = callerOf(ctx);
   const was: Projects.ProjectView = {
     project,
     role,
@@ -1201,8 +1282,90 @@ async function remove(ctx: ProjectContext): Promise<Projects.ProjectView> {
     fields: ProjectsSql.countFields(ctx.sql),
     fieldVals: ProjectsSql.selectFields(ctx.sql),
   };
-  await ctx.ports.indexRelease(project.id);
-  return was;
+  await alarmFirst(ctx);
+  // Another delete, or a restore, may have come first while the alarm was set.
+  if (ProjectsSql.selectDeletion(ctx.sql) !== undefined) return notFound();
+  actOn(ctx, project, () => ProjectsSql.setDeleted(ctx.sql, ctx.now, by));
+  await tellAll(ctx.sql, ctx.ports);
+  return { ...was, restorableUntil: restorableUntil(ctx.now) };
+}
+
+/** GET /deleted: who deleted it, when, and until when it can be restored; its admins' alone. */
+async function deleted(
+  ctx: ProjectContext,
+): Promise<Projects.DeletedProjectVal> {
+  const { project, deletion } = await deletedFor(ctx);
+  return {
+    id: project.id,
+    ownerId: project.ownerId,
+    ownerLogin: project.ownerLogin,
+    ownerType: project.ownerType,
+    number: project.number,
+    title: project.title,
+    deletedAt: deletion.at,
+    deletedBy: deletion.by,
+    restorableUntil: restorableUntil(deletion.at),
+  };
+}
+
+/** POST /restore: a deleted Project back as it was, for its admins, an agent of theirs among them. */
+async function restore(ctx: ProjectContext): Promise<Projects.ProjectSaved> {
+  const { project } = await deletedFor(ctx);
+  await alarmFirst(ctx);
+  deletionOf(ctx);
+  actOn(ctx, project, () => ProjectsSql.setRestored(ctx.sql));
+  const listed = await tellAll(ctx.sql, ctx.ports);
+  return { ...project, listed };
+}
+
+/**
+ * DELETE /deleted: a deleted Project gone for good before its time is over, by a person who is its admin,
+ * themselves (lib's actsAsPerson), since nothing undoes it. From here nothing restores it; the alarm sends
+ * what's left of its audit log and empties the object.
+ */
+async function endNow(ctx: ProjectContext): Promise<void> {
+  const { project } = await deletedFor(ctx);
+  if (!ctx.asPerson)
+    throw new HttpError({
+      status: 403,
+      type: "sign-in-required",
+      message:
+        "Deleting a Project for good can't be undone, so a person who is its admin does it themselves: signed in, on a full-access token or in an app they connected, never an agent or a fine-grained token",
+    });
+  await ctx.storage.setAlarm(Date.now());
+  deletionOf(ctx);
+  actOn(ctx, project, () => ProjectsSql.setEnding(ctx.sql));
+  await tellAll(ctx.sql, ctx.ports);
+}
+
+/** When the alarm ends a deleted Project; null for one that's there, or is ending already. */
+function endNext(sql: SqlStorage): number | null {
+  const d = ProjectsSql.selectDeletion(sql);
+  return d === undefined || d.ending ? null : restorableUntil(d.at);
+}
+
+/** A deleted Project whose time is over starts to go for good (the object's alarm). Whether it's going. */
+function endWhenOver(
+  sql: SqlStorage,
+  storage: DurableObjectStorage,
+  now: number,
+): boolean {
+  const d = ProjectsSql.selectDeletion(sql);
+  if (d === undefined) return false;
+  if (d.ending) return true;
+  const project = ProjectsSql.selectProject(sql);
+  if (project === undefined || restorableUntil(d.at) > now) return false;
+  ProjectsAudit.act(
+    storage,
+    {
+      actor: { by: null, through: null, login: null },
+      ownerId: project.ownerId,
+      now,
+      from: { act: null, why: "window-ended" },
+    },
+    () => ProjectsSql.setEnding(sql),
+  );
+  return true;
 }
 
 /** link/unlinkProjectV2ToRepository: an admin's, for a repository the caller reads. */
@@ -2705,10 +2868,11 @@ async function setAutoArchive(
   return framedWorkflows(ctx, role, readable);
 }
 
-/** When auto-archive next looks; null when it's off or the Project is closed. */
+/** When auto-archive next looks; null when it's off, or the Project is closed or deleted. */
 function archiveNext(sql: SqlStorage): number | null {
   const a = ProjectsSql.selectAutoArchive(sql);
   return a?.enabled === true &&
+    ProjectsSql.selectDeletion(sql) === undefined &&
     ProjectsSql.selectProject(sql)?.closedAt === null
     ? (a.nextAt ?? 0)
     : null;
@@ -5613,6 +5777,13 @@ export {
   deleteWorkflow,
   setAutoArchive,
   archiveNext,
+  tellAll,
+  relistLater,
+  deleted,
+  restore,
+  endNow,
+  endNext,
+  endWhenOver,
   archiveTried,
   archiveSoon,
   createAutoAdd,

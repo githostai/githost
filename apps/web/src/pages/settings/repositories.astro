@@ -3,7 +3,9 @@
 // (lib/account/shared.ts), on the first page only, so the next page of deleted ones opens on them.
 // Then the repositories you've deleted in the last 90 days, each restorable until its window closes
 // (lib/account/deleted.ts: the directory's list, then the Repo object's restore with your seal).
+// Below them, your deleted Projects (lib/projects/deleted-projects.ts), on the first page.
 // Only you see these names; they're hidden everywhere else.
+import DeletedProjects from "../../components/projects/DeletedProjects.astro";
 import DeletedRepos from "../../components/DeletedRepos.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
@@ -11,6 +13,7 @@ import Pagination from "../../components/Pagination.astro";
 import SharedRepos from "../../components/SharedRepos.astro";
 import { sharedWith } from "../../lib/account/shared";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
+import { deletedOf as deletedProjectsOf } from "../../lib/projects/deleted-projects";
 import { deletedKey, deletedOf, goingWith, restorePost, returningWith } from "../../lib/account/deleted";
 import { repoPath, settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
@@ -25,7 +28,7 @@ if (Astro.request.method === "POST") return Astro.redirect(await restorePost(ser
 const at = keyAt(Astro.url, deletedKey);
 const left = Astro.url.searchParams.get("left");
 const sharing = me.kind === "user" && at.after === null;
-const [page, shared] = await Promise.all([deletedOf(services, viewer, at.after), sharing ? sharedWith(services, me.name, left).catch(() => null) : null]);
+const [page, shared, projects] = await Promise.all([deletedOf(services, viewer, at.after), sharing ? sharedWith(services, me.name, left).catch(() => null) : null, at.after === null ? deletedProjectsOf(services, viewer) : null]);
 const links = keyLinks(Astro.url, at, page.next);
 const asked = Number(Astro.url.searchParams.get("id") ?? "");
 const asking = Astro.url.searchParams.get("confirm");
@@ -55,5 +58,6 @@ const settling = Astro.url.searchParams.get("settling") === "1";
         <p slot="note" class="set-sub">They stay restorable for 90 days, their names held for you, and count toward your storage until they're gone for good. Delete one for good to free its storage now.</p>
       </DeletedRepos>
     </Pagination>
+    {projects !== null && <DeletedProjects owner={me.name} kind="users" rows={projects.rows} more={projects.more} />}
   </div>
 </SettingsLayout>
