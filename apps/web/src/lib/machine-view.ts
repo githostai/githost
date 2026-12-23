@@ -305,6 +305,8 @@ export interface MachinePorts {
   readonly stopped: readonly StoppedApp[];
   /** Until their agent is next woken. */
   readonly commands: readonly StoppedCommand[];
+  /** Agents between turns with a command still going, by login; none from a githost-runner that doesn't say. */
+  readonly running: readonly { readonly agent: string }[];
   readonly codespace: string;
   /** On a person's own computer, what it's called (empty where it has no name); null in a machine of githost's. */
   readonly computer: string | null;

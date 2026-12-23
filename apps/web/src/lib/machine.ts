@@ -237,6 +237,12 @@ async function withAddresses(
     // A githostd from before it said so (a codespace not started since the deploy, a computer not updated).
     readonly stopped?: readonly StoppedApp[];
     readonly commands?: readonly StoppedCommand[];
+    /** `command` is null where the conversation doesn't name what's going. */
+    readonly running?: readonly {
+      readonly agent: string;
+      readonly command: string | null;
+      readonly since: number;
+    }[];
     readonly computer?: string;
     readonly memory?: MachineMemory;
   };
@@ -250,6 +256,7 @@ async function withAddresses(
     })),
     stopped: door.stopped ?? [],
     commands: door.commands ?? [],
+    running: door.running ?? [],
     codespace,
     computer: door.computer ?? null,
     memory: door.memory ?? null,

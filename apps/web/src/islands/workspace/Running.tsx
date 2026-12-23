@@ -115,11 +115,19 @@ function portsOf(v: unknown): MachinePorts {
         : [];
     },
   );
+  const going = field(v, "running");
+  const running = (Array.isArray(going) ? going : []).flatMap(
+    (r: unknown): MachinePorts["running"] => {
+      const agent = field(r, "agent");
+      return typeof agent === "string" ? [{ agent }] : [];
+    },
+  );
   const computer = field(v, "computer");
   return {
     ports,
     stopped,
     commands,
+    running,
     codespace: typeof codespace === "string" ? codespace : "",
     computer: typeof computer === "string" ? computer : null,
     memory: memoryOf(field(v, "memory")),
@@ -309,6 +317,7 @@ export function Running({
   onShow,
   onStarted,
   onMemory,
+  onRunning,
 }: {
   whose: Whose;
   /** The agent whose place this is, by login. */
@@ -330,11 +339,14 @@ export function Running({
   onStarted: (since: number) => void;
   /** Its memory as of each look, null while there's room. Keep it the same function between renders. */
   onMemory: (memory: MachineMemory | null) => void;
+  /** The agents between turns with a command still going, by login. */
+  onRunning: (agents: readonly string[]) => void;
 }): ReactNode {
   const [seen, setSeen] = useState<MachinePorts>({
     ports: [],
     stopped: [],
     commands: [],
+    running: [],
     codespace: "",
     computer: null,
     memory: null,
@@ -361,11 +373,12 @@ export function Running({
     if (said === last.current) return false;
     last.current = said;
     setSeen(next);
+    onRunning(next.running.map((r) => r.agent));
     // Back, or no longer offered: it can be asked for afresh the next time it stops.
     const still = new Set(next.stopped.map(keyOf));
     setAsked((had) => new Map([...had].filter(([k]) => still.has(k))));
     return true;
-  }, [whose, onMemory]);
+  }, [whose, onMemory, onRunning]);
   usePaced(look, true);
   const started =
     seen.ports.find((p) => p.port === showing)?.since ?? undefined;

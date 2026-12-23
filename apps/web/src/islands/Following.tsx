@@ -112,6 +112,7 @@ export function useFollowing({
   atSession,
   trouble,
   restarted,
+  running,
   about,
   question,
   onTold,
@@ -130,6 +131,8 @@ export function useFollowing({
   trouble: boolean;
   /** It's at work again, in a session this page doesn't follow. */
   restarted: boolean;
+  /** A command of its goes on between its turns. */
+  running: boolean;
   /** What it's about, as githost has it. */
   about: AgentDoing | null | undefined;
   /** What it asked its person and they haven't answered, as githost has it. */
@@ -421,6 +424,7 @@ export function useFollowing({
         ? undefined
         : true,
     doing.kind === "asking" ? "asks" : about,
+    running,
   );
   const how = !heardIt
     ? undefined

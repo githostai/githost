@@ -71,6 +71,9 @@ const WORDS: Readonly<Record<AgentDoing, string>> = {
   resting: "resting",
 };
 
+/** Between turns with a command of its own still going, for which it keeps its place among the agents there. */
+const COMMAND = "running a command";
+
 /** How an agent is, beside its name. */
 export interface HowItIs {
   readonly words: string;
@@ -80,8 +83,11 @@ export interface HowItIs {
 
 const plain = (words: string): HowItIs => ({ words, yours: false });
 
-/** How `a` is, in the row of who's here. `up`: its codespace runs, without which nobody there is awake. */
-export function howItIs(a: AgentThere, up: boolean): HowItIs {
+/**
+ * How `a` is, in the row of who's here. `up`: its codespace runs, without which nobody there is awake. `running`: a
+ * command of its goes on between its turns.
+ */
+export function howItIs(a: AgentThere, up: boolean, running: boolean): HowItIs {
   if (a.held) return plain("waiting");
   // What it asked can be answered whether or not anything is running.
   if (a.doing === "asks") return { words: WORDS.asks, yours: true };
@@ -91,9 +97,8 @@ export function howItIs(a: AgentThere, up: boolean): HowItIs {
     return { words: "waiting for you to sign in to Claude", yours: true };
   if (a.needs === "runner") return plain("waiting for githost-runner");
   if (a.needs === "room") return plain("waiting for room");
-  return plain(
-    a.state === "awake" && a.doing !== null ? WORDS[a.doing] : a.state,
-  );
+  if (a.state !== "awake" || a.doing === null) return plain(a.state);
+  return plain(running && a.doing === "resting" ? COMMAND : WORDS[a.doing]);
 }
 
 /**
@@ -103,12 +108,12 @@ export function howItIs(a: AgentThere, up: boolean): HowItIs {
 export function howHere(
   inTurn: boolean | undefined,
   doing: AgentDoing | null | undefined,
+  running: boolean,
 ): HowItIs {
   const now = inTurn ?? (doing === "asked" || doing === "working");
   const asked = doing === "asks" || doing === "asked";
   if (now) return plain(WORDS.working);
   if (asked) return { words: WORDS.asks, yours: true };
-  return plain(
-    inTurn === false || doing === "resting" ? WORDS.resting : "awake",
-  );
+  if (inTurn !== false && doing !== "resting") return plain("awake");
+  return plain(running ? COMMAND : WORDS.resting);
 }
