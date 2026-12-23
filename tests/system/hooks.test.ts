@@ -546,6 +546,23 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
       /tried yet/,
     );
 
+    // And on everything of the past month that one of them hears: the issue, and the push.
+    const past = await tryIt({
+      code: `export function register(on) {
+        on("issues.opened", function opened($, e) { $.log(e.issue.title); });
+        on("push", { paths: ["migrations/**"] }, function moved($, e) { $.log(e.changes.map((c) => c.path).join()); });
+      }`,
+      on: { past: {} },
+    });
+    deepStrictEqual(
+      list(field(past, "events")).map((e) =>
+        list(field(e, "hooks")).map((h) => field(h, "logs")),
+      ),
+      [[["It stops"]], [["migrations/0001-notes.sql"]]],
+      JSON.stringify(past),
+    );
+    strictEqual(field(past, "next"), null);
+
     // Nothing was said, labeled, told or run.
     deepStrictEqual(
       list(await call(ana.token, "GET", `${V3}/issues/1/comments`)),

@@ -172,12 +172,22 @@ That answer is shortened. `payload` is everything the hook saw as `e`, so it's a
 - **`{"event": "issues.opened"}`** is the newest one that happened here. Say `number` for one about that issue or
   pull request, `ref` for a push to that branch, and `by` for one that somebody did. The answer's `on.id` names the event found:
   `{"id": 4127}` tries the same one again.
+- **A comment that has been deleted isn't read out,** so its events aren't found.
 - **An event that hasn't happened is made up,** on the issue or pull request in `number`, and `on.from` says
   `made-up`. Where the event says something more, such as which label, put it in `payload`. A comment or review needs only `number`.
 - **`by` makes it somebody else's act:** `{"event": "issue_comment.created", "number": 12, "by": "bo"}`. `can_write` says
   whether they can write here, which decides [whom a hook hears](#whom-a-hook-hears).
 - **`payload`** is laid over the event, real or made up: `{"issue": {"title": "Another title"}}` changes only the title.
 - **`{"schedule": true}`** runs every `schedule` hook as if it were due now.
+
+**To see how often it would have spoken,** try it on the past: `{"past": {"days": 30}}`, up to 90. Each answer
+has the next few `events` that some hook would have run on, newest first, with what those hooks would have done. While `next` isn't null there's
+more: ask again with `{"past": {"days": 30, "before": <next>}}`. An answer can come back with no events and still have a `next`.
+
+- **Everything is read as it is today.** An issue that got its steps last week looks as if it always had them, so take the count as "about".
+  `gone` counts events whose issue, pull request or comment has been deleted.
+- **Hooks with `fetch` or on a schedule are left out,** and `hooks` says why. Try those on one event, or on `{"schedule": true}`.
+- **Who would hear a notice isn't looked up,** nor whether an agent could start: `unchecked` names them, and `checked` is false.
 
 **What comes back** for each hook:
 

@@ -16,6 +16,8 @@ import { isHookEvent, type HookEvent } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
+import * as IssuesSql from "../issues/issues-sql.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import { isRefName } from "../refs/refs.ts";
 import { rank, type Action } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -27,6 +29,7 @@ import { movedBy, type Moved } from "./pushhooks-events.ts";
 /** What a trial is on, as it's asked for. */
 type TryOn =
   | { readonly schedule: true }
+  | { readonly past: PastAsk }
   | {
       /** An event in the log, by its place there, as an earlier trial's answer named it. */
       readonly id?: number | undefined;
@@ -41,6 +44,15 @@ type TryOn =
       /** Laid over the event's body: objects joined, anything else in place of what was there. */
       readonly payload?: Body | undefined;
     };
+
+/** Every event of the last `days`, a few at each request: those before the event `before`, the last answer's `next`. */
+interface PastAsk {
+  readonly days: number;
+  readonly before: number | undefined;
+}
+
+/** An event asked for by name, or by its place in the log. */
+type OneEvent = Exclude<TryOn, { schedule: true } | { past: PastAsk }>;
 
 type Body = Readonly<Record<string, unknown>>;
 
@@ -60,6 +72,10 @@ const OID = /^[0-9a-f]{40}$/;
 
 /** Events read back over, newest first, to find one by its name. */
 const LOOK_BACK = 1000;
+/** Days the log keeps an event. */
+const KEPT = 90;
+/** Whom one page of past events asks the Tenant about, at most. */
+const PEOPLE_MAX = 64;
 
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
@@ -82,6 +98,7 @@ function parseOn(v: unknown): TryOn {
       'on: what to try it on, as {"event": "issues.opened", "number": 12} or {"schedule": true}',
     );
   if (v.schedule === true) return { schedule: true };
+  if (v.past !== undefined) return { past: parsePast(v.past) };
   const { id, event, number, ref, by, payload } = v;
   if (id === undefined && event === undefined)
     return invalid(
@@ -119,6 +136,25 @@ function parseOn(v: unknown): TryOn {
     ...(typeof ref === "string" ? { ref: wholeRef(ref) } : {}),
     ...(typeof by === "string" ? { by } : {}),
     ...(payload === undefined ? {} : { payload }),
+  };
+}
+
+function parsePast(v: unknown): PastAsk {
+  const { days = 30, before }: Body = isObject(v)
+    ? v
+    : invalid('on.past: how far back to look, as {"days": 30}');
+  if (!Number.isSafeInteger(days) || Number(days) < 1 || Number(days) > KEPT)
+    return invalid(
+      `on.past.days: 1 to ${String(KEPT)}, as long as events are kept`,
+    );
+  if (
+    before !== undefined &&
+    (!Number.isSafeInteger(before) || Number(before) < 1)
+  )
+    return invalid("on.past.before: the last answer's next");
+  return {
+    days: Number(days),
+    before: before === undefined ? undefined : Number(before),
   };
 }
 
@@ -180,10 +216,27 @@ function numberOf(ev: Events.Val): number | undefined {
   return typeof n === "number" ? n : undefined;
 }
 
+/**
+ * Whether what `ev` says somebody wrote has been deleted since. A comment's words are kept a while after, for
+ * the webhook of its deletion, but no page shows them, so a trial doesn't read them out either.
+ */
+function isDeleted(
+  { sql, entity }: Repo.Context,
+  ev: Events.Val,
+  event: string,
+): boolean {
+  const id = Number(ev.subject.id);
+  if (event === "issue_comment")
+    return IssuesSql.selectComment(sql, entity.repoId, id) === undefined;
+  if (event === "pull_request_review_comment")
+    return PullsSql.selectReviewComment(sql, entity.repoId, id) === undefined;
+  return false;
+}
+
 /** The newest event in the log that `on` describes, and which of GitHub's events it is. */
 function findPast(
   context: Repo.Context,
-  on: Exclude<TryOn, { schedule: true }>,
+  on: OneEvent,
   by: Repo.AccountId | undefined,
 ): Pick<Tried, "ev" | "w"> | undefined {
   const { sql } = context;
@@ -203,7 +256,7 @@ function findPast(
         nameOf(x) === on.event ||
         x.event === on.event,
     );
-    if (w !== undefined) return { ev, w };
+    if (w !== undefined && !isDeleted(context, ev, w.event)) return { ev, w };
   }
   return undefined;
 }
@@ -273,7 +326,7 @@ function actionOf(event: string, base: WebhookEventName): string | null {
 async function makeUp(
   access: Repo.ContextAccess,
   event: string,
-  on: Exclude<TryOn, { schedule: true }>,
+  on: OneEvent,
   by: Repo.Actor,
 ): Promise<Pick<Tried, "ev" | "w" | "body">> {
   const { context } = access;
@@ -449,15 +502,25 @@ async function standingNow(
   // Whoever asks has just been let in as someone who can write here.
   if (by.accountId === asker.accountId || by.accountId === entity.ownerId)
     return "writer";
-  const { roles } = await context.ports.tenant.roles(entity.tenantId, {
-    repos: [entity.repoId],
-    accounts: [by.accountId],
-  });
-  return roles.some(
-    (r) => r.accountId === by.accountId && rank(r.role) >= rank("write"),
-  )
+  return (await writersAmong(context, [by.accountId])).has(by.accountId)
     ? "writer"
     : "stranger";
+}
+
+/** Those of `accounts` who can write here now: the Tenant 1, none for nobody. */
+async function writersAmong(
+  context: Repo.Context,
+  accounts: readonly Repo.AccountId[],
+): Promise<ReadonlySet<Repo.AccountId>> {
+  if (accounts.length === 0) return new Set();
+  const { entity } = context;
+  const { roles } = await context.ports.tenant.roles(entity.tenantId, {
+    repos: [entity.repoId],
+    accounts,
+  });
+  return new Set(
+    roles.flatMap((r) => (rank(r.role) >= rank("write") ? [r.accountId] : [])),
+  );
 }
 
 /**
@@ -466,7 +529,7 @@ async function standingNow(
  */
 async function eventFor(
   access: Repo.ContextAccess,
-  on: Exclude<TryOn, { schedule: true }>,
+  on: OneEvent,
   asker: Repo.Actor,
   mayRead: (actions: readonly Action[]) => Promise<void>,
 ): Promise<Tried> {
@@ -479,7 +542,7 @@ async function eventFor(
   if (found === undefined) {
     if (on.event === undefined || on.id !== undefined)
       return invalid(
-        "on.id: no such event is in this repository's log, which keeps 90 days",
+        "on.id: no such event is in this repository's log, which keeps 90 days, or the comment it was about has been deleted",
       );
     got = await makeUp(access, on.event, on, named ?? asker);
   } else {
@@ -512,5 +575,124 @@ async function eventFor(
   };
 }
 
-export type { Tried, TryOn };
-export { eventFor, isObject, parseOn };
+/** What an event says before its body is built. */
+type Heading = Omit<Tried, "body">;
+
+/** A page of the past's events, newest first. */
+interface PastPage {
+  readonly events: readonly Heading[];
+  /** `before` for the next page; null: that was the last. */
+  readonly next: number | null;
+  /** How far back this page looked. */
+  readonly through: number;
+}
+
+/**
+ * The next `most` events of the last `on.days` that `hears`, looking at LOOK_BACK rows and PEOPLE_MAX people
+ * at most: so a page can come back short, or empty, with more to ask for. The Tenant 1.
+ */
+async function pastPage(
+  context: Repo.Context,
+  on: PastAsk,
+  asker: Repo.Actor,
+  most: number,
+  hears: (h: Heading) => boolean,
+): Promise<PastPage> {
+  const now = Date.now();
+  const since = now - on.days * 86_400_000;
+  const rows = EventsSql.selectBefore(context.sql, on.before, LOOK_BACK);
+  const known = new Set([asker.accountId, context.entity.ownerId]);
+  const people = new Set<Repo.AccountId>();
+  const found: Heading[] = [];
+  let next = rows.last;
+  let through = rows.last === null ? since : (rows.events.at(-1)?.at ?? now);
+  for (const ev of rows.events) {
+    if (ev.at < since) {
+      next = null;
+      through = since;
+      break;
+    }
+    const by = ev.actor;
+    // What a mod, a workflow or githost itself did sets no hook off.
+    if (by !== null && by.accountId > 0) {
+      const heard = WebhooksEvents.githubEvents(ev)
+        .map((w): Heading => ({
+          ev,
+          by,
+          w,
+          moved: w.event === "push" ? movedBy(ev) : null,
+          standing: "writer",
+          past: true,
+        }))
+        .filter(hears);
+      if (heard.length > 0 && !known.has(by.accountId)) {
+        if (people.size === PEOPLE_MAX && !people.has(by.accountId)) {
+          next = ev.seq + 1;
+          through = ev.at;
+          break;
+        }
+        people.add(by.accountId);
+      }
+      found.push(...heard);
+    }
+  }
+  const writers = await writersAmong(context, [...people]);
+  const events: Heading[] = [];
+  for (const h of found) {
+    const standing =
+      known.has(h.by.accountId) || writers.has(h.by.accountId)
+        ? "writer"
+        : "stranger";
+    const as: Heading = { ...h, standing };
+    if (!hears(as)) continue;
+    // Never part of what one row says: the next page starts at a whole one.
+    if (events.length >= most && events.at(-1)?.ev.seq !== h.ev.seq)
+      return { events, next: h.ev.seq + 1, through: h.ev.at };
+    events.push(as);
+  }
+  return { events, next, through };
+}
+
+/** `h` with its body, read as things are now; undefined: what it was about is gone. ≤ 3 calls. */
+async function pastEvent(
+  access: Repo.ContextAccess,
+  h: Heading,
+): Promise<Tried | undefined> {
+  if (isDeleted(access.context, h.ev, h.w.event)) return undefined;
+  const body = await eventBody(
+    access,
+    h.ev,
+    WebhooksEvents.eventFacts(h.ev),
+    h.w,
+  );
+  if (
+    CONVERSATIONS.includes(h.w.event) &&
+    !isObject(
+      body[h.w.event.startsWith("pull_request") ? "pull_request" : "issue"],
+    )
+  )
+    return undefined;
+  return {
+    ...h,
+    body,
+    standing: isForeign(access.context.entity.repoId, h.w.event, body)
+      ? "stranger"
+      : h.standing,
+  };
+}
+
+/** What trying a mod on every event of `events` takes, each asked once. */
+const readsOfAll = (events: readonly string[]): readonly Action[] => [
+  ...new Set(events.flatMap((e) => READS[baseOf(e)])),
+];
+
+export type { Heading, OneEvent, PastAsk, Tried, TryOn };
+export {
+  eventFor,
+  happens,
+  isObject,
+  parseOn,
+  pastEvent,
+  pastPage,
+  readsOfAll,
+};

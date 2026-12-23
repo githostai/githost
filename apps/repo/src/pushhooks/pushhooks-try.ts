@@ -18,7 +18,8 @@
 //
 // Calls, whatever the file or the event: the caller's role 1, the file 1 (and a fork's loan 1), the names of
 // `by` 1 and their role 1, /register 1, the event's body 3, a push's paths 1 and other work 1, /event 1,
-// /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4.
+// /call 1, notices' readers 2, mentions 2, PICKS starts' names 1 each, and those agents' homes 4. The past: the
+// caller's role 1, the file 2, /register 1, everyone's roles 1, and PAST_EVENTS events 6 each.
 import {
   hooksService,
   call as leafCall,
@@ -95,6 +96,11 @@ import {
   eventFor,
   isObject,
   parseOn,
+  pastEvent,
+  pastPage,
+  readsOfAll,
+  type Heading,
+  type PastAsk,
   type Tried,
   type TryOn,
 } from "./pushhooks-try-event.ts";
@@ -102,6 +108,7 @@ import {
   MODULE,
   TRIED_PER_DAY,
   type Landing,
+  type PastTrial,
   type Trial,
   type TriedHook,
 } from "./pushhooks.ts";
@@ -270,7 +277,8 @@ function deafTo(
   reg: Registration,
   h: RegisteredHook,
   i: number,
-  t: Tried,
+  t: Heading,
+  sender: string,
 ): string | null {
   const name = nameOf(t.w);
   const ref = t.moved?.ref ?? null;
@@ -283,7 +291,7 @@ function deafTo(
   if (!PushHooksJudge.hearers(reg, name, ref).includes(i))
     return `it covers ${(h.ref ?? []).join(", ")}, and this moved ${ref ?? ""}`;
   if (!hears(t.standing, h))
-    return `${senderOf(t.body)} can't write here, or this runs code from somebody who can't: add from: "anyone" to hear of what anyone does`;
+    return `${sender} can't write here, or this runs code from somebody who can't: add from: "anyone" to hear of what anyone does`;
   return hiddenFrom(t.ev, reg);
 }
 
@@ -478,6 +486,7 @@ async function startOf(
   b: Bench,
   ran: readonly Ran[],
   after: (i: number) => After,
+  brief: boolean,
 ): Promise<ReadonlyMap<number, NonNullable<TriedHook["start"]>>> {
   const { context } = b.access;
   const out = new Map<number, NonNullable<TriedHook["start"]>>();
@@ -511,6 +520,10 @@ async function startOf(
       continue;
     }
     let agent = fixed;
+    if (brief) {
+      set(agent, null, false);
+      continue;
+    }
     if (agent === null) {
       if (++picks > PICKS) {
         set(null, null, false);
@@ -549,6 +562,8 @@ async function followed(
   after: (i: number, by: Acts.Id | null) => After,
   of: Pick<Run, "ref" | "old" | "new" | "event" | "draft" | "cause">,
   by: Repo.Actor | null,
+  /** One of many events: nobody it names is looked up, so who'd hear isn't known. No calls. */
+  brief = false,
 ): Promise<ReadonlyMap<number, TriedHook>> {
   const { context } = b.access;
   const { sql } = context;
@@ -556,10 +571,10 @@ async function followed(
   const quiet = ran[0] === undefined ? null : after(ran[0].i, null).quiet;
   const all = ran.flatMap(ownOf);
   const wanted = PushHooksEffects.wantedBy({ effects: all, quiet });
-  const looked = wanted.slice(0, PushHooksEffects.ROLES_PAGE);
+  const looked = brief ? [] : wanted.slice(0, PushHooksEffects.ROLES_PAGE);
   const readers = await PushHooksEffects.readersOf(context, looked);
-  const mentions = await PushHooksEffects.mentionsIn(context, all);
-  const starts = await startOf(b, ran, (i) => after(i, null));
+  const mentions = await PushHooksEffects.mentionsIn(context, brief ? [] : all);
+  const starts = await startOf(b, ran, (i) => after(i, null), brief);
   const out = new Map<number, TriedHook>();
   let from = 0;
   for (const r of ran) {
@@ -785,6 +800,7 @@ async function onEvent(
   b: Bench,
   t: Tried,
   only: string | undefined,
+  brief = false,
 ): Promise<Pick<Trial, "on" | "payload" | "hooks">> {
   const { context } = b.access;
   const { reg } = b.file;
@@ -792,7 +808,7 @@ async function onEvent(
   const name = nameOf(w);
   let chosen: Chosen[] = reg.hooks.map((h, i) => ({
     i,
-    why: deafTo(reg, h, i, t),
+    why: deafTo(reg, h, i, t, senderOf(t.body)),
   }));
   const hearing = toRun(chosen);
   const changed =
@@ -812,6 +828,7 @@ async function onEvent(
       i,
       why:
         why ??
+        (brief ? unfitForMany(reg.hooks[i]) : null) ??
         (cut.includes(i)
           ? CUT
           : run.includes(i)
@@ -864,6 +881,7 @@ async function onEvent(
       ? { ...NO_MOVE, event: name as Run["event"], cause }
       : { ...moved, event: "push" },
     by,
+    brief,
   );
   return {
     on: {
@@ -880,6 +898,61 @@ async function onEvent(
   };
 }
 
+/** Why `h` is tried on one event at a time and never on many; null: it needn't be. */
+function unfitForMany(h: RegisteredHook | undefined): string | null {
+  if (h === undefined) return null;
+  if (h.event === "pre-receive")
+    return "it judges a push before the push goes in, which can't be tried yet";
+  if (h.event === "schedule")
+    return 'it runs on its schedule: try it on {"schedule": true}';
+  return h.fetch === undefined
+    ? null
+    : 'it calls out: try it on one event, as {"event": …}';
+}
+
+/** Events of the past in one request: at most 6 calls each (the body 3, a push's paths and other work 2, the run 1). */
+const PAST_EVENTS = 4;
+
+/** Every hook on the next few events of the past that one of them hears. */
+async function onPast(
+  b: Bench,
+  on: PastAsk,
+  asker: Repo.Actor,
+  only: string | undefined,
+  mayRead: (actions: readonly Action[]) => Promise<void>,
+): Promise<Omit<PastTrial, "file" | "answers">> {
+  const { reg } = b.file;
+  const hooks = reg.hooks.map((h) => ({
+    hook: h.name,
+    event: h.event,
+    why:
+      only !== undefined && h.name !== only
+        ? `you asked for ${only} alone`
+        : unfitForMany(h),
+  }));
+  const fit = hooks.flatMap((h, i) => (h.why === null ? [i] : []));
+  await mayRead(readsOfAll(fit.map((i) => reg.hooks[i]?.event ?? "")));
+  const page = await pastPage(b.access.context, on, asker, PAST_EVENTS, (t) =>
+    fit.some((i) => {
+      const h = reg.hooks[i];
+      return h !== undefined && deafTo(reg, h, i, t, "") === null;
+    }),
+  );
+  const events: { on: Trial["on"]; hooks: readonly TriedHook[] }[] = [];
+  let gone = 0;
+  for (const heading of page.events) {
+    const t = await pastEvent(b.access, heading);
+    if (t === undefined) {
+      gone++;
+      continue;
+    }
+    const got = await onEvent(b, t, only, true);
+    const ran = got.hooks.filter((h) => h.ran);
+    if (ran.length > 0) events.push({ on: got.on, hooks: ran });
+  }
+  return { hooks, events, gone, next: page.next, through: page.through };
+}
+
 /** A release that was a draft, whose tag a hook's words don't say. */
 function hiddenDraft(ev: Events.Val): boolean {
   const was: unknown = ev.payload["was"];
@@ -894,7 +967,7 @@ function hiddenDraft(ev: Events.Val): boolean {
 async function tryMod(
   whole: Repo.ContextAccess,
   body: unknown,
-): Promise<Trial> {
+): Promise<Trial | PastTrial> {
   const access = askingOnce(whole);
   const { context } = access;
   const answer: CanAnswer = await can(access, "contents:write");
@@ -945,21 +1018,32 @@ async function tryMod(
           pull: null,
         };
   const b: Bench = { access, leaf, key, file, landed };
+  const mayRead = (actions: readonly Action[]) =>
+    mayAll(access, actions, "trying a mod on this event takes");
+  const head = {
+    file: { from: file.from, permissions },
+    answers: landed.act.login,
+  };
+  if ("past" in ask.on)
+    return {
+      ...head,
+      ...(await onPast(
+        b,
+        ask.on.past,
+        { accountId, ownerId },
+        ask.hook,
+        mayRead,
+      )),
+    };
   const got =
     "schedule" in ask.on
       ? await onSchedule(b, ask.hook)
       : await onEvent(
           b,
-          await eventFor(access, ask.on, { accountId, ownerId }, (actions) =>
-            mayAll(access, actions, "trying a mod on this event takes"),
-          ),
+          await eventFor(access, ask.on, { accountId, ownerId }, mayRead),
           ask.hook,
         );
-  return {
-    file: { from: file.from, permissions },
-    answers: landed.act.login,
-    ...got,
-  };
+  return { ...head, ...got };
 }
 
 export { tryMod };

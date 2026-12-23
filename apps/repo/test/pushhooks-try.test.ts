@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest";
 import { STOPPED } from "../src/pushhooks/pushhooks-stop.ts";
 import {
   TRIED_PER_DAY,
+  type PastTrial,
   type Trial,
   type TriedHook,
 } from "../src/pushhooks/pushhooks.ts";
@@ -491,6 +492,159 @@ describe("a trial of an event", () => {
       "it hears issues.closed, and this is issues.opened",
     );
     expect(t.hooks[2]?.why).toMatch(/can't be tried yet/);
+  });
+});
+
+describe("a trial on the past", () => {
+  /** Every page of `mod` on the last month, and that each left nothing behind. */
+  const month = async (w: World, mod: ProgramModule): Promise<PastTrial[]> => {
+    const pages: PastTrial[] = [];
+    const before = await w.tables();
+    let next: number | undefined;
+    do {
+      const got = await w.ask(OCTO, mod, {
+        on: { past: next === undefined ? {} : { before: next } },
+      });
+      expect(got.status, got.text).toBe(200);
+      const page = JSON.parse(got.text) as PastTrial;
+      pages.push(page);
+      next = page.next ?? undefined;
+    } while (next !== undefined && pages.length < 20);
+    expect(await w.tables()).toEqual(before);
+    return pages;
+  };
+
+  it("goes a few events at a time, newest first, over each that a hook would have heard, once", async () => {
+    const w = await world();
+    for (let n = 1; n <= 9; n++)
+      await w.send(n === 5 ? BO : CY, "POST", "/issues", {
+        title: `Issue ${String(n)}`,
+      });
+    await w.send(CY, "PATCH", "/issues/3", { state: "closed" });
+    const pages = await month(
+      w,
+      several(
+        [
+          ["issues.opened", "greet", sayHello],
+          [
+            "issues.closed",
+            "bye",
+            ($, e) => {
+              $.comment({ issue: e.issue.number }, "Bye.");
+            },
+          ],
+          ["schedule", "daily", sayHello, { every: "day" }],
+          ["issues.opened", "calls", sayHello, CALLS],
+        ],
+        MAY,
+      ),
+    );
+    // Bo can't write here, so greet doesn't hear issue 5: it takes no event's place in a page.
+    expect(
+      pages.map((p) =>
+        p.events.map((e) => [e.on.number, ...e.hooks.map((h) => h.hook)]),
+      ),
+    ).toEqual([
+      [
+        [3, "bye"],
+        [9, "greet"],
+        [8, "greet"],
+        [7, "greet"],
+      ],
+      [
+        [6, "greet"],
+        [4, "greet"],
+        [3, "greet"],
+        [2, "greet"],
+      ],
+      [[1, "greet"]],
+    ]);
+    expect(pages[0]?.events[1]?.hooks[0]?.comments[0]).toMatchObject({
+      on: { issue: 9 },
+      refused: null,
+    });
+    expect(pages[0]?.hooks.map((h) => h.why)).toEqual([
+      null,
+      null,
+      expect.stringContaining('{"schedule": true}'),
+      expect.stringContaining("it calls out"),
+    ]);
+  });
+
+  it("goes back no further than it's asked, and says so when it comes back empty", async () => {
+    const w = await world();
+    await w.send(CY, "POST", "/issues", { title: "Old" });
+    await w.send(CY, "POST", "/issues", { title: "New" });
+    await runInDurableObject(
+      w.stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE repo_events SET at = at - ? WHERE subject_id = '1'",
+          40 * 86_400_000,
+        );
+      },
+    );
+    const pages = await month(w, one("issues.opened", "greet", sayHello));
+    expect(pages.map((p) => p.events.map((e) => e.on.number))).toEqual([[2]]);
+    const none = await month(w, one("issues.closed", "greet", sayHello));
+    expect(none).toMatchObject([{ events: [], next: null, gone: 0 }]);
+    const far = await w.ask(OCTO, one("issues.opened", "greet", sayHello), {
+      on: { past: { days: 91 } },
+    });
+    expect(far.status).toBe(422);
+  });
+
+  it("leaves out what has been deleted since, and counts it", async () => {
+    const w = await world();
+    await w.send(CY, "POST", "/issues", { title: "One" });
+    const said: string[] = [];
+    for (const body of ["Kept", "Deleted"]) {
+      const c = await w.send(CY, "POST", "/issues/1/comments", { body });
+      said.push(String(Reflect.get(Object(c), "commentId")));
+    }
+    await w.send(OCTO, "DELETE", `/issues/comments/${said[1] ?? ""}`);
+    const hear = one("issue_comment", "hear", ($, e) => {
+      $.log(e.event, e.comment?.body);
+    });
+    const pages = await month(w, hear);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.events.map((e) => e.hooks[0]?.logs)).toEqual([
+      ["issue_comment.created Kept"],
+    ]);
+    // The one it was written in, and the one it was deleted in.
+    expect(pages[0]?.gone).toBe(2);
+    // Nor one at a time: neither by name nor by the event's own id are its words read out.
+    const newest = await w.tried(hear, { event: "issue_comment.created" });
+    expect(only(newest).logs).toEqual(["issue_comment.created Kept"]);
+    const ids = await runInDurableObject(
+      w.stub,
+      (_i: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ seq: number }>(
+            "SELECT seq FROM repo_events WHERE subject_id = ? AND type LIKE '%comment%'",
+            said[1] ?? "",
+          )
+          .toArray()
+          .map((r) => r.seq),
+    );
+    expect(ids.length).toBeGreaterThan(1);
+    for (const id of ids) {
+      const got = await w.ask(OCTO, hear, { on: { id } });
+      expect([got.status, got.text.includes("Deleted")]).toEqual([422, false]);
+    }
+  });
+
+  it("takes reading what each hook hears, whether or not any of it happened", async () => {
+    const w = await world();
+    const mod = one("status", "say", () => undefined, {}, { contents: "read" });
+    const on = { past: { days: 30 } };
+    expect((await w.ask(CY, mod, { on }, { contents: "write" })).status).toBe(
+      403,
+    );
+    expect(
+      (await w.ask(CY, mod, { on }, { contents: "write", checks: "read" }))
+        .status,
+    ).toBe(200);
   });
 });
 
