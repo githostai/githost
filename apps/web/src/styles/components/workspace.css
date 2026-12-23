@@ -892,6 +892,9 @@
   text-overflow: ellipsis;
   color: var(--fg-muted);
 }
+.ws-find > .btn {
+  margin: 0 var(--gap-rows) var(--gap-rows);
+}
 .ws-find-none:empty {
   display: none;
 }

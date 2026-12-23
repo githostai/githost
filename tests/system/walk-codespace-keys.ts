@@ -79,6 +79,13 @@ await machineWalk(async (w) => {
     },
   ]);
   const page = await context.newPage();
+  page.on("response", (r) => {
+    if (
+      r.url().includes("/names") ||
+      (r.status() >= 400 && r.url().includes(base))
+    )
+      console.log(`  ${String(r.status())} ${new URL(r.url()).pathname}`);
+  });
   page.setDefaultTimeout(20_000);
   const here = () => page.evaluate<string>(HERE);
   const shot = async (what: string) => {
@@ -120,6 +127,7 @@ await machineWalk(async (w) => {
   const on = (what: string, h: string, re: RegExp) => {
     console.log(`  ${re.test(h) ? "ok  " : "FAIL"} ${what}`);
     if (!re.test(h)) w.fail(`${what}: the keyboard is on ${h}`);
+    return re.test(h);
   };
   const file = async (path: string) =>
     (await w.cs("ssh", "-c", name, "--", `cat /workspaces/shop/${path}`)).out;
@@ -135,7 +143,19 @@ await machineWalk(async (w) => {
     await page.keyboard.type("moon");
     await page.waitForTimeout(800);
     // Its names may not have come yet: Enter is kept until they have.
-    on("a file found is ready to type in", await press("Enter", 6000), editor);
+    if (
+      !on(
+        "a file found is ready to type in",
+        await press("Enter", 6000),
+        editor,
+      )
+    )
+      console.log(
+        "  the finder says: " +
+          (await page.evaluate<string>(
+            `document.querySelector(".ws-find")?.innerText ?? "(it's gone)"`,
+          )),
+      );
     const before = await text();
     on(
       "from the editor the key goes to the terminal, open already",

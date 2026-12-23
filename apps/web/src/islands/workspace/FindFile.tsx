@@ -15,6 +15,9 @@ import { Ico } from "./Ico.tsx";
 interface Props {
   /** Undefined while they're being fetched. */
   names: readonly string[] | undefined;
+  /** They couldn't be, after a few tries. */
+  failed: boolean;
+  onAgain: () => void;
   recent: readonly string[];
   onOpen: (path: string) => void;
   onClose: () => void;
@@ -36,7 +39,14 @@ function Marked({ path, at }: Found): ReactNode {
   );
 }
 
-export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
+export function FindFile({
+  names,
+  failed,
+  onAgain,
+  recent,
+  onOpen,
+  onClose,
+}: Props): ReactNode {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const id = useId();
@@ -127,10 +137,17 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
       <p className="ws-find-none" role="status">
         {found.length > 0
           ? ""
-          : names === undefined
-            ? "Reading the files' names…"
-            : `No file's name has “${asked}” in it.`}
+          : names !== undefined
+            ? `No file's name has “${asked}” in it.`
+            : failed
+              ? "The files' names couldn't be read."
+              : "Reading the files' names…"}
       </p>
+      {names === undefined && failed && (
+        <button type="button" className="btn btn-sm" onClick={onAgain}>
+          Try again
+        </button>
+      )}
     </dialog>
   );
 }

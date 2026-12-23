@@ -288,6 +288,7 @@ export default function Workspace({
   const [names, setNames] = useState<
     { readonly files: readonly string[]; readonly etag: string } | undefined
   >();
+  const [namesFailed, setNamesFailed] = useState(false);
   const [recent, setRecent] = useState<readonly string[]>([]);
   const [changes, setChanges] = useState(lately);
   // Open from the start where there's room: it's what somebody who knows a codespace looks for.
@@ -644,8 +645,17 @@ export default function Workspace({
   }, [watched]);
 
   const askNames = useCallback(async (): Promise<void> => {
-    const got = await fileNames(whose, names);
-    if (got !== undefined) setNames(got);
+    setNamesFailed(false);
+    // A machine that has only just come up can miss the first ask: the finder is open, waiting for the answer.
+    for (const wait of [0, 1_000, 3_000]) {
+      await new Promise((r) => window.setTimeout(r, wait));
+      const got = await fileNames(whose, names);
+      if (got !== undefined) {
+        setNames(got);
+        return;
+      }
+    }
+    setNamesFailed(true);
   }, [whose, names]);
 
   const showSession = useCallback((): void => {
@@ -1565,6 +1575,8 @@ export default function Workspace({
       {finding && (
         <FindFile
           names={names?.files}
+          failed={namesFailed}
+          onAgain={() => void askNames()}
           recent={recent}
           onOpen={(path) => opensTheirs({ path, focus: true })}
           onClose={() => setFinding(false)}
