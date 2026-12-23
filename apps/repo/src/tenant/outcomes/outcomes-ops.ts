@@ -8,7 +8,8 @@ import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
-import type { Done, Offering, ToTry } from "./outcomes.ts";
+import type * as Reviews from "../reviews/reviews.ts";
+import type { Done, Offered, ToTry } from "./outcomes.ts";
 import * as OutcomesSql from "./outcomes-sql.ts";
 
 /** How long a closing is kept: Home reaches back a week at most, and a day or two more for a weekend. */
@@ -87,13 +88,21 @@ function done(access: Tenant.ContextAccess, since: number, now: number): Done {
  * somebody's Home, so nobody who can only read there may put one up, or point one somewhere else: an
  * agent whose offer is up and that can't write there any more may reword it, or take it back.
  */
-function offered(context: Tenant.Context, e: Offering): void {
+function offered(
+  context: Tenant.Context,
+  entry: Pick<
+    Reviews.Entry,
+    "repoId" | "number" | "title" | "authorId" | "closedAt"
+  >,
+  offers: readonly Offered[],
+): void {
   const { sql } = context;
-  const { offers, ...issue } = e;
-  const up = OutcomesSql.selectOffer(sql, e.repoId, e.issue);
+  const { repoId, number, closedAt } = entry;
+  const up = OutcomesSql.selectOffer(sql, repoId, number);
+  if (closedAt === null) return;
   for (const o of offers) {
     const writes =
-      MadeOps.rankOn(context, e.repoId, o.authorId, {
+      MadeOps.rankOn(context, repoId, o.authorId, {
         public: false,
         direct: true,
       }) >= ReachSql.rankOf("write");
@@ -101,10 +110,18 @@ function offered(context: Tenant.Context, e: Offering): void {
       continue;
     // Its picture is part of what it put up: the one that was there, or none.
     const image = writes || o.image?.src === up?.image?.src ? o.image : null;
-    OutcomesSql.putOffer(sql, { ...issue, ...o, image });
+    OutcomesSql.putOffer(sql, {
+      ...o,
+      image,
+      repoId,
+      issue: number,
+      title: entry.title,
+      openedBy: entry.authorId,
+      closedAt,
+    });
     return;
   }
-  if (up !== undefined) OutcomesSql.removeOffer(sql, e.repoId, e.issue);
+  if (up !== undefined) OutcomesSql.removeOffer(sql, repoId, number);
 }
 
 /**
