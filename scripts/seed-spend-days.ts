@@ -26,6 +26,9 @@ function weight(agent: number, back: number): number {
   return ((agent * 7 + back * 13) % 5) + (back % 7 === 3 ? 0 : 1);
 }
 
+/** How long ago an agent stopped spending, in quarter hours: two hours for one in four, and the rest are still at it. */
+const stopped = (agent: number): number => (agent % 4 === 1 ? 8 : 0);
+
 /** `quarters` spread over the days, to the micro-dollar. */
 function spread(agent: number, quarters: Quarters): Quarters {
   const all = Array.from({ length: days }, (_, back) => weight(agent, back));
@@ -39,7 +42,7 @@ function spread(agent: number, quarters: Quarters): Quarters {
           ? left
           : Math.min(left, Math.floor((usd * (all[back] ?? 0)) / whole));
       left -= part;
-      const at = String(Number(q) - back * QUARTERS);
+      const at = String(Number(q) - stopped(agent) - back * QUARTERS);
       if (part > 0) out[at] = (out[at] ?? 0) + part;
     }
   }
