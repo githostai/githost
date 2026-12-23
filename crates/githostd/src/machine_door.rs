@@ -44,8 +44,9 @@
 //!   `PUT ?path=&tab=&act=remove` lets it go, and so does a `PUT /file` with that `tab`. `GET ?path=&saved=1`: that
 //!   person's last save of the file, with what it was `over`. `x-githost-by` names them. Only of the machine's own
 //!   folder: with `as=` it's 404.
-//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?}`: commits those
-//!   files as that person, on a new `branch` when it's given, and pushes (commit.rs). Answers a JSON object a line:
+//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?, tip?}`: commits those
+//!   files as that person, on a new `branch` when it's given, and pushes as them, only while the clone is at `tip` where
+//!   that's given (commit.rs). Answers a JSON object a line:
 //!   `{said}` as git prints, then `{done: {commit, pushed, why}}`. In an agent's machine it commits and never pushes
 //!   (`agents-machine`), since git is signed in as the agent there.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
@@ -1036,7 +1037,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         }
         ("GET", "/watch") => watch(door, &h, r, w),
         ("GET", "/follow") => follow(door, &h, r, w),
-        ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
+        ("GET", "/changes") => {
+            let mut said = crate::changes::changes(&folder);
+            // Whether a person's push goes out from here as them (`commit`).
+            said["pushes"] = door.machine.asked(OfCodespace::State).is_some().into();
+            w.write_all(&json_answer(&said))
+        }
         ("GET", "/diff") => {
             let file = h.param("file").unwrap_or("");
             w.write_all(&match crate::changes::diff(&folder, rel, file) {
@@ -1470,8 +1476,9 @@ fn commit(
             "a push from here would be the agent's, not yours",
         ));
     }
-    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own.
-    let env = match door.machine.env(whose(h)) {
+    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own. A
+    // push is its person's wherever it's from, and goes out with their sign-in.
+    let env = match door.machine.env(whose(h).filter(|_| !ask.push)) {
         Ok(mut env) => {
             env.retain(|(k, _)| k != KEY_ENV);
             env

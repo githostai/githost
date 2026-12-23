@@ -26,12 +26,14 @@ pub struct Ask {
     pub branch: Option<String>,
     #[serde(default)]
     pub push: bool,
+    /// The newest commit the person was shown: pushed only while the clone is still at it.
+    pub tip: Option<String>,
 }
 
 /// How it ended. `why` is a word the page tells apart: `nothing` to commit, `merging`, `branch` (that name can't be
 /// made), `hook`, `git` (it said why, in what it printed), and of the push `detached`, `no-remote`, `upstream` (the
 /// branch follows one of another name, so git won't guess which was meant), `behind` (somebody else pushed first),
-/// `refused` or `push`.
+/// `refused`, `push`, or `moved` (a commit came after the one they were shown).
 #[derive(Debug, Default, PartialEq, serde::Serialize)]
 pub struct Done {
     /// The commit made, whole.
@@ -177,7 +179,7 @@ impl Git<'_> {
             }
         }
         if ask.push {
-            match self.push(told)? {
+            match self.push(ask.tip.as_deref(), told)? {
                 None => done.pushed = true,
                 why => done.why = why,
             }
@@ -284,7 +286,15 @@ impl Git<'_> {
     /// Push the branch the clone is on, as `git push` would, making its upstream when it has none. None when it's
     /// there. Where it goes is git's to say: a branch made from `origin/main` follows it, and sending it there by
     /// that alone would put on `main` what nobody meant to.
-    fn push(&self, told: &mut dyn FnMut(&str)) -> std::io::Result<Option<&'static str>> {
+    fn push(
+        &self,
+        tip: Option<&str>,
+        told: &mut dyn FnMut(&str),
+    ) -> std::io::Result<Option<&'static str>> {
+        // An agent at work here may have committed since, and nobody's name goes on what they weren't shown.
+        if tip.is_some() && self.ask(&["rev-parse", "HEAD"]).as_deref() != tip {
+            return Ok(Some("moved"));
+        }
         if self.ask(&["symbolic-ref", "-q", "HEAD"]).is_none() {
             return Ok(Some("detached"));
         }
@@ -521,6 +531,21 @@ mod tests {
             t.go(serde_json::json!({ "push": true })).0.why,
             Some("no-remote")
         );
+    }
+
+    #[test]
+    fn only_the_commits_that_were_shown_are_pushed() {
+        let t = tried("moved");
+        t.sh("echo x >> a; git commit -qam shown");
+        let tip = t.sh("git rev-parse HEAD");
+        t.sh("echo y >> a; git commit -qam 'made since'");
+        let (done, said) = t.go(serde_json::json!({ "push": true, "tip": tip }));
+        assert_eq!((done.pushed, done.why), (false, Some("moved")), "{said}");
+        assert_eq!(t.sh("git log -1 --format=%s origin/main"), "first");
+        let tip = t.sh("git rev-parse HEAD");
+        let (done, said) = t.go(serde_json::json!({ "push": true, "tip": tip }));
+        assert_eq!((done.pushed, done.why), (true, None), "{said}");
+        assert_eq!(t.sh("git rev-parse origin/main"), tip);
     }
 
     #[test]

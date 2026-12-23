@@ -11,6 +11,8 @@ export interface Asking {
   /** A branch to make first. */
   readonly branch: string | undefined;
   readonly push: boolean;
+  /** The newest commit the person was shown, where somebody else may commit there too: nothing newer is pushed. */
+  readonly tip?: string | undefined;
 }
 
 export interface Done {
@@ -52,6 +54,7 @@ export async function commit(
       message: a.message,
       push: a.push,
       ...(a.branch === undefined ? {} : { branch: a.branch }),
+      ...(a.tip === undefined ? {} : { tip: a.tip }),
     }),
   }).catch(() => null);
   if (res === null) return UNHEARD;
@@ -75,6 +78,27 @@ export async function commit(
     // The connection went, and the commit goes on without it.
   }
   return UNHEARD;
+}
+
+/** Whose commits a push sends, where an agent works too: "1 of yours, 2 of harbor's". Undefined where nobody's name differs. */
+export function whoseCommits(
+  waiting: readonly { readonly by?: string | undefined }[],
+  you: string,
+  agent: string,
+): string | undefined {
+  if (waiting.some((c) => c.by === undefined)) return undefined;
+  const yours = waiting.filter((c) => c.by === you).length;
+  const its = waiting.filter(
+    (c) => c.by !== you && c.by?.split("/").at(-1) === agent,
+  ).length;
+  const rest = waiting.length - yours - its;
+  return [
+    [yours, "of yours"],
+    [its, `of ${agent}'s`],
+    [rest, rest === 1 ? "of somebody else's" : "of other people's"],
+  ]
+    .flatMap(([n, whose]) => (n === 0 ? [] : [`${String(n)} ${String(whose)}`]))
+    .join(", ");
 }
 
 /** What came of it, in words. `printed` says that git's own words, shown under it, have the reason. */
@@ -136,6 +160,10 @@ export function outcome(
       );
     case "no-remote":
       return no(`${made}: this repository has nowhere to push to yet.`);
+    case "moved":
+      return no(
+        `${made}: another commit was made here since. It's in the list now. Look at it, then push again.`,
+      );
     case "behind":
       return no(
         `${made}: somebody pushed to ${branch} first. Bring theirs in with git pull in the terminal, then push.`,

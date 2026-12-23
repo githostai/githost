@@ -20,6 +20,8 @@ export function Commit({
   files,
   waiting,
   pushes,
+  together,
+  instead,
   before,
   onWent,
   onDone,
@@ -33,6 +35,12 @@ export function Commit({
   waiting: number;
   /** Whether it can go out from here as this person: not from an agent's machine. */
   pushes: boolean;
+  /** In an agent's folder: the newest of its commits and theirs that aren't pushed, and whose they are. */
+  together:
+    | { readonly tip: string; readonly whose: string | undefined }
+    | undefined;
+  /** What else to do where their push doesn't go: ask the agent. */
+  instead: ReactNode;
   /** Puts what's typed into the files first; what it answers is why that can't be done. */
   before: () => Promise<string | undefined>;
   /** One begins, or went well: what's said of the one before goes. */
@@ -73,7 +81,8 @@ export function Commit({
         files: what === "commit" ? files : [],
         message: message.trim(),
         branch: what === "commit" && named !== "" ? named : undefined,
-        push: pushes,
+        push: pushes || what === "push",
+        tip: what === "push" ? together?.tip : undefined,
       },
       (t) => setSaid((had) => (had + t).slice(-20_000)),
     );
@@ -167,7 +176,7 @@ export function Commit({
           </button>
         </form>
       ) : (
-        pushes &&
+        (pushes || together !== undefined) &&
         waiting > 0 && (
           <button
             type="button"
@@ -177,13 +186,14 @@ export function Commit({
           >
             {going === "push"
               ? "Pushing…"
-              : `Push ${String(waiting)} commit${waiting === 1 ? "" : "s"}`}
+              : `Push ${String(waiting)} commit${waiting === 1 ? "" : "s"}${together?.whose === undefined ? "" : `: ${together.whose}`}`}
           </button>
         )
       )}
       <div role="status">
         {came !== undefined && <p className="ws-bad">{came.text}</p>}
       </div>
+      {came !== undefined && together !== undefined && instead}
       {(going !== undefined || came?.printed === true) &&
         said.trim() !== "" && <pre>{said.trimEnd()}</pre>}
     </div>
