@@ -1932,6 +1932,10 @@ const VERSION = {
   ],
 };
 
+const UNSEEN: Service.Stuck["unseen"] = [
+  { step: "packs/reclaim", means: "stored" },
+];
+
 /** What's stuck: a cut that hasn't reached six accounts' work and a private repository, and a list that's behind. */
 const STUCK: Service.Stuck["steps"] = [
   {
@@ -2028,7 +2032,7 @@ export default {
         }),
       );
     if (request.method === "GET" && path === "/service/stuck")
-      return json(JSON.stringify({ steps: STUCK }));
+      return json(JSON.stringify({ steps: STUCK, unseen: UNSEEN }));
     if (request.method === "PUT" && path === "/service/version") {
       const { reading } = (await request.json()) as { reading: boolean };
       VERSION.reading = reading;
