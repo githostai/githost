@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  namedAgent,
   mayBeWhole,
   standingWords,
   suggests,
@@ -61,4 +62,18 @@ void test("an old login and a revoked account are said before the rest", () => {
     ),
     "Revoked, so it can't use a role.",
   );
+});
+
+void test("an agent is named by its whole login, or by its own name where only one has it", () => {
+  const agents = ["harbor/reviewer", "ines/reviewer", "harbor/Lead"].map(
+    (login) => ({ login }),
+  );
+  assert.equal(
+    namedAgent(agents, "@Harbor/reviewer")?.login,
+    "harbor/reviewer",
+  );
+  assert.equal(namedAgent(agents, "lead ")?.login, "harbor/Lead");
+  assert.equal(namedAgent(agents, "reviewer"), undefined);
+  assert.equal(namedAgent(agents, "lea"), undefined);
+  assert.equal(namedAgent(agents, ""), undefined);
 });

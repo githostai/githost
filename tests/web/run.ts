@@ -18747,6 +18747,11 @@ jobs:
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // A login box, on an organization's page: its members and everybody, then who one login is.
+      // The agents who can work in a repository of ada's; one nobody can see has none.
+      await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200, [
+        aheadOfMain,
+      ]);
+      await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);
       await at("/-/read/people", [guild], async () => {
         const { id } = await api<{ id: number }>("GET", "/api/v3/orgs/guild");
         await asked(`/-/read/people?text=ad&org=${String(id)}`, 200);

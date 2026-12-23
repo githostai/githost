@@ -24,6 +24,22 @@ export interface Suggestion {
   readonly agent: boolean;
   /** They're a member of the organization the page is for, as its members list says to this viewer. */
   readonly here: boolean;
+  /** An agent's newest words about what it's doing, where they're this viewer's to read. */
+  readonly doing?: string | undefined;
+  /** Why an agent isn't at work and couldn't just start: "stopped", "budget spent", "no budget". */
+  readonly held?: string | undefined;
+}
+
+/** The agent `typed` names among `agents`: by its whole login, or by its own name where only one has it. */
+export function namedAgent<T extends { readonly login: string }>(
+  agents: readonly T[],
+  typed: string,
+): T | undefined {
+  const t = typed.trim().replace(/^@/, "").toLowerCase();
+  const whole = agents.find((a) => a.login.toLowerCase() === t);
+  if (whole !== undefined) return whole;
+  const own = agents.filter((a) => a.login.toLowerCase().split("/")[1] === t);
+  return own.length === 1 ? own[0] : undefined;
 }
 
 /** One account, asked about by its whole login: what the line under the box says. */

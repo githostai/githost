@@ -7,6 +7,9 @@
  * Without a script, or when a lookup fails, it's a plain text box and says nothing more. Enter sends the form
  * with what was typed unless the arrows have chosen somebody.
  *
+ * With `agentsIn` it asks for an agent who can work in that repository: it offers those alone, the first of them
+ * before anything is typed, each with what it last said it's doing, and takes an agent's own name without its owner.
+ *
  * @example <LoginBox id="pja-login" required org={{ id: 7, login: "harbor" }} describedby="pja-login-hint" />
  */
 interface Props {
@@ -19,19 +22,23 @@ interface Props {
   describedby?: string | undefined;
   /** The organization the page is for: its members come first, and the line says who isn't one. */
   org?: { readonly id: number; readonly login: string } | undefined;
+  /** Only agents who can work in this repository (`owner/name`). */
+  agentsIn?: string | undefined;
+  /** What's in it was refused, and the page says why beside it. */
+  invalid?: boolean;
 }
-const { id, name = "login", value, required = false, describedby, org } = Astro.props;
+const { id, name = "login", value, required = false, describedby, org, agentsIn, invalid = false } = Astro.props;
 ---
-<div class="login-box" data-login-box data-org={org?.id} data-org-login={org?.login}>
+<div class="login-box" data-login-box data-org={org?.id} data-org-login={org?.login} data-agents-in={agentsIn}>
   <div class="suggest-box">
-    <input id={id} name={name} type="text" class="mono" value={value} required={required} maxlength="200" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby={[describedby, `${id}-who`].filter((x) => x !== undefined).join(" ")} />
+    <input id={id} name={name} type="text" class="mono" value={value} required={required} maxlength="200" aria-invalid={invalid ? "true" : undefined} data-focus-on-load={invalid ? "" : undefined} autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby={[describedby, `${id}-who`].filter((x) => x !== undefined).join(" ")} />
     <ul id={`${id}-list`} class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     <span class="sr-only" data-login-said aria-live="polite"></span>
   </div>
   <p id={`${id}-who`} class="login-picked" data-login-picked aria-live="polite" hidden></p>
 </div>
 <script>
-  import { mayBeWhole, standingWords, suggests, typedLogin, type Picked, type Suggestion } from "../lib/people-box/login-text";
+  import { mayBeWhole, namedAgent, standingWords, suggests, typedLogin, type Picked, type Suggestion } from "../lib/people-box/login-text";
   import { suggestList } from "../lib/suggest-list";
 
   /** How long typing stops before anybody is looked up. */
@@ -54,6 +61,15 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
     return span;
   };
 
+  /** An agent offered for a repository: its name, what it last said it's doing, and why it couldn't start now. */
+  const agentRow = (s: Suggestion): HTMLElement => {
+    const row = words("suggest-a", "");
+    const name = words("suggest-l", s.login);
+    if (s.held !== undefined) name.append(words("suggest-h", s.held));
+    row.append(name, ...(s.doing === undefined ? [] : [words("suggest-d", s.doing)]));
+    return row;
+  };
+
   for (const box of document.querySelectorAll<HTMLElement>("[data-login-box]")) {
     const input = box.querySelector<HTMLInputElement>("input");
     const list = box.querySelector<HTMLUListElement>("[role=listbox]");
@@ -65,6 +81,14 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
     if (bar !== null) bar.insertBefore(picked, bar.querySelector(":scope > .hint"));
     const orgLogin = box.dataset["orgLogin"];
     const org = box.dataset["org"] === undefined ? "" : `&org=${box.dataset["org"]}`;
+    const agentsIn = box.dataset["agentsIn"];
+    /** Whom `text` suggests; nothing typed is enough where only a repository's agents are offered. */
+    const askedOf = (text: string): string | undefined => {
+      const typed = typedLogin(text);
+      if (agentsIn !== undefined)
+        return typed === undefined && text.trim() !== "" ? undefined : `/-/read/agents?text=${encodeURIComponent(typed ?? "")}&repo=${encodeURIComponent(agentsIn)}`;
+      return typed === undefined || !suggests(typed) ? undefined : `/-/read/people?text=${encodeURIComponent(typed)}${org}`;
+    };
     let critters: Critters | undefined;
     let timer = 0;
     let asked: AbortController | undefined;
@@ -110,6 +134,15 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
         picked.hidden = false;
       };
       if (known !== undefined) draw({ login: known.login, agent: known.agent });
+      if (agentsIn !== undefined) {
+        // It was offered, so it can work there, and the words beside it are its own.
+        await pictures();
+        if (known !== undefined && !me.signal.aborted) {
+          draw({ login: known.login, agent: true });
+          if (known.held !== undefined) picked.append(words("login-picked-w", known.held));
+        }
+        return;
+      }
       const [who] = await Promise.all([read<Picked>(`/-/read/who?login=${encodeURIComponent(login)}${org}`, me.signal), pictures()]);
       if (who !== undefined && !me.signal.aborted) draw(who);
     };
@@ -118,7 +151,7 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
       input,
       list,
       said,
-      row: (s) => [
+      row: (s) => agentsIn !== undefined ? [...mark(s.login, true), agentRow(s)] : [
         ...mark(s.login, s.agent),
         words("suggest-l", s.login),
         ...(s.here && orgLogin !== undefined ? [words("suggest-n", `in ${orgLogin}`)] : s.agent ? [words("suggest-n", "agent")] : []),
@@ -141,15 +174,16 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
     async function look(): Promise<void> {
       stop();
       const typed = typedLogin(input!.value);
-      if (typed === undefined || !suggests(typed)) return suggestions.close();
+      const from = askedOf(input!.value);
+      if (from === undefined) return suggestions.close();
       const me = new AbortController();
       asked = me;
-      const [answer] = await Promise.all([read<{ people: Suggestion[] }>(`/-/read/people?text=${encodeURIComponent(typed)}${org}`, me.signal), pictures()]);
+      const [answer] = await Promise.all([read<{ people: Suggestion[] }>(from, me.signal), pictures()]);
       if (me.signal.aborted || document.activeElement !== input) return;
       const people = answer?.people ?? [];
       const whole = people.find((s) => s.login.toLowerCase() === typed);
       // A login typed whole says who it is, as one picked does.
-      if (whole !== undefined) void nameIt(typed, whole);
+      if (whole !== undefined) void nameIt(whole.login, whole);
       suggestions.show(whole !== undefined && people.length === 1 ? [] : people);
     }
 
@@ -160,16 +194,36 @@ const { id, name = "login", value, required = false, describedby, org } = Astro.
     input.addEventListener("input", () => {
       stop();
       unnamed();
-      const typed = typedLogin(input.value);
-      if (typed === undefined || !suggests(typed)) return suggestions.close();
+      if (askedOf(input.value) === undefined) return suggestions.close();
       timer = window.setTimeout(() => void look(), PAUSE_MS);
     });
     // Left with a whole login in it, typed or filled in for them: say who that is.
+    const settle = async (): Promise<void> => {
+      if (agentsIn === undefined || input.value.trim() === "") return;
+      const from = askedOf(input.value);
+      const typed = input.value;
+      const answer = from === undefined ? { people: [] } : await read<{ people: Suggestion[] }>(from, new AbortController().signal);
+      if (answer === undefined || input.value !== typed || !picked.hidden) return;
+      const who = namedAgent(answer.people, typed);
+      if (who === undefined) {
+        picked.replaceChildren(words("login-picked-w", `No agent called ${typed.trim()} can work in ${agentsIn}.`));
+        picked.hidden = false;
+        return;
+      }
+      input.value = who.login;
+      void nameIt(who.login, who);
+    };
+    if (agentsIn !== undefined) {
+      // Nothing typed yet: pressing the box, or arriving in it, shows whom there is.
+      for (const on of ["focus", "click"]) input.addEventListener(on, () => { if (input.value === "" && list.hidden) void look(); });
+    }
     input.addEventListener("change", () => {
+      if (agentsIn !== undefined) return void settle();
       const typed = typedLogin(input.value);
       if (typed !== undefined && mayBeWhole(typed) && picked.hidden) void nameIt(typed, undefined);
     });
     const filled = typedLogin(input.value);
-    if (filled !== undefined && mayBeWhole(filled)) void nameIt(filled, undefined);
+    if (agentsIn !== undefined) { if (!input.hasAttribute("aria-invalid")) void settle(); }
+    else if (filled !== undefined && mayBeWhole(filled)) void nameIt(filled, undefined);
   }
 </script>

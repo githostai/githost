@@ -9,6 +9,7 @@
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ReadsClient from "@githost/repo/reads";
+import { namedAgent, typedLogin } from "../people-box/login-text";
 import type { Assignable } from "@githost/directory/read";
 import type { AskedTeam, User } from "../collab";
 import type { Services } from "../services/request";
@@ -38,22 +39,21 @@ export function assigneeOf(a: Assignable): User {
 }
 
 /**
- * Who may be assigned in `fullName` (`owner/name`) whose login starts with `q`; none for a stranger.
- * A refusal (403, 404: the reads didn't find the repository for this viewer) is no one to offer,
+ * Who may be assigned in `fullName` (`owner/name`) whose login starts with `q`, as the reads answer; none for a
+ * stranger. A refusal (403, 404: the reads didn't find the repository for this viewer) is no one to offer,
  * never the page's own not-found: the page has already read the repository.
  */
-export async function assignable(
+async function read(
   s: Services,
   signedIn: boolean,
   fullName: string,
   q: string,
-  /** List who can be asked to review too, whose login starts with this. */
-  reviewersQ?: string,
-): Promise<AssignablePeople> {
+  reviewersQ: string | undefined,
+): Promise<Awaited<ReturnType<typeof ReadsClient.assignable>>> {
+  const nobody = { assignees: [], reviewers: [], teams: [], more: false };
   const [owner, name] = fullName.split("/");
-  if (!signedIn || owner === undefined || name === undefined)
-    return { items: [], reviewers: [], teams: [], more: false };
-  const answer = await s
+  if (!signedIn || owner === undefined || name === undefined) return nobody;
+  return s
     .withSeal(async (on) => {
       const { reads } = await s.rest(on);
       s.budget.spend("repo reads assignable");
@@ -67,9 +67,22 @@ export async function assignable(
     })
     .catch((e: unknown) => {
       if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-        return { assignees: [], reviewers: [], teams: [], more: false };
+        return nobody;
       throw e;
     });
+}
+
+/** Who may be assigned in `fullName`, whose login starts with `q`: `read`, as the pages' people. */
+export async function assignable(
+  s: Services,
+  signedIn: boolean,
+  fullName: string,
+  q: string,
+  /** List who can be asked to review too, whose login starts with this. */
+  reviewersQ?: string,
+): Promise<AssignablePeople> {
+  const owner = fullName.split("/")[0] ?? "";
+  const answer = await read(s, signedIn, fullName, q, reviewersQ);
   return {
     items: answer.assignees.map(assigneeOf),
     reviewers: (answer.reviewers ?? []).map(assigneeOf),
@@ -80,3 +93,32 @@ export async function assignable(
     more: answer.more,
   };
 }
+
+/** The agents who can work in `fullName` whose login or own name starts with `q`, by login. */
+export async function assignableAgents(
+  s: Services,
+  fullName: string,
+  q: string,
+): Promise<{
+  readonly agents: readonly Assignable[];
+  /** The list stopped at its limit, so one that isn't in it may still be able to. */
+  readonly more: boolean;
+}> {
+  const { assignees, more } = await read(s, true, fullName, q, undefined);
+  return {
+    agents: assignees.filter((a) => a.type === "Bot"),
+    more: more || assignees.length >= ASSIGNABLE_LISTED,
+  };
+}
+
+/** The agent `typed` names among those who can work in `fullName`: its login, or its own name alone. */
+export const agentWhoCan = async (
+  s: Services,
+  fullName: string,
+  typed: string,
+): Promise<string | undefined> => {
+  const q = typedLogin(typed);
+  return q === undefined
+    ? undefined
+    : namedAgent((await assignableAgents(s, fullName, q)).agents, q)?.login;
+};

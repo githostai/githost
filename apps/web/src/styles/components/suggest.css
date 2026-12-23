@@ -64,6 +64,22 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* An agent offered for a repository: its name, and under it what it last said it's doing. */
+.suggest-a {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.suggest-h {
+  margin-inline-start: var(--space-inline);
+  color: var(--fg-muted);
+}
+.suggest-d {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
 .suggest-n {
   flex: none;
   color: var(--fg-muted);
