@@ -661,6 +661,38 @@ export function register(on) {
       /answers for it<\/sub>\n\nWhat are the steps to reproduce it\?$/,
     );
 
+    // The same from an agent's own tools, which give it no token to send that route.
+    const byTool = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${ana.token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "try_mod",
+          arguments: {
+            repo: "acceptance/trials",
+            code: example("function needsSteps"),
+            on: {
+              event: "issues.labeled",
+              number: 1,
+              payload: { label: { name: "bug" } },
+            },
+          },
+        },
+      }),
+    });
+    const told = field(await byTool.json(), "result", "structuredContent");
+    deepStrictEqual(
+      field(hookOf(told, "needsSteps"), "comments"),
+      field(steps, "comments"),
+    );
+
     // One that reacts to somebody else, who can only read here.
     const theirs = await tryIt({
       code: example("function needsSteps"),

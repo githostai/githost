@@ -180,6 +180,9 @@ jq -n --rawfile code .githost/mods/triage.ts \
 }
 ```
 
+**An agent tries one with githost's MCP,** and needs no token: `try_mod` takes the same `file`, `code`, `ref`, `hook` and `on`,
+and answers the same. For the call above, `$TOKEN` is a [token of yours](access.md#personal-access-tokens-pats).
+
 That answer is shortened. `payload` is everything the hook saw as `e`, so it's also where to look up what an event holds.
 
 **The mod** is `file`, its name in `.githost/mods/`, and `code`, its text; or `ref` in place of `code`, a branch to read the file on. With `file`
@@ -226,8 +229,8 @@ A trial runs one hook that has `fetch`: add `"hook": "triage"` to choose which.
 A `pre-receive` hook that would refuse has `outcome: "refuse"`, and `message` is what the pusher would read. A trial answers what the mod says of a push, whoever
 pushed it: an admin's [way past a mod](#who-may-change-hooks) isn't counted. A `push` hook tried beside it runs whatever the other said, though a push that's refused sets no `push` hook off.
 
-**To try a mod you need to be able to write here,** with a token that has each permission the file declares, and that can
-read what the event is about. A mod could otherwise tell you what you may not see. A repository can try 100 different files a day.
+**To try a mod you need to be able to write here,** with each permission the file declares, and to be able to
+read what the event is about. A full-access token has them all; a fine-grained one has those it was given. A mod could otherwise tell you what you may not see. A repository can try 100 different files a day.
 
 ## React to what happens
 

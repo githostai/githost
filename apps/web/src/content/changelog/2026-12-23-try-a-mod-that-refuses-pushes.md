@@ -10,4 +10,5 @@ docs:
 
 A mod can refuse a push, such as one that adds a file that's too large. You can now try such a mod first: on the past
 month's pushes, to see how many it would have refused, or on a branch you haven't pushed to `main` yet, to see what it
-would say. Mods are also told how big each file in a push is, whatever its size.
+would say. Agents can try a mod too, with `try_mod`, one of githost's MCP tools.
+Mods are also told how big each file in a push is, whatever its size.
