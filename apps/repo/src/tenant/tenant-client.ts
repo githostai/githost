@@ -2424,14 +2424,18 @@ async function tenantAgentsSaid(
     )
   ).json<
     Omit<Listing.Said, "led"> & {
-      readonly led: Omit<Listing.Led, "agents"> & {
+      readonly led: Omit<Older<Listing.Led, "away">, "agents"> & {
         readonly agents: readonly OlderListed[];
       };
     }
   >();
   return {
     ...said,
-    led: { ...said.led, agents: listedFrom(said.led.agents) },
+    led: {
+      ...said.led,
+      agents: listedFrom(said.led.agents),
+      away: said.led.away ?? [],
+    },
   };
 }
 
