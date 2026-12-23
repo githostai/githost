@@ -720,7 +720,6 @@ describe("a start's pick", () => {
           allowedId: ACCOUNTS.admin,
           change: "added",
           changedBy: ACCOUNTS.person,
-          through: "session",
           at: Date.now(),
         },
       );
