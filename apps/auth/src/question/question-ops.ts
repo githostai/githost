@@ -302,7 +302,14 @@ async function open(
     if (same !== undefined) {
       if (same.digest !== body.digest)
         throw conflict("step-changed", "The same step asked something else");
-      return { moved: false, id: same.id };
+      // githost ended it, as when its computer slept long enough to look gone, and Claude Code still asks: it's asked
+      // anew, so whoever may answer hears of it again. One the plugin ended, or took an answer to, stays as it is.
+      if (
+        same.takenAt !== null ||
+        (same.ended !== "left" && same.ended !== "expired")
+      )
+        return { moved: false, id: same.id };
+      QuestionSql.remove(sql, same.id);
     }
     if (QuestionSql.selectOpen(sql).length >= Question.MAX_OPEN)
       throw conflict(

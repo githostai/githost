@@ -517,6 +517,15 @@ describe("an agent's question, answered on githost", () => {
       body: { type: "over" },
     });
 
+    // Its computer was only away, and Claude Code still asks: it's asked anew, and may be answered.
+    const again = await asked();
+    expect(again).not.toBe(slept);
+    expect(await kept(slept)).toBeUndefined();
+    expect(await kept(again)).toMatchObject({ ended: null, input: INPUT });
+    // Not one that the plugin ended: the same step is the same question.
+    await over(again, "refused_there");
+    expect(await asked()).toBe(again);
+
     // Taken, and never a word of how it ended: gone in five minutes, and put right if it's heard after all.
     const quiet = await asked({ step: "toolu_2" });
     await press(quiet, { answer: "no", words: "Not now." });
