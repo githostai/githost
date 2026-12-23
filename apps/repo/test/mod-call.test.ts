@@ -78,7 +78,12 @@ const register = (sql: SqlStorage, permissions: ModsPermissions | null) => {
   );
 };
 
-const begin = (sql: SqlStorage, run = RUN, hook = "triage/greet", now = AT): number =>
+const begin = (
+  sql: SqlStorage,
+  run = RUN,
+  hook = "triage/greet",
+  now = AT,
+): number =>
   CallsSql.begin(
     sql,
     {
@@ -532,9 +537,7 @@ describe("what a mod's run may do", () => {
       register(sql, null);
     });
     expect((await open()).status).toBe(403);
-    await inSql(w, (sql) =>
-      sql.exec("DELETE FROM push_hook_mods").toArray(),
-    );
+    await inSql(w, (sql) => sql.exec("DELETE FROM push_hook_mods").toArray());
     expect((await open()).status).toBe(403);
   });
 

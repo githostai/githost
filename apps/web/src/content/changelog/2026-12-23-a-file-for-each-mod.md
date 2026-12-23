@@ -8,7 +8,7 @@ docs:
   href: "/docs/using/mods#write-one-a-file-in-githostmods"
 ---
 
-A repository can now have up to ten mods, each a file in `.githost/mods/`. Each mod has its own permissions, secrets and
+A repository can now have up to eight mods, each a file in `.githost/mods/`. Each mod has its own permissions, secrets and
 schedules, and whoever landed its file answers for it. You can add, change or delete one without touching the others, and
 two people can each bring a mod without a conflict. A mod you already have in `.githost/register.ts` keeps running. Move
 the file into `.githost/mods/` the next time you change it.

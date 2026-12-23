@@ -52,9 +52,7 @@ function whyOf(s: Settled): string {
       const several =
         s.change.items.filter((c) => c.kind === "said").length > 1;
       return said?.kind === "said"
-        ? (several
-            ? "Mods here"
-            : "The mod " + said.hook) +
+        ? (several ? "Mods here" : "The mod " + said.hook) +
             (said.on === null ? "" : ", " + said.on)
         : "A hook in this repository";
     }

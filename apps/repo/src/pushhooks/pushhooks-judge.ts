@@ -297,8 +297,6 @@ async function register(
     return `.githost/config: ${g.config.error}`;
   if (g.register === "changed")
     return `mods are in ${MODS_DIR}/ now, each in a file of its own, and .githost/${OLD_FILE} isn't read anymore: move it there, as with git mv .githost/${OLD_FILE} ${MODS_DIR}/${OLD_FILE}`;
-  if (g.mods.length > MODS_MAX)
-    return `${MODS_DIR}/ has ${String(g.mods.length)} mods, and ${String(MODS_MAX)} is the most: put some in one file, or take some out`;
   const warnings = (g.config?.warnings ?? []).map(
     (w) => `.githost/config: ${w}`,
   );
@@ -312,6 +310,10 @@ async function register(
     !g.mods.some((m) => m.name === OLD_FILE)
   )
     mods.push({ ...old, code: null });
+  // With the one not moved yet, which is a mod as they are.
+  const count = mods.length + g.mods.length;
+  if (count > MODS_MAX)
+    return `this would make ${String(count)} mods, and ${String(MODS_MAX)} is the most a repository has: put some in one file, or take some out`;
   for (const m of g.mods) {
     if (!isModFile(m.name))
       return `${MODS_DIR}/${m.name}: a mod's file name is letters, digits, ".", "_" and "-", at most 64 characters with its .ts`;

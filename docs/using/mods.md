@@ -62,7 +62,7 @@ Your own git hooks (`.git/hooks`) still run on your machine, as always. And:
 
 ## Write one: a file in .githost/mods/
 
-**Each `.ts` file in `.githost/mods/` is one mod,** at most 10 in a repository. Give each thing you want done a file of its own:
+**Each `.ts` file in `.githost/mods/` is one mod,** at most 8 in a repository. Give each thing you want done a file of its own:
 
 ```
 .githost/mods/triage.ts     labels new issues, and asks for what's missing
@@ -918,7 +918,7 @@ suggestion applied or a fork's sync.
 Hooks are sandboxed: no network and no bindings, nothing but the event githost hands them and, for a hook with
 `fetch`, [this repository's API](#call-githosts-api-while-it-runs), whose limits are given there.
 
-- **Time:** 50 ms of CPU a push for each mod, and 5 seconds by the clock.
+- **Time:** 50 ms of CPU a push for each mod, and 5 seconds by the clock. Up to four mods judge a push at the same time, and the rest follow.
   Past either, the push is refused naming the hooks, or a reaction's run fails. _Running locally (`pnpm serve:system`),
   the CPU limit isn't enforced: a hook stuck in a loop hangs the push that runs it._
 - **Memory:** 128 MB, Cloudflare's own limit, shared by every push of the repository being judged at that moment.
@@ -930,7 +930,7 @@ Hooks are sandboxed: no network and no bindings, nothing but the event githost h
   push past 1 MiB of text or 1,000 paths), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself.
-- **Size:** a repository has at most 10 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
+- **Size:** a repository has at most 8 mods, each a file of at most 128 KiB that imports nothing, and at most 64 hooks in all of them, of 32 globs each.
 - **Names and answers:** a mod's file name is at most 64 characters of letters, digits, `.`, `_` and `-`. A hook's name is at most 100
   characters, and can't be `githost`. Ref globs come to at most 4,096 characters over a file's hooks. A
   refusal is at most 2,000 characters, and a push shows at most 20 log lines of 200; what's cut
