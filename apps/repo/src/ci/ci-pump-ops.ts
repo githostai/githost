@@ -28,6 +28,7 @@ import type * as Plan from "@githost/engine/plan";
 import type * as Keys from "../keys/keys.ts";
 import type * as Jobs from "../repo/jobs-port.ts";
 import { mintComputerReport, mintJobClaims } from "../repo/mint.ts";
+import { atLimit } from "../repo/over-limit.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as KeysClient from "../keys/keys-client.ts";
 import * as KeysTold from "../keys/keys-told.ts";
@@ -73,7 +74,7 @@ const PUMP_ITEMS =
   MAX_ACTIVE +
   MAX_WANTS +
   SENT_ITEMS * (STARTS + STOPS) +
-  ENDED_ITEMS * TROUBLES;
+  ENDED_ITEMS * (TROUBLES + MAX_WANTS);
 
 /** A running job reports every 30 s, written down every 5 minutes: not heard from in this long, it's gone. */
 const SILENT_MS = 15 * 60_000;
@@ -208,6 +209,24 @@ function fail(
     CiJobsOps.failJob(accessOf(context), found.check, found.run, failure, now);
 }
 
+/** These jobs end failed, those that aren't over, and each of their runs is settled once. In the caller's transaction. */
+function endAll(
+  context: Repo.Context,
+  jobIds: readonly number[],
+  failure: CiJobsOps.Failure,
+  now: number,
+): void {
+  const runs = new Set<number>();
+  for (const jobId of jobIds) {
+    const found = CiStopOps.liveJob(context, jobId);
+    if (found === undefined) continue;
+    const { check, run } = found;
+    CiJobsOps.putFailed(accessOf(context), check, run, failure, now);
+    runs.add(run.runId);
+  }
+  CiCancelOps.settleRuns(accessOf(context), runs, now);
+}
+
 /**
  * Jobs past a limit end, in the caller's transaction: what they hold is stopped as any job's is. Returns
  * the jobs it ended, whose keys the caller ends next. Each run is settled once, after the last of its
@@ -285,7 +304,8 @@ async function stop(
 
 /**
  * One ask of the payer's Tenant: every job here that holds a place, and those that want one. It
- * renews, gives back and takes at once. Whether it was answered, or had nothing to ask.
+ * renews, gives back and takes at once. At a limit for the month those that want one end, saying why, and
+ * what holds one goes on. Whether it was answered, or had nothing to ask.
  */
 async function askForPlaces(
   context: Repo.Context,
@@ -301,7 +321,7 @@ async function askForPlaces(
   // With none, it's told so once: what they held is given back.
   if (!any && !CiPlansSql.selectTold(sql)) return true;
   try {
-    const { granted } = await ports.tenant.places(entity.tenantId, {
+    const { granted, refused } = await ports.tenant.places(entity.tenantId, {
       kind: "job",
       holder: String(entity.repoId),
       holds,
@@ -310,6 +330,10 @@ async function askForPlaces(
     // Each job given its place is marked, and its commit looked up: an item more.
     countItems(granted.length);
     storage.transactionSync(() => {
+      if (refused !== undefined) {
+        countItems(ENDED_ITEMS * wants.length);
+        endAll(context, wants.map(Number), atLimit(refused), now);
+      }
       for (const name of granted) CiPlansSql.setPlaced(sql, Number(name), now);
       CiPlansSql.setTold(sql, any);
       // A merge group's check timeout begins when its jobs get their places (checksDue).
