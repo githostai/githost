@@ -5226,9 +5226,10 @@ jobs:
       const none = await c.get(`${M}/mods`);
       expect(
         none.status === 200 && none.html.includes("No mods here"),
-        `with no register.ts: ${String(none.status)}`,
+        `with no mods: ${String(none.status)}`,
       );
-      const mods = `export function register(on) {
+      const mods = `// Looks after the tables.
+export function register(on) {
   // Each day, whoever watches the tables hears what's late.
   on("schedule", { every: "day", at: "07:00" }, function lateTables($, e) {});
   on("issues.opened", function whichTable($, e) {
@@ -5237,7 +5238,7 @@ jobs:
   on("pre-receive", { paths: ["data/**"] }, function wholeRows($, e, next) { return next(e); });
 }
 `;
-      await put(".githost/register.ts", mods);
+      await put(".githost/mods/tables.ts", mods);
       const listed = await api<{ schedules: { next_run_at: string }[] }>(
         "GET",
         `${V}/push-hooks`,
@@ -5248,8 +5249,10 @@ jobs:
         for (const said of [
           "lateTables",
           "whoever watches the tables hears what",
-          "On a schedule",
-          "Before a push lands",
+          "Looks after the tables.",
+          "tables.ts",
+          "Every day",
+          "Before a push",
           "can refuse it",
           `datetime="${new Date(next).toISOString()}"`,
           "and answers for what it does",
@@ -5317,7 +5320,7 @@ jobs:
         auth: asAda,
         body: { name: "modded", private: false, auto_init: true },
       });
-      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/mods/tables.ts`, {
         auth: asAda,
         body: {
           message: "Add mods",
@@ -5328,10 +5331,10 @@ jobs:
       // A mod that calls outside: everyone is told it may, and only who can write there which secrets it may send.
       const sealed = await api<{ sha: string }>(
         "GET",
-        `/api/v3/repos${P}/contents/.githost/register.ts`,
+        `/api/v3/repos${P}/contents/.githost/mods/tables.ts`,
         { auth: asAda },
       );
-      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/mods/tables.ts`, {
         auth: asAda,
         body: {
           message: "Tell the chat",
@@ -5361,12 +5364,12 @@ jobs:
       });
       await api("PUT", `/api/v3/repos${P}/mods/secrets/CHAT_TOKEN`, {
         auth: asAda,
-        body: { origins: ["https://chat.example.com"] },
+        body: { origins: ["https://chat.example.com"], mods: ["tables.ts"] },
       });
       const passing = (await browser().get(`${P}/mods`)).html;
       expect(
         passing.includes("calls addresses outside githost") &&
-          passing.includes("may send what they see to any public https"),
+          passing.includes("may send what it sees to any public https"),
         "a stranger isn't told a mod calls outside",
       );
       expect(
@@ -5379,7 +5382,7 @@ jobs:
       expect(
         granted.html.includes("CHAT_TOKEN") &&
           granted.html.includes("chat.example.com") &&
-          granted.html.includes("register.ts names it on") &&
+          granted.html.includes("tables.ts names it on") &&
           !granted.html.includes("not-for-the-page"),
         "a writer doesn't see what may go where",
       );
