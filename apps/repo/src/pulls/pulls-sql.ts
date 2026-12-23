@@ -1309,7 +1309,7 @@ function selectLastRequestAt(sql: SqlStorage, number: number): number {
   );
 }
 
-/** Who asked for a review still asked for, at `since` or later. */
+/** Who asked for a review still asked for, at `since` or later: once for each they asked for. */
 function selectAskersSince(
   sql: SqlStorage,
   number: number,
@@ -1317,7 +1317,7 @@ function selectAskersSince(
 ): Repo.AccountId[] {
   return sql
     .exec<{ by: number }>(
-      "SELECT DISTINCT requested_by AS by FROM pull_reviewers " +
+      "SELECT requested_by AS by FROM pull_reviewers " +
         "WHERE number = ? AND at >= ? AND requested_by IS NOT NULL LIMIT ?",
       number,
       since,

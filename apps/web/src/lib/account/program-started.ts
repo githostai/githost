@@ -23,6 +23,7 @@ import { issuePath } from "../format";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
 import {
+  asksThem,
   standsOf,
   toldSince,
   waitsOn,
@@ -30,6 +31,7 @@ import {
   type LeadIs,
   type Stands,
 } from "../program-stands";
+import { mentions } from "./write-to";
 import {
   answerWords,
   leadNameWrong,
@@ -428,6 +430,7 @@ export async function startedPage(
           goal?.lastCall?.verdict === "not_yet" ? goal.lastCall.at : null,
           restedAt,
         ),
+        asked: asksThem(remarks.at(-1), (text) => mentions(text, me.login)),
         wraps: wrapsUp(
           session === null ? null : workingSince(session),
           goal?.lastCall?.verdict === "done" ? goal.lastCall.at : null,
