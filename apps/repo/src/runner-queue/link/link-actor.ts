@@ -193,6 +193,11 @@ function sayGone(context: Ctx.Context, id: string, now: number): void {
     LinkOps.online(context, now)
   )
     return;
+  const agentId = SessionsSql.selectSession(context.sql, id)?.agentId;
+  // Once for each time the computer leaves: its Account forgot the last as the computer came back (receiveBack),
+  // though the session's own `why` here still says it.
+  if (agentId === undefined || RunnerSql.isLost(context.sql, leftAt, agentId))
+    return;
   const { why, cause, incident } = asleepBy(context, leftAt, "failed");
   if (why === undefined) return;
   const said = SessionsOps.saySleepsWhy(
@@ -200,13 +205,12 @@ function sayGone(context: Ctx.Context, id: string, now: number): void {
     id,
     why,
     now,
-    false,
+    true,
     cause,
     incident,
   );
   // Once the computer is back its agent hears that too, and waits for it no more (receiveBack).
-  if (said !== undefined)
-    RunnerSql.insertLost(context.sql, leftAt, said.agentId);
+  if (said !== undefined) RunnerSql.insertLost(context.sql, leftAt, agentId);
 }
 
 function receiveLost(context: Ctx.Context, message: LostMessage): void {

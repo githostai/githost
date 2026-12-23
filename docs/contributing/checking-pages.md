@@ -69,6 +69,9 @@ them since (`scripts/seed-long-issue.ts`, whose header says what was decided, an
 `SEED_NIGHT=1` has four agents pushing to harbor/host all night (`scripts/seed-night.ts`, whose header says what happened between two and three). It has
 to be morning where the browser is, which `LOOK_ZONE` sets.
 
+`SEED_SPEND_DAYS=26` spreads what the agents spent over that many days, so some days cost more than others. `SEED_ACCESS=1` gives a question
+about keys, roles and computers something to find, and needs the whole team.
+
 `LOOK_PHONE=1` gives them a phone instead: 390 by 844, worked by touch. `scripts/newcomer.ts` lists what they can do on each.
 
 The whole team is some 200 agents and a hundred trial pull requests, which take long to make on a busy computer. A round that isn't about having many
@@ -83,6 +86,11 @@ of them can leave most out with `SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20`: 
   trail has every step.
 - **Hold them to the window.** An agent will read the source or call the API if it can reach them.
 - **Then look at the pictures yourself.** They say what cost them time, and the picture says why.
+- **Know the right answer before you read theirs.** The seed's headers say what happened and who has what. A confident report can be wrong, and a right one
+  shows which page to thank.
+- **Try it before it lands.** A round on your branch finds things while they're still cheap to change.
+- **One window can serve several, one after another.** Leave out `bye` until the last, tell each that somebody used it before them, and remember
+  what the one before changed. It saves making the team again, which is most of the wait.
 - **Take a new one after you've fixed it.** The last one knows now.
 
 It isn't a person. It reads every word on a page, it isn't tired, and it knows what a commit is. So what stops it would stop a person, and what it
