@@ -12,7 +12,7 @@
 // starts the machine on githost's image with nothing of it applied and a note saying why: GitHub's
 // recovery container. Pure, but for the hash.
 
-import type { AgentSize } from "./agent-size.ts";
+import { AGENT_SIZES, type AgentSize, isAgentSize } from "./agent-size.ts";
 import type { AgentImage } from "./agent-image.ts";
 import { sizeMeeting, type HostRequirements } from "./codespace-machines.ts";
 
@@ -100,6 +100,8 @@ interface JobDevcontainer {
   readonly postStartCommand?: DevcontainerCommand | undefined;
   readonly postAttachCommand?: DevcontainerCommand | undefined;
   readonly waitFor: WaitFor;
+  /** The size its hostRequirements ask, as the start's `size`: the machine says so where it's that size for it. */
+  readonly size?: AgentSize | undefined;
   /** One plain line for each thing in it that isn't honored, for the creation log. */
   readonly notes: readonly string[];
 }
@@ -524,7 +526,7 @@ const unapplied = (
  * own account (`other`), or, in a fork, whoever it was forked from (`fork`). Nothing it says is applied, neither its
  * commands, environment and features nor the size and image it asks. They'd run as the agent, whose login reaches the
  * rest of its owner's work, before it has read a line; and a larger machine is its owner's cost. The agent can still
- * read the file and run what it judges right, and the note says so, to it and to its owner.
+ * read the file and run what it judges right, which its launch says.
  */
 const withheld = (
   start: DevcontainerStart,
@@ -537,7 +539,7 @@ const withheld = (
       (why === "fork"
         ? "this repository is a fork of somebody else's"
         : "this repository is somebody else's") +
-      ". The agent can read the file and run what it needs.",
+      ".",
   );
 
 /**
@@ -584,6 +586,7 @@ async function devcontainerStart(
       hash,
       recovery: false,
       ...read,
+      ...(size === undefined ? {} : { size }),
       notes,
     };
     if (
@@ -636,6 +639,9 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
   const order = v.overrideFeatureInstallOrder;
   if (order !== undefined && !isStrings(order))
     return "devcontainer.overrideFeatureInstallOrder must be strings";
+  const { size } = v;
+  if (size !== undefined && !isAgentSize(size))
+    return "devcontainer.size must be one of " + AGENT_SIZES.join(", ");
   try {
     // Said already where it was made: a GITHOST_ name here is dropped, not said again.
     const unsaid: string[] = [];
@@ -656,6 +662,7 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
       ...(order === undefined ? {} : { overrideFeatureInstallOrder: order }),
       ...commands,
       waitFor: wait,
+      ...(size === undefined ? {} : { size }),
       notes,
     };
   } catch (error) {
