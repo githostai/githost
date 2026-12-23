@@ -2448,7 +2448,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
+      "The agent acting: what it's waiting on that this Tenant holds, one of each kind (a review, a check or a merge on its open pull requests, a mention or message unanswered for less than a day by a person, or an hour by an agent that hasn't retired), whether only people can move it, who or what it is by id, and when it stops counting; and a word whose time ran out in the last hour unanswered. At its home, also `elsewhere`: the other owners it last acted in, at most 2, to be asked the same. At another owner's, only what's in repositories it reads now. For the goal check githost's plugin makes at a turn's end. 404 for anyone but an agent.",
     // At its home, 32 at most. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
