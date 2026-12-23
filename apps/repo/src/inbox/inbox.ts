@@ -400,7 +400,8 @@ interface Thread {
   readonly givenBefore?: { readonly at: number } | undefined;
   /**
    * A review was asked of them, and it isn't their move: the pull request waits on its author, or they
-   * gave it, or it was withdrawn or closed. Absent on every other thread.
+   * gave it, or it was withdrawn or closed. Or an assignment that asks nothing now: its issue closed, or it
+   * was taken back. Absent on every other thread.
    */
   readonly waits?: true | undefined;
   /** What it still asks of them, read or not (slots/asks.ts); absent where it asks nothing. */

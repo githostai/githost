@@ -809,6 +809,8 @@ interface InboundMemberLeftMessage {
   readonly orgId: number;
   readonly memberId: number;
   readonly at: number;
+  /** Set by `githost-dead` (repo), which puts one back on its queue when every try failed. */
+  readonly again?: true | undefined;
 }
 
 /**
@@ -821,6 +823,8 @@ interface InboundOwnerDemotedMessage {
   readonly orgId: number;
   readonly memberId: number;
   readonly at: number;
+  /** Set by `githost-dead` (repo), which puts one back on its queue when every try failed. */
+  readonly again?: true | undefined;
 }
 
 /**
@@ -831,7 +835,12 @@ interface InboundCodespaceLookMessage {
   readonly kind: "codespace-look";
   readonly accountId: number;
   readonly codespaceId: string;
+  /** Set by `githost-dead` (repo), which puts one back on its queue when every try failed. */
+  readonly again?: true | undefined;
 }
+
+const isAgain = (v: unknown): v is true | undefined =>
+  v === undefined || v === true;
 
 const CODESPACE_ID = /^[0-9a-z-]{1,40}$/;
 
@@ -846,14 +855,16 @@ function isMemberLeftMessage(
     return (
       isId(v["accountId"]) &&
       typeof v["codespaceId"] === "string" &&
-      CODESPACE_ID.test(v["codespaceId"])
+      CODESPACE_ID.test(v["codespaceId"]) &&
+      isAgain(v["again"])
     );
   return (
     isRecord(v) &&
     (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
     isId(v["orgId"]) &&
     isId(v["memberId"]) &&
-    isTime(v["at"])
+    isTime(v["at"]) &&
+    isAgain(v["again"])
   );
 }
 
@@ -1371,6 +1382,8 @@ interface InboundCredentialLeakedMessage {
   readonly where: string;
   /** Whether the write that held them wasn't stopped, so they may be there to read; not said is yes. */
   readonly kept?: boolean;
+  /** Set by `githost-dead` (repo), which puts one back on its queue when every try failed. */
+  readonly again?: true | undefined;
 }
 
 /** Is `v` a message auth's `githost-credential-leaked` consumer accepts? */
@@ -1391,7 +1404,8 @@ function isCredentialLeakedMessage(
     typeof where === "string" &&
     where.length > 0 &&
     where.length <= LEAKED_WHERE &&
-    (kept === undefined || typeof kept === "boolean")
+    (kept === undefined || typeof kept === "boolean") &&
+    isAgain(v["again"])
   );
 }
 

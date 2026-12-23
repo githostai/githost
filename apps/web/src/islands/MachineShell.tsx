@@ -44,6 +44,8 @@ interface Props {
   onBeside: () => void;
   /** What's listening in the machine, as links to open it (workspace/Running.tsx). */
   running?: ReactNode;
+  /** An address of the machine's own was pressed in a terminal. */
+  onLocal?: ((port: number) => void) | undefined;
 }
 
 /** The agent's command, as a tab of its own: it reads as the agent's, with its face, and is never a shell. */
@@ -91,6 +93,7 @@ export default function MachineShell({
   onFill,
   onBeside,
   running,
+  onLocal,
 }: Props): ReactNode {
   // In a codespace, an agent is stepped into by its session, since others may work there too.
   const itsOwn = whose.as === undefined ? "agent" : `agent:${whose.as}`;
@@ -352,6 +355,7 @@ export default function MachineShell({
                 : `Esc interrupts ${short}.`
               : "Every key goes to the terminal."
           }
+          onLocal={onLocal}
           onHere={setHere}
           onList={setList}
           onJoined={setJoined}

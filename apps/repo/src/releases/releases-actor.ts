@@ -123,6 +123,7 @@ async function receiveReleasesMessage(
 const releasesPolicies: Queue.Policies<ReleasesMessage> = {
   "releases/delete-objects": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "Deletes the R2 bytes of assets whose rows are gone, after the transaction that removed them (R2 isn't in it). Lost, the bytes would stay in the bucket for good. Its receiver never throws: a failed delete queues the same keys again, backing off.",
     cost: 1,
     // No row of its own: a failed delete queues its keys again.
@@ -130,6 +131,7 @@ const releasesPolicies: Queue.Policies<ReleasesMessage> = {
   },
   "releases/expire-upload": {
     kind: "must-not-be-lost",
+    ifStuck: "tidying",
     why: "Removes an upload that never completed, STALE_UPLOAD_MS after its reserve, uncounting its bytes from the owner's storage. Lost, a dead upload would hold up to 2 GiB of the owner's plan for good.",
     cost: 0,
     // One asset's row, and the settle and the delete it queues.

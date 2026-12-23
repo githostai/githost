@@ -521,7 +521,10 @@ pub fn loose(workdir: &Path, until: Instant) -> Loose {
             .and_then(|m| m.modified());
         newest.push((
             when.unwrap_or(std::time::SystemTime::UNIX_EPOCH),
-            at.display().to_string(),
+            // As githost shows a path, whatever this computer writes one with.
+            at.display()
+                .to_string()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
         ));
         newest.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         newest.truncate(NAMED);

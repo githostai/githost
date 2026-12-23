@@ -130,6 +130,14 @@ function rowOf(e: GitEvent): WorkRow | null {
         return e.merged === true ? on("Merged", "done") : on("Closed");
       if (e.action === "reopened") return on("Reopened");
       return null;
+    case "issues":
+      return on(
+        e.action === "opened"
+          ? "Opened"
+          : e.action === "closed"
+            ? "Closed"
+            : "Reopened",
+      );
     case "pull_request_review":
       if (e.action !== "submitted") return null;
       return on(

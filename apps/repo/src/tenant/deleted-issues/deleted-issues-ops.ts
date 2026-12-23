@@ -42,6 +42,7 @@ type DeletedIssuesMessage = TellMessage | ClearMessage;
 const deletedIssuesPolicies: Queue.Policies<DeletedIssuesMessage> = {
   "deleted-issues/tell": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A page of the homes this Tenant sends agents' activity to, each told that an issue was deleted, restored or deleted for good (an outbox row each; the calls are views/deliver's). Lost, another owner's agent's page would go on showing a deleted issue's title.",
     cost: 0,
     // Each home: its cursor, an outbox row and the delivery queued.
@@ -49,6 +50,7 @@ const deletedIssuesPolicies: Queue.Policies<DeletedIssuesMessage> = {
   },
   "deleted-issues/clear": {
     kind: "must-not-be-lost",
+    ifStuck: "stored",
     why: "A page of the feed or of agents' activity: the rows about an issue deleted for good lose their title and excerpt. No read shows them meanwhile. Lost, the words would stay stored until the rows are pruned. Rows only, no calls.",
     cost: 0,
     rows: { read: 3 * CLEAR_PAGE, written: 2 * CLEAR_PAGE + 10 },

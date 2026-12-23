@@ -477,6 +477,7 @@ async function receiveBootMessage(
 const bootPolicies: Queue.Policies<BootMessage> = {
   "boot/ask": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A job for a container nobody starts waits forever. Queued so the start is off the request path and asked for again on a schedule.",
     // At the month's limit: may it start, its place, why it has none, the place back, and its
     // machine's state. An ordinary start is 4: may it start, its place, the boot and the state.
@@ -491,6 +492,7 @@ const bootPolicies: Queue.Policies<BootMessage> = {
   },
   "boot/limited": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "An agent held at its account's limit for the month would say it's starting for as long as it waits. Queued so a queue with many held tells them a page at a time.",
     cost: 0,
     // A page of what giving up fails, less what it prunes.

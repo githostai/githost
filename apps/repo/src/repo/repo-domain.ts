@@ -124,6 +124,7 @@ import * as Parse from "../issues/issues-parse.ts";
 import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
 import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
 import * as MembersOps from "./members-ops.ts";
@@ -421,7 +422,7 @@ class RepoDomain extends DurableObject<Env> {
       return;
     }
     const budget = QueueOps.drainBudget<Repo.Kept, Messages.Message>(
-      ALARM_BUDGETS.RepoDomain,
+      ALARM_BUDGETS.RepoDomain - TELL_STUCK_COST,
       Messages.policies,
       receive,
       // Each message is also charged its Reads' one found() retry (d1.ts).
@@ -438,6 +439,17 @@ class RepoDomain extends DurableObject<Env> {
             ? budget.budgetLeft()
             : -1,
         policies: Messages.policies,
+        tellStuck: (stuck) =>
+          tellStuck(
+            this.env.directory,
+            {
+              object: this.ctx.id.toString(),
+              kind: "repository",
+              number: context.entity.repoId,
+            },
+            stuck,
+            Date.now(),
+          ),
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });

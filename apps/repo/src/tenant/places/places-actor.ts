@@ -33,6 +33,7 @@ const placesPolicies: Queue.Policies<PlacesMessage> = {
   },
   "places/lapsed": {
     kind: "must-not-be-lost",
+    ifStuck: "waiting",
     why: "A place that ran out counts as held until it's taken out, so past LAPSE of them can keep a repository's jobs waiting for places nobody holds. Each ask takes out LAPSE first; this takes out the rest when nobody asks. Queued so one call never takes out more than LAPSE.",
     cost: 0,
     // LAPSE places and their count, and the next of these queued.

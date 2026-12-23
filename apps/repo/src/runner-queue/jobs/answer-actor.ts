@@ -125,6 +125,7 @@ async function receiveAnswerMessage(
 const answerPolicies: Queue.Policies<AnswerMessage> = {
   "jobs/answer": {
     kind: "must-not-be-lost",
+    ifStuck: "untold",
     why: "A remove moves no session: unsent, whoever asked never hears whether the folder went. Nor does a key: unsent, the agent that asked for it goes on without.",
     cost: 1,
     // A send that lands writes nothing; one that fails queues its successor (2 R, 2 W, measured
