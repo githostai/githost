@@ -430,13 +430,13 @@ async function workflowsRoute(
       queueAccess(call, o.seal),
       ref,
     );
-    // The name it was offered under, else the repository it names now (renamed since, say).
-    const listed = w.repos.find(
-      (r) => r.fullName.toLowerCase() === named.toLowerCase(),
-    );
-    const repoId =
-      listed?.repoId ??
-      (await repoByName(call.directory, repoOwner, repoName))?.id;
+    // The repository it names now, else the one that was offered under it (renamed since, say): with both
+    // offered, taking the older one would leave the one named still running jobs there.
+    const current = (await repoByName(call.directory, repoOwner, repoName))?.id;
+    const repoId = w.repos.some((r) => r.repoId === current)
+      ? current
+      : (w.repos.find((r) => r.fullName.toLowerCase() === named.toLowerCase())
+          ?.repoId ?? current);
     if (repoId === undefined) throw notFound();
     await RunnerQueueClient.withdrawWorkflows(
       queueAccess(call, o.seal),
