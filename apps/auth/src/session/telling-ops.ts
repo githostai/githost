@@ -44,7 +44,7 @@ function assignLine(c: Session.AssignmentCause): string {
 /** The line githost writes above a mod's words: which hook started the session, and on what. */
 function modLine(c: Session.ModCause): string {
   return (
-    "register.ts's hook " +
+    "The mod " +
     c.hook +
     " in " +
     c.repo.name +

@@ -1931,6 +1931,7 @@ describe("RepoService POST /git/receive", () => {
       n: [
         ".github/workflows/",
         ".githost/workflows/",
+        ".githost/mods/",
         ".githost/register.ts",
         ".githost/config",
       ],
@@ -1942,7 +1943,7 @@ describe("RepoService POST /git/receive", () => {
           {
             ref: "refs/heads/plants",
             error:
-              "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/register.ts or .githost/config; this changes .github/workflows/new.yml",
+              "a workflow's GITHUB_TOKEN can't create or change .github/workflows/ or .githost/workflows/ or .githost/mods/ or .githost/register.ts or .githost/config; this changes .github/workflows/new.yml",
             code: "path_limit",
           },
         ],
@@ -4314,6 +4315,7 @@ describe("RepoService POST /git/receive", () => {
     const paths = [
       ".github/workflows/x.yml",
       ".githost/workflows/x.yml",
+      ".githost/mods/",
       ".githost/register.ts",
     ];
     // The engine finds each branch's one change outside what may change: branch i changes paths[i].
@@ -4356,6 +4358,7 @@ describe("RepoService POST /git/receive", () => {
       n: [
         ".github/workflows/",
         ".githost/workflows/",
+        ".githost/mods/",
         ".githost/register.ts",
         ".githost/config",
       ],
@@ -4668,27 +4671,35 @@ describe("push hooks on a push", () => {
     push?: (input: { refs: { ref: string; hooks: number[] }[] }) => unknown;
   }): {
     leaf: HooksService;
-    calls: { path: string; body: { code: string; input?: unknown } }[];
+    calls: {
+      path: string;
+      body: { mods: { code: string; input?: unknown }[] };
+    }[];
   } {
-    const calls: { path: string; body: { code: string; input?: unknown } }[] =
-      [];
+    const calls: {
+      path: string;
+      body: { mods: { code: string; input?: unknown }[] };
+    }[] = [];
     return {
       calls,
       leaf: {
         fetch: async (url, init) => {
           const path = new URL(url).pathname;
           const body = JSON.parse(init.body) as {
-            code: string;
-            input?: { refs: { ref: string; hooks: number[] }[] };
+            mods: {
+              code: string;
+              input?: { refs: { ref: string; hooks: number[] }[] };
+            }[];
           };
+          const input = body.mods[0]?.input;
           calls.push({ path, body });
           const result =
             path === "/register"
               ? answers.register
               : path === "/pre-receive" &&
                   answers.push !== undefined &&
-                  body.input !== undefined
-                ? answers.push(body.input)
+                  input !== undefined
+                ? answers.push(input)
                 : undefined;
           const answer =
             result === "timeout"
@@ -4699,13 +4710,18 @@ describe("push hooks on a push", () => {
                   ms: 5000,
                 }
               : { ran: true, result, ms: 7 };
-          return { ok: true, status: 200, json: async () => answer };
+          return {
+            ok: true,
+            status: 200,
+            // An answer for each mod, in their order.
+            json: async () => body.mods.map(() => answer),
+          };
         },
       },
     };
   }
 
-  /** The engine's answer for a push to main that brings register.ts. */
+  /** The engine's answer for a push to main that brings the mod triage.ts. */
   const registering = (h: EngineReceiveHead, outside = false) =>
     stored(h, {
       hooks: {
@@ -4713,10 +4729,13 @@ describe("push hooks on a push", () => {
           ref: MAIN,
           tree: GITHOST_TREE,
           outside,
-          register: {
-            oid: REGISTER,
-            source: "export default (h: unknown) => h;",
-          },
+          mods: [
+            {
+              name: "triage.ts",
+              oid: REGISTER,
+              source: "export default (h: unknown) => h;",
+            },
+          ],
         },
       },
     });
@@ -4744,7 +4763,7 @@ describe("push hooks on a push", () => {
     return r;
   }
 
-  it("registers an admin's register.ts with the update that brings it, stripped, and counts it", async () => {
+  it("registers an admin's mod with the update that brings it, stripped, and counts it", async () => {
     const r = await repository("private");
     r.tenant.role = "admin";
     const { leaf, calls } = fakeLeaf({ register: { hooks: [HOOK] } });
@@ -4761,17 +4780,19 @@ describe("push hooks on a push", () => {
     );
     expect(calls.map((c) => c.path)).toEqual(["/register"]);
     // Stripped to JavaScript: the type annotation is gone.
-    expect(calls[0]?.body.code).not.toContain(": unknown");
+    expect(calls[0]?.body.mods[0]?.code).not.toContain(": unknown");
     const stored = await sql(r.repoId, (s) => ({
-      reg: PushHooksSql.selectRegistration(s),
+      mods: PushHooksSql.selectMods(s),
       day: PushHooksSql.selectRegistering(s, Date.now()),
     }));
-    expect(stored.reg).toEqual({
-      tree: GITHOST_TREE,
-      bundle: REGISTER,
-      hooks: [{ module: "register.ts", ...HOOK, work: false }],
-      permissions: null,
-    });
+    expect(stored.mods).toEqual([
+      {
+        file: "triage.ts",
+        bundle: REGISTER,
+        hooks: [{ ...HOOK, name: "triage/no-secrets", work: false }],
+        permissions: null,
+      },
+    ]);
     expect(stored.day.count).toBe(1);
     // In the audit log too, by whoever pushed it.
     const logged = await sql(r.repoId, (s) =>
@@ -4816,7 +4837,9 @@ describe("push hooks on a push", () => {
       leaf,
     );
     const got = await sql(r.repoId, (s) => ({
-      starts: PushHooksSql.selectRegistration(s)?.hooks.map((h) => h.start),
+      starts: PushHooksSql.selectMods(s).flatMap((m) =>
+        m.hooks.map((h) => h.start),
+      ),
       queued: s
         .exec("SELECT 1 FROM actor_queue WHERE type = 'pushhooks/landed'")
         .toArray(),
@@ -4871,13 +4894,13 @@ describe("push hooks on a push", () => {
     expect(got.report.refs).toEqual([
       {
         ref: "refs/heads/topic",
-        error: "refused by hook no-secrets: a secret in x.env",
+        error: "refused by mod triage/no-secrets: a secret in x.env",
       },
     ]);
     // The hook's logs, then its refusal (main's order).
     expect(got.report.messages).toEqual([
-      "register.ts: looked at 1 file",
-      "register.ts's hook no-secrets refused refs/heads/topic:",
+      "triage.ts: looked at 1 file",
+      "mod triage/no-secrets refused refs/heads/topic:",
       "  a secret in x.env",
     ]);
     const after = await sql(r.repoId, (s) => ({
@@ -4886,8 +4909,70 @@ describe("push hooks on a push", () => {
     }));
     expect(after.ref).toBeUndefined();
     expect(after.runs.map((x) => [x.agent, x.hook, x.outcome])).toEqual([
-      ["other", "no-secrets", "refuse"],
+      ["other", "triage/no-secrets", "refuse"],
     ]);
+  });
+
+  it("while a repository's object is still on the last release, takes a push no mod would judge, and holds any other (githost#931)", async () => {
+    const r = await repository("private");
+    /** The object, whose start answers as it did before mods had a file each. */
+    const older = (registration: object | null): typeof env => ({
+      ...env,
+      RepoDomain: new Proxy(env.RepoDomain, {
+        get: (namespace, key): unknown =>
+          key !== "getByName"
+            ? Reflect.get(namespace, key)
+            : (name: string) => ({
+                fetch: async (url: string, init?: RequestInit) => {
+                  const res = await namespace
+                    .getByName(name)
+                    .fetch(new Request(url, init));
+                  if (!url.endsWith("/git/receive/start")) return res;
+                  const got = await res.json<{
+                    started: { hooks: Record<string, unknown> };
+                  }>();
+                  const { mods: _, codes: __, ...hooks } = got.started.hooks;
+                  got.started.hooks = { ...hooks, registration, code: null };
+                  return Response.json(got);
+                },
+              }),
+      }),
+    });
+    const send = async (
+      ref: string,
+      registration: object | null,
+      more: Parameters<typeof stored>[1] = {},
+    ) =>
+      push(
+        await pushClaim(OWNER),
+        r.name,
+        [{ ref, old: ZERO_OID, new: B }],
+        fakeEngine((h) => stored(h, more)).engine,
+        false,
+        [],
+        2048,
+        fakeLeaf({}).leaf,
+        undefined,
+        older(registration),
+      );
+    expect(await send("refs/heads/one", null)).toMatchObject({
+      report: { refs: [{ ref: "refs/heads/one", ok: true }] },
+    });
+    const one = { tree: A, bundle: B, hooks: [], permissions: null };
+    // `push` expects 200: a 503's words are git's report (apps/git serve.ts toldInReport).
+    await expect(send("refs/heads/two", one)).rejects.toThrow("503");
+    await expect(
+      send("refs/heads/three", null, {
+        hooks: { githost: { ref: "refs/heads/three", outside: false } },
+      }),
+    ).rejects.toThrow("503");
+    expect(
+      await sql(r.repoId, (q) =>
+        ["one", "two", "three"].map(
+          (b) => RefsSql.select(q, "refs/heads/" + b)?.oid,
+        ),
+      ),
+    ).toEqual([B, undefined, undefined]);
   });
 
   /** An agent whose session is open: its computer pushes with this token, late or not. */
@@ -4976,13 +5061,16 @@ describe("push hooks on a push", () => {
       { ref: beside, ok: true },
       {
         ref: "refs/heads/topic",
-        error: "refused by hook no-secrets: nothing goes in",
+        error: "refused by mod triage/no-secrets: nothing goes in",
       },
     ]);
     expect(
-      calls.map((c) =>
-        (c.body.input as { refs: { ref: string }[] }).refs.map((x) => x.ref),
-      ),
+      calls.map((c) => {
+        const judged = c.body.mods[0]?.input as
+          | { refs: { ref: string }[] }
+          | undefined;
+        return judged?.refs.map((x) => x.ref);
+      }),
     ).toEqual([["refs/heads/topic"]]);
     // Push protection still reads a save: a githost token in one refuses it.
     const spy = vi
@@ -5058,7 +5146,10 @@ describe("push hooks on a push", () => {
     ).toMatchObject({
       report: {
         refs: [
-          { ref, error: "refused by hook no-secrets: names a home folder" },
+          {
+            ref,
+            error: "refused by mod triage/no-secrets: names a home folder",
+          },
         ],
       },
     });
@@ -5091,7 +5182,7 @@ describe("push hooks on a push", () => {
         leaf,
       ),
     );
-    expect(got).toContain('"error":"refused: register.ts failed: ');
+    expect(got).toContain('"error":"refused: triage.ts failed: ');
     expect(got).toContain("the hook no-secrets timed out after 5 s");
   });
 
@@ -5149,7 +5240,7 @@ describe("push hooks on a push", () => {
   it("takes a writer's change to the hooks as any file's, and lets a writer's .githost/-only push repair a registration that doesn't load", async () => {
     const r = await registered();
     const { leaf } = fakeLeaf({ register: { hooks: [HOOK] }, push: () => [] });
-    // register.ts unchanged, .githost/config edited.
+    // The mod unchanged, .githost/config edited.
     const fe = fakeEngine((h) =>
       stored(h, {
         paths: [{ ref: MAIN, paths: [".githost/config"] }],
@@ -5158,7 +5249,7 @@ describe("push hooks on a push", () => {
             ref: MAIN,
             tree: TREE,
             outside: false,
-            register: { oid: REGISTER },
+            mods: [{ name: "triage.ts", oid: REGISTER }],
             config: { keys: { transcripts: "off" } },
           },
         },
@@ -5178,15 +5269,18 @@ describe("push hooks on a push", () => {
     );
     expect(writer).toContain('"ok":true');
     expect(
-      (await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s)))?.tree,
-    ).toBe(TREE);
+      (await sql(r.repoId, (s) => PushHooksSql.selectMods(s))).map((m) => [
+        m.file,
+        m.bundle,
+      ]),
+    ).toEqual([["triage.ts", REGISTER]]);
     // A registration stored broken (two hooks of one name) refuses every judged update ...
     await sql(r.repoId, (s) =>
       s.exec(
-        "UPDATE push_hook_registration SET hooks = ?",
+        "UPDATE push_hook_mods SET hooks = ?",
         JSON.stringify([
-          { module: "register.ts", ...HOOK },
-          { module: "register.ts", ...HOOK },
+          { ...HOOK, name: "triage/no-secrets" },
+          { ...HOOK, name: "triage/no-secrets" },
         ]),
       ),
     );
@@ -5203,7 +5297,7 @@ describe("push hooks on a push", () => {
       ),
     );
     expect(topic).toContain(
-      "the registered hooks are invalid (two hooks are named no-secrets)",
+      "a registered mod is invalid (triage.ts: two hooks are named triage/no-secrets)",
     );
     // ... but a push that changes only .githost/ on main, which fixes it: the same writer's.
     const fixed = JSON.stringify(
@@ -5218,7 +5312,7 @@ describe("push hooks on a push", () => {
                 ref: MAIN,
                 tree: TREE,
                 outside: false,
-                register: { oid: B, source: "export {}" },
+                mods: [{ name: "triage.ts", oid: B, source: "export {}" }],
               },
             },
           }),
@@ -5231,11 +5325,13 @@ describe("push hooks on a push", () => {
     );
     expect(fixed).toContain('"ok":true');
     expect(fixed).toContain("a push that changes only .githost/");
-    const reg = await sql(r.repoId, (s) => PushHooksSql.selectRegistration(s));
-    expect(reg?.bundle).toBe(B);
+    const mod = await sql(r.repoId, (s) =>
+      PushHooksSql.selectMod(s, "triage.ts"),
+    );
+    expect(mod?.bundle).toBe(B);
   });
 
-  it("asks for the push again when another push changed the registration while the engine held this one", async () => {
+  it("asks for the push again when another push changed a mod while the engine held this one", async () => {
     const r = await registered();
     const { leaf } = fakeLeaf({
       push: () => [
@@ -5244,7 +5340,7 @@ describe("push hooks on a push", () => {
     });
     const fe = fakeEngine(async (h) => {
       await sql(r.repoId, (s) =>
-        s.exec("UPDATE push_hook_registration SET tree = ?", TREE),
+        s.exec("UPDATE push_hook_mods SET bundle = ?", TREE),
       );
       return stored(h, {
         hooks: {
@@ -5276,12 +5372,11 @@ describe("push hooks on a push", () => {
     expect(ref).toBeUndefined();
   });
 
-  it("refuses a new register.ts past the day's registrations, without loading it", async () => {
+  it("refuses a new mod past the day's registrations, without loading it", async () => {
     const r = await repository("private");
     r.tenant.role = "admin";
     await sql(r.repoId, (s) => {
-      for (let i = 0; i < 100; i++)
-        PushHooksSql.countRegistering(s, Date.now());
+      PushHooksSql.countRegistering(s, 100, Date.now());
     });
     const { leaf, calls } = fakeLeaf({ register: { hooks: [HOOK] } });
     const got = JSON.stringify(
@@ -5297,7 +5392,7 @@ describe("push hooks on a push", () => {
       ),
     );
     expect(got).toContain(
-      "registered 100 new register.ts today, the most a day (100)",
+      "registered 100 new or changed mods today, and 100 is the most a day",
     );
     expect(calls).toHaveLength(0);
   });
@@ -5356,7 +5451,10 @@ describe("a push's hooks", () => {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ ran: true, result, ms: 7 }),
+          json: async () =>
+            path === "/register"
+              ? [{ ran: true, result, ms: 7 }]
+              : { ran: true, result, ms: 7 },
         };
       },
     };
@@ -5367,10 +5465,13 @@ describe("a push's hooks", () => {
             ref: MAIN,
             tree: "f".repeat(40),
             outside: false,
-            register: {
-              oid: "e".repeat(40),
-              source: "export default (h: unknown) => h;",
-            },
+            mods: [
+              {
+                name: "triage.ts",
+                oid: "e".repeat(40),
+                source: "export default (h: unknown) => h;",
+              },
+            ],
           },
         },
       }),
@@ -5381,7 +5482,7 @@ describe("a push's hooks", () => {
       instance.ports = {
         ...ports,
         hooks: leaf,
-        // Who wrote register.ts: the commit that landed it, which its pusher pushed.
+        // Who wrote the mod: the commit that landed it, which its pusher pushed.
         engine: {
           ...ports.engine,
           code: async <T>(
@@ -5497,13 +5598,13 @@ describe("a push's hooks", () => {
         d.delivery.subject.id,
         d.delivery.reason,
       ]),
-    ).toEqual([["Hook", "tell|k", "hook"]]);
+    ).toEqual([["Hook", "triage/tell|k", "hook"]]);
     const after = await sql(r.repoId, (s) =>
       PushHooksSql.selectRuns(s, 10, null, true),
     );
     expect(after.map((x) => [x.hook, x.event, x.outcome, x.new])).toEqual([
-      ["tell", "push", "threw", B],
-      ["tell", "push", "threw", A],
+      ["triage/tell", "push", "threw", B],
+      ["triage/tell", "push", "threw", A],
     ]);
     expect(after[0]?.message).toContain("#99");
     // Again (a retry of the same event): the hook already heard it, so it doesn't run.
@@ -5563,30 +5664,31 @@ describe("a stopped agent's push", () => {
   > => {
     const r = await repository("private");
     await sql(r.repoId, (q) =>
-      PushHooksSql.writeRegistration(
+      PushHooksSql.writeMods(
         q,
         {
           ref: "refs/heads/main",
-          registration: {
-            tree: "f".repeat(40),
-            bundle: "e".repeat(40),
-            permissions: null,
-            hooks: [
-              {
-                module: "register.ts",
-                name: "tell",
-                event: "push",
-                ref: null,
-                paths: null,
-                content: false,
-                partial: false,
-                work: false,
-                catches: false,
-                from: null,
-              },
-            ],
-          },
-          code: "export default 1;",
+          mods: [
+            {
+              file: "triage.ts",
+              bundle: "e".repeat(40),
+              permissions: null,
+              hooks: [
+                {
+                  name: "triage/tell",
+                  event: "push",
+                  ref: null,
+                  paths: null,
+                  content: false,
+                  partial: false,
+                  work: false,
+                  catches: false,
+                  from: null,
+                },
+              ],
+              code: "export default 1;",
+            },
+          ],
         },
         {
           act: actOf(OWNER_ID, null, { login: "acme" }),

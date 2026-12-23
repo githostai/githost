@@ -15,6 +15,7 @@ import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { agentPath, sessionPath, sessionsPath } from "../../lib/format";
 import { budgetWords, closedThere, goalHref, goalWords, linkDown, usageWords, usd, type AgentSession, type Budget, type Compact, type Usage } from "../../lib/sessions";
+import { usedTokens } from "../../lib/session-words";
 
 interface Props {
   agent: string;
@@ -75,7 +76,7 @@ const words = budget !== null ? budgetWords(budget) : { spent: "", rest: "", ove
   {exhausted && (
     <p class="sc-why">Its budget is spent. It stopped where it was and waits, its memory kept, until it's funded.</p>
   )}
-  {usage !== null && (
+  {usedTokens(usage) && (
     <p class="sc-use"><span class="sc-use-k">Reported use</span> {usageWords(usage.models)}</p>
   )}
   {limited && budget.budget !== null && (
