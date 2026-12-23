@@ -32,9 +32,11 @@ const file = blobPath(repo, ref, m.path);
 const branch = refName(ref);
 const only = m.hooks.length === 1 ? m.hooks[0] : undefined;
 const says = m.says ?? only?.says ?? null;
+/** Where Cancel comes back to: this mod, in what can be a long list. */
+const row = `mod-${m.file}`;
 const outside = m.hooks.some((h) => h.outside);
 ---
-<li class="mod-file">
+<li class="mod-file" id={row}>
   {only !== undefined ? (
     <ModHookRow hook={only} only repo={repo} allRuns={allRuns} file={file}>
       <h2 class="mod-file-name"><a class="item-title" href={file}>{m.title ?? m.file}</a>{m.title !== null && <span class="mod-file-path">{m.file}</span>}</h2>
@@ -57,7 +59,7 @@ const outside = m.hooks.some((h) => h.outside);
     {takeOut?.asking === false && <Button size="sm" href={`${here}?${new URLSearchParams({ confirm: "take-out", file: m.file })}#take-out`} aria-label={`Take out ${m.file}`}>Take out</Button>}
   </div>
   {takeOut?.asking === true && (
-    <Confirm id="take-out" level={3} title={`Take out ${m.file}?`} action={here} value="take-out" confirm={`Take out ${m.file}`} cancel={here}>
+    <Confirm id="take-out" level={3} title={`Take out ${m.file}?`} action={here} value="take-out" confirm={`Take out ${m.file}`} cancel={`${here}#${row}`}>
       {takeOut.pull ? `${branch} is protected, so this puts the change on a new branch for you to open a pull request from. Once it's merged, githost` : "githost"} stops running {m.file}. What the mod already wrote or started stays, and so does the file's history, so it can be put back.
       <Fragment slot="fields"><input type="hidden" name="file" value={m.file} /><input type="hidden" name="bundle" value={m.bundle} /></Fragment>
     </Confirm>

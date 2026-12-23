@@ -103,5 +103,12 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await tabTo("the way out of the question", /^a Cancel|^button Cancel/);
   await page.keyboard.press("Enter");
-  await page.waitForURL(mods);
+  await page.waitForURL(`${mods}#mod-stale-work.ts`);
+  await page.waitForTimeout(500);
+  await tabTo("the same mod's Take out again", /^a Take out/);
+  check(
+    "Cancel comes back to the mod it was asked about",
+    (await here()).includes("stale-work.ts"),
+    await here(),
+  );
 }
