@@ -5754,6 +5754,12 @@ void describe("server rendering", () => {
     const page = await get("/acceptance/atlas/issues/5");
     const side = page.split('id="side-assignees"')[1]?.split("</section>")[0];
     assert.match(side ?? "", /It was last at work here 4 days ago\./);
+    // And in the line that stands for the sidebar on a phone.
+    const facts = page.split("facts-line issue-facts")[1]?.split("</p>")[0];
+    assert.match(
+      facts ?? "",
+      /Assigned to [^<]* \(last at work here 4 days ago\)/,
+    );
     const list = await get("/acceptance/atlas/issues?state=all");
     const rows = list.split('class="lr ').slice(1);
     assert.equal(rows.filter((r) => said.test(r)).length, 1);
