@@ -4284,6 +4284,7 @@ impl Runner {
                 tmp: &tmp,
                 files: &dir,
                 workdir: &s.workdir,
+                runner: &exe,
             },
             &person,
             &self.cfg.blank_env,
@@ -7145,6 +7146,7 @@ impl Runner {
                 ("GIT_CONFIG_VALUE_0", String::new()),
                 ("GIT_CONFIG_KEY_1", "credential.helper".into()),
                 ("GIT_CONFIG_VALUE_1", helper),
+                (crate::lfs::GO_ON.0, crate::lfs::GO_ON.1.into()),
             ]
             .map(|(k, v)| (k.to_string(), v)),
         );

@@ -1137,3 +1137,36 @@ fn linked_worktrees_are_found_and_keep_their_own_work() {
     let _ = std::fs::remove_dir_all(&wd);
     let _ = std::fs::remove_dir_all(&other);
 }
+
+/// git-lfs puts a file where git holds a pointer to it, so the two always differ (githost#956).
+#[test]
+fn a_file_kept_in_git_lfs_is_work_only_once_somebody_changes_it() {
+    let fake = Fake::start();
+    fake.agent("alice", "t1");
+    let url = fake.repo("lfs");
+    let wd = tmp("wd");
+    let repo = clone(&fake, &url, &wd, "alice", "t1");
+    let pointer = "version https://git-lfs.github.com/spec/v1\n\
+                   oid sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\nsize 5\n";
+    std::fs::write(repo.join("a.png"), pointer).unwrap();
+    git(&repo, &["add", "a.png"]);
+    git(&repo, &["commit", "-qm", "a picture"]);
+    let authed = url.replacen("http://", "http://alice:t1@", 1);
+    git(&repo, &["push", "-q", &authed, "main"]);
+    let keep = |branch: &str| ended::keep(&wd, &repo, &ctx(&fake, "t1", branch), &http());
+
+    std::fs::write(repo.join("a.png"), "hello").unwrap();
+    let k = keep("ended/alice/20261213T000001Z");
+    assert_eq!(k.result, "nothing", "{k:?}");
+
+    // As long as it was, and not what it was.
+    std::fs::write(repo.join("a.png"), "jello").unwrap();
+    let branch = "ended/alice/20261213T000002Z";
+    let k = keep(branch);
+    assert_eq!(k.result, "kept", "{k:?}");
+    assert_eq!(
+        git(&fake.bare("lfs"), &["show", &format!("{branch}:a.png")]),
+        "jello"
+    );
+    let _ = std::fs::remove_dir_all(&wd);
+}
