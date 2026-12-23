@@ -1,4 +1,4 @@
-// How many agents an owner has, against its limit (githost#967): those that aren't retired. The count moves with each
+// How many agents an owner has, against its limit (githost#967): those neither retired nor revoked. The count moves with each
 // agent's row, whatever ends the agent or brings it back, and an owner counted wrong before counts its own.
 import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -62,18 +62,21 @@ async function done(
     if (!(await runDurableObjectAlarm(agentStub(id)))) break;
 }
 
-/** What the owner keeps, which is what its rows say. */
-const count = () =>
+/** What the owner keeps, which is what its rows say: the agents its list has, and those of them that can work. */
+const counts = () =>
   runInDurableObject(stubOf("person"), (_instance, { storage }) => {
-    const live = AgentsSql.selectLiveCount(storage.sql);
+    const kept = {
+      listed: AgentsSql.selectLiveCount(storage.sql),
+      working: AgentsSql.selectWorkingCount(storage.sql),
+    };
     expect(
       storage.sql
         .exec(
-          "SELECT count(*) AS live FROM OwnedAgent WHERE made = 1 AND retiredAt IS NULL",
+          "SELECT count(*) AS listed, count(*) - count(revokedAt) AS working FROM OwnedAgent WHERE made = 1 AND retiredAt IS NULL",
         )
         .one(),
-    ).toEqual({ live });
-    return live;
+    ).toEqual(kept);
+    return kept;
   });
 
 const limit = (most: number) =>
@@ -86,35 +89,84 @@ const limit = (most: number) =>
   });
 
 describe("an owner at its limit of agents", () => {
-  it("can make another once one is retired", async () => {
+  it("can make another once one is retired, or revoked", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const one = await made("one");
-    await limit(await count());
-    expect(await make("two")).toMatchObject({
+    const two = await made("two");
+    await limit((await counts()).working);
+    expect(await make("three")).toMatchObject({
       status: 422,
       body: { type: "too_many_agents" },
     });
     await done(one, "retire");
-    await made("two");
-    expect((await make("three")).status).toBe(422);
+    await made("three");
+    expect((await make("four")).status).toBe(422);
+    await done(two, "revoke");
+    await made("four");
+    expect((await make("five")).status).toBe(422);
+  });
+
+  it("restores a revoked one only where there's a place for it, and says what to do", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const one = await made("one");
+    await limit((await counts()).working);
+    await done(one, "revoke");
+    const two = await made("two");
+    const refused = await call(agentStub(one), "POST", "/restore");
+    expect(refused).toMatchObject({
+      status: 422,
+      body: { type: "too_many_agents" },
+    });
+    expect(JSON.stringify(refused.body)).toContain(
+      "retire one first, then restore this one",
+    );
+    // Refused, it's revoked still, and takes nothing.
+    const full = await counts();
+    await done(two, "retire");
+    await done(one, "restore");
+    expect((await counts()).working).toBe(full.working);
+  });
+
+  it("restores one its list hasn't heard is revoked, at the last place, which is its own", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const one = await made("one");
+    const { working } = await counts();
+    await limit(working);
+    await done(one, "revoke");
+    await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
+      storage.sql.exec(
+        "UPDATE OwnedAgent SET revokedAt = NULL WHERE accountId = ?",
+        one,
+      );
+      storage.sql.exec("UPDATE AgentIds SET revoked = revoked - 1");
+    });
+    expect((await counts()).working).toBe(working);
+    await done(one, "restore");
+    expect((await counts()).working).toBe(working);
   });
 
   it("counts an agent once, however it ends and comes back", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
-    const was = await count();
+    const was = await counts();
+    const more = (listed: number, working: number) => ({
+      listed: was.listed + listed,
+      working: was.working + working,
+    });
     const one = await made("one");
     const two = await made("two");
-    expect(await count()).toBe(was + 2);
-    // Revoked, it can be restored, and keeps its place meanwhile.
+    expect(await counts()).toEqual(more(2, 2));
+    // Revoked, it's in the list still, and can't work.
     await done(one, "revoke");
-    expect(await count()).toBe(was + 2);
+    await done(one, "revoke");
+    expect(await counts()).toEqual(more(2, 1));
     await done(one, "restore");
-    expect(await count()).toBe(was + 2);
+    expect(await counts()).toEqual(more(2, 2));
+    // Revoked and then retired, it leaves each count once.
     await done(one, "revoke");
     await done(one, "retire");
-    expect(await count()).toBe(was + 1);
+    expect(await counts()).toEqual(more(1, 1));
     await done(two, "retire");
-    expect(await count()).toBe(was);
+    expect(await counts()).toEqual(was);
     // The same retirement heard again, later by its clock, takes nothing more.
     await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
       expect(
@@ -126,7 +178,14 @@ describe("an owner at its limit of agents", () => {
         }),
       ).toEqual({ repath: null });
     });
-    expect(await count()).toBe(was);
+    expect(await counts()).toEqual(was);
+    // An agent of an organization that's gone for good: its row goes, and what it counted with it.
+    const three = await made("three");
+    await done(three, "revoke");
+    await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
+      AgentsSql.deleteOwned(storage.sql, three);
+    });
+    expect(await counts()).toEqual(was);
   });
 
   it("had counted every agent it ever made, and counts those it has once it's on this version", async () => {
@@ -150,7 +209,7 @@ describe("an owner at its limit of agents", () => {
         });
       AgentsSql.markPlaceholderMade(storage.sql, 9_000_002, Date.now());
     });
-    const right = await count();
+    const right = await counts();
     const ids = () =>
       runInDurableObject(stubOf("person"), (_instance, { storage }) =>
         storage.sql.exec("SELECT next, last FROM AgentIds").one(),
@@ -158,15 +217,16 @@ describe("an owner at its limit of agents", () => {
     const next = await ids();
     await runInDurableObject(stubOf("person"), (instance, { storage }) => {
       const { sql } = storage;
+      sql.exec("ALTER TABLE AgentIds DROP COLUMN revoked");
       sql.exec("UPDATE AgentIds SET live = 500");
       sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'agents' AND version = 23",
+        "DELETE FROM _migrations WHERE aspect = 'agents' AND version >= 23",
       );
       sql.exec("DELETE FROM _schema");
       if (instance instanceof AccountDomain) instance.schema.forget();
     });
     await call(stubOf("person"), "GET", "/agents");
-    expect(await count()).toBe(right);
+    expect(await counts()).toEqual(right);
     // Which id comes next is left as it was.
     expect(await ids()).toEqual(next);
   });

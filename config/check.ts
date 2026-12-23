@@ -391,13 +391,14 @@ for (const c of CASES) {
       for (const w of WORKERS.filter((x) => PENDING.has(x.role)))
         graph.set(w.role, new Set(edgesIn(w, c.mode).map((e) => e.to)));
       // The edges against the order (workers.ts Edge.against), and no other. The rest
-      // is a DAG, so a deploy from the leaves never names a missing Worker but by that one.
+      // is a DAG, so a deploy from the leaves never names a missing Worker but by those two.
       const against = WORKERS.flatMap((w) =>
         edgesIn(w, c.mode)
           .filter((e) => e.against === true)
           .map((e) => `${w.role} → ${e.to}`),
       );
-      deepStrictEqual(against, ["hooks → api"]);
+      deepStrictEqual(against, ["repo → auth", "hooks → api"]);
+      graph.get("repo")?.delete("auth");
       graph.get("hooks")?.delete("api");
       strictEqual(cycleIn(graph)?.join(" → "), undefined);
     });
