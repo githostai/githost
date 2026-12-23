@@ -199,8 +199,9 @@ export async function projectActions({
   // of Status and Priority, two views and the schema's version. It stops at MAX_FIELDS, MAX_OPTIONS and
   // MAX_VIEWS (rows.json grows, ProjectDomain GET /). The person's Tenant and Account, asleep too, add
   // about 10: a view's PATCH read 70 with all three woken and 26 with none, and an MCP call 45 more
-  // than warm (GitHub, 2026-12-20). Each action may pay it once, beside its warm figure.
-  const COLD = 45;
+  // than warm (GitHub, 2026-12-20). And whether it's deleted, and which of its fields are, a row each
+  // (migrations 0035 and 0036, #885): the same PATCH read 72. Each action may pay it once, beside its warm figure.
+  const COLD = 47;
   // Grown through GraphQL, several mutations a document: MCP's own rate limit stops a person adding
   // hundreds of items one call at a time, and a document's subrequests are bounded, so MUTATIONS a
   // document.
@@ -368,10 +369,8 @@ export async function projectActions({
       // 42 read measured with its history and open values kept (projects 0017 and 0018); and the
       // burn-up log's last row and the one it writes (migration 0026, #483), 54 measured with them.
       // The mark that the directory is behind reads 6 more (migration 0034): 4 to set it, 1 to clear
-      // it and 1 when the alarm is set. Counted by statement in the Project: 50 awake, 82 asleep. One that
-      // wakes also reads whether it's deleted, and which of its fields are (migrations 0035 and 0036, #885):
-      // a row each, once a wake, and 108 whole in a run where every object slept, one past what was allowed.
-      rows: { read: 63, written: ADD_DRAFT.written },
+      // it and 1 when the alarm is set. Counted by statement in the Project: 50 awake, 82 asleep.
+      rows: { read: 62, written: ADD_DRAFT.written },
       design: { read: MCP_WHOLE, written: ADD_DRAFT.written },
       act: () => tool(me, "project_add_item", { ...at, title: "Another" }),
     },
@@ -406,8 +405,8 @@ export async function projectActions({
       // Deleted at the end, so the next run posts the Project's first again.
       name: "projects: a status update posted and changed by MCP, read there and by GraphQL, then deleted",
       // 106 read and 7 written measured, plus a fifth: each of its five calls asks who's calling. And the
-      // mark that the directory is behind, set and cleared by each of its three changes: 6 written.
-      rows: { read: 128, written: 15 },
+      // mark that the directory is behind, set and cleared by each of its three changes: 18 read, 6 written.
+      rows: { read: 146, written: 15 },
       act: async () => {
         const posted = await tool(me, "project_save_status_update", {
           ...at,
