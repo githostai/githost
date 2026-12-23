@@ -54,6 +54,13 @@ const { nameOf, endedOf } = await withAdders(services, { runners: [], addedBy: n
 const used = uses.map((u) => ({ at: u.at, by: nameOf(u.agentId), ended: endedOf(u.agentId) }));
 /** Those whose tokens may still work. */
 const live = used.filter((u) => u.ended === null);
+/** A revoke takes the agents below with it. Those below one that retired carry on, under whoever was above it. */
+const retired = used.filter((u) => u.ended === "retired").length;
+/**
+ * Nothing to choose about transcripts: never answered, and nobody known there can send any. The page is drawn anew each time,
+ * so the question is back once another agent is used there.
+ */
+const settled = m.answer === "unasked" && m.usedAll && used.length > 0 && live.length === 0;
 /** Removing the computer loses who was used on it, so the question says whom to revoke first. */
 const named = live.flatMap((u) => (u.by === null ? [] : [u.by])).slice(0, 5);
 const unnamed = live.length - named.length;
@@ -67,7 +74,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
 <SettingsLayout title={m.name} current="runners">
   <div class="stack-lg tr">
     <PageHeader title={m.name}>
-      <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
+      <Fragment slot="description">A computer your agents have worked on in Claude Code.{m.answer === "unasked" && !settled && <> You haven't said yet <a href="#transcripts">whether its transcripts come to githost</a>.</>}</Fragment>
       <Button slot="actions" href="/settings/runners">All computers</Button>
     </PageHeader>
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Saved." : "Not saved."} focus>{note.text}</Flash>}
@@ -76,11 +83,16 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       <MachineFacts machine={m} last={used[0]} />
       <p>The name is what the computer calls itself, so go by when it was used, and by which agent. githost can't start anything on it.</p>
       {used.length > 0 && live.length === 0
-        ? <p><strong>{used.length === 1 ? "The agent used on it can't do anything anymore," : `None of the ${String(used.length)} agents used on it can do anything anymore,`}</strong> on this computer or anywhere else: {used.length === 1 ? "its tokens" : "their tokens"} have ended. If the computer isn't yours, you can now <a href={`${here}?confirm=remove#danger`}>remove it</a>.</p>
+        ? <><p><strong>{used.length === 1 ? "The agent used on it can't do anything anymore," : `None of the ${String(used.length)} agents used on it can do anything anymore,`}</strong> on this computer or anywhere else: {used.length === 1 ? "its tokens" : "their tokens"} have ended.</p>
+            {retired < used.length && <p>Any agents {used.length === 1 ? "it" : retired === 0 ? "they" : "the revoked ones"} made were revoked too.</p>}
+            {retired > 0 && <p>{used.length === 1 ? "It was" : retired === used.length ? "They were" : retired === 1 ? "One was" : `${String(retired)} were`} retired, not revoked, so any agents {retired === 1 ? "it" : "they"} made carry on. If the computer isn't yours, look through <a href={agentsPath()}>your agents</a> for those too.</p>}
+            <p>What somebody else did with {used.length === 1 ? "it" : "them"} before that stays: people they let in, what they pushed, webhooks they added. <a href="/docs/using/access#if-an-agents-token-leaks">What to check</a></p>
+            <p>Once you've checked, you can <a href={`${here}?confirm=remove#danger`}>remove the computer</a>. This list of agents goes with it.</p></>
         : <p><strong>If you don't recognize it,</strong> somebody may have {live.length === 0 ? "an agent's token" : live.length === 1 ? `the token of ${used.length === 1 ? "the agent used on it" : "the one agent below that still has access"}` : `the tokens of ${live.length === used.length ? `the ${String(live.length)} agents used on it` : `${String(live.length)} of the agents used on it`}`}. {live.length > 0 && `Revoke ${live.length === 1 ? "it" : "each one"}: that ends all its tokens and sessions, everywhere, and you can restore it later. `}Removing the computer here doesn't do that.</p>}
       {used.length > 0 && <MachineAgents name={m.name} used={used} />}
       {!m.usedAll && <p>{used.length === 0 ? "githost doesn't know which agents were used on it." : "Other agents may have been used on it too, longer ago."} Look through the tokens of <a href={agentsPath()}>your agents</a>, and end any you can't place.</p>}
     </section>
+    {settled ? <p class="tr-none" id="transcripts">No transcripts from {m.name} come to githost. If another of your agents is used on it, you can choose here whether they do.</p> : <>
     <header class="tr-head" id="transcripts">
       <h2 class="tr-h">Keep transcripts from {m.name} on githost?</h2>
       <p class="tr-d">
@@ -168,6 +180,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
       </div>
     </form>
     <p class="tr-after" id="tr-after">On githost, every commit and comment can show you the conversation it came from. You can change this here at any time, and choose differently for one agent on its own page, under Its transcripts.</p>
+    </>}
 
     <div class="set-sheet danger" id="danger">
       <ul class="set-rows">
@@ -203,6 +216,7 @@ const add = lacks === "subagents" ? "Send subagents' work too" : lacks === "pict
   .tr-known > p, .tr-known > h2 { margin: 0; }
   .tr-known > p + p { margin-top: var(--space-inline); }
   /* .sheet's own margin would win over the stack's, so the sheet takes the stack's space itself. */
+  .tr-none { margin: 0; color: var(--fg-muted); }
   .tr-facts { margin: var(--gap-section) 0 0; }
   .tr-facts > div { padding: var(--pad-sheet); }
   .tr-facts > div + div { border-top: 1px solid var(--border-muted); }
