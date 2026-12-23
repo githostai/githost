@@ -629,7 +629,7 @@
     "a profile with no activity shows a blank slate, never \"latest 0 events\"",
     "a public repository's Agents page, at its worst: shown to everyone, several agents whose words name this repository's issues and another's, and a pull request an agent got merged; a stranger reads what a member does",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean",
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean",
     "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
     "feeds say \"created\" for a new ref, never a zero oid",
     "page /agents/acceptance-agents/builder renders real data and is axe-clean",
@@ -646,13 +646,13 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/[...name]/goals.astro": [
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean"
   ],
   "agents/[...name]/left.ts": [
     "retiring an agent: the issue's timeline reads its work as handed back from it, not as the retirer assigning themselves"
   ],
   "agents/[...name]/messages.astro": [
-    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; axe-clean"
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean"
   ],
   "agents/[...name]/restore.astro": [
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean"
