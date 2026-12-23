@@ -1244,24 +1244,34 @@ function longIssue(): void {
       comment(by, text),
     ),
   );
-  // What the page itself posts once it's in view (components/collab/Opened.astro).
-  at(opened, "mara opens issue deleted", async () => {
-    const { id } = await call("GET", `/api/v3/repos/${HOST}`, maraToken);
-    const r = await fetch(`${BASE}/-/read/opened`, {
-      method: "POST",
-      headers: {
-        cookie: `githost_session=${maraSession}`,
-        origin: BASE,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        repoId: id,
-        type: "Issue",
-        number: issueNumbers.get("deleted"),
-        at: Date.now(),
-      }),
-    });
-    if (!r.ok) throw new Error(`opened -> ${String(r.status)}`);
+  // What the page itself posts: once it's in view (components/collab/Opened.astro), and how far she got as she leaves
+  // it (components/collab/LeftOff.astro), which is all of it.
+  at(opened, "mara reads issue deleted", async () => {
+    const { id: repoId } = await call(
+      "GET",
+      `/api/v3/repos/${HOST}`,
+      maraToken,
+    );
+    const page = {
+      repoId,
+      number: issueNumbers.get("deleted"),
+      at: Date.now(),
+    };
+    for (const [path, body] of [
+      ["/-/read/opened", { ...page, type: "Issue" }],
+      ["/-/read/reached", page],
+    ] as const) {
+      const r = await fetch(`${BASE}${path}`, {
+        method: "POST",
+        headers: {
+          cookie: `githost_session=${maraSession}`,
+          origin: BASE,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`${path} -> ${String(r.status)}`);
+    }
   });
   saidSince.forEach(([by, text], i) =>
     at(200 - i * 12, `issue deleted, since: ${String(i + 1)}`, () =>
