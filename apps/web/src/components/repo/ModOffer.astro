@@ -58,7 +58,7 @@ const lines = code.trimEnd().split("\n").length;
         <label for="offer-agent">Which agent it starts</label>
         <LoginBox id="offer-agent" name="agent" required agents={{ in: name }} invalid={refused !== undefined} value={refused} describedby={refused === undefined ? "offer-agent-hint" : "offer-agent-why offer-agent-hint"} />
         <KeyWhy id="offer-agent-why" why={refused === undefined ? undefined : refused === "" ? "Choose which agent it starts." : `No agent called ${refused} can work in ${name}.`} />
-        <p id="offer-agent-hint" class="small muted">One you can start yourself, with a budget that has some left. Type the start of its name.</p>
+        <p id="offer-agent-hint" class="small muted">One you can start yourself, with a budget that has some left. Type part of its name.</p>
       </div>
     )}
     <Button variant="primary" type="submit" class="offer-go">Add this mod</Button>
