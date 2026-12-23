@@ -19,6 +19,7 @@ import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
+import * as FeedTitles from "../feed/feed-titles.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as OrgHooksActor from "../org-hooks/org-hooks-actor.ts";
 import * as MadeOps from "../reach/made-ops.ts";
@@ -806,6 +807,7 @@ function parseEvent(v: unknown): StreamEvent | null {
           }
         : null;
     case "repo/deleted":
+    case "repo/titles-cleared":
     case "repo/tags-replaced":
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
@@ -1030,6 +1032,7 @@ function applyEvent(
     case "repo/milestone":
     case "repo/deleted":
     case "repo/removed":
+    case "repo/titles-cleared":
     case "repo/tags-replaced":
     case "repo/hooks":
     case "feed/event":
@@ -1408,6 +1411,9 @@ function applyEvent(
       // Its team grants went: the rows they gave go too, from the queue.
       TeamRanksOps.queueIfDue(context, Date.now());
       return true;
+    case "repo/titles-cleared":
+      FeedTitles.cleared(context, e.repoId);
+      return true;
     case "repo/tags-replaced":
       FeedSql.markReplaced(
         sql,
@@ -1591,6 +1597,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "repo/label",
   "repo/milestone",
   "repo/tags-replaced",
+  "repo/titles-cleared",
   "repo/deleted",
   "repo/removed",
   "repo/hooks",

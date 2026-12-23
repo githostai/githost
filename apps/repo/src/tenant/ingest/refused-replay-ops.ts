@@ -31,6 +31,7 @@ const AUTOMATIC: ReadonlySet<Ingest.StreamEvent["type"]> = new Set<
   "repo/label",
   "repo/milestone",
   "repo/tags-replaced",
+  "repo/titles-cleared",
   "repo/hooks",
   "feed/event",
   "feed/reworded",

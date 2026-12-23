@@ -83,6 +83,7 @@ export function logEntryOf(u: Repo.RefUpdate, who: People): LogEntry {
     agent: u.by === null ? "" : who(u.by.accountId).login,
     kind: u.kind,
     ref: u.ref,
+    ...(u.title === undefined ? {} : { title: u.title }),
     old: u.old,
     new: u.new,
     at: u.at,

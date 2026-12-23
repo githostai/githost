@@ -5016,14 +5016,19 @@ void describe("server rendering", () => {
     const page = await first.text();
     assert.match(page, /Newest updates first/);
     // Branches and tags by default: the newest update heads the page, the 50th ends it, and the
-    // next page goes on below it. Pull request 3's review ref (65) waits behind "Show all refs".
+    // next page goes on below it. Pull request 3's review ref (65) waits behind "githost's own too".
     assert.match(page, /<td class="num muted"[^>]*>66<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>65<\/td>/);
     assert.match(page, /<td class="num muted"[^>]*>16<\/td>/);
     assert.doesNotMatch(page, /<td class="num muted"[^>]*>15<\/td>/);
     assert.match(
       page,
-      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>Show all refs</,
+      /href="\/acceptance\/atlas\/activity\?refs=all"[^>]*>(?:<span[^>]*>)?githost(?:'|&#39;)s own too</,
+    );
+    // What reached the default branch is one press away, by its short name.
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/activity\?ref=refs(?:%2F|\/)heads(?:%2F|\/)main"[^>]*>(?:<span[^>]*>)?Only main</,
     );
     assert.match(page, /topic\/000/);
     // One push came through a pull request in a repository this page can't name, so it isn't named.
@@ -5065,7 +5070,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       every,
-      /href="\/acceptance\/atlas\/activity"[^>]*>Show branches and tags only</,
+      /href="\/acceptance\/atlas\/activity"[^>]*>(?:<span[^>]*>)?Every branch and tag</,
     );
     // One branch's history: its updates only.
     const one = await (
@@ -10248,6 +10253,26 @@ void describe("server rendering", () => {
       /<a[^>]*href="\/agents\/acceptance\/builder-1\/sessions\/s2\?at=[^"]*"[^>]*>Try the wikis page<\/a>/,
     );
     assert.match(going, />and 1 more</);
+    // What's told to the lead is posted once however often it's pressed, and the page then lets go of the words.
+    const tell = (body: string, id: string) =>
+      fetch(base + at(9), {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie, origin: base },
+        body: new URLSearchParams({ body, sent_id: id }),
+      });
+    assert.match(going, /<form[^>]*>[^]*name="sent_id"[^]*data-keep="tell:/);
+    const once = crypto.randomUUID();
+    for (const press of [1, 2]) {
+      const told = await tell("Add owls", once);
+      assert.deepEqual(
+        [press, told.status, told.headers.get("location")],
+        [press, 303, `${at(9)}?done=said`],
+      );
+    }
+    const other = await tell("Add herons", once);
+    assert.equal(other.status, 422);
+    assert.match(await other.text(), /Your lead didn(?:'|&#39;)t get this/);
     // Giving it up is asked for first, and one whose steps are going has nothing to give up.
     assert.match(closed, /\?confirm=give-up/);
     assert.doesNotMatch(await read(2), /give-up/);
