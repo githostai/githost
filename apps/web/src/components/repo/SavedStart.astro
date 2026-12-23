@@ -1,0 +1,54 @@
+---
+/**
+ * What somebody hadn't pushed, in a repository where nobody has pushed anything yet (githost/githost#954): an agent
+ * stopped before its first push, usually. Its files are the news here, so they come before how to start (RepoStart),
+ * each to look through and, for whoever can write, to start the default branch from.
+ *
+ * @example <SavedStart name={name} repo={repo} saved={onlySaved(refs, capped)} />
+ */
+import Button from "../Button.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+import type { RepoDetail } from "../../lib/api";
+import { viewerCan } from "../../lib/can";
+import type { SavedWork } from "../../lib/repo/saved";
+import { branchesPath, newBranchPath, refName, treePath } from "../../lib/format";
+interface Props {
+  name: string;
+  repo: RepoDetail;
+  saved: readonly SavedWork[];
+}
+const SHOWN = 5;
+const { name, repo, saved } = Astro.props;
+const main = refName(repo.defaultBranch ?? "main");
+const writer = viewerCan(repo, "contents:write");
+---
+<section class="sheet saved" aria-labelledby="saved-h">
+  <h2 id="saved-h">Work that was never pushed is saved here</h2>
+  <p class="saved-lede">Nothing is on {main} yet. {writer ? `Look through the files first. If you want them, start ${main} from them.` : "You can look through the files."}</p>
+  <ul>
+    {saved.slice(0, SHOWN).map((w) => (
+      <li>
+        <div class="saved-who">
+          <Who name={w.whose} kind={w.whose.includes("/") ? "agent" : "user"} />
+          {w.at !== undefined && <span class="small muted">saved <Time at={w.at} /></span>}
+        </div>
+        <div class="saved-do">
+          <Button href={treePath(name, w.branch)} icon="file-directory" aria-label={`See the files ${w.whose} left`}>See the files</Button>
+          {writer && <Button href={newBranchPath(name, w.branch, main)} icon="git-branch" aria-label={`Start ${main} from what ${w.whose} left`}>Start {main} from them</Button>}
+        </div>
+      </li>
+    ))}
+  </ul>
+  {saved.length > SHOWN && <p class="small"><a href={branchesPath(name)}>All {saved.length} saved branches</a></p>}
+</section>
+<style>
+  .saved { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
+  .saved h2 { margin: 0; font-size: var(--text-lg); }
+  .saved-lede { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  .saved ul { list-style: none; margin: var(--space-inline) 0 0; padding: 0; }
+  .saved li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--gap-rows); padding-block: var(--gap-rows); border-top: 1px solid var(--border-muted); }
+  .saved li:last-child { padding-bottom: 0; }
+  .saved-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-inline); min-width: 0; }
+  .saved-do { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>

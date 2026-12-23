@@ -29,6 +29,7 @@ import { folderGlob, watchRef } from "../lib/watch";
 import { recentPushes } from "../lib/propose";
 import { proposedTips } from "../lib/repo/ref-log";
 import { LATE } from "../lib/repo/front";
+import { onlySaved } from "../lib/repo/saved";
 import { forkShown } from "../lib/repo/forks";
 
 interface Props extends CodeHomeData {
@@ -41,6 +42,8 @@ const header = fork === null ? repo : { ...repo, forked_from: fork.parent };
 const { me } = Astro.locals;
 // Asked for no branch, and the default isn't there: say so, not another branch's files under its name.
 const missing = asked === undefined ? missingDefault(repo.defaultBranch, refs, capped) : undefined;
+// Nor is anything pushed where githost only saved somebody's unpushed work.
+const saved = asked === undefined ? onlySaved(refs, capped) : [];
 const ref = asked ?? repo.defaultBranch ?? "";
 // What the page's links name: nothing on the default branch.
 const at = linkRef(ref, repo.defaultBranch);
@@ -58,8 +61,8 @@ const note = flash(Astro.url);
 <Layout title={repo.name} repo={{ name, tab: "code", code: "files", detail: header, openPulls: openCount, primary: true }}>
   <div class="cols">
     <div class="stack-lg main">
-      {!tree ? (
-        <RepoStart name={name} repo={repo} url={url} />
+      {!tree || saved.length > 0 ? (
+        <RepoStart name={name} repo={repo} url={url} saved={saved} />
       ) : missing !== undefined ? (
         <NoDefault name={name} repo={repo} missing={missing} refs={refs} />
       ) : (
