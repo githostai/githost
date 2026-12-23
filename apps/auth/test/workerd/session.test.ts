@@ -12698,7 +12698,7 @@ describe("each route's calls, within its row", () => {
     }
   });
 
-  it("the consumers' and the readers' routes: none, the Inbox's asleep queued", async () => {
+  it("the consumers' and the readers' routes: none, the Inbox's asleep queued, but its list's, which asks a sleeping agent's computer whether it's there", async () => {
     await world();
     const id = await started();
     const service = (purpose: string): Promise<string> =>
@@ -12757,7 +12757,7 @@ describe("each route's calls, within its row", () => {
     ];
     for (const [key, bearer, run] of runs) {
       const calls = await counted(bearer, run);
-      expect(calls, key).toEqual([]);
+      expect(calls, key).toEqual(key === "GET /session/list" ? ["rr1"] : []);
       expect(calls.length, key).toBeLessThanOrEqual(ceiling(key));
     }
     // A move that isn't to asleep, or not newer, calls nothing either.
