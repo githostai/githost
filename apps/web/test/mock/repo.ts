@@ -2406,6 +2406,26 @@ const ciLiveJobs = [
     ],
   }),
 ];
+/** Where a refused job says the limit is raised, as the test last said it (`__billing`): this githost's own address. */
+let ciBilling = "";
+/** Run 14's one job, which the month's limit on machines kept from starting. */
+const ciRefused = () =>
+  ciCheck(26, {
+    runId: 14,
+    suiteId: 14,
+    key: "publish",
+    name: "publish",
+    conclusion: "failure",
+    output: {
+      title: "Not started: this month's machine limit is reached",
+      summary:
+        "acceptance's cloud machines have reached their limit for the month. Billing, for acceptance: " +
+        ciBilling,
+      text: null,
+      annotations: 0,
+      annotationsDropped: 0,
+    },
+  });
 /** Each one's parts, as many as its live log has: one line a part. */
 const CI_PARTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["23", ["##[group]Run ship\n", "pushing\n", "stopped mid"]],
@@ -2563,7 +2583,9 @@ function ciAnswer(url: URL): Response | undefined {
             r.runId === 11 &&
             Number(url.searchParams.get("attempt") ?? r.attempt) <= r.attempt
               ? ciJobs
-              : [];
+              : r.runId === 14
+                ? [ciRefused()]
+                : [];
           const failed = items.filter((j) => j.conclusion === "failure");
           return json({
             items,
@@ -2643,7 +2665,7 @@ function ciAnswer(url: URL): Response | undefined {
   if (job !== null) {
     const id = Number(job[2]);
     const found =
-      [...ciJobs, ...ciLiveJobs].find((j) => j.checkId === id) ??
+      [...ciJobs, ...ciLiveJobs, ciRefused()].find((j) => j.checkId === id) ??
       (job[1] === "checks"
         ? [ciLint, ciOverlaps].find((c) => c.checkId === id)
         : undefined);
@@ -2848,6 +2870,10 @@ export class RepoDomain {
     if (new URL(request.url).pathname === "/__answer") {
       this.silent = false;
       this.empty = true;
+      return new Response(null, { status: 204 });
+    }
+    if (new URL(request.url).pathname === "/__billing") {
+      ciBilling = await request.text();
       return new Response(null, { status: 204 });
     }
     // The test's switch over atlas: "silent" answers nothing; "lost" makes what's sent, and never says so.

@@ -3512,6 +3512,27 @@ void describe("server rendering", () => {
       old,
       /Runs can be re-run for 30 days, and this one is older\./,
     );
+    // Its job never started, at the month's limit on machines. Where to raise it is a link, on the run's page and the
+    // job's (githost#919).
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "RepoDomain",
+      "githost-web",
+    );
+    const billing = "/orgs/acceptance/settings/billing#machines";
+    await ns.get(ns.idFromName("r7")).fetch("https://repo/__billing", {
+      method: "PUT",
+      body: base + billing,
+    });
+    for (const path of ["runs/14", "jobs/26"])
+      assert.ok(
+        (
+          await (await get("/acceptance/atlas/actions/" + path)).text()
+        ).includes(
+          `Billing, for acceptance: <a href="${billing}">${base}${billing}</a>`,
+        ),
+        path,
+      );
     const approve = await post(13, "approve");
     assert.match(approve.headers.get("location") ?? "", /done=Approved/);
     const notHeld = await post(11, "approve");
