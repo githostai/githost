@@ -8,7 +8,7 @@ import { usdRow, type Budget } from "../../lib/sessions";
 import { DAY, REPO, ago } from "./demo";
 const GIVEN = [{ who: "backend", usd: 700, at: 26 * DAY }, { who: "security", usd: 400, at: 26 * DAY }, { who: "design", usd: 300, at: 25 * DAY }];
 const allotted = GIVEN.reduce((n, g) => n + g.usd, 0);
-const budget: Budget = { budget: 2000, spent: 310.4, allotted, headroom: 2000 - 310.4 - allotted, exhausted: false, exhaustedAt: null, unpriced: [], low: null };
+const budget: Budget = { budget: 2000, spent: 310.4, allotted, headroom: 2000 - 310.4 - allotted, exhausted: false, exhaustedAt: null, unpriced: [], low: null, spentBelow: 0 };
 ---
 <figure class="panel limit example" role="img" aria-label="Example: lead's page. ines gave it a $2,000 budget. It has spent $310.40, given $1,400 of the rest to the three agents it started, and can write to one repository." data-scene>
   <div inert>

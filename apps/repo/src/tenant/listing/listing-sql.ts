@@ -36,6 +36,7 @@ import * as Needs from "../needs/needs.ts";
 import type * as NeedsActor from "../needs/needs-actor.ts";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
+import * as Spent from "../spent/spent.ts";
 import * as RetiredSql from "./retired-sql.ts";
 import * as SpendSql from "./spend-sql.ts";
 import type * as Ingest from "../ingest/ingest.ts";
@@ -257,7 +258,7 @@ const COLUMNS =
   "status_at AS statusAt, model, effort, models_allowed AS modelsAllowed, " +
   "effort_max AS effortMax, incident_cause AS incidentCause, incident_about AS incidentAbout, " +
   "incident_since AS incidentSince, incident_until AS incidentUntil, " +
-  "spend_own AS spendOwn, spend_pending AS spendPending, " +
+  "spend_own AS spendOwn, spend_pending AS spendPending, spend_pending_on AS spendPendingOn, " +
   "goal_state AS goalState, goal_sentence AS goalSentence, " +
   "goal_set_by AS goalSetBy, goal_set_at AS goalSetAt, claimed_at AS claimedAt, " +
   "called_at AS calledAt, goal_said AS goalSaid, changed_at AS changedAt, ready, said_at AS saidAt, " +
@@ -315,6 +316,7 @@ type Row = {
   readonly incidentUntil: number | null;
   readonly spendOwn: number | null;
   readonly spendPending: number;
+  readonly spendPendingOn: string | null;
   readonly goalState: Listing.GoalState | null;
   readonly goalSentence: string | null;
   readonly goalSetBy: number | null;
@@ -877,21 +879,35 @@ function selectBudgetsAbove(
   return { path, budgeted };
 }
 
-/** It's retired or deleted: its row goes, and its creator counts one fewer. */
-function remove(sql: SqlStorage, accountId: number): void {
+/**
+ * It's retired or deleted: its row goes, and its creator counts one fewer. What it had spent that the next
+ * listing/spend step would have added up goes with the row, so it's answered, for SpendOps.addUp (githost#388).
+ */
+function remove(
+  sql: SqlStorage,
+  accountId: number,
+): SpendSql.Pending | undefined {
   const gone = sql
     .exec<Row>(
       "DELETE FROM agent_listing WHERE account_id = ? RETURNING " + COLUMNS,
       accountId,
     )
     .toArray()[0];
-  if (gone === undefined) return;
+  if (gone === undefined) return undefined;
   moveCounted(sql, countedOf(gone), NOT_COUNTED);
   IncidentSql.move(sql, IncidentSql.standingOf(gone), null);
   SpendSql.moveMoney(sql, SpendSql.moneyOf(gone), SpendSql.NO_MONEY);
   needsMoved(sql, accountId, gone, null);
   if (gone.creatorId !== null && gone.revokedAt === null)
     bumpCreated(sql, gone.creatorId, -1);
+  return gone.spendPending === 0
+    ? undefined
+    : {
+        accountId,
+        path: gone.path,
+        pending: gone.spendPending,
+        on: gone.spendPendingOn,
+      };
 }
 
 /** What a state fact changes: the columns it sets, and whether that's a change the page orders by. */
@@ -1081,7 +1097,8 @@ const FIRST_HEARD_MS = 11 * 60_000;
 
 /**
  * Its spend (account/spend): only a budget spent or funded again moves it in the changed order. What its
- * own running total grew by is added to what the spend step has to add up: true when there's some. A
+ * own running total grew by is added to what the spend step has to add up: "grew" when there's some, and
+ * "unlisted" where it has no row. A
  * row that first hears a total begun over FIRST_HEARD_MS before (it was rebuilt, or restored) counts
  * from there: what's in it was spent before today's quarter hour.
  */
@@ -1090,16 +1107,18 @@ function setSpend(
   accountId: number,
   spend: Listing.SpendTold,
   at: number,
-): boolean {
+): "grew" | "same" | "unlisted" {
   const { own } = spend;
-  let grew = 0;
+  const row = { listed: false, grew: 0 };
   patch(
     sql,
     accountId,
     (held) => {
       const late =
         held.spendOwn === null && at - (spend.ownSince ?? at) > FIRST_HEARD_MS;
-      grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
+      const grew = late ? 0 : Math.max(0, own - (held.spendOwn ?? 0));
+      row.listed = true;
+      row.grew = grew;
       if (held.spendOwn === null) SpendSql.began(sql, at);
       return {
         spent: spend.spent,
@@ -1108,12 +1127,24 @@ function setSpend(
         exhausted_at: spend.exhaustedAt,
         spend_own: own,
         spend_pending: held.spendPending + grew,
+        ...(grew === 0
+          ? {}
+          : {
+              spend_pending_on: JSON.stringify(
+                Spent.shared(
+                  Spent.onOf(held.spendPendingOn),
+                  spend.on,
+                  held.spendPending + grew,
+                ),
+              ),
+            }),
       };
     },
     (held) => held.exhaustedAt !== spend.exhaustedAt,
     at,
   );
-  return grew > 0;
+  if (!row.listed) return "unlisted";
+  return row.grew > 0 ? "grew" : "same";
 }
 
 /** The most agents at work on goals of one agent's that a turn's end looks at. */

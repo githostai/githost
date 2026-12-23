@@ -11,6 +11,8 @@
 
 import { modelLabel } from "@githost/lib/agent-model";
 import type * as Audit from "@githost/lib/audit";
+import type * as Issues from "@githost/repo/issues";
+import { bypassParts } from "@githost/repo/merge-bypass";
 import * as Tenant from "@githost/repo/tenant";
 import { agentPath, repoPath, settingsPath, whoDid } from "../format.ts";
 import { branch, ruleWords } from "./rule-words.ts";
@@ -459,6 +461,76 @@ function valueWords(
   return JSON.stringify(v);
 }
 
+/** What a push went past, by the entry's names for a rule's parts; one not listed reads as its own words. */
+const SKIPPED: Readonly<Record<string, string>> = {
+  pull_request: "changes only through a pull request",
+  non_fast_forward: "no force pushes",
+  creation: "who may create it",
+  ended_work: "ended work stays as it was saved",
+  required_status_checks: "required checks",
+};
+
+/** A rule's part a merge went past, as the entry keeps it (Issues.Bypass): the merge gate's words for it. */
+const isBlocker = (v: unknown): v is { rule: string; reason: string } =>
+  typeof v === "object" &&
+  v !== null &&
+  "rule" in v &&
+  typeof v.rule === "string" &&
+  "reason" in v &&
+  typeof v.reason === "string";
+const isCheck = (v: unknown): v is Issues.Bypass["checks"][number] =>
+  typeof v === "object" &&
+  v !== null &&
+  "context" in v &&
+  typeof v.context === "string" &&
+  "state" in v &&
+  typeof v.state === "string";
+
+/**
+ * A skipped branch rule's own fields: the branch, what was skipped (a merge's in the pull request's own words),
+ * the pull request, and the commits the branch moved between.
+ */
+function skippedOf(
+  before: Audit.State | null,
+  after: Audit.State,
+): AuditChange[] {
+  const list = (k: string): readonly unknown[] => {
+    const v = after[k];
+    return Array.isArray(v) ? v : [];
+  };
+  const blockers = list("blockers").filter(isBlocker);
+  const parts =
+    blockers.length > 0
+      ? bypassParts({
+          pattern: null,
+          skipped: blockers,
+          checks: list("checks").filter(isCheck),
+        }).map((p) => p.replace(/`/g, ""))
+      : list("skipped").map(
+          (s) => SKIPPED[String(s)] ?? String(s).replace(/_/g, " "),
+        );
+  const oid = (st: Audit.State | null): string => {
+    const v = st?.["oid"];
+    return typeof v === "string" && !/^0*$/.test(v) ? v.slice(0, 7) : "—";
+  };
+  return [
+    ...(typeof after["ref"] === "string"
+      ? [{ name: "Branch", before: "—", after: branch(after["ref"]) }]
+      : []),
+    { name: "Skipped", before: "—", after: parts.join(", ") },
+    ...(typeof after["pull"] === "number"
+      ? [
+          {
+            name: "Pull request",
+            before: "—",
+            after: `#${String(after["pull"])}`,
+          },
+        ]
+      : []),
+    { name: "Commit", before: oid(before), after: oid(after) },
+  ];
+}
+
 /** Ids an owner can't act on (a token's, who made it by number): the entry keeps them, the page doesn't show them. */
 const UNSHOWN = new Set([
   "token",
@@ -525,6 +597,7 @@ function changesOf(
   if (SAID.has(what)) return [];
   const before = grantOpened(was);
   const after = grantOpened(is);
+  if (what === "bypass" && after !== null) return skippedOf(before, after);
   // Taken away whole, or a repository made (its sentence says it and how visible): nothing below.
   if (after === null || (what === "repository" && before === null)) return [];
   const whole = before === null;

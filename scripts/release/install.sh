@@ -49,12 +49,11 @@ target() {
   esac
 }
 
-# githost's server has releases of its own (v*), so the newest of githost-runner's is looked for by its tag.
+# The newest, as Homebrew's formula names it. GitHub's API would say too, but answers an address only 60 times an hour,
+# and everyone in an office or on a VPN may share one.
 newest() {
-  fetch "https://api.github.com/repos/$repo/releases?per_page=100" "$work/releases"
-  tr ',' '\n' < "$work/releases" |
-    sed -n 's/.*"tag_name": *"runner-v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' |
-    sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+  fetch "https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/Formula/$program.rb" "$work/formula"
+  sed -n 's/^ *version "\([0-9][0-9.]*\)"$/\1/p' "$work/formula" | head -n 1
 }
 
 # All of it in one function, called on the last line, so a download cut short runs nothing.
@@ -80,7 +79,7 @@ main() {
     from="file://$(cd "$GITHOST_RUNNER_FROM" && pwd)"
   else
     [ -n "$version" ] || version="$(newest)"
-    [ -n "$version" ] || stop "No release of $program was found on github.com/$repo."
+    [ -n "$version" ] || stop "Couldn't tell which $program is the newest. Nothing was installed."
     from="https://github.com/$repo/releases/download/runner-v$version"
   fi
 

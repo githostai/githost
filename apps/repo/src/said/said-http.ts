@@ -102,8 +102,15 @@ async function routeSaid(
         return json(await SaidNowOps.now(access, now));
       if (route.path === "/statuses/issues") {
         const numbers = parseNumbers(url);
+        const since = url.searchParams.get("since");
         await allows(access, "issues:read");
-        return json({ issues: SaidOps.issues(access, numbers) });
+        return json({
+          issues: SaidOps.issues(
+            access,
+            numbers,
+            since === null ? undefined : Parse.id(Number(since), "since"),
+          ),
+        });
       }
       if (params["statusId"] !== undefined)
         return json(await SaidOps.get(access, refOf(params)));
