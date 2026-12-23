@@ -68,6 +68,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
+import { sentenceName } from "../../../../../lib/collab";
 import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
@@ -186,6 +187,7 @@ const data = await load(Astro, async () => {
         ...page.pinned.flatMap((p) => authorIds(p.comment.author)),
         ...reviewerIds(page.reviews, page.threads.items, page.pending),
         ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
+        ...[box.baseSince?.by].flatMap((id) => id ?? []),
         ...(checksRead?.people ?? []),
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
@@ -354,9 +356,20 @@ for (const r of [...verdictReviews].sort((a, b) => ms(a.submitted_at) - ms(b.sub
 const mine = me !== null ? latest.get(me.name) : undefined;
 // What it goes into, for a comparison of two of its heads: once merged, the branch has it, so the commit it was at.
 const into = { number: pull.number, onto: pull.state === "open" ? pull.base.ref : (pull.base.sha ?? pull.base.ref) };
+// What they last read, where its base has changed since. The release before answers without it.
+const based = data.box.baseSince ?? null;
 // Theirs of an earlier head: which, what's come since, and where to see it.
 const mineSince = mine === undefined ? undefined : pushedSince({ commit: mine.commit_id, revision: mine.revision }, { head: pull.head.sha, revision: pull.revision });
-const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha, into) };
+const mineEarlier = mine === undefined || mine.commit_id === null || mineSince === undefined ? undefined : { approved: mine.state === "APPROVED", at: mine.commit_id, since: mineSince, href: comparePath(name, mine.commit_id, pull.head.sha, based !== null && based.reviewId === mine.id && based.oid !== null ? { ...into, was: based.oid } : into) };
+// Its base has changed since their latest review: what they'd approve does something else now, whether or not anybody
+// pushed. Folded, their approval stands, since it was kept through the change.
+const rebased = based === null || based.reviewId === null ? undefined : {
+  by: based.by === null ? "githost" : sentenceName(who(based.by), { where: pageWhere(Astro.params, Astro.url.pathname), me }),
+  from: based.ref,
+  read: based.read,
+  pushed: based.read !== pull.head.sha,
+  was: based.oid ?? undefined,
+};
 const standing = [...latest.values()].filter((r) => r.state === "CHANGES_REQUESTED" || r.revision === pull.revision);
 const NOT_COUNTED = "Doesn't count toward merging: only reviews from those with write access do.";
 // Whose verdict the gate leaves out: only reviews from people with write access decide a merge. Said only
@@ -522,7 +535,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         {me && <div class="gutter-item">
           <span class="gutter-mark"><IdentityMark name={me.name} kind={me.kind} size={32} /></span>
           <div class="stack">
-            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} /></div>
+            <div data-live-part="review"><ReviewForm pull={pull} can={can} counts={weighs} me={me?.name} here={{ kind: "pull", repo: name, number: pull.number }} reviewers={reviewerChoices.map((u) => u.login)} pending={summaryOf(pending, pull.head.sha)} approved={mine !== undefined && mine.state === "APPROVED" && mine.revision === pull.revision ? { at: ms(mine.submitted_at), href: pullCommitPath(name, pull, head) } : undefined} earlier={mineEarlier} rebased={rebased} /></div>
             <Locked locked={pull.locked} reason={pull.active_lock_reason} gutter={false} />
             {composes && <Composer noun="pull request" state={pull.state} merged={pull.merged} reopens={pull.commits_gone === undefined} can={can} here={{ kind: "pull", repo: name, number: pull.number }} gutter={false} />}
           </div>

@@ -74,6 +74,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
   "-/zone.ts": 3, // the time zone the viewer's browser is in, kept by their Account (1), plus the shell's 2
   "-/read/where.ts": 5, // what a branch an agent pushed to has that the default one lacks (1), and the open pull request from it (2), plus the shell's 2
+  "-/read/base-since.ts": 3, // what merging a pull request does now that it didn't on its old base: the comparison (1), plus the shell's 2
   "-/read/opened.ts": 3, // marking what was looked at read, in the viewer's Inbox (1), plus the shell's 2
   "-/read/reached.ts": 3, // how far the viewer got in a conversation, kept in their Inbox (1), plus the shell's 2
   "-/read/unread.ts": 3, // marking it unread again, in the viewer's Inbox (1), plus the shell's 2

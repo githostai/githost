@@ -66,6 +66,7 @@
     "./protection-client": "./src/protection/protection-client.ts",
     "./secret-scanning-client": "./src/secret-scanning/secret-scanning-client.ts",
     "./pulls": "./src/pulls/pulls.ts",
+    "./pulls-base-differs": "./src/pulls/pulls-base-differs.ts",
     "./pulls-client": "./src/pulls/pulls-client.ts",
     "./reads": "./src/reads/index.ts",
     "./deployments": "./src/deployments/deployments.ts",
