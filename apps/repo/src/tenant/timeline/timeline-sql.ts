@@ -10,6 +10,7 @@ import migration0008 from "../../../migrations/timeline/0008-runs.sql";
 import migration0009 from "../../../migrations/timeline/0009-no-moments.sql";
 import migration0010 from "../../../migrations/timeline/0010-heard-again.sql";
 import migration0011 from "../../../migrations/timeline/0011-heard-as.sql";
+import migration0012 from "../../../migrations/timeline/0012-questions.sql";
 import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
@@ -25,6 +26,7 @@ const timelineMigrationsAfterListing: readonly Migration[] = [
   { aspect: "timeline", version: 9, name: "no-moments", sql: migration0009 },
   { aspect: "timeline", version: 10, name: "heard-again", sql: migration0010 },
   { aspect: "timeline", version: 11, name: "heard-as", sql: migration0011 },
+  { aspect: "timeline", version: 12, name: "questions", sql: migration0012 },
 ];
 
 type MessageRow = {
@@ -73,7 +75,7 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.session,
         m.via,
         m.direction === "received" && m.steering ? 1 : 0,
-        m.direction === "sent" && m.asks === true ? 1 : 0,
+        m.direction === "received" || m.asks === undefined ? 0 : m.asks ? 1 : 2,
       )
       .toArray().length > 0
   );

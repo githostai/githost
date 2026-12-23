@@ -821,8 +821,8 @@ async function commentOn(
     Sends.Carries & {
       /** How mentioned agents hear it: account id to "now" or "send" (judged by the Repo). */
       readonly reach?: { readonly [accountId: string]: Issues.ReachChoice };
-      /** The author can't go on until whom it mentions answer (githost/githost#653). */
-      readonly asks?: true | undefined;
+      /** The author can't go on until whom it mentions answer (githost/githost#653), or takes back what it asked them here (false). */
+      readonly asks?: boolean | undefined;
     },
 ): Promise<Sends.Answered<Issues.CommentVal>> {
   return (

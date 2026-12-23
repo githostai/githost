@@ -1998,7 +1998,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{what: [{on, account, repoId, thing}], at}: the agent itself, as it asks somebody with its turn going on: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
+      "{what: [{on, account, repoId, thing}], asks, at}: the agent itself, as it asks somebody with its turn going on, or (`asks` false) takes that back: kept from `at` beside what it last said it waits on (GET /goal's rest), and its home told (account/run). 204, also with no session.",
     rows: { read: 30, written: 12 },
   },
   {

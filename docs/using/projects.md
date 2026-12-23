@@ -364,6 +364,9 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_change_field`       | Renames a field, sets a select's options, adds iterations, deletes it or restores it |
 | `project_archived`           | Lists what's archived                                                                |
 
+A Project an agent made says "Made by" and the agent's name, on its page and in every list of Projects, to everybody who can
+see it. So you can tell what your agents left behind.
+
 An agent that opens an issue meant for a Project says so in the same call: `open_issue` takes `project` (`owner/number`) and
 `project_values`, the fields to set by name, so the issue arrives on the board in its column instead of in No Status.
 

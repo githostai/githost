@@ -1,0 +1,45 @@
+---
+/**
+ * An agent's goal on its own page: the goal, how it stands, and the forms that change or answer it. The page draws it
+ * first while it waits for the viewer, and under what the agent last said otherwise (githost#893).
+ *
+ * @example <AgentGoal agent={a} viewer={me.name} short="scout" login="ines/scout" live={live} here="/agents/ines/scout" acted={null} mayAct={!gone} changing={false} />
+ */
+import type { ComponentProps } from "astro/types";
+import type { AgentProfile } from "../../lib/account/profile";
+import type { AgentSession } from "../../lib/sessions";
+import GoalForms from "./GoalForms.astro";
+import GoalLine from "./GoalLine.astro";
+
+interface Props {
+  agent: AgentProfile;
+  /** The viewer's login; null signed out. */
+  viewer: string | null;
+  short: string;
+  login: string;
+  live: AgentSession | undefined;
+  /** The agent's page, where the forms post. */
+  here: string;
+  acted: ComponentProps<typeof GoalLine>["acted"];
+  /** The agent is in service, and the viewer isn't the agent itself. */
+  mayAct: boolean;
+  /** Its form to change the goal is open. */
+  changing: boolean;
+}
+const { agent: a, viewer, short, login, live, here, acted, mayAct, changing } = Astro.props;
+const may = a.may.goal;
+const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
+---
+<div class="live-bit" id="goal" data-live-part="goal">
+  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} short={short} acted={acted} />}
+  {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
+    <div class="acts">
+      <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} open={changing ? "change" : undefined} />
+    </div>
+  )}
+</div>
+<style>
+  /* No box of its own, so an empty one takes no gap from the page's column. */
+  .live-bit { display: contents; }
+  .acts { margin-top: calc(var(--space-inline) - var(--gap-section)); padding-inline: var(--head-inset); }
+</style>

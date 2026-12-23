@@ -1304,6 +1304,7 @@ async function deleted(
     title: project.title,
     deletedAt: deletion.at,
     deletedBy: deletion.by,
+    creator: project.creator,
     restorableUntil: restorableUntil(deletion.at),
   };
 }
