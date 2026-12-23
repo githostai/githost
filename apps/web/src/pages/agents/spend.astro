@@ -48,7 +48,7 @@ const read = asks === UNREAD ? null : asks;
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
 const dates = s?.days.map((d) => d.date) ?? [];
-const from = dateWords(dates[0] ?? "");
+const from = dates[0] === undefined ? "" : dateWords(dates[0]);
 const over = period.days === 1 ? "today so far" : `in the last ${period.days} days, ${from} to today`;
 const agents = s?.agents.filter((a) => shows(a.usd)) ?? [];
 const goals = s?.goals.filter((g) => shows(g.usd)) ?? [];
