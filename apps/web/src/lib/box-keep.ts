@@ -39,6 +39,17 @@ function sayMoved(form: HTMLFormElement | null, on: string): void {
   }
 }
 
+/** An answer of `APPROVE` was to what merged into another branch, `base`: said, and left to be given again. */
+function sayRebased(form: HTMLFormElement | null, base: string): void {
+  for (const line of form?.querySelectorAll<HTMLElement>(
+    "[data-keep-rebased]",
+  ) ?? []) {
+    for (const was of line.querySelectorAll("[data-keep-base-was]"))
+      was.textContent = base;
+    line.hidden = false;
+  }
+}
+
 export function keepBoxes(store: Storage, login: string): void {
   // A save that didn't happen answers with a page that holds the words itself (pages/-/kept.astro,
   // pages/-/edit-conflict.astro): what was sent is still being sent, until it's let go there.
@@ -66,6 +77,9 @@ export function keepBoxes(store: Storage, login: string): void {
     const now = box.form?.querySelector<HTMLInputElement>(
       "input[data-keep-on]",
     )?.value;
+    const base = box.form?.querySelector<HTMLInputElement>(
+      "input[data-keep-base]",
+    )?.value;
     let on = now;
     let from = lf(box.defaultValue);
     const save = (sent = false): void => {
@@ -81,6 +95,7 @@ export function keepBoxes(store: Storage, login: string): void {
             from,
             choice,
             on,
+            base,
             id: id?.value,
             sent,
           });
@@ -93,6 +108,15 @@ export function keepBoxes(store: Storage, login: string): void {
       on = left.on;
       sayMoved(box.form, left.on);
     }
+    const answered = left?.choice === "APPROVE" ? left.base : undefined;
+    const rebased =
+      answered !== undefined && base !== undefined && answered !== base;
+    if (rebased) {
+      sayRebased(box.form, answered);
+      // A browser that filled the form itself chose it already.
+      for (const a of answers(box))
+        if (a.value === "APPROVE") a.checked = false;
+    }
     // Nothing typed here yet: a browser that filled the box itself (Back) has it already.
     if (left !== undefined && lf(box.value) === from) {
       // An edit begun from an older text still says so, and the save is compared with that.
@@ -104,7 +128,7 @@ export function keepBoxes(store: Storage, login: string): void {
       if (id !== undefined && id !== null && left.id !== undefined)
         id.value = left.id;
       const answer = answers(box).find((a) => a.value === left.choice);
-      if (answer !== undefined) answer.checked = true;
+      if (answer !== undefined && !rebased) answer.checked = true;
       const folded = box.closest("details");
       if (folded !== null) folded.open = true;
       // What reads the box as it's typed in (the reach line) hears of it.

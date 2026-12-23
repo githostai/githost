@@ -2012,7 +2012,7 @@ function baseChangedSince(
   );
 }
 
-/** Pull `number`'s last change of base at or after `since`: when, and the branch it left. */
+/** Pull `number`'s last change of base, if it was at or after `since`: when, and the branch it left. */
 function selectBaseLeft(
   sql: SqlStorage,
   number: number,
@@ -2020,12 +2020,11 @@ function selectBaseLeft(
 ): { readonly at: Repo.Millis; readonly ref: string } | undefined {
   const row = sql
     .exec<{ at: number; prior: string }>(
-      `SELECT at, prior FROM ${VERSIONS_TABLE} WHERE thing_id = ? AND at >= ? ORDER BY version DESC LIMIT 1`,
+      `SELECT at, prior FROM ${VERSIONS_TABLE} WHERE thing_id = ? ORDER BY version DESC LIMIT 1`,
       "pull/" + String(number) + "/base",
-      since,
     )
     .toArray()[0];
-  if (row === undefined) return undefined;
+  if (row === undefined || row.at < since) return undefined;
   const { ref } = JSON.parse(row.prior) as { readonly ref: string };
   return { at: row.at, ref };
 }
