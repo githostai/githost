@@ -1800,6 +1800,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       (tail.length === 2 || tail.length === 3)
     )
       return await routeCaches(call, routing.request.method, b, c, tail);
+    if (tail.length === 2 && tail[0] === "mods" && tail[1] === "try") {
+      if (routing.request.method !== "POST") return notAllowed();
+      return await PushHooksOps.postTry(call, b, c);
+    }
     // Mod secrets: …/mods/secrets[/:name] (mod-secrets-ops.ts).
     if (tail[0] === "mods" && tail[1] === "secrets")
       return await ModSecretsOps.repoRoute(call, b, c, tail.slice(2));

@@ -449,13 +449,19 @@ export interface TimerShown {
   readonly at: number;
   /** Resting, it's brought back then. Working, or in a window githost can't wake, the timer is only set. */
   readonly wakes: boolean;
-  /** "every hour"; null for one that comes once. */
+  /** "every hour", or "repeating" where nothing says it in words; null for one that comes once. */
   readonly every: string | null;
   /** What it's to do then, in its own words; null where they aren't the viewer's to read. */
   readonly words: string | null;
   /** How many more it has. */
   readonly more: number;
 }
+
+/** Claude Code says a schedule in words, or as the cron itself where it has none for it ("40 5-23/2 * * *"). */
+const inWords = (every: string): string =>
+  /^[\d*]/.test(every)
+    ? "repeating"
+    : every.charAt(0).toLowerCase() + every.slice(1);
 
 /** The timer an agent in this state shows: none once it has no session, since nothing comes of one then. */
 export function timerOf(
@@ -467,7 +473,7 @@ export function timerOf(
   return {
     at: dueAt,
     wakes: wakes && state.state !== "running" && state.state !== "starting",
-    every: repeats ? every.charAt(0).toLowerCase() + every.slice(1) : null,
+    every: repeats ? inWords(every) : null,
     words: words === null || words.trim() === "" ? null : words,
     more,
   };

@@ -809,6 +809,12 @@ void test("its next timer: when it wakes while it rests, and only that it's set 
     more: 2,
   });
   assert.equal(timerOf(timer, { live: true, state: "running" })?.wakes, false);
+  // Claude Code gives a schedule it has no words for as the cron, which nobody should have to read.
+  for (const every of ["40 5-23/2 * * *", "*/7 9 * * MON-FRI"])
+    assert.equal(
+      timerOf({ ...timer, every }, { live: true, state: "asleep" })?.every,
+      "repeating",
+    );
   // In a window on somebody's own computer, githost wakes nothing.
   assert.equal(
     timerOf({ ...timer, wakes: false }, { live: true, state: "asleep" })?.wakes,
