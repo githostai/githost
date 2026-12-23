@@ -46,6 +46,7 @@ import {
   machineUrl,
   type MachineChange,
   type MachineListing,
+  type MachineMemory,
   type MachineRefusal,
   placeInCodespace,
   placeOf,
@@ -54,12 +55,14 @@ import {
   splitPath,
   type Whose,
 } from "../lib/machine-view";
+import { stillLittle } from "../lib/memory-words";
 import { notLive, paceMs, refusedMs } from "../lib/live-page";
 import { Ago } from "./Ago.tsx";
 import { ENDING, useFollowing } from "./Following.tsx";
 import { HistoryLine } from "./workspace/HistoryLine.tsx";
 import StandingIn from "./workspace/Starting.tsx";
 import { DiskLines } from "./workspace/DiskLines.tsx";
+import { MemoryLine } from "./workspace/MemoryLine.tsx";
 import { HeldLine } from "./workspace/HeldLine.tsx";
 import { useLimit } from "./workspace/useLimit.ts";
 import { howItIs } from "../lib/workspace/doing";
@@ -1458,6 +1461,10 @@ function Open({
   const root = useRef<HTMLDivElement>(null);
   useSeen();
   const [atSession, setAtSession] = useState(false);
+  const [memory, setMemory] = useState<MachineMemory | null>(null);
+  const onMemory = useCallback((next: MachineMemory | null): void => {
+    setMemory((had) => stillLittle(had, next));
+  }, []);
   const following = useFollowing({
     whose,
     atSession,
@@ -1649,6 +1656,13 @@ function Open({
           />
         </div>
       )}
+      {whose.codespace !== undefined && (
+        <MemoryLine
+          codespace={whose.codespace}
+          short={codespaceName ?? short}
+          memory={up.kind === "up" ? memory : null}
+        />
+      )}
       {whose.codespace !== undefined && up.kind === "up" && (
         <HeldLine
           codespace={whose.codespace}
@@ -1781,6 +1795,7 @@ function Open({
           }
           asking={following.asking}
           onSession={setAtSession}
+          onMemory={onMemory}
           starts={starts}
         />
         {following.words}

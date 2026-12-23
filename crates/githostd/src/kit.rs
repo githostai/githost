@@ -70,9 +70,9 @@ pub fn mcp(githost: Value, kit: &Kit, container: bool) -> Value {
     json!({ "mcpServers": all })
 }
 
-/// Add githost's sandbox settings to the program's: a list's entries beside what's there, an object's the
-/// same way. A single value the program set stands.
-fn add(program: &mut Value, githost: Value) {
+/// Add githost's settings to a program's, or to a person's for their agents: a list's entries beside what's there, an object's the
+/// same way. A single value already set stands.
+pub fn add(program: &mut Value, githost: Value) {
     match (program, githost) {
         (Value::Object(p), Value::Object(g)) => {
             for (k, v) in g {

@@ -561,7 +561,7 @@ describe("revoking and restoring an agent", () => {
     for (const why of [
       "resumed",
       "resumed outside githost",
-      "fresh: its folder was reclaimed",
+      "fresh: its folder had been cleared away",
     ]) {
       await answer("resumed", why);
       expect((await reads("person", "resumed")).status, why).toBe(404);
@@ -569,7 +569,7 @@ describe("revoking and restoring an agent", () => {
     await end("resumed");
     await session("again", "person", "resumed");
     expect((await reads("person", "again")).status).toBe(404);
-    await answer("again", "fresh: its folder was reclaimed");
+    await answer("again", "fresh: its folder had been cleared away");
     expect((await reads("person", "again")).status).toBe(200);
     await end("again");
     await session("after", "person");

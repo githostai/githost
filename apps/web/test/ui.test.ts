@@ -1278,7 +1278,7 @@ void describe("server rendering", () => {
     // The Claude app can't reach builder-1: said where Talk live would be, with what mends it.
     assert.match(
       await (await get("/agents/ada/builder-1")).text(),
-      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>restart it<\/a>/,
+      /The Claude app can(?:'|&#39;)t reach it, since <time[\s\S]*?<a href="[^"]*confirm=renew#renew"[^>]*>start it on a fresh conversation<\/a>/,
     );
     // How its machine's setup went, and that its repository chose the size.
     const builder = await (await get("/agents/ada/builder-1")).text();
@@ -2203,6 +2203,13 @@ void describe("server rendering", () => {
         /Not read yet\. It reads this once it(?:'|&#39;)s started\./,
       );
     }
+    // It has never said a status, and what she wrote is in its card, above the box, all the same.
+    const page = await (
+      await fetch(`${base}/agents/ada/tern`, { headers })
+    ).text();
+    const card = page.slice(page.indexOf('id="on-h"'));
+    const words = card.search(/Start with the parser(?:'|&#39;)s tests/);
+    assert.ok(words > 0 && words < card.indexOf('id="write-text"'));
   });
 
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
@@ -2387,6 +2394,16 @@ void describe("server rendering", () => {
     assert.match(
       belowPage,
       /2 agents · \$185\.20 spent in the last 30 days, retired agents included/,
+    );
+    // Its own page says the same number of the same days, and leads here.
+    const lead = await (
+      await fetch(`${base}/agents/ada/ledger-bot`, {
+        headers: { cookie: `${headers.cookie}; tz=UTC` },
+      })
+    ).text();
+    assert.match(
+      lead,
+      /href="\/agents\/tree\?under=ada%2Fledger-bot"[^>]*>The agents below it<\/a> spent \$185\.20 in the last 30 days/,
     );
     // And each row is what that agent spent of it, not all it ever has.
     assert.match(belowPage, /spent <\/span>\$96\.80</);
