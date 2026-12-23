@@ -505,7 +505,7 @@ void describe("server rendering", () => {
     // An agent asleep on a computer that's been gone for days is named with the computer (githost#944).
     assert.match(
       section("agents-h"),
-      /studio has been offline[\s\S]*?>helper<[\s\S]*?goes on when it's back/,
+      /studio has been offline[\s\S]*?>x-sync<[\s\S]*?goes on when it's back/,
     );
     // While one of them waits for her, or for its turn after she wrote, Home asks for itself again. That's nobody
     // looking, so it leaves her last look where it is: one call fewer (githost#746).

@@ -6115,7 +6115,7 @@ const TENANTS: Record<
           // Its computer has been gone three days, and its goal is still open (githost#944).
           away: [
             {
-              accountId: BUILDER + 3,
+              accountId: BUILDER + 8,
               computer: "studio",
               since: Date.now() - 3 * 86_400_000,
             },
