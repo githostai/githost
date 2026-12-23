@@ -5571,8 +5571,18 @@ const TENANTS: Record<
       const find = url.searchParams.get("find");
       const isAll = (p: { readonly sources: readonly { kind: string }[] }) =>
         p.sources.some((x) => x.kind === "all");
-      const here = answer.people
-        .map((p) => (p.limitedBy?.role === null ? { ...p, role: null } : p))
+      const acting = answer.people.map((p) =>
+        p.limitedBy?.role === null ? { ...p, role: null } : p,
+      );
+      const writers = acting.filter(
+        (p) => p.role === "admin" || p.role === "write",
+      );
+      // scout's limit, to feature branches, leaves main out.
+      const onRef = writers.filter(({ refs }) => refs === null);
+      const here = acting
+        .filter(
+          (p) => url.searchParams.get("writesRef") !== "1" || p.refs === null,
+        )
         .filter(
           (p) =>
             (find === null || FOUND.get(p.accountId) === find) &&
@@ -5596,6 +5606,10 @@ const TENANTS: Record<
             : [{ role, people, next: null, total: people.length }];
         }),
         everywhere: here.filter(isAll).length,
+        writers:
+          url.searchParams.get("ref") === null || find !== null
+            ? null
+            : { ref: onRef.length, elsewhere: writers.length - onRef.length },
         shutOut: answer.shutOut,
         trimmed: answer.trimmed,
         you: yours,
@@ -5884,7 +5898,27 @@ const TENANTS: Record<
         ownLimitMicros: 20_000_000,
         usedMicros: 4_310_000,
         running: 2,
-        most: [],
+        most: [
+          {
+            repoId: 11,
+            repo: "notes",
+            path: ".github/workflows/publish.yml",
+            name: "Publish the notes",
+            jobs: 312,
+            ms: 41 * 3_600_000,
+            micros: 2_600_000,
+          },
+          { agentId: SCOUT, micros: 1_200_000 },
+          {
+            repoId: 999,
+            repo: null,
+            path: ".github/workflows/ci.yml",
+            name: "ci.yml",
+            jobs: 1,
+            ms: 240_000,
+            micros: 110_000,
+          },
+        ],
         more: false,
         rates: {
           "standard-1": 74_016,
@@ -5911,6 +5945,17 @@ const TENANTS: Record<
                 : TEAM,
         next: null,
         total: null,
+        // More than ledger-bot's two spent: a third has retired. From a midnight, as Spend counts days.
+        ...(url.searchParams.get("below") === String(LEDGER) &&
+        Number(url.searchParams.get("spent_since") ?? "1") % 86_400_000 === 0
+          ? {
+              spent: {
+                microUsd: 185_200_000,
+                own: [96_800_000, 30_400_000],
+                since: null,
+              },
+            }
+          : {}),
       } satisfies Listing.Page);
     if (method === "GET" && url.pathname === "/agents/incidents")
       return json({
@@ -6571,6 +6616,28 @@ function agentsHome(url: URL, org: boolean): Response {
  */
 function agentsSpent(url: URL): Response {
   const n = (url.searchParams.get("at") ?? "").split(",").length - 1;
+  // One day alone: $4 of the $20, all of it ledger-bot's.
+  if (url.searchParams.get("of") !== null) {
+    const one = { microUsd: 4_000_000, days: [4_000_000] };
+    return json({
+      team: {
+        microUsd: 20_000_000,
+        days: Array.from({ length: n }, () => 20_000_000 / n),
+      },
+      since: null,
+      agents: [
+        {
+          accountId: 201,
+          login: "ledger-bot",
+          retired: false,
+          ...one,
+          below: 0,
+          on: [{ goal: "", ...one }],
+        },
+      ],
+      goals: [{ goal: "", ...one }],
+    });
+  }
   /** `usd` over the period's last `on` days. */
   const spent = (usd: number, on = n) => {
     const over = Math.min(on, n);

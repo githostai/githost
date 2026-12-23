@@ -205,6 +205,11 @@ export function shots(s: Seed): Shot[] {
       path: "/notifications/new",
     },
     {
+      id: "agents-find",
+      title: "Agents found by part of their name, and what each is doing",
+      path: "/agents/find?name=bot",
+    },
+    {
       id: "agents-stopped",
       title: "Your agents that aren't running, why, and Restart",
       path: "/agents/stopped",

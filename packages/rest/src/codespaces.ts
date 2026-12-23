@@ -27,7 +27,7 @@
 // too), `location` (Cloudflare places a container itself), the repository's `private`.
 //
 // States are GitHub's, as the machine's transitions were last told to the agent's Account and its home
-// Tenant's listing (stateOf): no read asks a container, and a list says the same as one codespace's read.
+// Tenant's listing: no read asks a container, and a list says the same as one codespace's read.
 import { codespaceAct, getCodespace } from "@githost/auth/session-client";
 import type * as Session from "@githost/auth/session";
 import { connectionOf, type CodespaceConnection } from "./connection.ts";
@@ -74,10 +74,9 @@ import { ownCodespaceShape, type OwnCodespaceShape } from "./own-codespaces.ts";
 
 /** Each function's subrequests at most: directory queries and Domain calls together. */
 export const BOUNDS = {
-  // The repository by name (2) and the person's own (1), then on a page without any of those: the person's
-  // organizations, each owner's listing, names, repositories (2). A page of their own names them (1) and
-  // their repositories (2), fewer than the agents' part.
-  listOwnCodespaces: 7 + MAX_OWNERS,
+  // The repository by name (2), the person's own (1), their name (1) and repositories (2); then where there's room
+  // left on the page: the person's organizations, each owner's listing, names, repositories (2).
+  listOwnCodespaces: 10 + MAX_OWNERS,
   getOwnCodespace: 4,
   actOnCodespace: 5,
   codespaceMachines: 4,
@@ -107,23 +106,6 @@ export function agentIdOf(name: string): number | undefined {
   if (m === null || name.length > 256) return undefined;
   const id = parseInt(m[1] ?? "", 36);
   return Number.isSafeInteger(id) && isAgentId(id) ? id : undefined;
-}
-
-/**
- * The state GitHub would say: the machine's as last told, except where its agent's session already says
- * more (asked to start or stop, or at work), as one is told a moment before the other.
- */
-export function stateOf(
-  session: { readonly state: string },
-  machine: MachineState,
-): MachineState {
-  if (session.state === "stopping") return "ShuttingDown";
-  if (machine === "Available") return machine;
-  if (session.state === "starting")
-    return machine === "Queued" ? machine : "Starting";
-  if (session.state === "running" || session.state === "unheard")
-    return machine === "ShuttingDown" ? machine : "Available";
-  return machine;
 }
 
 /** A codespace as the shape takes it, from a listing row or one agent's read. */
@@ -190,7 +172,8 @@ export function codespaceShape(
     created_at: iso(c.createdAt),
     updated_at: iso(touched),
     last_used_at: iso(Math.max(touched, c.activitySince ?? 0)),
-    state: stateOf(c.session, c.machine.state),
+    // Its own word, not its agent's session's: that may be running on a computer (githost/githost#927).
+    state: c.machine.state,
     url,
     git_status: {},
     location: null,
@@ -235,9 +218,10 @@ export interface CodespacesPage {
  * `GET /user/codespaces` (`?repository_id=`) and `GET /repos/{owner}/{repo}/codespaces`: a page of the
  * caller's codespaces: their own first, last used first, as their Account lists them, then their agents'
  * machines they may open, by agent id. An agent, or anyone but a person, has none: only a person opens a
- * codespace. The cursor says which part a page resumes; a page holds one part, except that the agents'
- * machines start on the page where the person's own run out with none on it. Calls: the repository by name
- * when asked (1), the person's own (1), their names (1) or the agents' machines (agentsMachines).
+ * codespace. The cursor says which part a page resumes. The agents' machines start on the page where the
+ * person's own run out, in the room left on it, so a list that fits one page is there whole and counted as it is.
+ * Calls: the repository by name when asked, the person's own (ownCodespaces) and the agents' machines
+ * (agentsMachines).
  */
 export async function listOwnCodespaces(
   deps: Deps,
@@ -271,14 +255,36 @@ export async function listOwnCodespaces(
       limit,
       narrowed,
     );
-    if (own !== undefined) return own;
-    return agentsMachines(deps, viewer.accountId, repo, 0, limit);
+    if (
+      own !== undefined &&
+      (own.next !== null || own.body.codespaces.length >= limit)
+    )
+      return {
+        // GitHub's count of the whole list: this page and at least one more, or as many as may follow.
+        body: { ...own.body, total_count: own.body.codespaces.length + 1 },
+        next: own.next ?? cursorOf("id", 0),
+      };
+    const theirs = own?.body.codespaces ?? [];
+    const rest = await agentsMachines(
+      deps,
+      viewer.accountId,
+      repo,
+      0,
+      limit - theirs.length,
+    );
+    return {
+      body: {
+        total_count: theirs.length + rest.body.total_count,
+        codespaces: [...theirs, ...rest.body.codespaces],
+      },
+      next: rest.next,
+    };
   }
   return agentsMachines(deps, viewer.accountId, repo, idKeyOf(q), limit);
 }
 
 /**
- * A page of the person's own codespaces, shaped, and where the next resumes: theirs, or their agents'.
+ * A page of the person's own codespaces, shaped, and where the next of theirs resumes: null after their last.
  * undefined where their Account has none past the cursor. Each repository is named as the caller reads it
  * (reposWith), null where they don't any more; a fine-grained token (`narrowed`) lists only those on a
  * repository it reads, as the rest of one is beyond its grant too. 4 calls: the list, the person's name and
@@ -321,9 +327,8 @@ async function ownCodespaces(
     return [ownCodespaceShape(deps.origin, c, account, repo)];
   });
   return {
-    // GitHub's count of the whole list: this page and at least one more, as the agents' machines may follow.
-    body: { total_count: codespaces.length + 1, codespaces },
-    next: page.next === null ? cursorOf("id", 0) : cursorOf("own", page.next),
+    body: { total_count: codespaces.length, codespaces },
+    next: page.next === null ? null : cursorOf("own", page.next),
   };
 }
 
@@ -421,7 +426,7 @@ async function agentsMachines(
         {
           agentId: a.accountId,
           displayName: a.name,
-          createdAt: a.createdAt ?? 0,
+          createdAt: a.createdAt ?? a.machine.since,
           session: a.run,
           machine: a.machine,
           activitySince: null,

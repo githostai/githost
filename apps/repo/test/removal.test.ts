@@ -560,6 +560,11 @@ describe("removing a commit for good: confirming", () => {
     await repository(9406, started);
     await inRepo(9406, (c) => {
       c.sql.exec(
+        "INSERT INTO ref_log (ref, old, new, act, at, title) VALUES ('refs/heads/main', ?, ?, 0, 1, 'The secret is hunter2')",
+        oid(1),
+        oid(9),
+      );
+      c.sql.exec(
         "INSERT INTO made_objects (oid, kind, at, objects, bytes) VALUES (?, 'commit', 1, 1, 100)",
         oid(4),
       );
@@ -751,6 +756,14 @@ describe("removing a commit for good: confirming", () => {
         PacksSql.isRoot(c.sql, ReclaimOps.ROOT_QUERIES, commit),
         "no root anymore",
       ).toBe(false);
+      expect(
+        c.sql
+          .exec(
+            "SELECT count(*) AS n FROM actor_queue WHERE type = 'refs/clear-titles'",
+          )
+          .one(),
+        "its words go from the log",
+      ).toEqual({ n: 1 });
     });
 
     // The check at the end waits for reclaim to settle.

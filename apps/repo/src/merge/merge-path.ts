@@ -42,7 +42,7 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Pulls from "../pulls/pulls.ts";
 import type * as Refs from "../refs/refs.ts";
-import { ZERO_OID } from "../refs/refs.ts";
+import { titleOf, ZERO_OID } from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type { PathGate } from "../repo/path-gate.ts";
@@ -679,6 +679,14 @@ function apply(
             old: tip ?? ZERO_OID,
             new: made.oid,
             forced: false,
+            // A rebase's tip and a fast-forward's are commits this merge wrote no message for.
+            ...(made.method === "merge" || made.method === "squash"
+              ? {
+                  title: titleOf(
+                    messageOf(req, number, pre.title, pre.baseRef, ""),
+                  ),
+                }
+              : {}),
           },
         ],
         write,

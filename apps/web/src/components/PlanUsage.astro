@@ -48,7 +48,7 @@ const hid = `${id ?? "plan"}-h`;
   ))}
   <dl class="set-sheet plan-facts">
     <div class="set-row">
-      <dt class="set-row-h">CI minutes in {month}</dt>
+      <dt class="set-row-main"><span class="set-row-h">CI minutes in {month}</span><span class="set-row-d">Workflow jobs, and agents and codespaces on cloud machines</span></dt>
       <dd class="plan-val">
         <span>{num(p.ci_minutes.used)}{p.ci_minutes.included === null ? " used, no limit" : <> of {num(p.ci_minutes.included)}</>}</span>
         {minutesShare !== null && <span class="plan-bar" aria-hidden="true"><span style={`width: ${(minutesShare * 100).toFixed(1)}%`}></span></span>}
@@ -93,9 +93,9 @@ const hid = `${id ?? "plan"}-h`;
     </div>
   </dl>
   <p class="plan-note">
-    A CI minute is a minute of one job running, rounded up per job. An agent's time on a cloud machine uses them too.{" "}
+    A CI minute is a minute of one job running, rounded up per job. An agent's or a codespace's time on a cloud machine uses them too.{" "}
     {limited && <>Past 80% and 100% of what the plan includes, githost says so here, in your notifications and on every push. </>}
-    {p.ci_minutes.refused_at !== null && <>From {num(p.ci_minutes.refused_at)} minutes, new CI runs are refused and agents on cloud machines wait until the month turns; jobs already running always finish. </>}
+    {p.ci_minutes.refused_at !== null && <>From {num(p.ci_minutes.refused_at)} minutes, no workflow job starts on a cloud machine and agents there wait until the month turns; jobs already running always finish. </>}
     {p.storage.refused_at_bytes !== null && <>From {bytes(p.storage.refused_at_bytes)} stored, pushes and uploads are refused. </>}
     Pushes never count against minutes.{limited && " Clones, fetches and the API keep working, and nothing is deleted."}
   </p>

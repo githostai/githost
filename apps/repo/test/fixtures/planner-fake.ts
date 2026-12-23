@@ -77,6 +77,7 @@ const jobOf = (id: string, j: FakeJob): Plan.Job => ({
   matrix: {},
   strategy: j.matrix === undefined ? {} : { "fail-fast": j.failFast ?? true },
   late: j.matrix === "late" || j.uses !== undefined,
+  ...(j.computer === undefined ? {} : { own: true }),
 });
 
 /** A call's jobs, keyed and named under the calling job's (plan.rs in_call), without its cap on permissions. */

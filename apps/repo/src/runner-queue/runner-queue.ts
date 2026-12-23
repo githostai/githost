@@ -563,6 +563,8 @@ interface TakeAnswer {
   readonly job: Job | KeepJob | null;
   /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
   readonly standing_by?: StandingBy | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** The runner's answer to a job (the runner's wire). */
@@ -838,6 +840,8 @@ interface ReportAnswer {
   readonly standing_by?: StandingBy | undefined;
   /** A codespace's: the logins of the agents its person's Stop holds there, until they let them go on. */
   readonly held?: readonly string[] | undefined;
+  /** A start or a wake waits for a place, and every one is taken: an agent that has finished there may give it one. */
+  readonly wants_room?: boolean | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */

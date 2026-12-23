@@ -36,11 +36,11 @@
   "-/read/opened.ts": [
     "opened is read: an issue's page marks its notification read once it's looked at, never what came after it, and Mark as unread brings it back"
   ],
-  "-/read/pick.ts": [
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
-  ],
   "-/read/people.ts": [
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "-/read/pick.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "-/read/picture.ts": [
@@ -668,6 +668,9 @@
   "agents/everyone.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
+  "agents/find.astro": [
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
+  ],
   "agents/index.astro": [
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "page /agents renders real data and is axe-clean",
@@ -678,11 +681,11 @@
   "agents/made-by.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "agents/stop-all.astro": [
-    "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)"
-  ],
   "agents/spend.astro": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+  ],
+  "agents/stop-all.astro": [
+    "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)"
   ],
   "agents/stopped.astro": [
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
@@ -953,6 +956,7 @@
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
   "search/index.astro": [
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "search: Code results with highlighted matches once the default branch is indexed, axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
