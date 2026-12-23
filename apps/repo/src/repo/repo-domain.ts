@@ -68,6 +68,7 @@ import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import * as WatchesSql from "../watches/watches-sql.ts";
 import { routeSaid } from "../said/said-http.ts";
 import * as SaidSql from "../said/said-sql.ts";
+import * as ActedSql from "../acted/acted-sql.ts";
 import { routeProvenance } from "../provenance/provenance-http.ts";
 import { routeStarts } from "../starts/starts-http.ts";
 import * as StartsSql from "../starts/starts-sql.ts";
@@ -172,6 +173,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...MergeSql.migrations,
   ...MergeQueueSql.migrations,
   ...SaidSql.migrations,
+  // After the events and the statuses, whose rows it starts from.
+  ...ActedSql.migrations,
   ...SendsSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,

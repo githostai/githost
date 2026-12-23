@@ -375,6 +375,7 @@ async function routeIssues(
           sql,
           repoId,
           query,
+          now,
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
         ),

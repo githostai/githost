@@ -5,6 +5,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { pastCounting } from "@githost/lib/page-skip";
 import { countItems } from "@githost/lib/row-meter-part";
+import * as Acted from "../acted/acted.ts";
 import type * as Issues from "./issues.ts";
 import { LIST_WALK } from "./issues-routes.ts";
 import { MAX_LABELS } from "./issues.ts";
@@ -408,6 +409,7 @@ function labelIds(
 function issueFilters(
   sql: SqlStorage,
   query: Issues.Query,
+  now: number,
 ): ListFilter[] | undefined {
   const filters: ListFilter[] = [];
   if (query.labels !== undefined && query.labels.length > 0) {
@@ -434,6 +436,20 @@ function issueFilters(
       test: "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.number = i.number)",
       values: [],
       within: [],
+    });
+  else if (query.assignee === "quiet")
+    filters.push({
+      // As the mark beside the name says it (acted-sql.ts selectQuiet).
+      test: "EXISTS (SELECT 1 FROM issue_assignees a JOIN agent_acted w ON w.agent_id = a.account_id WHERE a.number = i.number AND w.at <= ?)",
+      values: [Acted.quietSince(now)],
+      // From the quiet agents, so the issues nobody quiet is on cost nothing.
+      within: [
+        {
+          query:
+            "SELECT a.number FROM agent_acted w CROSS JOIN issue_assignees a ON a.account_id = w.agent_id WHERE w.at <= ?",
+          values: [Acted.quietSince(now)],
+        },
+      ],
     });
   else if (query.assignee !== undefined)
     filters.push({
@@ -531,8 +547,9 @@ function selectIssuesListed(
   query: Issues.Query,
   limit: number,
   skip: number,
+  now: number,
 ): Listed {
-  const filters = issueFilters(sql, query);
+  const filters = issueFilters(sql, query, now);
   if (filters === undefined)
     return { numbers: [], next: null, counts: { open: 0, closed: 0 } };
   return selectListed(
