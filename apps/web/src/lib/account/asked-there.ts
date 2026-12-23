@@ -5,16 +5,30 @@ import * as InboxClient from "@githost/repo/inbox";
 import type { Services } from "../services/request";
 import type { AskedThere, On } from "./ask-words.ts";
 
-export async function askedThere(
+export const askedThere = async (
   s: Services,
   on: readonly On[],
-): Promise<readonly AskedThere[]> {
+): Promise<readonly AskedThere[]> => (await askedWords(s, on, [])).asked;
+
+/** The same, and in the same call the messages they were sent, by id: where an agent asked in one (githost#716). */
+export async function askedWords(
+  s: Services,
+  on: readonly On[],
+  messages: readonly string[],
+): Promise<{
+  readonly asked: readonly AskedThere[];
+  readonly messages: ReadonlyMap<string, string>;
+}> {
   const { viewerId: accountId } = s;
-  if (accountId === null || on.length === 0) return [];
+  if (accountId === null || on.length + messages.length === 0)
+    return { asked: [], messages: new Map() };
   return s.withSeal(async (seal) => {
     s.budget.spend("inbox asked");
-    return (
-      await InboxClient.asked((await s.rest(seal)).inbox, { accountId }, on)
-    ).asked;
+    const { inbox } = await s.rest(seal);
+    const got = await InboxClient.asked(inbox, { accountId }, on, messages);
+    return {
+      asked: got.asked,
+      messages: new Map(got.messages.map((m) => [m.id, m.text])),
+    };
   });
 }
