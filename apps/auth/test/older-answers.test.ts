@@ -9,6 +9,7 @@ import * as CodespaceClient from "../src/codespace/codespace-client.ts";
 import * as GoalClient from "../src/goal/goal-client.ts";
 import * as MachineClient from "../src/machine/machine-client.ts";
 import * as PageClient from "../src/page/page-client.ts";
+import * as SessionClient from "../src/session/session-client.ts";
 
 /** An Account that answers every call with `answer`. */
 const answering = (answer: unknown): AccountAccess => ({
@@ -101,5 +102,14 @@ void describe("an Account on the version before", () => {
       }),
       { ...older, used: [], usedAll: false },
     );
+  });
+
+  void it("isn't said to be unheard or to have asked, for a comment box", async () => {
+    const reach = { state: "running", taking: true };
+    assert.deepEqual(await SessionClient.getReach(answering(reach), ref), {
+      ...reach,
+      unheardAt: null,
+      asks: false,
+    });
   });
 });
