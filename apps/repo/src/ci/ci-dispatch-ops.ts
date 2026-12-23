@@ -37,6 +37,7 @@ import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import { messageOf, readOnly, retryDelay } from "./ci-retry.ts";
+import * as CiRerun from "./ci-rerun.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
 import * as CiSql from "./ci-sql.ts";
@@ -75,7 +76,6 @@ const DISPATCH_HORIZON_MS = 6 * 3600_000;
 const TOO_BIG =
   "The workflow files exceed what githost reads per commit (at most 100 files in .github/workflows, 512 KiB each, 4 MiB in all), so none of them ran. Remove or shrink some and push again.";
 /** Where a run that no one file made is shown. */
-const WORKFLOWS_DIR = ".github/workflows";
 const ZERO_OID = "0".repeat(40);
 const OID = /^[0-9a-f]{40}$/;
 
@@ -755,7 +755,7 @@ async function planOne(
   let runs: readonly Plan.Run[];
   let orgVars: Plans.Run["orgVars"] = {};
   let others: Plan.Started["others"] = [];
-  if (truncated) runs = [cantRun(WORKFLOWS_DIR, TOO_BIG)];
+  if (truncated) runs = [cantRun(CiRerun.WORKFLOWS_DIR, TOO_BIG)];
   else if (asked.length === 0) runs = [];
   else {
     if (
@@ -800,7 +800,10 @@ async function planOne(
     )
       others = answer.ok?.others ?? [];
     runs = answer.ok?.runs ?? [
-      cantRun(named ?? WORKFLOWS_DIR, answer.error ?? "It can't be planned"),
+      cantRun(
+        named ?? CiRerun.WORKFLOWS_DIR,
+        answer.error ?? "It can't be planned",
+      ),
     ];
   }
   // What its runs call in other repositories. One that isn't to start, or waits for approval, reads nothing.
@@ -1623,7 +1626,7 @@ function fail(
         notStarted(
           access,
           d,
-          WORKFLOWS_DIR,
+          CiRerun.WORKFLOWS_DIR,
           (done.size > 0
             ? "The rest of this commit's workflows didn't start. "
             : "This commit's workflows didn't start. ") +
@@ -1729,5 +1732,4 @@ export {
   againWords,
   lastWords,
   notStarted,
-  WORKFLOWS_DIR,
 };

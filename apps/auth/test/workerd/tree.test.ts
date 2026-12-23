@@ -1351,7 +1351,7 @@ describe("retiring an agent", () => {
         "Some are still assigned to mona/lead. Assign them to somebody else",
     );
     expect(told[0]).toContain(
-      '"url":"/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Flead"',
+      '"url":"/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Flead%20involves%3Amona%2Flead"',
     );
     expect(told[0]).toContain('"reason":"account"');
   });

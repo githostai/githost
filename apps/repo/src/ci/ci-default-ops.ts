@@ -34,6 +34,7 @@ import * as CiDispatchOps from "./ci-dispatch-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Dispatch from "./ci-dispatch.ts";
+import * as CiRerun from "./ci-rerun.ts";
 import * as CiRunsSql from "./ci-runs-sql.ts";
 import { DEFAULT_BRANCH_EVENTS, listeningOf } from "./ci-triggers.ts";
 
@@ -505,7 +506,7 @@ async function receiveTrigger(
 
 /**
  * An issue's or a comment's workflows couldn't be started: one failed run says so, its actor's, as it would have
- * been. It's the workflow's that listens for the event, or stands for them all. Where none is known to, since the
+ * been. It stands for whichever listen, since it can't be re-run: the event is what starts them. Where none is known to, since the
  * branch's tip couldn't be read, there's one run for that tip and not one for every comment made meanwhile.
  */
 function triggerFailed(
@@ -526,10 +527,7 @@ function triggerFailed(
   const tip = tipOf(sql, entity);
   const sha = only === undefined ? tip : (learned ?? tip);
   if (sha === undefined) return;
-  const path =
-    paths.length === 1 && only !== undefined
-      ? only
-      : CiDispatchOps.WORKFLOWS_DIR;
+  const path = CiRerun.WORKFLOWS_DIR;
   if (only === undefined && CiRunsSql.hasDefaultRunAt(sql, sha, path)) return;
   const body: Dispatch.Body = { event: on.event, sha, ref: refOf(entity) };
   const what =

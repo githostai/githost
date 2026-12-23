@@ -2815,6 +2815,8 @@ describe("assigning an issue to an agent", () => {
         expect(got.map((n) => n.to)).toEqual([`inbox:${String(WRITER)}`]);
         expect(got[0]?.delivery).toMatchObject({
           reason: "account",
+          // What opens the issue by its repository's name.
+          repo: { repoId: context.entity.repoId },
           subject: {
             type: "AccountNotice",
             title: `The agent you assigned to flows#${String(number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent and assign it again`,

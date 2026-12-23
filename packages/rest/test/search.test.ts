@@ -24,6 +24,7 @@ import {
   KIOSK,
   ORIGIN,
   READS_ASKED,
+  RETIRED_AGENT,
   REVIEWS,
   WEB,
   mona,
@@ -646,6 +647,9 @@ void describe("search issues and repositories", () => {
     const p = lastAsked();
     assert.equal(p.get("kind"), "issue");
     assert.equal(p.get("state"), "open");
+    // A retired agent by its name: what's still assigned to it is work for somebody else.
+    await searchIssues(deps, meta("is:open assignee:mona/old"));
+    assert.equal(lastAsked().get("involvedId"), String(RETIRED_AGENT));
     const before = counts.reads;
     const none = await searchIssues(deps, meta("author:nobody-here header"));
     assert.deepEqual(JSON.parse(JSON.stringify(none)), {

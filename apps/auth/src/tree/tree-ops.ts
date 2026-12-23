@@ -2028,9 +2028,13 @@ const withStill = (title: string, login: string): string =>
   login +
   ". Assign them to somebody else";
 
-/** The open issues and pull requests still assigned to a retired agent, of those the reader may see. */
+/**
+ * The open issues and pull requests still assigned to a retired agent, of those the reader may see. The
+ * search finds what involves its reader unless it says who else: `involves:` does.
+ */
 const stillAssigned = (login: string): string =>
-  "/search?type=issues&q=" + encodeURIComponent("is:open assignee:" + login);
+  "/search?type=issues&q=" +
+  encodeURIComponent("is:open assignee:" + login + " involves:" + login);
 
 /** One line to someone whose agent this was (tree/notice): what a retirement left them, or who adopted it. */
 interface TreeNotice {

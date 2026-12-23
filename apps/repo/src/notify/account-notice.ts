@@ -9,12 +9,14 @@ function delivery(
     readonly id?: string | undefined;
     readonly title: string;
     readonly url: string;
+    /** The repository it's about: a `url` by its id opens by its name, and only its readers are shown the line. */
+    readonly repo?: Inbox.RepoRef | undefined;
   },
   now: number,
 ): Inbox.Delivery {
   return {
     event: notice.event,
-    repo: null,
+    repo: notice.repo ?? null,
     subject: {
       type: "AccountNotice",
       ...(notice.id === undefined ? {} : { id: notice.id }),

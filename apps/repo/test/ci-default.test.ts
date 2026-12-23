@@ -640,11 +640,23 @@ describe("the default branch's events", () => {
     const [run, ...rest] = await allRuns(w);
     expect(rest).toEqual([]);
     expect(run).toMatchObject({
-      workflowPath: TRIAGE,
+      workflowPath: ".github/workflows",
       event: "issues",
       conclusion: "failure",
       actor: { accountId: 78 },
     });
+    // Nothing of it can be run again, and the page leaves the button out for the same reason.
+    await expect(
+      withAccess(w, (a) =>
+        CiControlOps.rerun(
+          a,
+          ownerAnswer,
+          run?.runId ?? 0,
+          { kind: "all" },
+          t0 + 7 * 3600_000,
+        ),
+      ),
+    ).rejects.toThrow("no workflow of this run started");
     expect((await why(w, run?.runId ?? 0))[0]).toMatch(
       new RegExp(
         `^The workflows this change to #${String(number)} starts didn't start\\. githost tried for 6 hours\\.`,

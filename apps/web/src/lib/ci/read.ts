@@ -80,6 +80,8 @@ export function workflowOf(w: Ci.WorkflowVal): CiWorkflow {
 function rerunClosedOf(r: Ci.RunVal): string | null {
   const closed = rerunClosed(r, Date.now());
   if (closed === null) return null;
+  if (closed.why === "unstarted")
+    return "No workflow of this run started, so there's nothing to re-run.";
   return closed.why === "workflow"
     ? "Its workflow is disabled: enable it to re-run this run."
     : "Runs can be re-run for 30 days, and this one is older.";

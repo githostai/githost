@@ -183,6 +183,11 @@ function tellGivenUp(
             event: `assign-start:r${String(repoId)}.${String(m.seq)}`,
             // The agent's name is among what couldn't be read.
             title: `The agent you assigned to ${entity.name}#${String(m.number)} wasn't started: githost tried for 3 hours. To try again, unassign the agent and assign it again`,
+            repo: {
+              repoId,
+              tenantId: entity.tenantId,
+              visibility: entity.visibility,
+            },
             url: `/repos/${String(repoId)}/${m.pull ? "pulls" : "issues"}/${String(m.number)}`,
           },
           now,

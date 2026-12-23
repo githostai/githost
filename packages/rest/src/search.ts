@@ -1161,6 +1161,8 @@ export async function searchIssues(
     (login) =>
       found?.accounts.get(login.toLowerCase())?.id ??
       found?.agents.get(login.toLowerCase())?.id ??
+      // What a retired agent wrote, and what's still assigned to it, is found by its name.
+      found?.retired.get(login.toLowerCase())?.id ??
       null,
   );
   if (narrow === undefined || among?.length === 0) return none;

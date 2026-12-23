@@ -12,7 +12,9 @@ void test("a notice about an agent offers the act its link opens", () => {
   assert.equal(at("/agents/mona/scout"), undefined);
   assert.equal(at("/search?type=issues&q=is%3Aopen"), "See your open work");
   assert.equal(
-    at("/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Fscout"),
+    at(
+      "/search?type=issues&q=is%3Aopen%20assignee%3Amona%2Fscout%20involves%3Amona%2Fscout",
+    ),
     "See its open work",
   );
   assert.equal(
