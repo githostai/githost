@@ -7,7 +7,7 @@
 //! an upload, whose answer says which files githost has already: a stopped agent's token may read nothing.
 
 use crate::ended::{Ctx, Refused, answered, basic, open_itself, patiently};
-use crate::lfs::{Pointer, is_file_of};
+use crate::lfs::Pointer;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -38,10 +38,12 @@ pub struct File {
 pub enum Not {
     /// It's here, and didn't get there this time.
     Yet(String),
-    /// It's here, and githost never takes it: too large, say.
+    /// It's here, and no other try would get it there: it's too large for githost, or nobody lets it be read.
     Ever(String),
     /// Neither has it.
     Anywhere,
+    /// It isn't here, and githost didn't say whether it has it.
+    Said,
 }
 
 /// `files` to the repository at `url`, those githost hasn't got. → by SHA-256, those that still aren't there.
@@ -74,15 +76,20 @@ pub(crate) fn send(
     }
     // Asked apart: githost makes room for each it doesn't have, and may have none to make.
     for some in gone.chunks(BATCH) {
-        if Instant::now() > until {
-            break;
-        }
-        if let Ok(told) = to.batch(some) {
-            for (f, told) in some.iter().zip(told) {
-                if !matches!(told, Told::There) {
-                    not.insert(f.is.oid.clone(), Not::Anywhere);
+        let told = if Instant::now() > until {
+            Err(LATE.into())
+        } else {
+            to.batch(some)
+        };
+        match told {
+            Ok(told) => {
+                for (f, told) in some.iter().zip(told) {
+                    if !matches!(told, Told::There) {
+                        not.insert(f.is.oid.clone(), Not::Anywhere);
+                    }
                 }
             }
+            Err(_) => not.extend(some.iter().map(|f| (f.is.oid.clone(), Not::Said))),
         }
     }
     not
@@ -137,12 +144,12 @@ impl To<'_> {
                                 Not::Yet(LATE.into())
                             }
                             // Read whole first: the agent could write over git-lfs's copy.
-                            Told::Wanted(to) => match f.at.iter().find(|at| is_at(&f.is, at)) {
-                                Some(at) => match self.one(&f.is, at, &to) {
+                            Told::Wanted(to) => match find(f) {
+                                Ok(at) => match self.one(&f.is, at, &to) {
                                     Ok(()) => continue,
                                     Err(why) => Not::Yet(why),
                                 },
-                                None => Not::Anywhere,
+                                Err(not) => not,
                             },
                         };
                         said.lock()
@@ -279,11 +286,38 @@ fn named(p: &Pointer) -> Value {
     json!({ "oid": p.oid, "size": p.bytes })
 }
 
-/// Whether the file at `at` is the one `p` names. Its size first: it may be large.
-pub(crate) fn is_at(p: &Pointer, at: &Path) -> bool {
-    open_itself(at).is_ok_and(|f| {
-        f.metadata()
-            .is_ok_and(|m| m.is_file() && m.len() == p.bytes)
-            && is_file_of(p, f)
-    })
+/// Whether what's at `at` is the file `p` names, or why it couldn't be read. Its size first: it may be large.
+pub(crate) fn is_at(p: &Pointer, at: &Path) -> std::io::Result<bool> {
+    // A link isn't followed, and is no file.
+    match std::fs::symlink_metadata(at) {
+        Ok(m) if m.is_file() && m.len() == p.bytes => Ok(Pointer::of(open_itself(at)?)? == *p),
+        Ok(_) => Ok(false),
+        Err(e) if is_gone(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether `e` says that there's nothing there, rather than that it couldn't be looked at.
+pub(crate) fn is_gone(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    matches!(e.kind(), NotFound | NotADirectory)
+}
+
+/// Where on this disk the file is, or what it not being there comes to. One that couldn't be read may be the only one
+/// there is: another try may read it, unless its permissions are what's in the way (githost#985).
+fn find(f: &File) -> Result<&Path, Not> {
+    let mut not = Not::Anywhere;
+    for at in &f.at {
+        match is_at(&f.is, at) {
+            Ok(true) => return Ok(at),
+            Ok(false) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                if not == Not::Anywhere {
+                    not = Not::Ever(format!("it couldn't be read: {e}"));
+                }
+            }
+            Err(e) => not = Not::Yet(format!("it couldn't be read: {e}")),
+        }
+    }
+    Err(not)
 }
