@@ -59,6 +59,23 @@ function example(text: string): string {
   return found[0] ?? "";
 }
 
+/** The register.ts of a mod a repository is offered (apps/web/src/content/mods). */
+function offered(name: string): string {
+  const page = readFileSync(
+    join(ROOT, "apps/web/src/content/mods", `${name}.md`),
+    "utf8",
+  );
+  const code = /^```ts\n([\s\S]*?)^```$/m.exec(page)?.[1];
+  ok(code !== undefined, name);
+  return code;
+}
+
+/** `code` with `from` as `to`, which has to be there. */
+function swapped(code: string, from: string, to: string): string {
+  ok(code.includes(from), from);
+  return code.replaceAll(from, to);
+}
+
 /** One call a mod makes, under `/repos/{owner}/{repo}`. */
 type Call = readonly [method: string, path: string, body?: unknown];
 
@@ -283,7 +300,14 @@ before(async () => {
   ana = await agent("ana");
   cy = await agent("cy");
   bo = await agent("bo");
-  for (const name of ["notes", "tracker", "fixes", "calls", "trials"])
+  for (const name of [
+    "notes",
+    "tracker",
+    "fixes",
+    "calls",
+    "trials",
+    "offered",
+  ])
     await call(TOKEN, "POST", "/acceptance/repos", {
       name,
       writers: ["ana", "cy"],
@@ -571,6 +595,131 @@ void describe("a register.ts on serve:system, from docs/using/mods.md", () => {
     const issue = await call(ana.token, "GET", `${V3}/issues/1`);
     deepStrictEqual(list(field(issue, "labels")), []);
     deepStrictEqual(list(field(await runsOf("trials"), "runs")), []);
+  });
+
+  void it("runs the mods a repository is offered, as they say on their cards (githost#881)", async () => {
+    const V3 = "/api/v3/repos/acceptance/offered";
+    const anas = await clone("offered", ana);
+    const first = await push(anas, "main", { "README.md": "# Offered\n" });
+    ok(first.ok, first.said);
+    const hookOf = async (code: string): Promise<unknown> =>
+      list(
+        field(
+          await call(ana.token, "POST", `${V3}/mods/try`, {
+            code,
+            on: { schedule: true },
+          }),
+          "hooks",
+        ),
+      )[0];
+
+    // A week when nothing landed, and a day with nothing waiting: neither says a word.
+    const landed = offered("what-landed");
+    const waiting = swapped(
+      swapped(offered("unanswered-issues"), "your-login", login("ana")),
+      "DAYS = 3",
+      "DAYS = 0",
+    );
+    const quiet = await hookOf(landed);
+    strictEqual(field(quiet, "outcome"), "pass", JSON.stringify(quiet));
+    strictEqual(list(field(quiet, "calls")).length, 1);
+    const none = await hookOf(waiting);
+    strictEqual(field(none, "outcome"), "pass", JSON.stringify(none));
+    deepStrictEqual(field(none, "notices"), []);
+
+    // An issue from somebody who only reads here, one by somebody who works here, and one that's answered.
+    await call(bo.token, "POST", `${V3}/issues`, { title: "It stops" });
+    await call(cy.token, "POST", `${V3}/issues`, { title: "Our own" });
+    await call(bo.token, "POST", `${V3}/issues`, { title: "Answered" });
+    await call(ana.token, "POST", `${V3}/issues/3/comments`, { body: "Yes." });
+    const told = await hookOf(waiting);
+    deepStrictEqual(
+      list(field(told, "notices")).map((n) => [
+        field(n, "to"),
+        field(n, "text"),
+      ]),
+      [[[login("ana")], "No answer in 0 days: #1 It stops"]],
+      JSON.stringify(told),
+    );
+    deepStrictEqual(field(list(field(told, "notices"))[0], "unheard"), []);
+
+    // Something finished, something given up, and something merged, whose title names somebody.
+    await call(ana.token, "PATCH", `${V3}/issues/1`, {
+      state: "closed",
+      state_reason: "completed",
+    });
+    await call(ana.token, "PATCH", `${V3}/issues/2`, {
+      state: "closed",
+      state_reason: "not_planned",
+    });
+    const topic = await push(anas, "topic", { "topic.md": "a topic\n" });
+    ok(topic.ok, topic.said);
+    const title = `[A *topic*](x) for @${login("cy")}`;
+    await call(ana.token, "POST", `${V3}/pulls`, {
+      title,
+      head: "topic",
+      base: "main",
+    });
+    await call(ana.token, "PUT", `${V3}/pulls/4/merge`, {});
+    const wrote = await hookOf(landed);
+    strictEqual(field(wrote, "outcome"), "stopped", JSON.stringify(wrote));
+    deepStrictEqual(
+      list(field(wrote, "calls")).map((c) => field(c, "status")),
+      [200, 200, 409],
+      JSON.stringify(wrote),
+    );
+
+    // For real, twice, set off by a label in place of Monday: the second closes the first.
+    const now = swapped(
+      swapped(
+        landed,
+        'on("schedule", { every: "week", at: "07:00", ',
+        'on("issues.labeled", { ',
+      ),
+      "e.due_at",
+      "new Date().toISOString()",
+    );
+    const put = await push(anas, "main", { ".githost/register.ts": now });
+    ok(put.ok, put.said);
+    const written = async (label: string, n: number): Promise<unknown[]> => {
+      await call(ana.token, "POST", `${V3}/issues/3/labels`, {
+        labels: [label],
+      });
+      await until(
+        `end of run ${String(n)}`,
+        async () => {
+          const runs = list(field(await runsOf("offered"), "runs"));
+          return runs.length === n &&
+            runs.every((r) => field(r, "outcome") !== "running")
+            ? runs
+            : undefined;
+        },
+        () => runsOf("offered"),
+      );
+      return list(
+        await call(
+          ana.token,
+          "GET",
+          `${V3}/issues?state=all&sort=created&direction=asc`,
+        ),
+      ).filter((i) => String(field(i, "title")).startsWith("What landed"));
+    };
+    const [one] = await written("one", 1);
+    strictEqual(
+      field(one, "state"),
+      "open",
+      JSON.stringify(await runsOf("offered")),
+    );
+    const body = String(field(one, "body"));
+    match(body, /### Merged\n\n- #4 \\\[A \\\*topic\\\*\\\]\(x\) for @\u200b/);
+    match(body, /### Finished\n\n- #1 It stops\n/);
+    ok(!body.includes("#2"), body);
+    const both = await written("two", 2);
+    deepStrictEqual(
+      both.map((i) => field(i, "state")),
+      ["closed", "open"],
+      JSON.stringify(await runsOf("offered")),
+    );
   });
 
   void it("answers every call the page says a mod can make, made as a mod makes it (githost#877)", async () => {

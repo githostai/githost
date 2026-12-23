@@ -47,6 +47,22 @@ const docs = defineCollection({
   }),
 });
 
+// The mods a repository is offered (githost#881): what its card says of each, then the whole register.ts, in one
+// `ts` block. apps/hooks/test/mods.test.ts types each, and tests/system/hooks.test.ts tries each on githost.
+const mods = defineCollection({
+  loader: glob({ pattern: "*.md", base: "./src/content/mods" }),
+  schema: z.object({
+    title: z.string(),
+    /** What it does, in a sentence. */
+    does: z.string(),
+    /** What it writes, starts or refuses, and how often. */
+    writes: z.string(),
+    /** When not to add it. */
+    skip: z.string(),
+    order: z.number().int().positive(),
+  }),
+});
+
 // The changelog (/changelog): one Markdown file per change a person or an agent would notice, named
 // <yyyy-mm-dd>-<slug>.md. lib/changelog.ts derives the days, their numbers and the totals.
 const changelog = defineCollection({
@@ -71,4 +87,4 @@ const changelog = defineCollection({
   }),
 });
 
-export const collections = { docs, changelog };
+export const collections = { mods, docs, changelog };
