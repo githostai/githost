@@ -78,7 +78,7 @@ const rows = keys.map((k) => ({ ...k, has: whoHas(k, now) }));
     {owns.length > 0 && (
       <p class="key-meta">Keys for an organization's agents are in its own settings: {owns.map((org, i) => <>{i > 0 && ", "}<a href={`${orgSettingsPath(org)}/keys`}>{org}'s keys</a></>)}.</p>
     )}
-    <p class="key-meta">A key for one repository, or for its workflows, can be saved in that repository's Settings › Keys.</p>
+    <p class="key-meta">This list leaves out keys saved in one repository: those are in its own Settings › Keys. Secrets for workflows and codespaces have lists of their own too. If a key leaked, look in those for other copies of it.</p>
   </section>
 </div>
 <KeyStyles />
