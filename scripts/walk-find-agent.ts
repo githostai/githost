@@ -46,6 +46,7 @@ export default async function walk(w: Walk): Promise<void> {
     (await names.count()) === 3,
     await names.allInnerTexts(),
   );
+  const rest = await page.locator(".se-all a").innerText();
   await page.locator(".se-all a").click();
   await page.waitForURL(/\/agents\/find/);
   const all = await names.allInnerTexts();
@@ -54,6 +55,12 @@ export default async function walk(w: Walk): Promise<void> {
     all.length >= 14 &&
       all.indexOf("box-trial-9") < all.indexOf("box-trial-10"),
     all,
+  );
+
+  check(
+    "and Search said how many",
+    rest === `All ${String(all.length)} agents with “box” in their name`,
+    rest,
   );
 
   // On a phone, from the menu's Search, with the name as it's said.

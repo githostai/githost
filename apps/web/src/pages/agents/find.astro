@@ -8,7 +8,7 @@ import Blankslate from "../../components/Blankslate.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import { findAgents, NONE_FOUND } from "../../lib/account/find-agents";
-import { plural } from "../../lib/format";
+import { counted, plural } from "../../lib/format";
 import Layout from "../../layouts/Layout.astro";
 
 const { services, me } = Astro.locals;
@@ -24,7 +24,7 @@ const n = found.agents.length;
   <PageHeader title="Find an agent" />
   <div class="fd">
     <FindAgent name={text} focus={text === ""} />
-    {text !== "" && n > 0 && <h2 id="found-h" class="fd-count">{found.more ? `The first ${plural(n, "agent")}` : plural(n, "agent")}</h2>}
+    {text !== "" && n > 0 && <h2 id="found-h" class="fd-count">{found.more ? `The first ${n.toLocaleString("en")} of ${counted(found.total, "agent")}` : plural(n, "agent")}</h2>}
     <AgentsFound found={found} text={text} labelledby="found-h" />
     {text !== "" && n === 0 && found.also.length === 0 && found.unread.length === 0 && (
       <Blankslate icon="cpu" title={`No agent found for “${text}”`} level={2}>

@@ -61,6 +61,8 @@ export interface FoundAgents {
   readonly agents: readonly FoundAgent[];
   /** More matched than are listed. */
   readonly more: boolean;
+  /** How many matched, of the owners that answered: what the page would list if it had no end. */
+  readonly total: number;
   /** Organizations of the reader's with a match that weren't asked about it, by login. */
   readonly also: readonly string[];
   /** Owners that didn't answer: what they have isn't here. */
@@ -71,6 +73,7 @@ export interface FoundAgents {
 export const NONE_FOUND: FoundAgents = {
   agents: [],
   more: false,
+  total: 0,
   also: [],
   unread: [],
   links: new Map(),
@@ -171,6 +174,11 @@ export async function findAgents(
       ? shown
       : [exact, ...shown];
   const listed = all.slice(0, most);
+  // An owner's whole count only where its list let the reader in, since a number says there's more, too.
+  const total = [...byOwner.values()].reduce((n, theirs) => {
+    const seen = theirs.filter((a) => told.has(a.id)).length;
+    return n + (seen === theirs.length ? (theirs[0]?.ofOwner ?? 0) : seen);
+  }, all.length - shown.length);
   const loginOf = await makersOf(s, listed, rows);
   const spokes = listed.map((a) => {
     const row = rows.get(a.id);
@@ -202,6 +210,7 @@ export async function findAgents(
           ];
     }),
     more: all.length > most,
+    total,
     also: owners
       .slice(MAX_OWNERS)
       .flatMap((id) => (byOwner.get(id) ?? []).slice(0, 1))

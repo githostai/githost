@@ -941,6 +941,11 @@ export interface AgentNamed {
   readonly revoked: boolean;
 }
 
+/** One of those that part of a name finds, and how many of its owner's that part finds, itself included. */
+export interface AgentWithin extends AgentNamed {
+  readonly ofOwner: number;
+}
+
 interface NamedRow {
   id: number;
   name: string;
@@ -949,6 +954,9 @@ interface NamedRow {
   owner_type: AccountType;
   retired_at: number | null;
   revoked: number;
+}
+interface WithinRow extends NamedRow {
+  of_owner: number;
 }
 
 /** What finds agents by name (`agentsNamed`). */
@@ -971,15 +979,16 @@ export async function agentsNamed(
   r: Reads,
   { owners, part, whole, each }: NameAsked,
 ): Promise<{
-  readonly within: readonly AgentNamed[];
+  readonly within: readonly AgentWithin[];
   readonly exact: AgentNamed | undefined;
 }> {
   const rank =
     "(CASE WHEN g.name_lc = ?2 THEN 0 WHEN substr(g.name_lc, 1, length(?2)) = ?2 THEN 1 ELSE 2 END)";
-  const within: Query<NamedRow[]> = {
+  const within: Query<WithinRow[]> = {
     sql:
-      "SELECT id, name, owner_id, owner, owner_type, retired_at, revoked FROM (" +
+      "SELECT id, name, owner_id, owner, owner_type, retired_at, revoked, of_owner FROM (" +
       "SELECT g.id, g.name, g.name_lc, g.owner_id, a.login AS owner, a.type AS owner_type, g.retired_at, g.revoked, " +
+      "count(*) OVER (PARTITION BY g.owner_id) AS of_owner, " +
       rank +
       " AS near, row_number() OVER (PARTITION BY g.owner_id ORDER BY " +
       rank +
@@ -1007,7 +1016,7 @@ export async function agentsNamed(
     exact.find((x) => x.retired_at === null && x.placeholder === 0) ??
     exact.find((x) => x.placeholder === 0);
   return {
-    within: found.map(named),
+    within: found.map((x) => ({ ...named(x), ofOwner: x.of_owner })),
     exact: one === undefined ? undefined : named(one),
   };
 }

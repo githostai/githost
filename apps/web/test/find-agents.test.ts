@@ -23,9 +23,11 @@ interface World {
   /** A Tenant's answer to anything asked of it; its rows, unless said. */
   readonly refuse?: (tenant: number) => number | undefined;
   readonly viewer?: number;
+  /** More agents of org-10's, by name. */
+  readonly more?: readonly string[];
 }
 
-function world({ sources = [], refuse, viewer = INES }: World) {
+function world({ sources = [], refuse, viewer = INES, more = [] }: World) {
   const d1 = new SqliteD1();
   d1.migrate(
     join(
@@ -46,6 +48,10 @@ function world({ sources = [], refuse, viewer = INES }: World) {
       [
         agent(INES, "my-box"),
         ...ORGS.map((o) => agent(o, `box-${String(o)}`)),
+        ...more.map(
+          (name, i) =>
+            `(${String(AGENT_IDS + 100 + i)}, 10, '${name}', '${name}', NULL, 0, 0)`,
+        ),
       ].join(", "),
   );
   const asked: string[] = [];
@@ -97,6 +103,11 @@ function world({ sources = [], refuse, viewer = INES }: World) {
   return {
     asked,
     calls: () => calls,
+    /** How many are listed of how many, with at most two listed. */
+    counts: async (text: string) => {
+      const found = await findAgents(s as Services, text, "ines", 2);
+      return [found.agents.length, found.total];
+    },
     find: async (text: string) => {
       const found = await findAgents(s as Services, text, "ines");
       return {
@@ -166,6 +177,21 @@ void test("four owners are asked at most, the reader's own among them, and the r
   assert.ok(w.calls() <= 9, String(w.calls()));
   // Asked for by its name, that one alone answers.
   assert.deepEqual((await w.find("org-15/box")).logins, ["org-15/box-15"]);
+});
+
+void test("how many matched is counted past what's listed, and only where the reader may open the list", async () => {
+  const more = ["box-a", "box-b", "box-c"];
+  const sources = member([10]);
+  const open = world({ sources, more });
+  assert.deepEqual(await open.counts("box"), [2, 5]);
+  assert.deepEqual(await open.counts("org-10/box"), [2, 4]);
+  const shut = world({
+    sources,
+    more,
+    refuse: (t) => (t === 10 ? 403 : undefined),
+  });
+  assert.deepEqual(await shut.counts("box"), [1, 1]);
+  assert.deepEqual(await shut.counts("org-10/box-a"), [1, 1]);
 });
 
 void test("an owner that can't be reached is said, and a whole login still finds its agent", async () => {
