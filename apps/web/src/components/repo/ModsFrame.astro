@@ -1,0 +1,22 @@
+---
+/**
+ * What's around a repository's Mods page (githost#881): its Settings, with their menu beside the page, for whoever can
+ * write here, since that menu is how they come; the repository alone for a reader, who has no such menu.
+ *
+ * @example <ModsFrame settings={mayWrite} repo={{ name, detail: found.detail, openPulls: found.openPulls }}>…</ModsFrame>
+ */
+import type { RepoDetail } from "../../lib/api";
+import Layout from "../../layouts/Layout.astro";
+import SettingsLayout from "../../layouts/SettingsLayout.astro";
+
+interface Props {
+  settings: boolean;
+  repo: { name: string; detail: RepoDetail; openPulls?: number | undefined };
+}
+const { settings, repo } = Astro.props;
+---
+{settings ? (
+  <SettingsLayout title="Mods" repo={repo} current="mods"><slot /></SettingsLayout>
+) : (
+  <Layout title={`Mods · ${repo.name}`} repo={{ name: repo.name, tab: null, detail: repo.detail, ...(repo.openPulls === undefined ? {} : { openPulls: repo.openPulls }) }}><slot /></Layout>
+)}
