@@ -123,7 +123,11 @@ export default async function walk(w: Walk): Promise<void> {
     /You (just now|\d+ seconds ago)\. Not read yet\./.test(first),
     first,
   );
-  check("and doesn't ask again", !/Waiting for you|Answer/.test(first), first);
+  check(
+    "and doesn't ask again, or say it never said anything",
+    !/Waiting for you|Answer|hasn't said/.test(first),
+    first,
+  );
   const inList = () =>
     page.locator('[data-live-key="asking"]').locator(row).count();
   check("in its place among those that ask", (await inList()) === 1);
@@ -141,7 +145,7 @@ export default async function walk(w: Walk): Promise<void> {
   }
   check(
     "for half a minute on, it never asks again",
-    saw.every((s) => !/Waiting for you|Answer/.test(s)),
+    saw.every((s) => !/Waiting for you|Answer|hasn't said/.test(s)),
     saw,
   );
   check("her words came", wordsAt !== null, { ms: wordsAt });
@@ -175,7 +179,8 @@ export default async function walk(w: Walk): Promise<void> {
     "what it asks next has its own Answer",
     page.url().includes("sent=") &&
       again.includes(AGAIN) &&
-      /Answer/.test(again),
+      /Answer/.test(again) &&
+      again.split(AGAIN).length === 2,
     again,
   );
   await shot("answer-row-4-asks-again");
