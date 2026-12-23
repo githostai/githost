@@ -5955,9 +5955,9 @@ const TENANTS: Record<
       return json({
         period: "2026-12",
         endsAt: Date.UTC(2027, 0, 1),
-        limitMicros: 20_000_000,
+        limitMicros: machineLimit,
         siteLimitMicros: null,
-        ownLimitMicros: 20_000_000,
+        ownLimitMicros: machineLimit,
         usedMicros: 4_310_000,
         running: 2,
         most: [
@@ -6808,6 +6808,8 @@ function agentsSpent(url: URL): Response {
   });
 }
 
+/** What a month of cloud machines may cost, as the test last set it (`__machine-limit`). */
+let machineLimit = 20_000_000;
 export class TenantDomain {
   readonly name: string;
   constructor(state: { id: { name?: string } }) {
@@ -6817,6 +6819,10 @@ export class TenantDomain {
     const url = new URL(request.url);
     // The test's switch: {method, path, status}, a status of null putting the read back, and 0 leaving it
     // unanswered; method ANY with path * is every read.
+    if (url.pathname === "/__machine-limit") {
+      machineLimit = Number(await request.text());
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/__fail" && request.method === "PUT") {
       const b: unknown = await request.json();
       const { method, path, status } = b as {

@@ -11151,6 +11151,44 @@ void describe("server rendering", () => {
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
   });
 
+  void test("Billing at a machine limit of $0 names no day it lifts, since it holds as the month turns (githost#919)", async () => {
+    if (server === undefined) throw new Error("the workers aren't up");
+    const ns = await server.getDurableObjectNamespace(
+      "TenantDomain",
+      "githost-web",
+    );
+    const reached = async (limit: number): Promise<string> => {
+      await ns
+        .get(ns.idFromName("t101"))
+        .fetch("https://tenant/__machine-limit", {
+          method: "PUT",
+          body: String(limit),
+        });
+      const page = await fetch(`${base}/settings/billing`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+      return (
+        /December(?:'|&#39;)s limit is reached\.[\s\S]*?Agents then/
+          .exec(await page.text())?.[0]
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ") ?? ""
+      );
+    };
+    try {
+      assert.match(
+        await reached(4_000_000),
+        /machine until [^.]*2026[^.]*, or until your limit is raised\. Agents/,
+      );
+      assert.match(
+        await reached(0),
+        /machine until your limit is raised\. A limit of \$0 holds as the month turns too\. Agents/,
+      );
+      assert.equal(await reached(20_000_000), "");
+    } finally {
+      await reached(20_000_000);
+    }
+  });
+
   void test("a limit reached this month is said once on each codespace page, with the way to raise it (githost#739)", async () => {
     const limited = await startWorkers({
       workers: [
