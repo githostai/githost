@@ -18,7 +18,10 @@ void describe("where the money went, in words", () => {
     assert.equal(whenWords(DATES, [0, 0, 0, 2]), "today");
     assert.equal(whenWords(DATES, [0, 1, 0, 2]), "since Dec 18");
     assert.equal(whenWords(DATES, [0, 1, 0, 0]), "Dec 18");
-    assert.equal(whenWords(DATES, [1, 0, 3, 0]), "Dec 17 to Dec 19");
+    assert.equal(whenWords(DATES, [0, 1, 3, 0]), "Dec 18 to Dec 19");
+    // From the period's first day: it may have begun before.
+    assert.equal(whenWords(DATES, [1, 0, 3, 0]), "until Dec 19");
+    assert.equal(whenWords(DATES, [1, 0, 0, 2]), null);
   });
 
   void it("takes a week where the address names no period, and says a share", () => {
@@ -40,9 +43,10 @@ void describe("where the money went, in words", () => {
     const agents = [agent("ada/a", 2), agent("ada/b", 5)];
     assert.deepEqual(spentBy({ on, usd: 7, days: [] }, agents), {
       logins: ["ada/b", "ada/a"],
-      more: false,
+      more: "none",
     });
-    assert.equal(spentBy({ on, usd: 9, days: [] }, agents).more, true);
+    assert.equal(spentBy({ on, usd: 9, days: [] }, agents).more, "some");
+    assert.equal(spentBy({ on, usd: 90, days: [] }, agents).more, "most");
     assert.deepEqual(
       spentBy({ on: { kind: "unknown" }, usd: 1, days: [] }, agents).logins,
       [],

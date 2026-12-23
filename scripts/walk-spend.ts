@@ -20,8 +20,9 @@ export default async function walk({ page, base, shot, check }: Walk) {
     for (const list of ["Which agents", "What it went to"]) {
       const rows = await page
         .getByRole("list", { name: list, exact: true })
+        .locator('xpath=ancestor::*[contains(@class,"sp-rows")]')
         .locator(".sp-amt")
-        .allInnerTexts();
+        .allTextContents();
       const sum = rows.reduce((n, r) => n + dollars(r), 0);
       // Each row is rounded for itself: to a cent, or to a dollar from $1,000.
       check(

@@ -26,8 +26,9 @@ export const dateWords = (date: string): string =>
   }).format(new Date(date + "T00:00:00Z"));
 
 /**
- * The days something was spent in, from the first to the last: "today", "Dec 17", "since Dec 17" where
- * it's still going today, or "Dec 17 to Dec 20"; null where nothing was.
+ * The days something was spent in, where they aren't the whole period: "today", "Dec 18", "since Dec 18",
+ * "until Dec 19" or "Dec 18 to Dec 20". Null where it was spent from the period's first day on to today, since
+ * nobody said here when it began.
  */
 export function whenWords(
   dates: readonly string[],
@@ -37,9 +38,10 @@ export function whenWords(
   const last = days.findLastIndex((d) => d > 0);
   if (first < 0) return null;
   const word = (i: number) => dateWords(dates[i] ?? "");
-  if (last === dates.length - 1)
-    return first === last ? "today" : `since ${word(first)}`;
-  return first === last ? word(first) : `${word(first)} to ${word(last)}`;
+  const toToday = last === dates.length - 1;
+  if (first === last) return toToday ? "today" : word(first);
+  if (first === 0) return toToday ? null : `until ${word(last)}`;
+  return toToday ? `since ${word(first)}` : `${word(first)} to ${word(last)}`;
 }
 
 /** How much of the whole, as "42%"; "<1%" for less. */
@@ -86,13 +88,16 @@ export function onWords(on: SpentOn, links: RefsNow): OnWords {
 const BY_SHOWN = 3;
 
 /**
- * Who spent what went to `goal`, the most first, as far as the agents' own rows say; `more` where
- * others spent some of it too.
+ * Who spent what went to `goal`, the most first, as far as the agents' own rows say. `more`: where others spent
+ * some of it too, whether that's "some" or "most" of it.
  */
 export function spentBy(
   goal: Spent["goals"][number],
   agents: Spent["agents"],
-): { readonly logins: readonly string[]; readonly more: boolean } {
+): {
+  readonly logins: readonly string[];
+  readonly more: "none" | "some" | "most";
+} {
   const key = JSON.stringify(goal.on);
   const by = agents
     .flatMap((a) =>
@@ -104,10 +109,22 @@ export function spentBy(
     )
     .toSorted((a, b) => b.usd - a.usd)
     .slice(0, BY_SHOWN);
+  const rest = goal.usd - by.reduce((n, b) => n + b.usd, 0);
   return {
     logins: by.map((b) => b.login),
-    more: goal.usd - by.reduce((n, b) => n + b.usd, 0) >= 0.005,
+    more: !shows(rest) ? "none" : rest > goal.usd / 2 ? "most" : "some",
   };
+}
+
+/** The one owner every agent named belongs to, whose name then goes without saying; undefined where there are several. */
+export function ownerOf(agents: Spent["agents"]): string | undefined {
+  const owners = new Set(
+    agents.flatMap(({ agent }) =>
+      agent.login === null ? [] : [agent.login.split("/")[0]],
+    ),
+  );
+  const [one] = owners;
+  return owners.size === 1 ? one : undefined;
 }
 
 /** The issues an answer names, the most spent on first. */
