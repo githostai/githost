@@ -446,7 +446,8 @@ export async function startedPage(
         session !== null && (is === "failed" || is === "ended")
           ? endedWords(session, null, me.login)
           : is === "failed"
-            ? "It couldn't be started when there was something for it to run on"
+            ? // Stopped while it waited, or refused once there was a way: this can't tell which.
+              "It isn't waiting to start any more"
             : null,
       remarks,
       more: said.length > kept.length,
