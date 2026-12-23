@@ -85,6 +85,11 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
         F.aPersonAnswersTheAgentsQuestion.body,
       ),
   },
+  aPersonAllowsWhatTheAgentAsked: {
+    f: F.aPersonAllowsWhatTheAgentAsked,
+    call: (a) =>
+      InboxClient.personSaid(a, agent, F.aPersonAllowsWhatTheAgentAsked.body),
+  },
   aBudgetCoversTheAgent: {
     f: F.aBudgetCoversTheAgent,
     call: (a) => InboxClient.letIn(a, agent),
