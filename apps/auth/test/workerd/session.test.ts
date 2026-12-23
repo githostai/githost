@@ -2124,6 +2124,34 @@ describe("starting", () => {
       since,
       movesAt: since + 15 * 60_000,
     });
+    // The wake waits in the gone computer's queue: `lost` says it all, so nobody is asked to turn that computer on.
+    expect(
+      (
+        await call(
+          AGENT,
+          await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+          "PUT",
+          "/session/machine-ask",
+          {
+            ask: {
+              account: ACCOUNTS.person,
+              on: "computer",
+              reason: "offline",
+              runner: { name: "laptop", displayName: "laptop" },
+              at: Date.now(),
+            },
+          },
+        )
+      ).status,
+    ).toBe(204);
+    const waiting = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(waiting.body, "held")).toBeNull();
     // Its own queue asks again once, then, and not before.
     const { sent, ask } = moveAsker(lost);
     await ask();
@@ -2351,6 +2379,39 @@ describe("starting", () => {
       },
     ]);
     expect(await newest()).toMatchObject({ runner: "r3" });
+  });
+
+  it("moved, an agent has the repositories it was started with, and its old computer is told it moved", async () => {
+    await world();
+    const lost = await started({
+      runner: "r1",
+      repos: ["mona/site", "mona/tools"],
+    });
+    await move(moveOf(lost, 1, "running"));
+    await move(
+      moveOf(lost, 2, "asleep", {
+        why: "machine-lost: laptop went offline",
+        incident: "runner-lost:r1:1000",
+      }),
+    );
+    await offlineFor(lost, 15 * 60_000);
+    await laptopGone(true);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "started" });
+    const specs = (await jobs()).map((j) => field(j, "spec"));
+    expect(
+      specs.find(
+        (s) => field(s, "kind") === "start" && field(s, "session") !== lost,
+      ),
+    ).toMatchObject({
+      repos: [
+        { url: matching(/\/mona\/site\.git$/) },
+        { url: matching(/\/mona\/tools\.git$/) },
+      ],
+    });
+    expect(specs.find((s) => field(s, "kind") === "stop")).toMatchObject({
+      session: lost,
+      moved: true,
+    });
   });
 
   it("the computer an agent was moved off is back with nothing to save: its person's line about the move is done", async () => {

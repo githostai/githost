@@ -2668,9 +2668,17 @@ async function startAs(
             : {}),
           message: toldBefore ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
+          saved: savedOf(leftWork),
           deleted: leftWork.deletedWith ?? undefined,
         };
   const origin = context.env.PUBLIC_ORIGIN;
+  // Given nothing new to do, it goes on with the repositories its last session was started with: in a new folder,
+  // on another machine, it has none of them until they're cloned there (githost#237).
+  const repos =
+    body.repos ??
+    (body.goal === null && last !== undefined
+      ? SessionSql.selectRepos(sql, last)
+      : undefined);
   const job: PrepareJob = {
     spec: {
       kind:
@@ -2693,7 +2701,8 @@ async function startAs(
       message: message ?? undefined,
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
-      repos: reposOf(body.repos, goal, origin),
+      // Resumed, it's in the folder it has, with the clones it kept there.
+      repos: reposOf(resumes === undefined ? repos : body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
     },
@@ -2777,6 +2786,7 @@ async function startAs(
       },
       now,
     );
+    if (repos !== undefined) SessionSql.setRepos(sql, ref, repos);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (tellsNotYet && agentGoal !== undefined)
       SessionSql.setGoal(sql, ref, {
@@ -4840,6 +4850,8 @@ const isGithosts = (place: Session.Val["place"]): boolean =>
  * next starts (leaveFolder). Undefined where its end saved it, or it's on a computer. `resting`: it was asleep in a
  * codespace its person stopped (leaveLost).
  */
+const MAX_SAVED_TOLD = 10;
+
 const savesOf = (
   from: Session.Val,
   resting: boolean,
@@ -4848,6 +4860,18 @@ const savesOf = (
     return undefined;
   return from.place === "githost" ? "now" : "next-start";
 };
+
+/** The branches what it hadn't pushed there was saved on as it ended; undefined for none. A job's words name a few. */
+function savedOf(
+  from: Session.Val,
+): readonly { readonly repo: string; readonly ref: string }[] | undefined {
+  const saved = (from.kept ?? []).flatMap((k) =>
+    k.result === null && k.ref !== null
+      ? [{ repo: k.repository ?? k.repo, ref: k.ref }]
+      : [],
+  );
+  return saved.length === 0 ? undefined : saved.slice(0, MAX_SAVED_TOLD);
+}
 
 /** 409: started with something new to do, on a computer that has only just gone offline. */
 function waitsFirst(lost: Session.Val): HttpError {
@@ -5372,6 +5396,10 @@ async function queueStop(
           agent: jobAgentOf(context, agent),
           session: open.id,
           by,
+          // Nobody stopped it: it went on somewhere else while this computer was offline (leaveLost).
+          ...(TellingOps.movedOffComputer(open) === undefined
+            ? {}
+            : { moved: true as const }),
         },
         agentId: agent.accountId,
         ownerId: agent.ownerId,
@@ -7549,6 +7577,9 @@ function heldOf(
   if (agent.type !== "Bot") return null;
   const ask = heldAskOf(context, open);
   if (ask === null) return null;
+  // Its computer went offline under it: `lost` says so, and that it starts somewhere else by itself. A wake held there
+  // asks nobody to turn that computer on, or to start the agent again (githost#237).
+  if (ask.reason === "offline" && lostAsleep(open) !== undefined) return null;
   const theirs = viewer === ask.account;
   // Its owner's, and its owner isn't the person it answers to: an organization's.
   const shared =
