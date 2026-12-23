@@ -15,13 +15,15 @@ interface Props {
   short: string;
   /** How it's named inside a sentence, where that isn't as it's named at the start of one: "your lead". */
   within?: string | undefined;
-  /** It starts by itself after that, on what it was sent. */
+  /** It starts by itself after that, on `on`. */
   waits: boolean;
+  /** What it starts on then; what it was sent, unless said. */
+  on?: string | undefined;
 }
-const { ways, short, within = short, waits } = Astro.props;
+const { ways, short, within = short, waits, on = "what it was sent" } = Astro.props;
 ---
 <div class="ways" data-sf-ways>
-  <p class="ways-h">{waits ? `${short} starts on what it was sent as soon as it can use Claude.` : needsAWay(short)}</p>
+  <p class="ways-h">{waits ? `${short} starts on ${on} as soon as it can use Claude.` : needsAWay(short)}</p>
   <ul>
     {ways.map((w) => (
       <li>
