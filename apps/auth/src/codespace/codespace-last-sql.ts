@@ -201,6 +201,15 @@ function removeDownload(sql: SqlStorage, id: number): void {
   sql.exec("DELETE FROM CodespaceDownload WHERE id = ?", id);
 }
 
+/** Those of `runner`'s made before `madeAt`. */
+function removeOthers(sql: SqlStorage, runner: string, madeAt: number): void {
+  sql.exec(
+    "DELETE FROM CodespaceDownload WHERE runner = ? AND madeAt < ?",
+    runner,
+    madeAt,
+  );
+}
+
 function removeDownloads(sql: SqlStorage, runner: string): boolean {
   return (
     sql.exec("DELETE FROM CodespaceDownload WHERE runner = ?", runner)
@@ -238,6 +247,7 @@ export {
   remove,
   removeDownload,
   removeDownloads,
+  removeOthers,
   select,
   selectDownload,
   selectOf,

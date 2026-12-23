@@ -414,6 +414,18 @@ describe("a codespace nobody uses", () => {
     expect(await downloads()).toMatchObject([{ name: LOOSE.name }]);
   });
 
+  it("saved whole after a try that wasn't, lists only what the whole one sent", async () => {
+    await pass(4.1 * DAY);
+    await answer([LOOSE, { ...AGENTS, name: "left-0x1.zip" }], "cut off");
+    await says("Shutdown");
+    await pass(1.1 * DAY);
+    await answer([AGENTS, LOOSE]);
+    expect((await downloads()).map((d) => d.name).toSorted()).toEqual([
+      AGENTS.name,
+      LOOSE.name,
+    ]);
+  });
+
   it("deleted by its person, takes its downloads with it", async () => {
     await pass(4.1 * DAY);
     await answer([AGENTS]);

@@ -26,7 +26,7 @@ const clones = of.some((d) => d.path !== null);
 <section class="saved" id="downloads" aria-labelledby="downloads-h">
   <h2 id="downloads-h">Saved from codespaces nobody used</h2>
   {there.map(([name, shown]) => <p class="saved-lead">{shown} isn't deleted yet. <a href={ownCodespacePath(name)}>Open it</a> to keep everything in it, as it is.</p>)}
-  <p class="saved-about">This work was never pushed, so githost saved it before deleting the codespace it was in.{clones && " A repository's ZIP has the files that changed and the commits, with a note inside on how to use them."}</p>
+  <p class="saved-about">This work was never pushed, so githost saved it before deleting the codespace it was in.{clones && " A repository's ZIP has the files that changed and the commits, with a note inside on how to use them."} Left out: hidden files in your home folder, your Claude sign-in with them, and folders tools fill again, such as <code>node_modules</code>.</p>
   <ul role="list">
     {of.map((d) => (
       <li>
