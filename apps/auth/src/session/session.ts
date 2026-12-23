@@ -173,7 +173,7 @@ interface SessionProgramStart {
 }
 
 /**
- * A mod, a repository's register.ts hook that called `$.start`, as its run and what set it off. Its
+ * A mod whose hook called `$.start`, as its run and what set it off. Its
  * words are the session's message.
  */
 interface SessionModCause {

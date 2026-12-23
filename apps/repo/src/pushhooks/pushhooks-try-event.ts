@@ -12,13 +12,16 @@ import {
   type WebhookEvent,
   type WebhookEventName,
 } from "@githost/github-shapes/webhooks";
+import type { CodeActions } from "@githost/engine/contract";
 import { isHookEvent, type HookEvent } from "@githost/hooks/types";
 import { HttpError } from "@githost/lib/http-error";
+import { grantWith } from "../code/code-ops.ts";
 import type * as Events from "../events/events.ts";
 import * as EventsSql from "../events/events-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
-import { isRefName } from "../refs/refs.ts";
+import { isRefName, ZERO_OID } from "../refs/refs.ts";
+import * as RefsSql from "../refs/refs-sql.ts";
 import { rank, type Action } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody, withNames } from "../webhooks/webhooks-body.ts";
@@ -39,6 +42,8 @@ type TryOn =
       readonly number?: number | undefined;
       /** The branch or tag a push moved, or its whole ref name. */
       readonly ref?: string | undefined;
+      /** A branch, pushed to `ref` (the default branch, unless it says) from where the two part: one not made yet. */
+      readonly head?: string | undefined;
       /** Whose act it is, by login; whoever asks, unless the event says. */
       readonly by?: string | undefined;
       /** Laid over the event's body: objects joined, anything else in place of what was there. */
@@ -99,7 +104,12 @@ function parseOn(v: unknown): TryOn {
     );
   if (v.schedule === true) return { schedule: true };
   if (v.past !== undefined) return { past: parsePast(v.past) };
-  const { id, event, number, ref, by, payload } = v;
+  const { id, number, ref, head, by, payload } = v;
+  // The hooks that judge a push before it goes in are tried on the same push as those that hear of it after.
+  const event =
+    v.event === "pre-receive" || (v.event === undefined && head !== undefined)
+      ? "push"
+      : v.event;
   if (id === undefined && event === undefined)
     return invalid(
       'on: name an event a hook can hear, as {"event": "issues.opened"}, or say {"schedule": true}',
@@ -120,6 +130,14 @@ function parseOn(v: unknown): TryOn {
     (typeof ref !== "string" || !isRefName(wholeRef(ref)))
   )
     return invalid("on.ref: the branch or ref a push moved, as main");
+  if (head !== undefined) {
+    if (typeof head !== "string" || !isRefName(wholeRef(head)))
+      return invalid("on.head: the branch to push, as my-branch");
+    if (event !== "push" || id !== undefined || number !== undefined)
+      return invalid(
+        'on.head: a branch as it would be pushed, as {"event": "push", "ref": "main", "head": "my-branch"}',
+      );
+  }
   if (by !== undefined && (typeof by !== "string" || by === ""))
     return invalid("on.by: a login");
   if (payload !== undefined && !isObject(payload))
@@ -134,6 +152,7 @@ function parseOn(v: unknown): TryOn {
     ...(typeof event === "string" ? { event } : {}),
     ...(typeof number === "number" ? { number } : {}),
     ...(typeof ref === "string" ? { ref: wholeRef(ref) } : {}),
+    ...(typeof head === "string" ? { head: wholeRef(head) } : {}),
     ...(typeof by === "string" ? { by } : {}),
     ...(payload === undefined ? {} : { payload }),
   };
@@ -263,6 +282,39 @@ function findPast(
   return undefined;
 }
 
+/**
+ * What pushing the branch `head` to `ref` would move, from where the two part, so that what `ref` has had since doesn't
+ * read as taken out by it. The engine 1.
+ */
+async function pushOf(
+  context: Repo.Context,
+  head: string,
+  ref: string,
+): Promise<Moved> {
+  const { sql } = context;
+  const nameOfRef = (r: string): string => r.replace(/^refs\/heads\//, "");
+  const to = RefsSql.select(sql, head)?.oid;
+  if (to === undefined)
+    return invalid(`on.head: there's no branch ${nameOfRef(head)} here`);
+  const tip = RefsSql.select(sql, ref)?.oid;
+  if (tip === undefined) return { ref, old: ZERO_OID, new: to };
+  const got = await context.ports.engine.code<CodeActions["compare"]["answer"]>(
+    await grantWith(context, null, "code", []),
+    "compare",
+    { base: tip, head: to, page: 1, perPage: 1, files: false, hl: false },
+  );
+  if (!got.ok)
+    return invalid(
+      `on.head: githost couldn't compare ${nameOfRef(head)} with ${nameOfRef(ref)} (${got.message})`,
+    );
+  const base = got.value.mergeBase ?? tip;
+  if (base === to)
+    return invalid(
+      `on.head: ${nameOfRef(ref)} already has all of ${nameOfRef(head)}, so there's nothing to push`,
+    );
+  return { ref, old: base, new: to };
+}
+
 /** What an action says beside its issue or pull request: the field, and how to give it. */
 const NEEDS: Readonly<Record<string, readonly [field: string, as: string]>> = {
   labeled: ["label", '{"label": {"name": "bug"}}'],
@@ -303,13 +355,14 @@ const madeUp = (
   by: Repo.Actor,
   subject: Events.Subject,
   type: Events.Type,
+  payload: Events.Val["payload"] = {},
 ): Events.Val => ({
   seq: 0,
   at: Date.now(),
   type,
   actor: by,
   subject,
-  payload: {},
+  payload,
 });
 
 /** Which of an event's actions: `event`'s, which has to say where there are several. */
@@ -322,6 +375,28 @@ function actionOf(event: string, base: WebhookEventName): string | null {
         `on.event: nothing like ${base} is in this repository's log to try it on. Say which to make up: ${actions.map((a) => `${base}.${a}`).join(", ")}`,
       )
     : action;
+}
+
+/** A push of a branch that hasn't been made: its event, whose body is built as one that has. */
+async function aPush(
+  context: Repo.Context,
+  head: string,
+  ref: string | undefined,
+  by: Repo.Actor,
+): Promise<Pick<Tried, "ev" | "w">> {
+  const moved = await pushOf(
+    context,
+    head,
+    ref ?? wholeRef(context.entity.defaultBranch),
+  );
+  return {
+    ev: madeUp(by, { kind: "ref", id: moved.ref }, "refs.pushed", {
+      ...moved,
+      forced: false,
+      reason: "push",
+    }),
+    w: { event: "push", action: null },
+  };
 }
 
 /** A body for an event that hasn't happened here. ≤ 1 call, the names. */
@@ -340,7 +415,7 @@ async function makeUp(
     const key = base === "push" ? "ref" : MAIN[base];
     if (key !== undefined && !(key in payload))
       return invalid(
-        `no ${event} is in this repository's log to try it on. Make one up by saying what it's about in on.payload: {"${key}": ${base === "push" ? '"refs/heads/main"' : "{…}"}}`,
+        `no ${event} is in this repository's log to try it on. ${base === "push" ? 'Name a branch to try pushing, as {"event": "push", "head": "my-branch"}, or make' : "Make"} one up by saying what it's about in on.payload: {"${key}": ${base === "push" ? '"refs/heads/main"' : "{…}"}}`,
       );
     const ev = madeUp(
       by,
@@ -527,7 +602,7 @@ async function writersAmong(
 
 /**
  * The event `on` asks for. `mayRead` refuses whoever may not read what it's about, before any of it is
- * read out. The directory 1, the event's body ≤ 3, the Tenant 1.
+ * read out. The directory 1, a branch that isn't pushed yet 1, the event's body ≤ 3, the Tenant 1.
  */
 async function eventFor(
   access: Repo.ContextAccess,
@@ -539,7 +614,12 @@ async function eventFor(
   if (on.event !== undefined) await mayRead(READS[baseOf(on.event)]);
   const named =
     on.by === undefined ? undefined : await whoOf(context, on.by, asker);
-  const found = findPast(context, on, named?.accountId);
+  const past =
+    on.head === undefined ? findPast(context, on, named?.accountId) : undefined;
+  const found =
+    on.head === undefined
+      ? past
+      : await aPush(context, on.head, on.ref, named ?? asker);
   let got: Pick<Tried, "ev" | "w" | "body">;
   if (found === undefined) {
     if (on.event === undefined || on.id !== undefined)
@@ -572,7 +652,7 @@ async function eventFor(
     w,
     body,
     standing,
-    past: found !== undefined,
+    past: past !== undefined,
     moved: w.event !== "push" ? null : movedIn(body),
   };
 }
