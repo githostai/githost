@@ -341,9 +341,9 @@ fn more_than_comes_by_itself_is_left_and_said_by_folder() {
     let clone = cloned(&t, &address);
     assert_eq!(bring(&t, &clone), lfs::Came::Not(2, 12_000_000_011));
     let said = note(&clone).unwrap();
-    assert!(said.contains("2 files, 12.0 GB"), "{said}");
+    assert!(said.contains("2 files, 12 GB"), "{said}");
     assert!(
-        said.contains("- video/: 1 file, 12.0 GB\n- at the top: 1 file, 11 B"),
+        said.contains("- video/: 1 file, 12 GB\n- at the top: 1 file, 11 B"),
         "{said}"
     );
     assert!(
@@ -428,5 +428,40 @@ fn files_that_came_while_git_was_busy_dont_show_as_changed() {
     assert_eq!(bring(&t, &clone), lfs::Came::All(11));
     held.join().unwrap();
     // Not `git diff`, which looks inside and leaves out what's the same.
+    assert_eq!(t.git(&clone, &["status", "--porcelain"]), " M b.png");
+}
+
+/// A session's sleep stops what works in its folder, a pull too. The next wake brings what's left.
+#[cfg(unix)]
+#[test]
+fn a_pull_that_a_sleep_stops_goes_on_at_the_next_wake() {
+    let t = session("asleep", true);
+    let (_, address) = kept(&t, &[("a.png", b"one picture"), ("b.png", b"another")]);
+    let clone = cloned(&t, &address);
+    let coming = note(&clone);
+    // git-lfs stopped alone, then git with it: what stands in for git-lfs is stopped as it begins to pull.
+    let lfs = t.root.join("bin/git-lfs");
+    let real = std::fs::read_to_string(&lfs).unwrap();
+    let rest = real.strip_prefix("#!/bin/sh\n").unwrap();
+    for stop in ["kill -TERM $$", "kill -TERM $PPID $$"] {
+        std::fs::write(
+            &lfs,
+            format!("#!/bin/sh\n[ \"$1\" = pull ] && {stop}\n{rest}"),
+        )
+        .unwrap();
+        let stopped = lfs::bring(&clone, &t.env, false, &|| true);
+        assert!(stopped.is_err(), "{stop}: {stopped:?}");
+        assert_eq!(note(&clone), coming, "{stop}");
+    }
+    std::fs::write(&lfs, real).unwrap();
+    // It was writing a file in its place: whole in git-lfs's own copies, and only the start of it here.
+    t.git(&clone, &["lfs", "fetch"]);
+    std::fs::write(clone.join("a.png"), "one pic").unwrap();
+    std::fs::write(clone.join("b.png"), "mine").unwrap();
+    assert_eq!(bring(&t, &clone), lfs::Came::All(11));
+    assert_eq!(std::fs::read(clone.join("a.png")).unwrap(), b"one picture");
+    // What somebody changed isn't the start of anything, and stays.
+    assert_eq!(std::fs::read(clone.join("b.png")).unwrap(), b"mine");
+    assert_eq!(note(&clone), None);
     assert_eq!(t.git(&clone, &["status", "--porcelain"]), " M b.png");
 }

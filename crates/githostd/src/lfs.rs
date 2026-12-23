@@ -12,9 +12,9 @@
 
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Write};
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 type Res<T> = Result<T, String>;
@@ -259,6 +259,14 @@ struct Listed {
 }
 
 impl Listed {
+    /// git-lfs's own copy of it, where there is one.
+    fn copy(&self, work: &Path) -> PathBuf {
+        work.join(".git/lfs/objects")
+            .join(&self.oid[..2])
+            .join(&self.oid[2..4])
+            .join(&self.oid)
+    }
+
     /// Its pointer is at its path still. What git-lfs itself says (`checkout`) counts one somebody changed or deleted
     /// since as not there either.
     fn away(&self, work: &Path) -> bool {
@@ -277,6 +285,50 @@ impl Listed {
         };
         crate::ended::open_itself(&at)
             .is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() == of.bytes) && is_file_of(&of, f))
+    }
+}
+
+/// Pointers put back where git-lfs was stopped as it wrote a file in its place, which left the start of it there. It
+/// would be taken for somebody's change, and never come. Known by git-lfs's own copy, which is whole or not there.
+fn cut_short(work: &Path, files: &[Listed]) {
+    for f in files
+        .iter()
+        .filter(|f| f.oid.len() == 64 && f.oid.is_ascii())
+    {
+        let file = work.join(crate::memory::path_of(&f.name));
+        let short = crate::ended::open_itself(&file).is_ok_and(|there| {
+            there.metadata().is_ok_and(|m| m.len() < f.size) && begins(&f.copy(work), there)
+        });
+        if short {
+            // Not through a link, and the index is left alone: somebody's git may have it.
+            let _ = git_in(work, &[], &["checkout-index", "-q", "-f", "--", &f.name])
+                .env(POINTERS.0, POINTERS.1)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+/// Whether the file at `whole` begins with all that `start` holds.
+fn begins(whole: &Path, start: impl Read) -> bool {
+    let Ok(whole) = crate::ended::open_itself(whole) else {
+        return false;
+    };
+    let (mut whole, mut start) = (BufReader::new(whole), BufReader::new(start));
+    loop {
+        let (Ok(a), Ok(b)) = (whole.fill_buf(), start.fill_buf()) else {
+            return false;
+        };
+        if b.is_empty() {
+            return true;
+        }
+        let n = a.len().min(b.len());
+        if n == 0 || a[..n] != b[..n] {
+            return false;
+        }
+        whole.consume(n);
+        start.consume(n);
     }
 }
 
@@ -311,6 +363,7 @@ pub enum Came {
 /// there: git-lfs replaces a pointer nobody has changed, and nothing else. `keep`: git-lfs's own copies stay too. Without
 /// them it fetches one again when it's next asked for it, and the clone is half as large to save. Only copies of what was
 /// asked for go, since those are on githost: one of what somebody commits meanwhile may be the only one there is.
+/// Stopped partway, as by its session's sleep, it's an error and the note stays as it was: the next wake asks again.
 pub fn bring(
     work: &Path,
     env: &[(String, String)],
@@ -332,6 +385,7 @@ pub fn bring(
             return Err(e);
         }
     };
+    cut_short(work, &files);
     let asked: Vec<&Listed> = files.iter().filter(|f| f.away(work)).collect();
     let bytes = bytes_of(&asked);
     if bytes > LIMIT {
@@ -343,8 +397,7 @@ pub fn bring(
     seen(work, &asked);
     if !keep {
         for f in asked.iter().filter(|f| f.oid.len() == 64) {
-            let at = work.join(".git/lfs/objects");
-            let _ = std::fs::remove_file(at.join(&f.oid[..2]).join(&f.oid[2..4]).join(&f.oid));
+            let _ = std::fs::remove_file(f.copy(work));
         }
     }
     if away.is_empty() {
@@ -393,7 +446,8 @@ fn seen(work: &Path, files: &[&Listed]) {
     let _ = child.wait();
 }
 
-/// `git lfs pull`, stopped when `live` says so. What it said when not every file came.
+/// `git lfs pull`, stopped when `live` says so. What it said when not every file came. One that something else stopped is
+/// an error: a session's sleep stops whatever works in its folder.
 fn pull(work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) -> Res<Option<String>> {
     let mut pull = git_in(work, env, &["lfs", "pull"]);
     pull.env(GO_ON.0, GO_ON.1)
@@ -416,18 +470,35 @@ fn pull(work: &Path, env: &[(String, String)], live: &dyn Fn() -> bool) -> Res<O
             break status;
         }
         if !live() {
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("its session ended first".into());
+            end(&mut child);
+            return Err("its session ended or slept first".into());
         }
         std::thread::sleep(Duration::from_millis(200));
     };
+    // git says 128 and the signal's number where what it ran was stopped, and 128 for its own errors.
+    if !status.success() && (status.code().is_none_or(|c| c > 128) || !live()) {
+        return Err("git lfs pull was stopped".into());
+    }
     let said = said.join().unwrap_or_default();
     Ok((!status.success()).then_some(said))
+}
+
+/// A pull stopped, with what it started. Asked first, so that git takes its lock on the index away.
+fn end(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let all = -(child.id() as i32);
+        unsafe { libc::kill(all, libc::SIGTERM) };
+        for _ in 0..20 {
+            if !matches!(child.try_wait(), Ok(None)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        unsafe { libc::kill(all, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// One file at two paths is fetched once.
@@ -444,11 +515,12 @@ fn count(n: usize) -> String {
 fn size(bytes: u64) -> String {
     let (unit, over) = match bytes {
         0..1_000 => return format!("{bytes} B"),
-        1_000..1_000_000 => ("KB", 1e3),
+        1_000..1_000_000 => ("kB", 1e3),
         1_000_000..1_000_000_000 => ("MB", 1e6),
         _ => ("GB", 1e9),
     };
-    format!("{:.1} {unit}", bytes as f64 / over)
+    let n = format!("{:.1}", bytes as f64 / over);
+    format!("{} {unit}", n.strip_suffix(".0").unwrap_or(&n))
 }
 
 /// The note where there's more than comes by itself: how much, by the folders at the top.
