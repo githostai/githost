@@ -2441,8 +2441,8 @@ const GROUP_ORDER =
 
 /**
  * Who holds a role on the repository (peopleWhere), people before agents, each by login, after
- * `after`, at most `limit`: the order Members groups its roles in, so a repository's people come
- * first however many agents it has.
+ * `after`, at most `limit`, and with `only`, a login it's in, or agents AGENT_ALL names: the order Members groups its roles in, so a
+ * repository's people come first however many agents it has.
  */
 function peopleInOrder(
   sql: SqlStorage,
@@ -2450,9 +2450,16 @@ function peopleInOrder(
   scope: "all" | "direct" | "outside",
   members: "all" | "owners" | "none",
   after: GroupKey | null,
+  only: { readonly find: string | undefined; readonly everywhere: boolean },
   limit: number,
 ): GroupKey[] {
   const { where, args } = peopleWhere(repoId, scope, members);
+  // First, so nobody else's role is looked up.
+  if (only.everywhere) where.unshift(AGENT_ALL);
+  if (only.find !== undefined) {
+    where.unshift("instr(ifnull(l.login_lc, ''), ?) > 0");
+    args.unshift(only.find.toLowerCase());
+  }
   if (after !== null) {
     where.push(GROUP_KEY + " > (?, ?, ?)");
     args.push(after.agent, after.login, after.accountId);

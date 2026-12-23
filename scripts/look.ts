@@ -18,6 +18,7 @@
 //   someone other than --as. `export const minutes = 30` gives one that waits on a real deadline longer than WALK_MS.
 // - LOOK_OUT=<folder> writes the pictures there, each as it's taken, instead of printing them.
 // - LOOK_ZONE=<IANA zone> is the browser's time zone (America/Chicago unless set), so times read as a reader's.
+// - LOOK_PHONE=1 gives a walk a phone's window: 390 by 844, worked by touch (page.touchscreen.tap).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
@@ -68,6 +69,11 @@ export interface Walk {
     part: Part & { ready?: ((page: Page) => Promise<void>) | undefined },
   ) => Promise<void>;
   check: (what: string, ok: boolean, saw?: unknown) => void;
+  /**
+   * Stop githost, change what it has stored in the folder given, and start it again where it was: for what only
+   * days of waiting would show, such as an agent that's been quiet since Monday.
+   */
+  whileDown: (change: (state: string) => void) => Promise<void>;
 }
 interface Seeded {
   token: string;
@@ -292,11 +298,14 @@ try {
     theme: string,
     cookie: string | undefined,
     scale = 1,
+    touch = false,
   ): Promise<{ context: BrowserContext; page: Page; errors: string[] }> => {
     const context = await browser.newContext({
       viewport: { width, height: width < 600 ? 844 : 900 },
       colorScheme: theme === "dark" ? "dark" : "light",
       deviceScaleFactor: scale,
+      hasTouch: touch,
+      isMobile: touch,
       // A reader's own zone, not the machine's UTC, so a picture shows that times follow the reader.
       timezoneId: process.env.LOOK_ZONE ?? "America/Chicago",
     });
@@ -373,7 +382,8 @@ try {
       };
       const limit = Math.max(WALK_MS, (module.minutes ?? 0) * 60_000);
       const cookie = session(module.as ?? who);
-      opened = await open(1440, "light", cookie);
+      const phone = process.env.LOOK_PHONE === "1";
+      opened = await open(phone ? 390 : 1440, "light", cookie, 1, phone);
       const { context, page } = opened;
       page.on("pageerror", (e) => {
         says("no script error", false, e.message);
@@ -385,6 +395,11 @@ try {
           base,
           seed,
           check: says,
+          whileDown: async (change) => {
+            await down();
+            change(state);
+            await up();
+          },
           shot: async (file, full = false, of = page) => {
             const png = await capture(of, { full }).catch(() =>
               capture(of, { full }),

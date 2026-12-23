@@ -58,6 +58,7 @@ import type {
   ImportedRef,
   ImportRequest,
   ImportResult,
+  LfsTold,
   ReceiveResult,
   OutsideFound,
   TokensFound,
@@ -247,6 +248,7 @@ export function received(
     sessions_truncated: v.sessions_truncated === true ? true : undefined,
     sessions_ignored:
       typeof v.sessions_ignored === "number" ? v.sessions_ignored : undefined,
+    lfs: optional(v.lfs, isLfsTold),
     protected: optional(v.protected, listOf(isProtect)),
     paths: optional(v.paths, listOf(isPaths)),
     hooks: optional(v.hooks, isHooks),
@@ -258,6 +260,18 @@ export function received(
     forgotten,
   };
 }
+
+const isLfsTold = (v: unknown): v is LfsTold =>
+  isRecord(v) &&
+  typeof v.files === "number" &&
+  typeof v.bytes === "number" &&
+  listOf(isLfsNamed)(v.named);
+
+const isLfsNamed = (v: unknown): v is readonly [string, number] =>
+  Array.isArray(v) &&
+  v.length === 2 &&
+  typeof v[0] === "string" &&
+  typeof v[1] === "number";
 
 /** One githost token found (leaked.rs Found): its holder, its hash and where, never its text. */
 const isTokensFound = (v: unknown): v is TokensFound =>

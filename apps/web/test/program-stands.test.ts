@@ -26,6 +26,7 @@ const held = (state: "working" | "says_done" | "idle"): Read => ({
     version: 1,
     claim: null,
     started: true,
+    heard: null,
   },
   met: null,
   rest: null,
