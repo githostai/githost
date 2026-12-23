@@ -3016,6 +3016,20 @@ describe("usage notices", () => {
     const theirs = await call(t(), "GET", usePath("push.yml"), as("stranger"));
     await theirs.text();
     expect(theirs.status).toBe(404);
+    // Whoever administers an organization's repository without owning the organization is refused.
+    await grantByInvitation(tenantName("org"), REPOS.orgRepo, "member", {
+      role: "admin",
+    });
+    const administers = await call(
+      tenantName("org"),
+      "GET",
+      "/usage/machines/workflow?repoId=" +
+        String(REPOS.orgRepo) +
+        "&path=push.yml",
+      as("member"),
+    );
+    await administers.text();
+    expect(administers.status).toBe(403);
     const admit = async () => {
       const res = await call(t(), "POST", "/usage/ci/admit", repoSvc("admit"), {
         repoId: REPOS.personRepo,

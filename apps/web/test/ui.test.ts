@@ -3432,6 +3432,17 @@ void describe("server rendering", () => {
       byFile.replace(/\s+/g, " "),
       /\$1\.14 on <a href="\/orgs\/acceptance\/settings\/billing#machines"[^>]*>cloud machines<\/a> this month: 31 jobs, 9 hours</,
     );
+    // Where the account doesn't answer, the runs are shown all the same.
+    await failRead("t1", "GET", "/usage/machines/workflow", 503);
+    try {
+      const without = await get("/acceptance/atlas/actions?workflow=ci.yml");
+      assert.equal(without.status, 200);
+      const text = await without.text();
+      assert.match(text, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
+      assert.doesNotMatch(text, /billing#machines/);
+    } finally {
+      await failRead("t1", "GET", "/usage/machines/workflow", null);
+    }
     // Nobody else is shown it, nor asks for it: ada's agent only reads the repository.
     const reader = await fetch(
       `${base}/acceptance/atlas/actions?workflow=ci.yml`,

@@ -126,7 +126,8 @@ export async function machineTimeOf(
 
 /**
  * What the workflow `path` of repository `repoId` used of `accountId`'s month on cloud machines (1 call);
- * null when it used none, and to anyone who may not see what the account spends.
+ * null when it used none, to anyone who may not see what the account spends, and when the account doesn't
+ * answer: the page is about the runs, and opens without it.
  */
 export async function workflowUseOf(
   s: Services,
@@ -143,9 +144,10 @@ export async function workflowUseOf(
       );
     });
   } catch (e) {
-    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-      return null;
-    throw e;
+    if (e instanceof HttpError && e.status === 401) throw e;
+    if (!(e instanceof HttpError && (e.status === 403 || e.status === 404)))
+      console.error("a workflow's use of the month", accountId, e);
+    return null;
   }
 }
 
