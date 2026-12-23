@@ -337,6 +337,8 @@ interface RunnerStartSecrets {
   /** Who caps its role, nearest first (Session.StartOf). */
   readonly chain: readonly number[];
   readonly repo: string | null;
+  /** The repository its goal has it work in, for an organization's Claude credential (Session.StartOf). */
+  readonly worksFor: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
   /** The time zone of the person who owns it, which its machine keeps time by; null: not known, or an organization's. */
@@ -448,7 +450,8 @@ interface RunnerPickBody {
 
 /**
  * What decides which repository an agent works in (repo's works-in.ts), which an organization's Claude credential may be
- * kept for: the repository of the goal it starts on, `owner/name`, null for none, and the accounts above it, nearest first.
+ * kept for: the repository its goal has it work in (session-ops' worksFor), `owner/name`, null for none, and the accounts
+ * above it, nearest first.
  */
 interface RunnerWorks {
   readonly goal: string | null;

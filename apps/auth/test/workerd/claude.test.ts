@@ -1078,7 +1078,7 @@ describe("an organization's credential that's for one repository", () => {
     expect(made.status, made.text).toBe(201);
     const id = Number(field(field(made.body, "agent"), "accountId"));
     const start = async (
-      repo: string | null,
+      repo: string | null | undefined,
       writes: { first: number[]; several: boolean },
       runner: string | null = "githost",
     ) => {
@@ -1093,9 +1093,11 @@ describe("an organization's credential that's for one repository", () => {
         headers: { Authorization: "Bearer " + (await seal("person")) },
         body: JSON.stringify({
           goal:
-            repo === null
-              ? { text: "Say who you are" }
-              : { repo: `${String(row?.login)}/${repo}`, number: 1 },
+            repo === undefined
+              ? null
+              : repo === null
+                ? { text: "Say who you are" }
+                : { repo: `${String(row?.login)}/${repo}`, number: 1 },
           message: null,
           runner,
           fresh: false,
@@ -1105,7 +1107,7 @@ describe("an organization's credential that's for one repository", () => {
       const text = await response.text();
       return { body: JSON.parse(text) as unknown, text };
     };
-    return { start, login: String(row?.login) };
+    return { start, id, login: String(row?.login) };
   }
   const none = { first: [], several: false };
 
@@ -1118,6 +1120,51 @@ describe("an organization's credential that's for one repository", () => {
     );
     const begun = await start("here", none);
     expect(field(begun.body, "id"), begun.text).toEqual(expect.any(String));
+  });
+
+  it("goes on being for an agent whose goal there was called done, in that turn and for a question after it", async () => {
+    const { start, id } = await theirs();
+    const both = { first: [HERE, ELSEWHERE], several: true };
+    const goals = async (path: string, method: string, body: object) => {
+      const response = await env.AccountDomain.getByName(
+        "a" + String(id),
+      ).fetch("https://auth" + path, {
+        method,
+        headers: { Authorization: "Bearer " + (await seal("person")) },
+        body: JSON.stringify(body),
+      });
+      const text = await response.text();
+      expect([200, 201], text).toContain(response.status);
+    };
+    const done = () =>
+      goals("/goal/calls", "POST", { verdict: "done", reason: "It's all in." });
+    /** What auth says of it as each of its calls to Claude is decided. */
+    const says = async () =>
+      (await call("org", await container(id), "POST", "/runner/start-secrets"))
+        .body;
+
+    const begun = await start("here", both);
+    expect(field(begun.body, "id"), begun.text).toEqual(expect.any(String));
+    const at = field(await says(), "worksFor");
+    expect(at).toMatch(/\/here$/);
+    await done();
+    expect(await says()).toMatchObject({ repo: null, worksFor: at });
+
+    // Its session over, a start with no goal still finds it at work there.
+    await runInDurableObject(
+      env.AccountDomain.getByName("a" + String(id)),
+      (_instance, state) =>
+        state.storage.sql.exec(
+          "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since",
+        ),
+    );
+    const asked = await start(undefined, both);
+    expect(field(asked.body, "id"), asked.text).toEqual(expect.any(String));
+    // Given another goal, it works by that one.
+    await goals("/goal", "PUT", {
+      goal: { sentence: "Say who you are", body: "", issue: null },
+    });
+    expect(await says()).toMatchObject({ worksFor: null });
   });
 
   it("starts one with no goal in a repository where that's the only one it may write in", async () => {

@@ -369,7 +369,7 @@ async function workedAt(
       directory,
       token,
     },
-    { homeId: ref.accountId, chain: start.chain, goal: start.repo },
+    { homeId: ref.accountId, chain: start.chain, goal: start.worksFor },
   );
 }
 

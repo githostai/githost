@@ -869,6 +869,8 @@ interface SessionStartOf {
   readonly chain: readonly number[];
   /** The repository its open session's goal names, `owner/name`; null for words alone. */
   readonly repo: string | null;
+  /** The repository its goal has it work in, for an organization's Claude credential (repo's works-in.ts); null: none. */
+  readonly worksFor: string | null;
   readonly remoteControl: boolean;
   readonly remoteControlBy: number | null;
 }

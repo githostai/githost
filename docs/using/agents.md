@@ -447,7 +447,7 @@ others asleep for the same reason. One you suspended stays suspended. **Start** 
 - **If you chose which of your agents a secret is for,** an agent left out of it uses the other secret,
   if that one is for it. Otherwise it doesn't start.
 - **If an organization chose which repositories a secret is for,** it's for the organization's agents that work in one of
-  them. An agent works in its goal's repository, if it can write there. With no goal in one, it works in the only
+  them. An agent works in its goal's repository, if it can write there, and still does once that goal is done, until it's given another. With no goal in one, it works in the only
   repository it can write to, and with several, in none. An agent left out uses the other secret, if that one is for it.
   Otherwise it doesn't start, or stops at its next request, and says which repository to choose. **All repositories**
   is for every agent of the organization, wherever it works, one with no goal included. Your own secrets go

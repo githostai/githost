@@ -1657,6 +1657,20 @@ function goalOfStart(
   );
 }
 
+/**
+ * The repository its goal has it work in: the goal's, and with none held, the last one's. A goal called done or cleared
+ * ends no turn, and a question about that work is still work there. Its own row says it, which only somebody above the
+ * agent sets.
+ */
+function worksFor(
+  sql: SqlStorage,
+  accountId: number,
+  goal: Session.Goal | null,
+): string | null {
+  if (goal !== null) return Session.goalRepo(goal) ?? null;
+  return GoalSql.select(sql, accountId)?.issue?.repository ?? null;
+}
+
 /** The repositories a job clones, as this instance serves them: those named, else the goal's. */
 function reposOf(
   named: readonly string[] | undefined,
@@ -4844,7 +4858,7 @@ async function pickRunner(
   });
   const owner = { AccountDomain: context.env.AccountDomain, token };
   const works: Runner.Works = {
-    goal: goal === null ? null : (Session.goalRepo(goal) ?? null),
+    goal: worksFor(context.sql, agent.accountId, goal),
     chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
   };
   const picked = await RunnerClient.pickRunner(
@@ -7730,6 +7744,7 @@ function startOf(
     // Who caps its role, nearest first, as its seals carry them: R's secrets only if it may write R as it stands.
     chain: AgentsSql.selectTree(context.sql, agent.accountId)?.chain ?? [],
     repo: open.goal === null ? null : (Session.goalRepo(open.goal) ?? null),
+    worksFor: worksFor(context.sql, agent.accountId, open.goal),
     ...remoteControlOf(context.sql, agent.accountId),
   };
 }

@@ -4,7 +4,8 @@
 //
 // It's the rule every other Codespaces secret goes by (api's secrets-reach.ts, githost#755; docs/using/agents.md):
 //
-// - Its goal's repository, where it may write there.
+// - Its goal's repository, where it may write there. A goal that's called done or cleared leaves it working there until
+//   it's given another, so an agent isn't cut off in the middle of its last turn, nor when it's asked about that work.
 // - With no goal in one, the only repository it may write in.
 // - With several, none: nothing says which.
 //
@@ -41,7 +42,7 @@ interface Agent {
   readonly homeId: number;
   /** The accounts above it, nearest first: who caps its role. */
   readonly chain: readonly number[];
-  /** Its goal's repository, `owner/name`; null: its goal is in none. */
+  /** Its goal's repository, or its last one's where it has none now, `owner/name`; null: that goal is in none. */
   readonly goal: string | null;
 }
 

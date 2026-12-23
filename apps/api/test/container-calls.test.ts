@@ -182,7 +182,7 @@ describe("the engine's call for a container", () => {
       readonly several?: boolean;
       readonly body?: object;
     }) => {
-      startOf = { agentId: 77, ownerId: 1, chain: [101], repo: o.goal };
+      startOf = { agentId: 77, ownerId: 1, chain: [101], repo: null, worksFor: o.goal };
       const w = fakeWorld({
         account: (s) => {
           const said = account(s);
