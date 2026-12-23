@@ -1079,7 +1079,7 @@ const haltRunner = live === undefined ? null : (() => {
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} />}
       <SinceLooked agent={login} />
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       {on !== null && (
         <OnCard status={on.latest} under={on.rest.under} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner !== null ? (startOwner.org ? startOwner.login : startOwner.mine ? null : undefined) : undefined} keyMine={keyMine} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
@@ -1116,7 +1116,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* What it's for, asked for, made of and running: one set of rows. */}
       <div class="pf-rows">
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} changing={goalChanging} />}
       <div class="live-bit" data-live-part="where">
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>

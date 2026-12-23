@@ -190,7 +190,8 @@ function newToken(letter: string, id: number): string {
   return "gh" + letter + "_" + secret + ".1." + String(id);
 }
 
-type AccountName = "person" | "connector" | "agent";
+/** `running`: the agent again, with the token of a session a runner started. */
+type AccountName = "person" | "connector" | "agent" | "running";
 
 /** The accounts of one world, each with a fresh token: the seal cache is per isolate, shared by tests. */
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
@@ -206,6 +207,11 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
       kind: "u",
     },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
+    running: {
+      token: newToken("a", AGENT.id),
+      principal: { ...AGENT, session: "0123456789abcdef0123" },
+      kind: "a",
+    },
   };
 }
 

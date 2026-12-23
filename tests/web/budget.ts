@@ -215,6 +215,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 8), plus the shell's 2.
   "agents/[...name]/messages.astro": 10,
+  // The goals an agent has had (lib/account/goals-had.ts, 8), plus the shell's 2.
+  "agents/[...name]/goals.astro": 10,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
   "agents/[...name]/left.ts": 4,
   // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.

@@ -3,6 +3,7 @@
 // fetch or push.
 import { COVER_UNFOLLOWED, FOLLOW_SUBREQUESTS } from "@githost/engine/flights";
 import { service, type Route } from "@githost/lib/route-table";
+import { MAX_NAMED } from "../lfs/lfs-routes.ts";
 import { LISTED_MOST, MAX_MERGE } from "../packs/jobs-table.ts";
 
 const GIT_FOLLOW = service(["repo"], "git-follow");
@@ -126,7 +127,12 @@ const GIT_OBJECT_ROUTES: readonly Route[] = [
     // reachable set each of its keys is on, about 4 rows a key, at most MAX_MERGE keys, and twice
     // where a hidden merge is planned first (nextMerge → unmixed → selectMergeSides). Measured at 590
     // with about 60 listed, in commit-removed's system test (githost/githost#651).
-    rows: { read: 280 + 4 * LISTED_MOST + 2 * 4 * MAX_MERGE, written: 200 },
+    // Its items are the files kept in Git LFS that the push names: each looked for, and missing or not.
+    rows: {
+      read: 280 + 4 * LISTED_MOST + 2 * 4 * MAX_MERGE,
+      written: 200,
+      each: { read: 2, written: 1, most: MAX_NAMED },
+    },
   },
 ];
 

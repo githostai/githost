@@ -19,6 +19,7 @@ import * as ProtectionActor from "../protection/protection-actor.ts";
 import * as ProvenanceActor from "../provenance/provenance-actor.ts";
 import * as PullsActor from "../pulls/pulls-actor.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
+import * as LfsActor from "../lfs/lfs-actor.ts";
 import * as ImagesActor from "../images/images-actor.ts";
 import * as RefsActor from "../refs/refs-actor.ts";
 import * as ObjectsActor from "../objects/objects-actor.ts";
@@ -62,6 +63,7 @@ type RepoDomainMessage =
   | ProtectionActor.Message
   | ReleasesActor.Message
   | ImagesActor.Message
+  | LfsActor.Message
   | WatchesActor.Message
   | OverlapsActor.Message
   | ProvenanceActor.Message
@@ -138,6 +140,8 @@ async function receiveRepoDomainMessage(
       return CiActor.receive(access, message as CiActor.Message);
     case "releases":
       return ReleasesActor.receive(access, message as ReleasesActor.Message);
+    case "lfs":
+      return LfsActor.receive(access, message as LfsActor.Message);
     case "images":
       return ImagesActor.receive(access, message as ImagesActor.Message);
     case "forks":
@@ -185,6 +189,7 @@ const repoDomainPolicies: Queue.Policies<RepoDomainMessage> = {
   ...ProtectionActor.policies,
   ...ReleasesActor.policies,
   ...ImagesActor.policies,
+  ...LfsActor.policies,
   ...WatchesActor.policies,
   ...OverlapsActor.policies,
   ...ProvenanceActor.policies,
