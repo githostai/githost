@@ -12,8 +12,7 @@
 // Interleaving: the awaits are an administrator's check, the owner's pick, a seal's signing, the
 // RunnerQueue's enqueue and the home Tenant's delivery. After each, what
 // a write rests on is read again, and the writes run in one synchronous transaction. A start is
-// recorded before its enqueue and undone here when the enqueue fails (POST /session/undo is the
-// same undo, for a start whose request didn't live to do it).
+// recorded before its enqueue and undone here when the enqueue fails (failPrepare).
 //
 // A goal or role set anew by someone else is a line in the agent's Inbox (the gateway's, reason
 // `goal`), so a running agent hears it in its channel and an asleep one may be woken by it. It's
@@ -315,17 +314,6 @@ function parseGoalBody(body: unknown): Session.GoalBody {
 function parseRoleBody(body: unknown): Session.RoleBody {
   if (!Session.isRecord(body)) throw invalid("Expected an object");
   return { role: parseRole(body.role) };
-}
-
-/** POST /session/undo's body. */
-function parseUndoBody(body: unknown): Session.UndoBody {
-  if (!Session.isRecord(body)) throw invalid("Expected an object");
-  const { session, why } = body;
-  if (typeof session !== "string" || session === "" || session.length > 128)
-    throw invalid("session: a session's id");
-  if (typeof why !== "string" || why.length > 500)
-    throw invalid("why: at most 500 characters");
-  return { session, why };
 }
 
 const isId = (value: unknown): value is number =>
@@ -3705,7 +3693,7 @@ function withKit(job: PrepareJob, kit: SessionGuideKit["kit"]): PrepareJob {
 
 /**
  * A preparation that can't be done: a start's session ends `failed: <why>` (the one it renewed goes
- * back as undoStart puts it), so no start is left starting; a recast is let go, its session keeping
+ * back to asleep, or to starting if its runner never answered its start), so no start is left starting; a recast is let go, its session keeping
  * the role it had. Its row goes either way. Whoever made the agent hears (1), as of a start its
  * runner refuses: the caller was answered 202 long before, and nobody else is looking.
  */
@@ -5277,13 +5265,17 @@ async function pickRunner(
     : { ...at, on, ...moved };
 }
 
-/** The computer its live session sleeps on, while that's offline, as the computer's queue says (1 call). */
+/**
+ * The computer its live session is on, while that's offline, as the computer's queue says (1 call). Asked of one at
+ * work or between turns too: it's put to sleep only once its computer has been gone for five minutes (repo's
+ * link-actor.ts), and until then what's written to it isn't read either (githost#926).
+ */
 async function offlineOf(
   access: Account.ContextAccess,
   open: Session.Val | undefined,
 ): Promise<Session.Offline | null> {
   if (
-    open?.state !== "asleep" ||
+    (open?.state !== "asleep" && open?.state !== "running") ||
     open.place !== "computer" ||
     Machine.onMachine(open.runner)
   )
@@ -7512,45 +7504,6 @@ async function stopCodespace(
     });
   }
   return await codespaceFor(access, opener);
-}
-
-/**
- * POST /session/undo: undo a start whose enqueue failed (auth `session`, for this agent). Only a
- * session still starting; the one it renewed goes back to asleep, which its runner's next report
- * corrects if it's running, or to starting if its runner never answered its start (no native id).
- * Done twice, the second changes nothing.
- */
-function undoStart(
-  access: Account.ContextAccess,
-  body: Session.UndoBody,
-  now: number,
-): void {
-  const { context } = access;
-  requireActingFor(access, context.entity.accountId);
-  const agent = refreshAgent(context);
-  const ref = { accountId: agent.accountId, id: body.session };
-  const session = SessionSql.select(context.sql, ref);
-  if (session === undefined || session.state !== "starting") return;
-  const renewed =
-    session.renews === null
-      ? undefined
-      : SessionSql.select(context.sql, {
-          accountId: agent.accountId,
-          id: session.renews,
-        });
-  undo(
-    context,
-    ref,
-    body.why,
-    renewed === undefined
-      ? null
-      : {
-          ref: renewed,
-          state: renewed.nativeId === null ? "starting" : "asleep",
-          since: now,
-        },
-    now,
-  );
 }
 
 /**
@@ -11253,7 +11206,6 @@ export {
   parseStopBody,
   parseStartBody,
   parseProgramStart,
-  parseUndoBody,
   parseWakeCheckBody,
   putListed,
   relist,
@@ -11323,7 +11275,6 @@ export {
   turnStage,
   tellListed,
   tellListing,
-  undoStart,
   wakeCheck,
   activityMoved,
   tellResting,

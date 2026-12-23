@@ -686,6 +686,11 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 &n,
             ));
         }
+        "lfs-clean" => std::process::exit(githostd::lfs::clean(
+            args.get(1).map_or("a file", String::as_str),
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        )),
         "token" => {
             let (Some(s), Some(n)) = (socket, nonce) else {
                 die("token needs --socket and GITHOST_SESSION")

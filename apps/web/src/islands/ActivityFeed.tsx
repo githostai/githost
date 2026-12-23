@@ -327,6 +327,12 @@ function Row({
         meta.push(
           <Change key="c" repo={e.repo} old={oldest.old} now={e.new} />,
         );
+      if (e.title !== null)
+        meta.unshift(
+          <span key="t" className="fe-did">
+            {e.title}
+          </span>,
+        );
       break;
     }
     case "pull_request": {
@@ -560,6 +566,9 @@ function Row({
             <ol className="run-list">
               {run.map((u) => (
                 <li key={key(u)}>
+                  {u.title !== null && (
+                    <span className="fe-did">{u.title}</span>
+                  )}
                   <Change repo={u.repo} old={u.old} now={u.new} />
                   <span className="fe-when">{when(u.at)}</span>
                 </li>

@@ -17,6 +17,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { nested } from "../../../../lib/nest";
 import { editReleasePath, newReleasePath, plural, releasePath, releasesPath, repoParam, tagsPath } from "../../../../lib/format";
 import { viewerCan } from "../../../../lib/can";
+import { kindOf } from "../../../../lib/collab";
 import { flash, loadFound } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readReleases } from "../../../../lib/repo/releases";
@@ -54,15 +55,17 @@ const writer = viewerCan(found.detail, "contents:write");
                 </span>
                 <p class="small muted rel-meta">
                   <span class="ref"><span class="ref-t">{r.tag}</span></span>
-                  <Who name={r.author.login} kind={r.author.kind} size={16} you />
+                  <Who name={r.author.login} kind={kindOf(r.author)} size={16} you />
                   {r.publishedAt !== null ? <>released <Time at={r.publishedAt} /></> : <>drafted <Time at={r.createdAt} /></>}
                 </p>
               </header>
               {r.bodyHtml !== undefined ? <div class="markdown notes panel-pad rel-body" set:html={nested(r.bodyHtml, 2)} /> : r.body ? <p class="panel-pad rel-body rel-text">{r.body}</p> : null}
-              {(!r.draft || r.assets.length > 0) && (
+              {(!r.draft || r.assets.length + r.outsideFiles > 0) && (
                 <footer class="panel-pad small rel-foot">
-                  <a href={`${releasePath(name, r.tag)}#assets`}>{plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
-                  {!r.draft && <span class="muted"> (including the source code archives)</span>}
+                  {/* One copied from GitHub may have come without its tag, and has no archives then: its own page says. */}
+                  <a href={`${releasePath(name, r.tag)}#assets`}>{r.author.outside !== undefined ? "Assets" : plural(r.assets.length + (r.draft ? 0 : 2), "asset")}</a>
+                  {!r.draft && r.author.outside === undefined && <span class="muted"> (including the source code archives)</span>}
+                  {r.outsideFiles > 0 && <span class="muted"> · {plural(r.outsideFiles, "file")} on GitHub</span>}
                 </footer>
               )}
             </article>

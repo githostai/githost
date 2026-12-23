@@ -320,8 +320,8 @@ void test("its box says when it reads what's written: working, resting, and noth
     at("running", { unheard: 5 }),
     "scout isn't getting messages now, so it waits.",
   );
-  // Resting on a computer that's offline: nothing brings it back until that's back or it moves (githost#926).
-  for (const state of ["done", "starting"])
+  // On a computer that's offline: nothing is read there until that's back or it moves (githost#926).
+  for (const state of ["done", "starting", "running"])
     assert.equal(
       waitsFor({
         ...head,
@@ -790,6 +790,8 @@ void test("its computer offline, it waits: never waking or failed, and an open p
     waitsFor(head),
     "scout reads this when studio is back, or when it starts somewhere else.",
   );
+  // One computer, and nothing on githost: it only waits for that (githost#944).
+  assert.equal(waitsFor(head, false), "scout reads this when studio is back.");
 });
 
 void test("a restore says who gets its token, and who can make one when whoever restores it doesn't", () => {

@@ -59,7 +59,13 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       > /etc/apt/sources.list.d/github-cli.list \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/* && gh --version
-# ...signed in to githost as the session's agent, with git's own credential for it, asked at each call
+# git-lfs, for a repository that keeps large files with it: with a git that doesn't know it, they'd be committed whole
+# (githost/githost#956). At its own release and not Debian's, since the devcontainer bases differ, and some have one too
+# old to list files as lfs.rs asks. `git lfs install` tells every git on the machine of it.
+ARG GIT_LFS=3.8.1
+COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
+RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
+# ...gh signed in to githost as the session's agent, with git's own credential for it, asked at each call
 # (gh.sh): ahead of /usr/bin/gh on PATH.
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
 # Headless Chrome for web work, from Playwright at the workspace catalog's version, with the
@@ -186,6 +192,10 @@ RUN apt-get update \
 # image Cloudflare can't prepare ("runtime image build failed", githost/githost#724): the folder has to be gone
 # in the layer before.
 RUN ln -s /home/agent /home/vscode
+# As the agent stage's.
+ARG GIT_LFS=3.8.1
+COPY crates/githostd/git-lfs.sh /tmp/git-lfs.sh
+RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
 # As the agent stage: sshd takes keys only, and a gh ssh session's environment comes from githostd.
 COPY crates/githostd/ssh-env.sh /etc/profile.d/githost-ssh-env.sh
 RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc

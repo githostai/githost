@@ -19,6 +19,7 @@ import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
+import * as ReleasesSql from "../src/releases/releases-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { acting } from "./fixtures/collab-world.ts";
@@ -112,6 +113,10 @@ interface World {
   readonly lines: readonly object[];
   /** Each pull request's reviews, by its number. */
   readonly reviews: Readonly<Record<number, readonly object[]>>;
+  /** Newest first, as GitHub gives them. */
+  readonly releases?: readonly object[];
+  /** The tag of the one GitHub calls the latest. */
+  readonly latest?: string;
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -271,6 +276,7 @@ function listOf(world: World, path: string): readonly object[] {
   if (path.endsWith("/issues/comments")) return world.comments;
   if (path.endsWith("/pulls")) return world.pulls;
   if (path.endsWith("/issues")) return world.issues;
+  if (path.endsWith("/releases")) return world.releases ?? [];
   if (path.endsWith("/labels")) return world.labels;
   if (path.endsWith("/milestones")) return world.milestones;
   throw new Error("no such list: " + path);
@@ -296,6 +302,12 @@ function githubOf(world: World, size = 2): Github {
       const other = instead.shift();
       if (other !== undefined) return Promise.resolve(other);
       const url = new URL(address);
+      if (url.pathname.endsWith("/releases/latest"))
+        return Promise.resolve(
+          world.latest === undefined
+            ? new Response(null, { status: 404 })
+            : Response.json({ tag_name: world.latest }),
+        );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
         return Promise.resolve(Response.json(list.slice(-1)));
@@ -1208,6 +1220,193 @@ describe("copying a GitHub repository's pull requests", () => {
         came: whole.came,
         missed: whole.missed,
         elsewhere: whole.elsewhere,
+      });
+      await expect(start(context, github)).rejects.toMatchObject({
+        type: "done",
+      });
+    });
+  });
+});
+
+const release = (tag: string, day: number, over: object = {}): object => ({
+  tag_name: tag,
+  target_commitish: "main",
+  name: "Hello " + tag,
+  body: "Thanks to @member",
+  draft: false,
+  prerelease: false,
+  author: MONA,
+  assets: [],
+  created_at: at(day),
+  published_at: at(day + 1),
+  ...over,
+});
+
+const RELEASES: World = {
+  ...HELLO,
+  releases: [
+    release("v3-draft", 40, { draft: true, published_at: null }),
+    // A fix to the version before, published after v2.
+    release("v1.1", 32, { author: null }),
+    release("v2", 30, {
+      assets: [{ id: 1 }, { id: 2 }],
+      reactions: { total_count: 4 },
+    }),
+    release("v2-beta", 25, { prerelease: true }),
+    release("v1", 20, { name: null, body: null }),
+  ],
+  latest: "v2",
+};
+
+const releasesIn = (context: Repo.Context, limit = 10, before?: number) =>
+  ReleasesSql.list(context.sql, { before, limit, skip: 0, drafts: true });
+
+describe("copying its releases", () => {
+  it("keeps each one's tag, notes, author and dates, and says what stayed there", async () => {
+    await inNew(async (context) => {
+      context.sql.exec(
+        "INSERT INTO refs (name, oid) VALUES ('refs/tags/v2', ?)",
+        oid(1),
+      );
+      const github = githubOf(RELEASES);
+      await start(context, github);
+      await finish(context, github);
+      const view = viewOf(context);
+      expect(view).toMatchObject({ state: "done", releases: true });
+      expect(view.came.releases).toBe(4);
+      expect(view.missed).toMatchObject({
+        "draft-releases": 1,
+        "release-files": 2,
+        tags: 3,
+        reactions: 6,
+      });
+      const all = releasesIn(context);
+      expect(all.map((r) => r.tag)).toEqual(["v1.1", "v2", "v2-beta", "v1"]);
+      expect(all[0]?.author).toEqual(outsider({ id: 10137, login: "ghost" }));
+      expect(all[1]).toMatchObject({
+        name: "Hello v2",
+        body: "Thanks to @member",
+        target: "main",
+        author: outsider(MONA),
+        createdAt: ms(30),
+        publishedAt: ms(31),
+        draft: false,
+        assets: [],
+        outsideFiles: 2,
+      });
+      expect(all[2]?.prerelease).toBe(true);
+      expect(all[3]).toMatchObject({ name: null, body: null });
+      // As GitHub says, though v1.1 was published later.
+      expect(ReleasesSql.selectLatestRow(context.sql)?.tag).toBe("v2");
+      // No tag was made for the others.
+      expect(count(context, "refs WHERE name LIKE 'refs/tags/%'")).toBe(1);
+    });
+  });
+
+  it("tells nobody", async () => {
+    await inNew(async (context) => {
+      const before = events(context);
+      const github = githubOf(RELEASES);
+      await start(context, github);
+      await finish(context, github);
+      expect(events(context)).toEqual(before);
+    });
+  });
+
+  it("lists them among those made here by when each was made, a page at a time", async () => {
+    await inNew(async (context) => {
+      const made = (tag: string, day: number) =>
+        ReleasesSql.insert(context.sql, {
+          repoId: context.entity.repoId,
+          tag,
+          target: "main",
+          name: null,
+          body: null,
+          draft: false,
+          prerelease: false,
+          author: { accountId: OWNER, ownerId: null },
+          createdAt: ms(day),
+          publishedAt: ms(day),
+          latestAt: null,
+        });
+      made("v2-beta", 26);
+      made("v9", 90);
+      const github = githubOf(RELEASES);
+      await start(context, github);
+      await finish(context, github);
+      expect(viewOf(context).missed.taken).toBe(1);
+      const seen: string[] = [];
+      let before: number | undefined;
+      for (;;) {
+        const page = releasesIn(context, 2, before);
+        if (page.length === 0) break;
+        seen.push(...page.map((r) => r.tag));
+        before = page.at(-1)?.releaseId;
+      }
+      expect(seen).toEqual(["v9", "v1.1", "v2", "v2-beta", "v1"]);
+      expect(releasesIn(context)[3]?.author).toEqual({
+        accountId: OWNER,
+        ownerId: null,
+      });
+      // One published here since comes before GitHub's latest.
+      expect(ReleasesSql.selectLatestRow(context.sql)?.tag).toBe("v9");
+    });
+  });
+
+  it("waits when GitHub's limit comes before it says which is the latest", async () => {
+    await inNew(async (context) => {
+      const github = githubOf({ ...RELEASES, labels: [], milestones: [] }, 100);
+      await start(context, github);
+      while (viewOf(context).list !== "releases") await next(context, github);
+      const send: GithubRead.Send = (url, init) =>
+        url.endsWith("/latest")
+          ? Promise.resolve(
+              new Response(null, {
+                status: 403,
+                headers: { "x-ratelimit-remaining": "0" },
+              }),
+            )
+          : github.send(url, init);
+      await next(context, { ...github, send });
+      expect(count(context, "releases")).toBe(0);
+      expect(viewOf(context).waitUntil).not.toBeNull();
+      await finish(context, github);
+      expect(ReleasesSql.selectLatestRow(context.sql)?.tag).toBe("v2");
+      expect(viewOf(context).came.releases).toBe(4);
+    });
+  });
+
+  it("goes on for them alone in a copy made before they came", async () => {
+    await inNew(async (context) => {
+      const world = { ...PULLS, releases: RELEASES.releases ?? [] };
+      const whole = githubOf(world);
+      await start(context, whole);
+      await finish(context, whole);
+      const { came, missed, reviewed } = viewOf(context);
+      context.sql.exec("DELETE FROM releases");
+      context.sql.exec("UPDATE github_import SET releases = 0");
+      context.sql.exec(
+        "UPDATE github_import SET came = ?, missed = ?",
+        JSON.stringify({ ...came, releases: 0 }),
+        JSON.stringify({
+          "open-pull-requests": missed["open-pull-requests"],
+          "pull-request-comments": missed["pull-request-comments"],
+          unread: missed.unread,
+        }),
+      );
+      const github = githubOf(world);
+      await start(context, github);
+      await finish(context, github);
+      const paths = github.asked.map((a) => new URL(a.url).pathname);
+      expect(paths.filter((p) => !p.includes("/releases"))).toEqual([
+        // The one start looks at.
+        "/repos/mona/hello/issues",
+      ]);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        releases: true,
+        came,
+        reviewed,
       });
       await expect(start(context, github)).rejects.toMatchObject({
         type: "done",
