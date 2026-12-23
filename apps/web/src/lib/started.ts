@@ -100,3 +100,33 @@ export function startedText(
     .map((p) => p.text)
     .join("");
 }
+
+/**
+ * Whether its first session began beside whoever started it: an agent nobody chose a place for begins on githost with the agent there that
+ * starts it, though its owner has a computer or a codespace (githost#870). Never of a later one, which
+ * goes back where the agent ran, nor with nowhere else to run, where nobody would wonder.
+ */
+export function beganBeside(
+  s: Started & {
+    readonly place: string | null;
+    readonly overflowed: object | string | null;
+  },
+  of: {
+    /** The agent has had no other session. */
+    readonly only: boolean;
+    /** Nobody chose where the agent runs; undefined where the viewer isn't told. */
+    readonly unchosen: boolean | undefined;
+    /** Its owner has a computer or a codespace too. */
+    readonly elsewhere: boolean;
+  },
+): boolean {
+  return (
+    of.only &&
+    of.unchosen === true &&
+    of.elsewhere &&
+    s.place === "githost" &&
+    s.overflowed === null &&
+    s.cause?.kind !== "rule" &&
+    s.startedBy.includes("/")
+  );
+}

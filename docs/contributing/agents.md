@@ -285,6 +285,14 @@ Whether a session is asleep, stopped or out of budget is auth's to judge, not th
 
 **The first message to an agent starts it, if nothing shows it was ever at work** ([#813](https://githost.ai/githost/githost/issues/813)). One run from somebody's own window or script has no session githost started, and a start would put a second one beside it on the same budget. So the write queues a start only while the agent has never called its Inbox, and auth's `startByMessage` starts it only if no session of its ever began and no token of its was ever used. That last is kept apart from the tokens (`CredentialUsed`), since an ended token's row goes in time. A token made and never used is no sign, since every new agent has one. It starts as the writer, judged as an assigner is. A first start that never came up doesn't count as having run: the next message tries again.
 
+**A start with nowhere to run waits at the agent's owner** (`apps/auth/src/waiting-start`, [#870](https://githost.ai/githost/githost/issues/870)): a first message, an assignment, or a person pressing Start. What to know before changing it:
+
+- **The owner keeps it before it reads what there is to run on** (`RunnerOps.pickRunner`), so a key saved in between finds it there.
+- **Whatever brings a way to run looks at what waits** (`WaitingStartQueue.look`): a Claude secret saved, a computer joined, a codespace let in, another place chosen. A new way has to do the same, or nothing tries the starts that wait for it.
+- **Trying again is the same start, sent through `githost-mod-start`.** The agent judges it from the beginning, as whoever asked: whether they may, whether it's stopped, its budget. So nothing is decided from what was true when it began to wait.
+- **A start by hand leaves what it asked with the agent,** in `WaitsToStart`. Whatever ends the wait clears that row, so a try that arrives late starts nothing. The owner has only who asked, when, and on which issue.
+- **An end says until when.** It may arrive late, and mustn't end a start asked for since.
+
 ### Edits and deletions
 
 A delivery can be a rewrite, which only changes or takes back words already sent. It goes to everyone who could hold them, a page at a time from the queue, so editing a comment costs its request the same with ten subscribers or ten thousand. It never makes a line or wakes anyone. A rewrite that arrives late can only remove.

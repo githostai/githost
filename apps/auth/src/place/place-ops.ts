@@ -77,7 +77,7 @@ async function viewOf(
     // No record of its own yet: it never ran.
     if (!(error instanceof HttpError) || error.status !== 404) throw error;
   }
-  const { holds, next } = RunnerOps.nextPlace(context, agentId, ran);
+  const { holds, next } = RunnerOps.nextPlace(context, agentId, ran, null);
   return {
     chosen: PlaceSql.select(context.sql, agentId) ?? null,
     holds,

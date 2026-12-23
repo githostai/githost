@@ -100,9 +100,11 @@ function holds(
 /**
  * Where an agent's next start goes: the one answer, for every kind of start and every page (product
  * requirements.md, "Where an agent runs"). What a person chose; else where it last ran, so joining or removing a
- * computer never moves it; else, for one that never ran, or whose computer was removed with none left, its
+ * computer never moves it; else, for one that never ran, beside the agent that starts it (on githost here; on a
+ * computer or in a codespace the pick puts it there); else, or its computer removed with none left, its
  * owner's computers if there are any, and githost only if there are none. githost spends its owner's money, so an
- * agent goes there only by a person's choice, by having run there, or for want of any computer: an agent its
+ * agent goes there only by a person's choice, by having run there, beside its starter, which is at work there on the
+ * same key and pays for it from its own budget (githost#870), or for want of any computer: an agent its
  * computer's removal left with none goes back to where it could have started when it was made, rather than
  * waiting for someone to open its page (githost#237, product-head).
  */
@@ -110,15 +112,17 @@ function nextOf(of: {
   readonly holds: PlaceChoice | null;
   /** Null: never, or only in somebody's own Claude Code, which no start can go back to. */
   readonly ran: PlaceRan | null;
+  /** The agent starting it is at work in githost's container now. */
+  readonly besideGithost: boolean;
   /** Whether its owner has a computer joined. */
   readonly computers: boolean;
 }): PlaceChoice | typeof NO_COMPUTER {
-  const { holds, ran, computers } = of;
+  const { holds, ran, besideGithost, computers } = of;
   const computer: PlaceChoice = { place: "computer", runner: null };
   const githost: PlaceChoice = { place: "githost", runner: null };
   if (holds !== null)
     return holds.place === "computer" && !computers ? NO_COMPUTER : holds;
-  if (ran === "githost") return githost;
+  if (ran === "githost" || (ran === null && besideGithost)) return githost;
   if (computers) return computer;
   return githost;
 }

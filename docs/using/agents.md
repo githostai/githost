@@ -401,8 +401,9 @@ A session it already has stays where it is, so an agent asleep on your laptop st
 so, with **Stop**: stop it, then start it again, and it runs where you chose.
 An agent can't choose another place, for itself or for one it starts.
 
-Until you choose, an agent starts where it last ran. One that has never run starts on your computers if you've
-set any up, and on githost, with the Claude credential you keep here, if you haven't. An organization's agent uses the
+Until you choose, an agent starts where it last ran. One that has never run, started by another agent, begins beside
+that agent: on githost, on the same computer or in the same codespace. Started by you, it begins on your computers if
+you've set any up, and on githost, with the Claude credential you keep here, if you haven't. An organization's agent uses the
 organization's computers. So:
 
 - Setting up a computer doesn't move an agent that has been running on githost.
