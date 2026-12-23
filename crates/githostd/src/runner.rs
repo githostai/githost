@@ -5992,6 +5992,35 @@ impl Runner {
         self.say_answer(job, v);
     }
 
+    /// On a machine that has just come up, Claude Code's first run takes a second or two while its program is read
+    /// from a disk nothing has read yet, and a later one a tenth of that (githost#856). So the first is one nobody
+    /// waits for, beside everything a start does before it launches an agent. It's given a settings folder of its own,
+    /// since it writes there and so does a launch (trust.rs).
+    fn read_claude_early(self: &Arc<Self>) {
+        // Its version is read after, here: a run for it now would wait just as long.
+        self.versions.lock().unwrap().1 = now();
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let from = Instant::now();
+            let apart = std::env::temp_dir().join(format!(
+                "githost-first-{}",
+                crate::util::hex(&crate::util::rand_bytes::<6>())
+            ));
+            let mut env = me.base_env();
+            env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
+            env.push(("CLAUDE_CONFIG_DIR".into(), apart.display().to_string()));
+            let listed = me.claude.list(&env);
+            let _ = std::fs::remove_dir_all(&apart);
+            let mut said = json!({ "claude_read_ms": from.elapsed().as_millis() as u64 });
+            if let Err(e) = listed {
+                said["warning"] = json!(format!("Claude Code's first run: {e}"));
+            }
+            record(&me.home, said);
+            me.versions.lock().unwrap().1 = 0;
+            me.read_versions();
+        });
+    }
+
     /// Read what's installed and which Claude Code is here, at most once a keepalive (`report_secs`):
     /// each is a process run. On a person's computer, another version of this program installed where it was
     /// run from is switched to (`switching`), unless it's stopping anyway.
@@ -9120,6 +9149,11 @@ impl Runner {
     }
 
     pub fn tick(self: &Arc<Self>) {
+        self.look_round(true);
+    }
+
+    /// `tick`, or before anything of Claude Code's runs here, one that doesn't ask it what does (`list`).
+    fn look_round(self: &Arc<Self>, list: bool) {
         self.look_at_sign_in();
         self.disk.tick();
         self.keep_login();
@@ -9127,7 +9161,12 @@ impl Runner {
         self.look_at_links();
         let env = self.base_env();
         let listed_at = now();
-        let rows = match self.claude.list(&env) {
+        let listed = if list {
+            self.claude.list(&env)
+        } else {
+            Ok(Vec::new())
+        };
+        let rows = match listed {
             Ok(r) => {
                 self.claude_unlisted.store(0, Ordering::Relaxed);
                 Some(r)
@@ -10708,9 +10747,9 @@ impl Runner {
     /// conversation is still on disk. Otherwise the next report says it ended, and why: nothing
     /// here could resume it (githost ends a session only when told).
     ///
-    /// Answers how long githost took to say them, and Claude Code to list what it has, in milliseconds: on a new
-    /// machine, the first run of Claude Code there (githost#856).
-    pub fn adopt(&self) -> (u64, u64) {
+    /// Answers how long githost took to say them, in milliseconds. Claude Code is asked what it has only when one of
+    /// them is news: its first run on a machine takes seconds (`read_claude_early`).
+    pub fn adopt(&self) -> u64 {
         let from = Instant::now();
         let view = self.api.view();
         let asked = from.elapsed().as_millis() as u64;
@@ -10721,23 +10760,19 @@ impl Runner {
                     &self.home,
                     json!({ "warning": format!("reading githost's sessions: {e}") }),
                 );
-                return (asked, 0);
+                return asked;
             }
         };
-        let from = Instant::now();
+        let held: Vec<String> = self.sessions().into_iter().map(|s| s.session).collect();
+        let news: Vec<_> = known
+            .into_iter()
+            .filter(|k| (k.state == "running" || k.state == "asleep") && !held.contains(&k.session))
+            .collect();
+        if news.is_empty() {
+            return asked;
+        }
         let rows = self.claude.list(&self.base_env()).unwrap_or_default();
-        let listed = from.elapsed().as_millis() as u64;
-        for k in known {
-            if (k.state != "running" && k.state != "asleep")
-                || self
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .sessions
-                    .contains_key(&k.session)
-            {
-                continue;
-            }
+        for k in news {
             let Some(native) = k.native_id.clone() else {
                 self.unresumable(
                     &k.session,
@@ -10827,7 +10862,7 @@ impl Runner {
                 st.sessions.insert(k.session.clone(), s);
             });
         }
-        (asked, listed)
+        asked
     }
 
     /// At start, the sessions githostd had running whose process is gone: the machine stopped under
@@ -11094,14 +11129,19 @@ impl Runner {
                 r.open_codespace();
             });
         }
-        let (asked, listed) = self.adopt();
+        // An agent's own machine has just come up, with nothing of its Claude Code running (`settle_in`).
+        let fresh = self.cfg.agents_machine().is_some();
+        if fresh {
+            self.read_claude_early();
+        }
+        let asked = self.adopt();
         self.note_cut_off();
         self.note_stood();
         record(
             &self.home,
             json!({
                 "started": self.cfg.host(), "capacity": self.cfg.capacity, "sessions": self.sessions().len(),
-                "ms": from.elapsed().as_millis() as u64, "asked_ms": asked, "listed_ms": listed,
+                "ms": from.elapsed().as_millis() as u64, "asked_ms": asked,
             }),
         );
         let root = self.root().real().unwrap_or_else(|_| self.root());
@@ -11125,7 +11165,7 @@ impl Runner {
             }
             self.claude_is_wanting(&w);
         }
-        self.tick();
+        self.look_round(!fresh);
         let me = self.clone();
         let ticker = std::thread::spawn(move || {
             while !me.stopping.load(Ordering::Relaxed) {
@@ -14368,8 +14408,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    // A codespace's: none is on Windows.
-    #[cfg(unix)]
+    // A codespace's, so Linux's: its look takes in the person's whole home folder, which is too much of one on a Mac.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_folder_an_agent_left_opens_for_its_codespaces_person_and_as_them() {
         let home = std::env::temp_dir().join(format!("githostd-left-{}", std::process::id()));
