@@ -104,6 +104,7 @@ function sessionAccount(s: Sent): Answer | undefined {
         afresh: false,
         timer: null,
         waitsToStart: null,
+        waitsOn: null,
         held: null,
         lost: null,
       } satisfies Session.List,

@@ -1,12 +1,24 @@
 // What stays under Ready for you once it's read, and what its line says (githost#793).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { standing, stillReady, unaddressed } from "../src/lib/ready.ts";
+import { forYou, standing, stillReady, unaddressed } from "../src/lib/ready.ts";
 
 void test("ready is unread, or read with somebody still waiting", () => {
   assert.equal(stillReady({ unread: true, asks: null }), true);
   assert.equal(stillReady({ unread: false, asks: "review" }), true);
   assert.equal(stillReady({ unread: false, asks: null }), false);
+});
+
+void test("an assignment is for them while it asks something, and news once it doesn't (githost#793)", () => {
+  const is = (reason: string, asks: string | null, tier = "ready_for_you") =>
+    forYou({ tier, reason, asks });
+  assert.equal(is("assign", "assigned"), true);
+  // Its issue closed, or somebody commented where they're assigned: nobody assigned them just now.
+  assert.equal(is("assign", null), false);
+  // Asked for a review where they're assigned too, it's theirs.
+  assert.equal(is("assign", "review"), true);
+  assert.equal(is("mention", null), true);
+  assert.equal(is("comment", null, "in_it"), false);
 });
 
 void test("a line says what still stands only where its reason no longer does", () => {

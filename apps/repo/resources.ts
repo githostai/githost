@@ -17,6 +17,8 @@ import { CONSUMERS, maxSubrequests } from "./src/routes.ts";
 /** Attempts before a message goes to githost-dead, by queue: what each consumer's port chose. */
 const RETRIES: Readonly<Record<string, number>> = {
   "githost-pack-jobs": 10,
+  // What's said counts for two hours, and an object with something stuck says it again every half hour.
+  "githost-stuck": 10,
   // Its own backoff retries 5 times (webhooks-queue.ts BACKOFF), then acks; one more for a throw.
   "githost-hook-deliveries": 6,
   // Its own backoff retries 9 times (pushhooks-queue.ts BACKOFF), then says so on the run; one more for a throw.

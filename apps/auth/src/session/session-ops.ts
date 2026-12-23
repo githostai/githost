@@ -7262,6 +7262,17 @@ function currentSession(context: Account.Context): Session.View | null {
     : { ...view, message: Goal.whole(view.message, goal.body) };
 }
 
+/** What the start by hand that waits asked, with its words for whoever would read them on the session it starts. */
+function waitsOnFor(access: Account.ContextAccess): Session.WaitsOn | null {
+  const asked = WaitingStartSql.selectAsked(access.context.sql);
+  if (asked === undefined) return null;
+  const { by, at, body } = asked;
+  return {
+    goal: body.goal,
+    message: readsBrief(access, by.id, at) ? body.message : null,
+  };
+}
+
 /** GET /session/list?before=&limit=: a page of its sessions, the one not ended first, then newest first. */
 async function listSessions(
   access: Account.ContextAccess,
@@ -7321,6 +7332,7 @@ async function listSessions(
     lost: lostOf(context, open),
     timer: TimerOps.next(access, open, Date.now()),
     waitsToStart: WaitingStartSql.selectHere(context.sql)[0]?.at ?? null,
+    waitsOn: waitsOnFor(access),
     next,
   };
 }
